@@ -974,7 +974,7 @@ const UPLOAD_MAX_BYTES = 400_000;
 defineOp({
   name: 'wiki.createUpload',
   description:
-    'Send a long page body as a file instead of inlining it in a tool call (saves output tokens when you drafted the Markdown in a local file). showId from shows_list (needs write access to the show), or teamId for a page of the team wiki. Returns { uploadId, uploadUrl, headers, expiresAt }: PUT the UTF-8 Markdown file to uploadUrl with exactly headers within 2 hours (e.g. `curl -sf -X PUT -H "Content-Type: text/markdown" --data-binary @recap.md "<uploadUrl>"`), then pass uploadId as bodyUploadId to wiki_upsert (instead of bodyMd) or as appendUploadId to wiki_patch (instead of append) for a page of this wiki. For several pages, pass `count` (up to 50) to get { uploads: [{ uploadId, uploadUrl }], headers, expiresAt }, one upload per page. The file is read exactly as bodyMd would be (at most 100000 characters, same citation forms) and deleted once a save uses it, so each uploadId works once; an uploaded file left unused is removed after a few hours. Writes nothing else.',
+    'Send a long page body as a file instead of inlining it in a tool call (saves output tokens when you drafted the Markdown in a local file). showId from shows_list (needs write access to the show), or teamId for a page of the team wiki. Returns { uploadId, uploadUrl, headers, expiresAt }: PUT the UTF-8 Markdown file to uploadUrl with exactly headers within 2 hours (e.g. `curl -sf -X PUT -H "Content-Type: text/markdown" --data-binary @recap.md "<uploadUrl>"`), then pass uploadId as bodyUploadId to wiki_upsert (instead of bodyMd) or as appendUploadId to wiki_patch (instead of append) for a page of this wiki. For several pages, pass `count` (up to 50): `uploads` then lists that many { uploadId, uploadUrl }, one per page (the first is also the top-level uploadId / uploadUrl), sharing headers and expiresAt. The file is read exactly as bodyMd would be (at most 100000 characters, same citation forms) and deleted once a save uses it, so each uploadId works once; an uploaded file left unused is removed after a few hours. Writes nothing else.',
   kind: 'write',
   surfaces: ['mcp'],
   async run(ctx, { showId, teamId, count }) {
@@ -992,8 +992,7 @@ defineOp({
         };
       }),
     );
-    if (count === undefined) return { ...uploads[0]!, headers, expiresAt };
-    return { uploads, headers, expiresAt };
+    return { ...uploads[0]!, headers, expiresAt, ...(count !== undefined ? { uploads } : {}) };
   },
 });
 

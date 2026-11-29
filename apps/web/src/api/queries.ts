@@ -6,7 +6,6 @@ import type {
   DashboardQuery,
   FullOpInput,
   Job,
-  OpInput,
   OpName,
   OpResult,
   Via,
@@ -68,8 +67,8 @@ export const qk = {
   wikiPage: (pageId: string) => ['wiki-page', pageId] as const,
   wikiRevisions: (pageId: string) => ['wiki-revisions', pageId] as const,
   compilations: (showId: string) => ['compilations', showId] as const,
-  search: (input: OpInput<'search'>) => ['search', input] as const,
-  searchPages: (input: OpInput<'search'>) => ['search', 'pages', input] as const,
+  search: (input: FullOpInput<'search'>) => ['search', input] as const,
+  searchPages: (input: FullOpInput<'search'>) => ['search', 'pages', input] as const,
   tokens: ['tokens'] as const,
   companion: ['companion'] as const,
   adminUsers: ['admin-users'] as const,
@@ -431,10 +430,19 @@ export const useSearchPages = (input: FullOpInput<'search'> | null) => {
   const pageSize = base.limit ?? 30;
   return useInfiniteQuery({
     queryKey: qk.searchPages(base),
-    queryFn: ({ pageParam, signal }) => rpc('search', { ...base, offset: pageParam }, signal),
+    // One hit more than shown tells whether there is a next page, so a full last page does not
+    // cost an extra, empty request.
+    queryFn: async ({ pageParam, signal }) => {
+      const ask = Math.min(pageSize + 1, 500);
+      const hits = await rpc('search', { ...base, limit: ask, offset: pageParam }, signal);
+      return {
+        hits: hits.slice(0, pageSize),
+        more: hits.length > pageSize || (hits.length === ask && ask === pageSize),
+      };
+    },
     initialPageParam: 0,
     getNextPageParam: (last, pages) =>
-      last.length < pageSize ? undefined : pages.reduce((n, p) => n + p.length, 0),
+      last.more ? pages.reduce((n, p) => n + p.hits.length, 0) : undefined,
     enabled: !!input && input.query.trim().length >= 2,
     placeholderData: keepPreviousData,
   });

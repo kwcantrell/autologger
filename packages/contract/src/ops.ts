@@ -509,7 +509,7 @@ export const opInputs = {
     .object({
       showId: id.optional(),
       teamId: id.optional(),
-      /** How many uploads to create at once (one per page); the result is then a list. */
+      /** How many uploads to create at once (one per page); they are listed in `uploads`. */
       count: z.number().int().min(1).max(50).optional(),
     })
     .refine((v) => (v.showId === undefined) !== (v.teamId === undefined), {
@@ -948,9 +948,10 @@ export interface CompactSearchHit {
   sessionId?: string;
   atSec?: number;
   endSec?: number;
-  /** Wiki hits only: the page's show, or teamId for a team wiki page. */
+  /** Wiki hits only: the page's show, or teamId and teamName for a team wiki page. */
   showId?: string;
   teamId?: string;
+  teamName?: string;
   title: string;
   /** A short highlighted excerpt (about 15 words). */
   snippet: string;
@@ -1039,13 +1040,8 @@ export interface WikiUpload {
   headers: Record<string, string>;
   /** When uploadUrl stops working (ISO time). */
   expiresAt: string;
-}
-
-/** wiki.createUpload with `count`: that many uploads, sharing headers and expiry. */
-export interface WikiUploads {
-  uploads: Pick<WikiUpload, 'uploadId' | 'uploadUrl'>[];
-  headers: Record<string, string>;
-  expiresAt: string;
+  /** Only with `count`: every upload created, the first being uploadId / uploadUrl above. */
+  uploads?: Pick<WikiUpload, 'uploadId' | 'uploadUrl'>[];
 }
 
 /** compilations.createUpload: what the local import helper downloads, and where it PUTs the MP4. */
@@ -1183,7 +1179,7 @@ export interface OpOutputs {
   'wiki.revisions': WikiRevision[];
   'wiki.restore': WikiPage;
   'wiki.lint': WikiLint;
-  'wiki.createUpload': WikiUpload | WikiUploads;
+  'wiki.createUpload': WikiUpload;
   'wiki.move': WikiPage & WikiSavedCitations;
   'media.list': AudioSegment[];
   'media.createUpload': UploadTarget & { segment: AudioSegment };

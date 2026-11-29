@@ -249,6 +249,10 @@ describe('transcript merge and split', () => {
       },
     ]);
     const ref = { segmentId: '@0.0', sessionId: session.id };
+    // Between "back." (starts at 1 s) and the next segment there is no word to split before.
+    await expect(
+      call(agent, 'transcript.splitSegment', { segmentId: a!, atSec: 3 }),
+    ).rejects.toThrow(/after the last word of segment @0.0 .* and before segment @4.0 starts/);
 
     // Agents get the compact result by default: no word timings.
     const byText = await call(agent, 'transcript.splitSegment', {
@@ -283,6 +287,40 @@ describe('transcript merge and split', () => {
       { id: b, endSec: 5, text: 'This' },
       { startSec: 5, text: 'episode is' },
     ]);
+  });
+});
+
+describe('transcript.splitSegment atText', () => {
+  it('prefers the one match in the named segment over later ones in its paragraph', async () => {
+    const { owner, session } = await studio();
+    const agent = asAgent(owner, 'Claude Code');
+    const [a] = await seed(session.id, [
+      {
+        start: 0,
+        end: 3,
+        speaker: 'Host',
+        words: [
+          ['Say', 0, 1],
+          ['hello', 1, 2],
+          ['there.', 2, 3],
+        ],
+      },
+      {
+        start: 3,
+        end: 5,
+        speaker: 'Host',
+        words: [
+          ['Hello', 3, 4],
+          ['again.', 4, 5],
+        ],
+      },
+    ]);
+    const split = await call(agent, 'transcript.splitSegment', {
+      segmentId: a!,
+      atText: 'hello',
+      compact: true,
+    });
+    expect(split.segments.map((x) => x.text)).toEqual(['Say', 'hello there.']);
   });
 });
 
