@@ -140,7 +140,7 @@ describe('search', () => {
   });
 
   it('gives agents compact hits, each session once, paged by nextOffset', async () => {
-    const { owner, show, session } = await studio();
+    const { owner, team, show, session } = await studio();
     await call(owner, 'events.createMany', {
       sessionId: session.id,
       events: [
@@ -179,9 +179,31 @@ describe('search', () => {
       title: 'Recap',
       bodyMd: 'The heckle.',
     });
-    const recap = await call(agent, 'search', { ...input, kinds: ['wiki'], compact: true });
+    const recap = await call(agent, 'search', {
+      ...input,
+      kinds: ['wiki'],
+      limit: 5,
+      compact: true,
+    });
     expect(recap.hits[0]).toMatchObject({ kind: 'wiki', sessionId: session.id, showId: show.id });
     expect(recap.sessions[session.id]).toMatchObject({ title: session.title, show: show.name });
+
+    // A team wiki page names its team.
+    await call(owner, 'wiki.upsert', {
+      teamId: team.id,
+      kind: 'bit',
+      title: 'Heckles',
+      bodyMd: 'Every heckle.',
+    });
+    const teamHits = await call(agent, 'search', {
+      ...input,
+      kinds: ['wiki'],
+      limit: 5,
+      compact: true,
+    });
+    expect(teamHits.hits).toContainEqual(
+      expect.objectContaining({ title: 'Heckles', teamId: team.id, teamName: team.name }),
+    );
   });
 
   it('stops a compact page at the size cap', async () => {
@@ -202,7 +224,9 @@ describe('search', () => {
       compact: true,
     });
     expect(page.hits.length).toBeLessThan(300);
-    expect(JSON.stringify(page.hits).length).toBeLessThanOrEqual(24_000);
+    expect(
+      JSON.stringify(page.hits).length + JSON.stringify(page.sessions).length,
+    ).toBeLessThanOrEqual(24_000);
     expect(page.nextOffset).toBe(page.hits.length);
   });
 });

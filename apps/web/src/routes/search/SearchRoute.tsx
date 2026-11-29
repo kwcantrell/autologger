@@ -347,12 +347,14 @@ export function SearchRoute() {
   const data = useMemo(() => {
     if (!pages) return undefined;
     const seen = new Set<string>();
-    return pages.pages.flat().filter((h) => {
-      const k = `${h.kind}:${h.id}`;
-      if (seen.has(k)) return false;
-      seen.add(k);
-      return true;
-    });
+    return pages.pages
+      .flatMap((p) => p.hits)
+      .filter((h) => {
+        const k = `${h.kind}:${h.id}`;
+        if (seen.has(k)) return false;
+        seen.add(k);
+        return true;
+      });
   }, [pages]);
 
   const multiTeam = teams.length > 1;

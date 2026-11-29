@@ -578,25 +578,28 @@ function alreadyBoundary(what: string, row: SegmentRow) {
 }
 
 /**
- * The segment of `rows` (the named one, then its paragraph) holding `phrase` once, and the word
- * index to split before.
+ * The segment of `rows` (the named one, then its paragraph) holding `phrase`, and the word index
+ * to split before: the one match in the named segment, else the one match in the paragraph.
  */
 function splitAtText(rows: SegmentRow[], phrase: string): { row: SegmentRow; at: number } {
   const want = phrase.split(/\s+/).map(normWord).filter(Boolean);
   if (want.length === 0) throw badRequest('atText has no words to look for.');
-  const hits: { row: SegmentRow; at: number }[] = [];
-  for (const row of rows) {
+  const matches = (row: SegmentRow) => {
     const have = timedWords(row).map((w) => normWord(w.w));
+    const found: { row: SegmentRow; at: number }[] = [];
     for (let i = 0; i + want.length <= have.length; i++)
-      if (want.every((t, k) => have[i + k] === t)) hits.push({ row, at: i });
-  }
+      if (want.every((t, k) => have[i + k] === t)) found.push({ row, at: i });
+    return found;
+  };
+  const own = matches(rows[0]!);
+  const hits = own.length > 0 ? own : rows.slice(1).flatMap(matches);
   if (hits.length === 0)
     throw badRequest(
       `atText "${phrase}" is not in ${lookedIn(rows)} (matched word by word, ignoring case and punctuation); copy the words from transcript_text, or use atSec.`,
     );
   if (hits.length > 1)
     throw badRequest(
-      `atText "${phrase}" occurs ${hits.length} times in ${lookedIn(rows)}; give more words or use atSec.`,
+      `atText "${phrase}" occurs ${hits.length} times in ${own.length > 0 ? 'this segment' : lookedIn(rows)}; give more words or use atSec.`,
     );
   const hit = hits[0]!;
   if (hit.at === 0)
@@ -616,9 +619,18 @@ function splitAtSec(rows: SegmentRow[], atSec: number): { row: SegmentRow; at: n
   // A time read from a `[@…]` stamp is that segment's start (one decimal).
   const starting = rows.find((r) => Math.abs(r.startSec - atSec) < 0.06);
   if (starting) throw alreadyBoundary(`atSec ${atSec}`, starting);
-  const row = rows.findLast((r) => r.startSec < atSec) ?? rows[0]!;
+  const k = Math.max(
+    0,
+    rows.findLastIndex((r) => r.startSec < atSec),
+  );
+  const row = rows[k]!;
   const words = timedWords(row);
   const i = words.findIndex((w) => w.s >= atSec);
+  const last = words.at(-1);
+  if (i === -1 && last && atSec > row.startSec)
+    throw badRequest(
+      `atSec ${atSec} is after the last word of segment ${at1(row.startSec)} (it starts at ${last.s}s)${rows[k + 1] ? ` and before segment ${at1(rows[k + 1]!.startSec)} starts` : ''}, so there is no word to split before there. Pick a time inside a segment, at or before its last word's start.`,
+    );
   if (i < 1)
     throw badRequest(
       `atSec ${atSec} must fall after the first word (${words[0]?.s ?? '?'}s) and at or before the last word's start (${words.at(-1)?.s ?? '?'}s) of ${rows.length > 1 ? `segment ${at1(row.startSec)}, the one of ${lookedIn(rows)} it falls in` : 'this segment'}.`,

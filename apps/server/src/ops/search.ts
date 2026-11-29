@@ -6,12 +6,12 @@ import {
   requireSession,
   requireShow,
 } from '../core/authz.ts';
-import { defineOp, fitCompact } from '../core/op.ts';
+import { COMPACT_MAX_CHARS, defineOp } from '../core/op.ts';
 
 defineOp({
   name: 'search',
   description:
-    "Full-text search across everything you can access: events, transcript lines, topics, wiki pages (team wiki pages too: showId null, teamId set, showName the team's name) and sessions. YouTube comments (media_importComments) are searched only when kinds includes \"comment\": a comment hit's id is YouTube's comment id (as in comments_list; unique within a session, so the same video imported into two sessions gives two hits with the same id — tell them apart by sessionId), atSec its first video timestamp (null when it has none), title says who wrote it and its likes; comments_list has more filters and hotspots. Narrow by show (its team's wiki pages included), session or kinds. Hits carry sessionId and atSec so you can jump to the moment (transcript lines and topics also endSec, where they end; null otherwise), plus sessionTitle and sessionDate (episode date, or creation time) to tell sessions apart. Hits come best match first, in a stable order; limit defaults to 30 (max 500), so getting exactly `limit` hits means there may be more — narrow by show, session, kinds or more words, raise the limit, or ask for the next page with offset (the number of hits already read). Agents get a compact result by default: `{ hits: [{ kind, id, sessionId, atSec, endSec, title, snippet }], sessions: { <sessionId>: { title, date, show } }, nextOffset }` — fields that would be null are left out, wiki hits carry showId (or teamId for a team wiki page), snippets are about 15 words, and a page stops early when it reaches about 24000 characters (continue with offset = nextOffset, null when there are no more hits); pass `compact: false` for full hits with session and show fields on each.",
+    "Full-text search across everything you can access: events, transcript lines, topics, wiki pages (team wiki pages too: showId null, teamId set, showName the team's name) and sessions. YouTube comments (media_importComments) are searched only when kinds includes \"comment\": a comment hit's id is YouTube's comment id (as in comments_list; unique within a session, so the same video imported into two sessions gives two hits with the same id — tell them apart by sessionId), atSec its first video timestamp (null when it has none), title says who wrote it and its likes; comments_list has more filters and hotspots. Narrow by show (its team's wiki pages included), session or kinds. Hits carry sessionId and atSec so you can jump to the moment (transcript lines and topics also endSec, where they end; null otherwise), plus sessionTitle and sessionDate (episode date, or creation time) to tell sessions apart. Hits come best match first, in a stable order; limit defaults to 30 (max 500), so getting exactly `limit` hits means there may be more — narrow by show, session, kinds or more words, raise the limit, or ask for the next page with offset (the number of hits already read). Agents get a compact result by default: `{ hits: [{ kind, id, sessionId, atSec, endSec, title, snippet }], sessions: { <sessionId>: { title, date, show } }, nextOffset }` — fields that would be null are left out, wiki hits carry showId (or teamId and teamName for a team wiki page), snippets are about 15 words, and a page stops early when it reaches about 24000 characters (continue with offset = nextOffset, null when there are no more hits); pass `compact: false` for full hits with session and show fields on each.",
   kind: 'read',
   surfaces: ['web', 'mcp'],
   async run(ctx, { query, showId, sessionId, kinds, limit, offset, compact }) {
@@ -121,28 +121,44 @@ type HitRow = {
   end_sec: number | null;
 };
 
-/** The compact search result: lean hits, each session once, cut to COMPACT_MAX_CHARS. */
+/**
+ * The compact search result: lean hits, each session once. Hits stop where hits and session
+ * entries together would pass COMPACT_MAX_CHARS of JSON (always at least one).
+ */
 function compactHits(rows: HitRow[], offset: number, more: boolean): CompactSearch {
-  const all = rows.map(
-    (r): CompactSearchHit => ({
+  const hits: CompactSearchHit[] = [];
+  const sessions: CompactSearch['sessions'] = {};
+  let size = 0;
+  for (const r of rows) {
+    const hit: CompactSearchHit = {
       kind: r.kind,
       id: r.id,
       ...(r.session_id ? { sessionId: r.session_id } : {}),
       ...(r.at_sec !== null ? { atSec: r.at_sec } : {}),
       ...(r.end_sec !== null ? { endSec: r.end_sec } : {}),
-      ...(r.kind === 'wiki' ? (r.team_id ? { teamId: r.team_id } : { showId: r.show_id! }) : {}),
+      ...(r.kind === 'wiki'
+        ? r.team_id
+          ? { teamId: r.team_id, teamName: r.show_name }
+          : { showId: r.show_id! }
+        : {}),
       title: r.title,
       snippet: r.snippet,
-    }),
-  );
-  const hits = fitCompact(all);
-  const sessions: CompactSearch['sessions'] = {};
-  for (const r of rows.slice(0, hits.length))
-    if (r.session_id && r.session_title !== null && !sessions[r.session_id])
-      sessions[r.session_id] = { title: r.session_title, date: r.session_date, show: r.show_name };
+    };
+    const session =
+      r.session_id && r.session_title !== null && !sessions[r.session_id]
+        ? { title: r.session_title, date: r.session_date, show: r.show_name }
+        : undefined;
+    size +=
+      JSON.stringify(hit).length +
+      1 +
+      (session ? JSON.stringify({ [r.session_id!]: session }).length : 0);
+    if (size > COMPACT_MAX_CHARS && hits.length > 0) break;
+    hits.push(hit);
+    if (session) sessions[r.session_id!] = session;
+  }
   return {
     hits,
     sessions,
-    nextOffset: hits.length < all.length || more ? offset + hits.length : null,
+    nextOffset: hits.length < rows.length || more ? offset + hits.length : null,
   };
 }
