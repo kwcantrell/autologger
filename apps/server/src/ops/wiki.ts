@@ -1048,6 +1048,8 @@ async function lintCitations(
 
 /** wiki.lint unheardLinks: seconds around a cited range that still count as heard. */
 const HEARD_PAD_SEC = 20;
+/** unheardLinks items wiki.lint lists at most (counts.unheardLinks has them all). */
+const UNHEARD_LIST_MAX = 40;
 /** Citations wiki.lint checks for unheardLinks at most. */
 const UNHEARD_MAX_CHECKS = 5000;
 /** …and the range of a citation without `to`. */
@@ -1082,17 +1084,20 @@ async function unheardLinks(
     sessionId: string | null;
   }[],
   byName: Map<string, string>,
-): Promise<WikiLint['unheardLinks']> {
+  includeReviewed: boolean,
+): Promise<{ list: WikiLint['unheardLinks']; total: number }> {
   type Check = {
     page: number;
     block: { text: string; markdown: string };
+    reviewed: boolean;
     cite: WikiCitation;
     targets: { link: string; pageId: string }[];
   };
   const checks: Check[] = [];
   for (const [pi, p] of bodies.entries()) {
     for (const block of wikiBlocks(p.bodyMd, p.sessionId)) {
-      if (!block.claims.length || isReviewedBlock(block.markdown)) continue;
+      const reviewed = isReviewedBlock(block.markdown);
+      if (!block.claims.length || (reviewed && !includeReviewed)) continue;
       const targets = claimTargets(block);
       for (const [i, claim] of block.claims.entries()) {
         const resolved = targets[i]!.flatMap((link) => {
@@ -1100,22 +1105,24 @@ async function unheardLinks(
           return pageId && pageId !== p.id ? [{ link, pageId }] : [];
         });
         if (resolved.length)
-          checks.push({ page: pi, block, cite: claim.citation, targets: resolved });
+          checks.push({ page: pi, block, reviewed, cite: claim.citation, targets: resolved });
       }
     }
   }
-  if (!checks.length) return [];
+  if (!checks.length) return { list: [], total: 0 };
   // Bounded: a huge wiki is checked up to UNHEARD_MAX_CHECKS citations (in page order).
   checks.splice(UNHEARD_MAX_CHECKS);
   const targetIds = [...new Set(checks.flatMap((c) => c.targets.map((t) => t.pageId)))];
   const words = new Map<string, Set<string>>();
+  // People only: topics and bits are often talked about without their page's name (run 4: no
+  // real mis-tag among them), while a person is named or speaks.
   for (const t of await ctx.db
     .select({ id: pages.id, title: pages.title, aliases: pages.aliases, kind: pages.kind })
     .from(pages)
     .where(inArray(pages.id, targetIds)))
-    if (t.kind === 'person' || t.kind === 'bit' || t.kind === 'topic')
-      words.set(t.id, nameWords([t.title, ...t.aliases]));
-  // The transcript around each cited range, in one query (sessions of the team you can read).
+    if (t.kind === 'person') words.set(t.id, nameWords([t.title, ...t.aliases]));
+  // The transcript around each cited range, speaker labels included (someone speaking there is
+  // heard even unnamed), in one query (sessions of the team you can read).
   const ranges = checks.map((c, i) => ({
     i,
     sid: c.cite.sessionId,
@@ -1128,7 +1135,7 @@ async function unheardLinks(
     .transaction(async (tx) => {
       await tx.execute(sql`set local statement_timeout = '5s'`);
       return tx.execute<{ i: number; text: string }>(sql`
-    select c.i, lower(string_agg(t.text, ' ')) as text
+    select c.i, lower(string_agg(t.speaker || ' ' || t.text, ' ')) as text
     from jsonb_to_recordset(${JSON.stringify(ranges)}::jsonb) as c(i int, sid text, s float8, e float8)
     join ${sessions} se on se.id = c.sid
     join ${shows} sh on sh.id = se.show_id and sh.team_id = ${layer.teamId}
@@ -1142,7 +1149,8 @@ async function unheardLinks(
     });
   for (const r of heard) heardText.set(Number(r.i), r.text);
   const out = new Map<number, WikiLint['unheardLinks'][number]>();
-  const raw = (t: string) => (t.length > 600 ? `${t.slice(0, 599)}…` : t.trim());
+  const raw = (t: string) => (t.length > 300 ? `${t.slice(0, 299)}…` : t.trim());
+  let total = 0;
   for (const [i, c] of checks.entries()) {
     const text = heardText.get(i);
     if (!text) continue;
@@ -1152,6 +1160,7 @@ async function unheardLinks(
       return w?.size && ![...w].some((x) => heardWords.has(x) || heardWords.has(`${x}s`));
     });
     if (!missing.length) continue;
+    if (++total > UNHEARD_LIST_MAX) continue;
     const p = bodies[c.page]!;
     const entry = out.get(c.page) ?? { pageId: p.id, title: p.title, kind: p.kind, items: [] };
     entry.items.push({
@@ -1161,19 +1170,20 @@ async function unheardLinks(
       startSec: c.cite.startSec,
       ...(c.cite.endSec !== undefined ? { endSec: c.cite.endSec } : {}),
       links: [...new Set(missing.map((t) => t.link))],
+      ...(c.reviewed ? { reviewed: true as const } : {}),
     });
     out.set(c.page, entry);
   }
-  return [...out.values()];
+  return { list: [...out.values()], total };
 }
 
 defineOp({
   name: 'wiki.lint',
   description:
-    'Check the links of a whole show wiki (showId) or of the team\'s shared wiki (teamId) in one call, as the wiki renders them. Read-only. unresolved: pages with [[Target]] / [[Target|label]] links (also [[Target\\|label]] in table cells; links inside code are ignored) matching no page title or alias (case-insensitive, spaces collapsed) — in a show, of the show\'s pages or the team wiki\'s; on a team page, of team pages, then of pages in the team\'s shows for names exactly one show uses (a name two shows use stays unresolved: link a more specific title or alias) — with the missing targets as written — create those pages with wiki_upsert or fix the links. orphans: person, topic and bit pages no other page links to (recaps and question pages are left out; a team page linked only from show pages, or a show page linked only from team pages, is not an orphan). badCitations: pages whose citations (any form, see wiki_upsert) are wrong, each with problem "unknown_session" (no such session in any show of the team that you can read), "bad_range" (to is not greater than t), "past_end" (the range ends after the session\'s audio, audioSeconds in sessions_get; sessions without audio are not checked; saves clamp a `to` at most 5 s past the end, so these overshoot by more or are older) or "label_mismatch" (the label starts with a timecode, e.g. 01:01:01 or 1:01:01–1:02:00, HH:MM:SS from the session start, more than a second off t / to) — fix them with wiki_patch (saves now rewrite mismatched timecode labels themselves, so label_mismatch only shows on pages saved before that). strayBrackets: pages with `[[` or `]]` that form no link (e.g. a nested link `[[Tom and [[Christina]]\'s Divorce]]`, which shows as plain brackets), or a citation written in double brackets (`[[00:00:11]](@…)`, which saves no citation), with excerpts — fix them. tagWarnings (review, not errors): blocks whose links likely tag citations they are not about, so moments_search / graph_entity file those moments under the wrong pages — reason "story_spread" (a list item with 2–3 citations reads as one story and each of its links tags every citation, but these are in different sessions or over 5 minutes apart: split it into one item per story) or "row_columns" (a table row has link-only cells before its citation, which tag it: move the citation before them or into the cell it supports); an item citing one fact several times with no words between its citations (e.g. "Produced by the [[YMH Network]] [ep 1](…) [ep 2](…) [ep 3](…)") is not flagged, and a flagged item that states one recurring fact with a quote from each episode (its links are about every citation) can be left as it is. untaggableNames: pages with a title or alias too short to tag topics, events or transcript lines in moments_search (under 3 characters, unless it is 2 capitals or a capital and a digit like "AI" or "F1", which tag as that exact word) — links and citations still work; add a longer alias if the free text should match. counts: pages, distinct links, unresolved links, orphans, citations, bad citations, stray brackets, tag warnings, untaggable names.',
+    'Check the links of a whole show wiki (showId) or of the team\'s shared wiki (teamId) in one call, as the wiki renders them. Read-only. unresolved: pages with [[Target]] / [[Target|label]] links (also [[Target\\|label]] in table cells; links inside code are ignored) matching no page title or alias (case-insensitive, spaces collapsed) — in a show, of the show\'s pages or the team wiki\'s; on a team page, of team pages, then of pages in the team\'s shows for names exactly one show uses (a name two shows use stays unresolved: link a more specific title or alias) — with the missing targets as written — create those pages with wiki_upsert or fix the links. orphans: person, topic and bit pages no other page links to (recaps and question pages are left out; a team page linked only from show pages, or a show page linked only from team pages, is not an orphan). badCitations: pages whose citations (any form, see wiki_upsert) are wrong, each with problem "unknown_session" (no such session in any show of the team that you can read), "bad_range" (to is not greater than t), "past_end" (the range ends after the session\'s audio, audioSeconds in sessions_get; sessions without audio are not checked; saves clamp a `to` at most 5 s past the end, so these overshoot by more or are older) or "label_mismatch" (the label starts with a timecode, e.g. 01:01:01 or 1:01:01–1:02:00, HH:MM:SS from the session start, more than a second off t / to) — fix them with wiki_patch (saves now rewrite mismatched timecode labels themselves, so label_mismatch only shows on pages saved before that). strayBrackets: pages with `[[` or `]]` that form no link (e.g. a nested link `[[Tom and [[Christina]]\'s Divorce]]`, which shows as plain brackets), or a citation written in double brackets (`[[00:00:11]](@…)`, which saves no citation), with excerpts — fix them. tagWarnings (review, not errors): blocks whose links likely tag citations they are not about, so moments_search / graph_entity file those moments under the wrong pages — reason "story_spread" (a list item with 2–3 citations reads as one story and each of its links tags every citation, but these are in different sessions or over 5 minutes apart: split it into one item per story) or "row_columns" (a table row has link-only cells before its citation, which tag it: move the citation before them or into the cell it supports); an item citing one fact several times with no words between its citations (e.g. "Produced by the [[YMH Network]] [ep 1](…) [ep 2](…) [ep 3](…)") is not flagged, and a flagged item that states one recurring fact with a quote from each episode (its links are about every citation) can be left as it is. untaggableNames: pages with a title or alias too short to tag topics, events or transcript lines in moments_search (under 3 characters, unless it is 2 capitals or a capital and a digit like "AI" or "F1", which tag as that exact word) — links and citations still work; add a longer alias if the free text should match. unheardLinks (review, not errors): citations whose block links a PERSON page that is neither named (title or alias words) nor a speaker label in the cited transcript range ±20 s — usually a link that belongs to another citation, or a summary sentence citing the opening, so the moment is filed under the wrong person: move the link or the citation. Each item gives the page, an excerpt, the block\'s raw `markdown` (for a wiki_patch find), sessionId, startSec, endSec and the links; at most 40 items are listed (counts.unheardLinks has the total: lint again after fixing). A block that is right as it is can be marked by appending `<!-- reviewed -->` to it (hidden on the page, recorded in the change log like any edit): lint then leaves its tagWarnings and unheardLinks out; includeReviewed: true lists them again, flagged reviewed: true, to re-check them. counts: pages, distinct links, unresolved links, orphans, citations, bad citations, stray brackets, tag warnings, untaggable names, unheard links.',
   kind: 'read',
   surfaces: ['web', 'mcp'],
-  async run(ctx, { showId, teamId }): Promise<WikiLint> {
+  async run(ctx, { showId, teamId, includeReviewed }): Promise<WikiLint> {
     const layer = await requireLayer(ctx, { showId, teamId }, 'read');
     const rows = await ctx.db
       .select({ id: pages.id, title: pages.title, kind: pages.kind })
@@ -1288,14 +1298,14 @@ defineOp({
       const excerpts = strayLinkBrackets(p.bodyMd);
       if (excerpts.length)
         strayBrackets.push({ pageId: p.id, title: p.title, kind: p.kind, excerpts });
-      const blocks = tagWarnings(p.bodyMd, p.sessionId);
+      const blocks = tagWarnings(p.bodyMd, p.sessionId, { includeReviewed });
       if (blocks.length) tagged.push({ pageId: p.id, title: p.title, kind: p.kind, blocks });
       const short = [p.title, ...p.aliases].filter((n) => !taggableName(n));
       if (short.length)
         untaggable.push({ pageId: p.id, title: p.title, kind: p.kind, names: short });
       bodies.push(p);
     }
-    const unheard = await unheardLinks(ctx, layer, bodies, byName);
+    const unheard = await unheardLinks(ctx, layer, bodies, byName, includeReviewed);
     return {
       unresolved,
       orphans,
@@ -1303,7 +1313,7 @@ defineOp({
       strayBrackets,
       tagWarnings: tagged,
       untaggableNames: untaggable,
-      unheardLinks: unheard,
+      unheardLinks: unheard.list,
       counts: {
         pages: rows.length,
         links: linkCount,
@@ -1314,7 +1324,7 @@ defineOp({
         strayBrackets: strayBrackets.reduce((n, p) => n + p.excerpts.length, 0),
         tagWarnings: tagged.reduce((n, p) => n + p.blocks.length, 0),
         untaggableNames: untaggable.reduce((n, p) => n + p.names.length, 0),
-        unheardLinks: unheard.reduce((n, p) => n + p.items.length, 0),
+        unheardLinks: unheard.total,
       },
     };
   },

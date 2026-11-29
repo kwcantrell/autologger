@@ -1322,7 +1322,7 @@ defineOp({
     'Set `dryRun: true` first to preview: nothing is written and the result lists the would-be changes. Otherwise all changes apply in one transaction; each changed segment is its own change-log entry, undoable one by one, and all entries of one call share a groupId, so changes_revertGroup undoes the whole call at once; unchanged words keep their word timings. Segments a rule would empty are left unchanged. ' +
     'Limits (bad_request): invalid regexes or ones matching empty text; segments × rules over 200000 (narrow fromSec/toSec); a rule running over 2 s or all rules over 5 s. Segments over 20000 characters are skipped. ' +
     'Returns `{ dryRun, changed, rules: [{ find, replace, count }], segments: [{ id, startSec, endSec, speaker, before, after }], truncated }`; `count` is how many matches changed the text (text already as the rule writes it is not counted), `changed` how many segments changed; `segments` lists at most 500 changes in time order (truncated is then true; narrow fromSec/toSec to see the rest). ' +
-    `Agents get \`{ dryRun, changed, replacements, rules: [{ find, count }], samples? }\` instead by default (compact; pass \`compact: false\` for the full result, tens of KB on long sessions): \`replacements\` is the total match count, \`rules\` lists only rules that matched, and a dry run adds \`samples\`: the first ${REPLACE_SAMPLES} changes as \`{ id, startSec, before, after }\`, each cut to the span from its first to its last changed word plus 3 words of context either side (\`…\` marks a cut). Check specific lines with transcript_find. A dry run with caseSensitive rules also returns \`caseNearMisses\`: [{ find, count, samples: [{ id, startSec, text }] }] — occurrences that differ from \`find\` only in case, which the rule skips (e.g. "no CD" for \`No CD\`): add a rule for them if they are the same mistake. Rules cannot tell a quoted mistake (a host mocking a mispronunciation) from a real one: check the dry-run samples (or transcript_find the find text first) and exclude those stretches with fromSec/toSec, or fix the rest line by line with transcript_updateSegments.`,
+    `Agents get \`{ dryRun, changed, replacements, rules: [{ find, count }], samples? }\` instead by default (compact; pass \`compact: false\` for the full result, tens of KB on long sessions): \`replacements\` is the total match count, \`rules\` lists only rules that matched, and a dry run adds \`samples\`: the first ${REPLACE_SAMPLES} changes as \`{ id, startSec, before, after }\`, each cut to the span from its first to its last changed word plus 3 words of context either side (\`…\` marks a cut). Check specific lines with transcript_find. A dry run with caseSensitive rules also returns \`caseNearMisses\`: [{ find, count, samples: [{ id, startSec, text }] }] — occurrences that differ from \`find\` only in case, which the rule skips (e.g. "no CD" for \`No CD\`) and no other rule of the call handles (text already equal to the replacement is not listed): add a rule for them if they are the same mistake. To fix every case of a word to one exact spelling (HIMSS, himss, Himss → Hims), one case-insensitive rule with \`preserveCase: false\` does it — no need for a caseSensitive rule per variant. Rules cannot tell a quoted mistake (a host mocking a mispronunciation) from a real one: check the dry-run samples (or transcript_find the find text first) and exclude those stretches with fromSec/toSec, or fix the rest line by line with transcript_updateSegments.`,
   kind: 'write',
   surfaces: ['web', 'mcp'],
   async run(ctx, { sessionId, rules: given, fromSec, toSec, dryRun, compact }) {
@@ -1409,14 +1409,23 @@ defineOp({
 
 /**
  * transcript.replace dry runs (#430): for each caseSensitive rule, the lines where `find` occurs
- * in another case only (the rule skips those), e.g. "no CD" for a rule `No CD → NOCD`.
+ * in another case that no rule of the call handles, e.g. "no CD" for a rule `No CD → NOCD`.
  */
 async function caseNearMisses(ctx: Ctx, where: SQL | undefined, rules: TranscriptRule[]) {
   const out: NonNullable<TranscriptReplaceResult['caseNearMisses']> = [];
   for (const rule of rules) {
     if (!rule.caseSensitive) continue;
     const { pattern } = ruleSql(rule);
-    const missed = sql<number>`(regexp_count(${ts.text}, ${pattern}, 1, 'i') - regexp_count(${ts.text}, ${pattern}, 1))`;
+    // A match in another case is a near miss unless some rule of the call handles it (it matches
+    // as that rule's flags say) or it is already this rule's replacement ("Kill Tony").
+    const handled = sql.join(
+      rules.map((r) => {
+        const q = ruleSql(r);
+        return q.flags.includes('i') ? sql`m ~* ${q.pattern}` : sql`m ~ ${q.pattern}`;
+      }),
+      sql` or `,
+    );
+    const missed = sql<number>`(select count(*)::int from (select regexp_substr(${ts.text}, ${pattern}, 1, n, 'i') as m from generate_series(1, regexp_count(${ts.text}, ${pattern}, 1, 'i')) as n) as hits where m <> ${rule.replace} and not (${handled}))`;
     // A savepoint with its own timeout: a slow or odd regex skips this hint, never the dry run.
     const rows = await ctx.db
       .transaction(async (tx) => {

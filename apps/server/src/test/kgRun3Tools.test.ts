@@ -88,7 +88,7 @@ describe('wiki_lint unheard links and reviewed blocks (#427)', () => {
     for (const title of ['Quince', 'Helix'])
       await call(agent, 'wiki.upsert', {
         showId: show.id,
-        kind: 'topic',
+        kind: 'person',
         title,
         bodyMd: 'Sponsor.',
       });
@@ -129,6 +129,8 @@ describe('wiki_lint unheard links and reviewed blocks (#427)', () => {
       ],
     });
     expect((await call(agent, 'wiki.lint', { showId: show.id })).counts.unheardLinks).toBe(0);
+    const again = await call(agent, 'wiki.lint', { showId: show.id, includeReviewed: true });
+    expect(again.unheardLinks[0]!.items[0]).toMatchObject({ links: ['Quince'], reviewed: true });
   });
 });
 
@@ -262,5 +264,46 @@ describe('small gaps (#430)', () => {
     });
     const list = await call(agent, 'wiki.list', { showId: show.id, include: 'summary' });
     expect(list.pages[0]!.summary).toBe('Dana hosts the show.');
+  });
+});
+
+describe('run 4 follow-ups: near misses and unheard people', () => {
+  it('lists only unhandled near misses, and counts a speaking person as heard', async () => {
+    const { owner, show, session } = await studio();
+    await seed(session.id, [
+      [0, 10, 'Tom Segura', 'kill Tony and Kill Tony and KILL TONY'],
+      [20, 30, 'Dana', 'Helix sleep read'],
+    ]);
+    const agent = asAgent(owner);
+    const dry = await call(agent, 'transcript.replace', {
+      sessionId: session.id,
+      rules: [
+        { find: 'kill Tony', replace: 'Kill Tony', caseSensitive: true },
+        { find: 'KILL TONY', replace: 'Kill Tony', caseSensitive: true },
+      ],
+      dryRun: true,
+    });
+    expect(dry).not.toHaveProperty('caseNearMisses');
+
+    for (const [kind, title] of [
+      ['person', 'Tom Segura'],
+      ['person', 'Quince Person'],
+      ['bit', 'Sleep Bit'],
+    ] as const)
+      await call(agent, 'wiki.upsert', { showId: show.id, kind, title, bodyMd: 'x' });
+    await call(agent, 'wiki.upsert', {
+      showId: show.id,
+      kind: 'session',
+      sessionId: session.id,
+      title: 'Ep 1',
+      bodyMd: [
+        '- [[Tom Segura]] opens [00:00:00](@0-10)',
+        '- [[Quince Person]] and [[Sleep Bit]] [00:00:20](@20-30)',
+      ].join('\n'),
+    });
+    const lint = await call(agent, 'wiki.lint', { showId: show.id });
+    // Tom speaks (heard), the bit is not checked: only the unheard person is listed.
+    expect(lint.counts.unheardLinks).toBe(1);
+    expect(lint.unheardLinks[0]!.items[0]!.links).toEqual(['Quince Person']);
   });
 });

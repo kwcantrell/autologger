@@ -427,9 +427,10 @@ export interface WikiLint {
   /** Titles and aliases too short to tag free text in the graph (see taggableName). */
   untaggableNames: { pageId: string; title: string; kind: WikiKind; names: string[] }[];
   /**
-   * Review, not errors (#427): citations tagging a linked person, bit or topic page none of whose
-   * name words is heard in the cited transcript range (±20 s) — often a link that belongs to
-   * another citation. Blocks marked `<!-- reviewed -->` are skipped.
+   * Review, not errors (#427): citations tagging a linked person page whose name words are neither
+   * said nor a speaker label in the cited transcript range (±20 s) — often a link that belongs to
+   * another citation. Blocks marked `<!-- reviewed -->` are skipped (unless includeReviewed). At
+   * most UNHEARD_LIST_MAX items in all; counts.unheardLinks has the full number.
    */
   unheardLinks: {
     pageId: string;
@@ -444,6 +445,8 @@ export interface WikiLint {
       endSec?: number;
       /** The links as written whose page names are not heard in the range. */
       links: string[];
+      /** Only with includeReviewed: the block is marked `<!-- reviewed -->`. */
+      reviewed?: true;
     }[];
   }[];
   counts: {

@@ -132,11 +132,12 @@ stop) takes the previous clause.
 
 1. `wiki_lint` — no unresolved links, bad citations, orphans or stray `[[`/`]]` (a nested link),
    and review its `tagWarnings` (list items and table rows whose links tag citations they are not
-   about) and `unheardLinks` (citations tagging a person, bit or topic whose name is not heard in
+   about) and `unheardLinks` (citations tagging a person who is neither named nor speaking in
    the cited range ±20 s — often a link that belongs to another citation, or a summary sentence
-   citing the opening). Both carry the block's raw `markdown` for a `wiki_patch` find. A block
-   checked and right as it is gets `<!-- reviewed -->` (hidden on the page), and lint stops
-   listing it. Saves report `brokenCitations` (`[[00:00:11]](@…)`: a citation needs single
+   citing the opening; at most 40 listed, `counts.unheardLinks` has the total). Both carry the
+   block's raw `markdown` for a `wiki_patch` find. A block checked and right as it is gets
+   `<!-- reviewed -->` (hidden on the page, in the change log), and lint stops listing it;
+   `wiki_lint {includeReviewed: true}` shows those again for a re-check. Saves report `brokenCitations` (`[[00:00:11]](@…)`: a citation needs single
    brackets) — fix them at once.
 2. For each recurring entity, `graph_entity`: `momentCount` > 0, the `sessions` list matches the
    notes, `related` makes sense. Then count how many topic and event moments each entity tags

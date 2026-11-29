@@ -384,7 +384,7 @@ export function claimTargets(block: WikiBlock): string[][] {
 
 /**
  * A block a writer marked as reviewed with `<!-- reviewed -->` (hidden when the page renders):
- * wiki.lint no longer lists its tagWarnings or unheardLinks (#427).
+ * wiki.lint no longer lists its tagWarnings or unheardLinks (#427), unless includeReviewed.
  */
 export const isReviewedBlock = (markdown: string) => /<!--\s*reviewed\s*-->/i.test(markdown);
 
@@ -394,6 +394,8 @@ export interface TagWarning {
   excerpt: string;
   /** The block's raw Markdown (cut to ~600 characters): copy from it for a wiki.patch `find`. */
   markdown: string;
+  /** Only with wiki.lint includeReviewed: the block is marked `<!-- reviewed -->`. */
+  reviewed?: true;
   /** The links that tag citations outside their own sentence or cell. */
   links: string[];
   /**
@@ -409,12 +411,18 @@ export interface TagWarning {
 const SPREAD_SEC = 300;
 
 /** Blocks of a body whose links likely tag citations they are not about. */
-export function tagWarnings(bodyMd: string, pageSessionId?: string | null): TagWarning[] {
+export function tagWarnings(
+  bodyMd: string,
+  pageSessionId?: string | null,
+  opts: { includeReviewed?: boolean } = {},
+): TagWarning[] {
   const out: TagWarning[] = [];
   const excerpt = (t: string) => (t.length > 160 ? `${t.slice(0, 159)}…` : t);
   const raw = (t: string) => (t.length > 600 ? `${t.slice(0, 599)}…` : t.trim());
   for (const block of wikiBlocks(bodyMd, pageSessionId)) {
-    if (isReviewedBlock(block.markdown)) continue;
+    const reviewed = isReviewedBlock(block.markdown);
+    if (reviewed && !opts.includeReviewed) continue;
+    const mark = reviewed ? { reviewed: true as const } : {};
     const shape = blockKind(block.markdown);
     const n = block.claims.length;
     if (shape === 'list' && n >= 2 && n <= STORY_CITATIONS) {
@@ -436,6 +444,7 @@ export function tagWarnings(bodyMd: string, pageSessionId?: string | null): TagW
           markdown: raw(block.markdown),
           links: borrowed,
           reason: 'story_spread',
+          ...mark,
         });
     } else if (shape === 'row' && n > 0) {
       const cells = block.markdown
@@ -453,6 +462,7 @@ export function tagWarnings(bodyMd: string, pageSessionId?: string | null): TagW
           markdown: raw(block.markdown),
           links: [...new Set(linkOnly.flatMap((c) => wikiLinkTargets(c)))],
           reason: 'row_columns',
+          ...mark,
         });
     }
   }
