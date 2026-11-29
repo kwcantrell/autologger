@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { plainText, wikiBlocks, wikiSections } from './knowledge.ts';
+import { plainText, proseSeconds, wikiBlocks, wikiSections } from './knowledge.ts';
 
 const page = `Opening paragraph about [[Joe DeRosa]] [00:01:00](@60-90).
 
@@ -70,6 +70,68 @@ describe('claims', () => {
     expect(quoted!.claims.map((c) => c.text)).toEqual([
       'Tom Segura proposes it: "Like, after talking to Drew a bunch. Let\'s do some coke."',
       'Bert Kreischer agrees: \u201cYes! Jocko\u2019s footsteps.\u201d',
+    ]);
+    // Abbreviations, initials and a lowercase word after a stop start no claim; a sentence that
+    // holds only links takes the previous one's words (its own links still tag it).
+    const [abbr] = wikiBlocks(
+      [
+        'Tom calls Dr. Drew about Ep. 29 [a](@1-2).',
+        'J. Edgar Hoover vs. the FBI [b](@3-4).',
+        'Tom jokes "Adele, do you want Bert?" [[Tom Segura]] [c](@5-6);',
+        '[[Bert Kreischer]] [d](@7-8).',
+        '"Really?" he asked [e](@9-10).',
+      ].join(' '),
+      'ses_a',
+    );
+    expect(abbr!.claims.map((c) => [c.text, c.links])).toEqual([
+      ['Tom calls Dr. Drew about Ep. 29', []],
+      ['J. Edgar Hoover vs. the FBI', []],
+      ['Tom jokes "Adele, do you want Bert?" Tom Segura', ['Tom Segura']],
+      ['Tom jokes "Adele, do you want Bert?" Tom Segura; Bert Kreischer', ['Bert Kreischer']],
+      ['"Really?" he asked', []],
+    ]);
+    // A capitalised word after a stop still starts one, a link included.
+    const [split] = wikiBlocks(
+      'In Vermont. [[Tom Segura]] laughs [a](@1-2). No. Then more [b](@3-4)',
+      'ses_a',
+    );
+    expect(split!.claims.map((c) => c.text)).toEqual(['Tom Segura laughs', 'Then more']);
+  });
+});
+
+describe('proseSeconds', () => {
+  it('finds raw seconds in prose, not years, units, addresses or citations', () => {
+    expect(
+      proseSeconds(
+        'Invited at 987 and back to it at 5577 and 6182 [a](@987-1004). From 1525 on; at 160 to 180 pounds; at 151 1st Avenue; at 4000 dollars; lived to around 100; see [b](@ses_x:5577-5600).',
+      ),
+    ).toEqual([expect.stringContaining('at 987'), expect.stringContaining('at 5577 and 6182')]);
+  });
+});
+
+describe('table cells', () => {
+  it('describes a row citation by its whole cell, or the nearest cell with words', () => {
+    const blocks = wikiBlocks(
+      '| [[Ep 29]] | Adele talk; then college stories. And a pork rind | [YBT 29](@1-2) |\n| x | Quiz; answers [a](@3-4) | later |',
+      'ses_a',
+    );
+    expect(blocks.map((b) => b.claims[0]!.text)).toEqual([
+      'Adele talk; then college stories. And a pork rind',
+      'Quiz; answers',
+    ]);
+  });
+});
+
+describe('heading citations', () => {
+  it('makes a citing heading a block of its own, under itself', () => {
+    const blocks = wikiBlocks(
+      '## The quit [00:33:56](@2036-2200)\n[[Bert]] quits [a](@2040-2050).\n\n## Plain\nText.',
+      'ses_a',
+    );
+    expect(blocks.map((b) => [b.headings, b.text, b.citations.length])).toEqual([
+      [['The quit 00:33:56'], 'The quit 00:33:56', 1],
+      [['The quit 00:33:56'], 'Bert quits a.', 1],
+      [['Plain'], 'Text.', 0],
     ]);
   });
 });

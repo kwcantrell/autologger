@@ -40,6 +40,14 @@ export interface BlockCitation {
    * citation's cell (the row's subject, e.g. the recap a guide row is about), not those after it.
    */
   links: string[];
+  /**
+   * [[link]] targets from the start of the block to the end of the citation's sentence (the next
+   * sentence end after the citation): what a one-citation paragraph tags, so a link in a later
+   * sentence stays out (#434).
+   */
+  linksSoFar: string[];
+  /** Offset in the block's Markdown where the citation's sentence ends (see linksSoFar). */
+  sentenceEnd: number;
 }
 
 export interface WikiBlock {
@@ -150,15 +158,45 @@ function withoutQuoteStops(text: string): string {
   });
 }
 
+/** Titles before a name ("Dr. Drew"): their full stop never ends a sentence. */
+const TITLE_ABBR = new Set(
+  'Dr Mr Mrs Ms Mx St Prof Sgt Lt Capt Col Gen Rev Gov Sen Rep Pres Mt Ft'.split(' '),
+);
+/** Words whose full stop goes with the number after them ("Ep. 28", "No. 5"). */
+const NUMBER_ABBR = new Set('Ep Eps No Nos Vol Pt Ch Sec'.split(' '));
+
+/**
+ * Whether the full stop at `stop` in `text` only abbreviates — a title before a name ("Dr.
+ * Drew"), an initial ("J. K. Rowling", "Michael J. Fox") or "Ep. 28" — or is followed by a
+ * lowercase word ("vs. the", `"Really?" he asked`), so no sentence starts after it. `next` is the
+ * first character after the stop's whitespace.
+ */
+function notSentenceEnd(text: string, stop: number, next: string): boolean {
+  if (/\p{Ll}/u.test(next)) return true;
+  if (text[stop] !== '.') return false;
+  const word = /[\p{L}]+$/u.exec(text.slice(Math.max(0, stop - 6), stop))?.[0] ?? '';
+  // The word must start where it was found: "Mt" in "Vermont." is not an abbreviation.
+  const whole = !/[\p{L}\p{N}]/u.test(text[stop - word.length - 1] ?? '');
+  if (!word || !whole) return false;
+  if (TITLE_ABBR.has(word)) return /[\p{Lu}X]/u.test(next);
+  if (NUMBER_ABBR.has(word)) return /\d/.test(next);
+  return /^\p{Lu}$/u.test(word) && /\p{Lu}/u.test(next);
+}
+
 /**
  * Where claims start in a block: offset 0, after a sentence end or semicolon (`.`, `!`, `?`, `;`
  * followed by whitespace, closing marks allowed) and after a table-cell pipe. `masked` is the block
- * with citations blanked and [[links]] filled, so labels like "Ep. 1" and [[A|b]] don't split it.
+ * with citations blanked and [[links]] filled (with `X`, so a link reads as a capitalised word),
+ * so labels like "Ep. 1" and [[A|b]] don't split it. A stop that only abbreviates, or that a
+ * lowercase word follows, starts no claim (notSentenceEnd); a semicolon always does.
  */
 function claimStarts(masked: string): number[] {
   const starts = [0];
-  for (const m of withoutQuoteStops(masked).matchAll(/[.!?;]["'\u201d\u2019)\]*_]*\s+/g))
-    starts.push(m.index! + m[0].length);
+  for (const m of withoutQuoteStops(masked).matchAll(/[.!?;]["'\u201d\u2019)\]*_]*\s+/g)) {
+    const next = m.index! + m[0].length;
+    if (m[0][0] !== ';' && notSentenceEnd(masked, m.index!, masked[next] ?? '')) continue;
+    starts.push(next);
+  }
   for (const m of masked.matchAll(/(?<!\\)\|/g)) starts.push(m.index! + 1);
   return [...new Set(starts)].sort((a, b) => a - b);
 }
@@ -194,33 +232,60 @@ const CLAIM_MAX_CHARS = 600;
 function blockClaims(markdown: string, pageSessionId: string | null | undefined): BlockCitation[] {
   const all = allCitationSpans(markdown);
   const noCites = blankSpans(markdown, all);
-  const masked = noCites.replace(/\[\[[^\]\n]*\]\]/g, (l) => 'x'.repeat(l.length));
+  const masked = noCites.replace(/\[\[[^\]\n]*\]\]/g, (l) => 'X'.repeat(l.length));
   const starts = claimStarts(masked);
   const row = markdown.trimStart().startsWith('|');
   let k = 0;
   return wikiCitationSpans(markdown, pageSessionId).map(({ start, end, ...citation }) => {
     while (k + 1 < starts.length && starts[k + 1]! <= start) k++;
-    let from = starts[k]!;
-    if (!HAS_WORD.test(noCites.slice(from, start)) && k > 0) from = starts[k - 1]!;
     // A very long sentence (e.g. hundreds of comma-separated citations): keep its last part only.
-    if (start - from > CLAIM_MAX_CHARS) {
+    const capped = (at: number) => {
+      if (start - at <= CLAIM_MAX_CHARS) return at;
       const cut = start - CLAIM_MAX_CHARS;
       const space = masked.indexOf(' ', cut);
-      from = space === -1 || space >= start ? cut : space + 1;
+      const to = space === -1 || space >= start ? cut : space + 1;
       // Citations are blanked in `masked`, so the cut can land inside one: start after it.
-      const inside = spanAt(all, from);
-      if (inside && inside.end < start) from = inside.end;
+      const inside = spanAt(all, to);
+      return inside && inside.end < start ? inside.end : to;
+    };
+    const own = noCites.slice(starts[k]!, start);
+    const previous = k > 0 ? starts[k - 1]! : starts[k]!;
+    // The links come from the citation's own sentence, unless it has nothing at all.
+    const from = capped(HAS_WORD.test(own) ? starts[k]! : previous);
+    // The words too — but a sentence holding only links (`…in your life?" [[Tom Segura]] [cite]`,
+    // `…; [[Bert Kreischer]] [cite]`) says nothing by itself: its text reaches back to one with words.
+    let t = k;
+    const wordless = (at: number) =>
+      !HAS_WORD.test(noCites.slice(at, start).replace(/\[\[[^\]\n]*\]\]/g, ''));
+    // Bounded (a few sentences, within the claim length), so huge blocks stay linear.
+    while (t > 0 && k - t < 3 && start - starts[t]! <= CLAIM_MAX_CHARS && wordless(starts[t]!)) t--;
+    let textFrom = capped(starts[t]!);
+    if (row) {
+      // In a table the cell is the unit: the text is the citation's whole cell up to it (a `;`
+      // or full stop inside a cell cuts nothing off), or the nearest cell before it with words.
+      let cell = masked.lastIndexOf('|', start - 1) + 1;
+      for (let back = 0; back < 3 && cell > 1 && wordless(cell); back++)
+        cell = masked.lastIndexOf('|', cell - 2) + 1;
+      textFrom = capped(cell);
     }
     const piece = markdown.slice(from, end);
     let links = wikiLinkTargets(piece);
+    // The citation's sentence ends at the next claim start after it (or with the block).
+    const sentenceEnd = starts.find((s) => s >= end) ?? markdown.length;
+    const linksSoFar = wikiLinkTargets(markdown.slice(0, sentenceEnd));
     if (row) {
       const cell = masked.lastIndexOf('|', start - 1);
       if (cell > 0) links = [...new Set([...wikiLinkTargets(markdown.slice(0, cell)), ...links])];
     }
     return {
       citation,
-      text: plainText(piece, { citations: false }).replace(/[\s.,;:]+$/, ''),
+      text: plainText(markdown.slice(textFrom, end), { citations: false }).replace(
+        /[\s.,;:]+$/,
+        '',
+      ),
       links,
+      linksSoFar,
+      sentenceEnd,
     };
   });
 }
@@ -239,8 +304,8 @@ function finish<T extends { markdown: string }>(
 
 /**
  * The blocks of a page body: each paragraph, list item (with its indented continuation lines) and
- * table row (not the header rule) is one block, with the headings it sits under. Fenced code is
- * skipped. Short citations resolve to `pageSessionId` (the page's own session), as in wikiCitations.
+ * table row (not the header rule) is one block, with the headings it sits under; a heading with a
+ * citation is one as well. Fenced code is skipped. Short citations resolve to `pageSessionId` (the page's own session), as in wikiCitations.
  */
 export function wikiBlocks(bodyMd: string, pageSessionId?: string | null): WikiBlock[] {
   const blocks: WikiBlock[] = [];
@@ -276,6 +341,12 @@ export function wikiBlocks(bodyMd: string, pageSessionId?: string | null): WikiB
       const level = h[1]!.length;
       while (headings.length && headings[headings.length - 1]!.level >= level) headings.pop();
       headings.push({ level, text: plainText(h[2] ?? '') });
+      // A heading that cites (a story heading carrying the story's whole range) is a block too,
+      // under itself: its citation is the moment for the whole story, described by the heading.
+      if (wikiCitations(h[2] ?? '', pageSessionId).length) {
+        current = [h[2]!];
+        flush();
+      }
       continue;
     }
     if (!line.trim()) {
@@ -382,17 +453,49 @@ export function strayLinkBrackets(bodyMd: string, max = 5): string[] {
   return out;
 }
 
+const PROSE_SECONDS =
+  /(?:\bat|\baround|\bnear|\bfrom|@)\s+~?(\d{3,5})(?:(?:\s*(?:,|and|or|to|–|-)\s*)\d{3,5})*(?![\d:,.]*\d)(?!\s*(?:,|and|or|to|–|-)?\s*\d)(?!\s*(?:%|percent|dollars?|bucks|people|pounds|lbs|years?|days?|hours?|minutes?|seconds?|feet|miles|[ap]\.?m\b|k\b|degrees|calories|subscribers|views|likes|episodes?|°))/gi;
+
+/**
+ * Raw seconds written in prose ("comes back to it at 5577 and 6182"), with a little context:
+ * session times belong in citations, whose labels show the clock. Citations, links and code
+ * are ignored, as are years and numbers with a unit. Heuristic: review, not an error.
+ */
+export function proseSeconds(bodyMd: string, max = 5): string[] {
+  const blank = (m: string) => ' '.repeat(m.length);
+  const masked = blankSpans(bodyMd, allCitationSpans(bodyMd))
+    .replace(/^ {0,3}(`{3,}|~{3,})[^\n]*\n[\s\S]*?(^ {0,3}\1[^\n]*$|(?![\s\S]))/gm, blank)
+    .replace(/`[^`\n]*`/g, blank)
+    .replace(/\[\[[^\]\n]*\]\]/g, blank)
+    .replace(/\]\([^)\n]*\)/g, blank);
+  const out: string[] = [];
+  for (const m of masked.matchAll(PROSE_SECONDS)) {
+    if (out.length >= max) break;
+    const n = Number(m[1]);
+    // A year, or money ("from $1200" never matches; "at 1999" would).
+    if (m[1]!.length === 4 && n >= 1000 && n <= 2100) continue;
+    // After "around", "near" or "from" a 3-digit number is usually an age or an amount
+    // ("lived to around 100"); only "at 987" / "@987" reads as a time that short.
+    if (m[1]!.length === 3 && !/^(?:at|@)/i.test(m[0])) continue;
+    out.push(around(bodyMd, m.index));
+  }
+  return out;
+}
+
 /**
  * The [[link]] targets that tag each claim of a block in the graph (graph.ts moments), in claim
  * order. In a short list item (one story, at most STORY_CITATIONS citations) every link of the
  * item; in a longer one, or a table row, the claim's own sentence or cell (and the cells before
- * it); a block with one citation is one claim: all its links.
+ * it); a paragraph with one citation is one claim: its links up to the end of the citation's
+ * sentence, so a link in a later sentence (another subject) does not tag it (#434).
  */
 export function claimTargets(block: WikiBlock): string[][] {
   const shape = blockKind(block.markdown);
   const several = block.claims.length > 1 || shape === 'row';
   const own = several && !(shape === 'list' && block.claims.length <= STORY_CITATIONS);
-  return block.claims.map((c) => (own ? c.links : block.links));
+  return block.claims.map((c) =>
+    own ? c.links : shape === 'paragraph' ? c.linksSoFar : block.links,
+  );
 }
 
 /** A block whose links may tag citations they are not about (wiki.lint `tagWarnings`). */

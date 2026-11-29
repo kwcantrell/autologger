@@ -221,12 +221,12 @@ function segmentDiff(r: ChangeRow): Pick<Change, 'text' | 'speaker'> {
 defineOp({
   name: 'changes.list',
   description:
-    "The change log: who changed what, from where (web, mcp agent, companion), newest first. Filter by session, show, surface (via: one value or a list, e.g. [\"web\", \"companion\"] for operators), MCP client or Companion device (clientName, as shown on each change: the MCP client name or the device name; shows_get lists a show's mcpClients and companionDevices), item kind (entity), one item (entityId: an event, topic, transcript segment or wiki page id — e.g. a segment id from transcript_find, to see its edits) or groupId. Transcript segment changes carry `text` and/or `speaker` as { before, after } for what they changed (text cut to 500 characters), so you can read the original line without undoing. Changes to session content carry atSec — seconds from the session start (as in transcript_text) of the event, topic or transcript segment they touched, read from the change's after snapshot (before for a delete); absent for other kinds and untimed events. entity audio_segment is a recording's transcription status (transcript_import with audioSegmentId marks it transcribed; undoing the import puts it back). sessionId: null lists only show-level changes — show wiki pages and event buttons (category), which belong to no session; with showId, that show's. teamId lists the team wiki's changes (team pages, and pages moved between a show and the team wiki). Every change one op call wrote shares a groupId (a bulk call such as transcript_renameSpeaker writes one change per segment). grouped: true (needs sessionId, showId or teamId) folds each group into one row — its newest change, with groupSize (how many changes match the filter, set when the group has more than one), groupUndone (how many of those are already undone) and, when the group also reaches other sessions, groupTotal (its size everywhere); revertedAt is then set only when the whole group is undone, and limit counts rows. Undo one change with changes_revert(changeId) or a whole op call with changes_revertGroup(groupId).",
+    'The change log: who changed what, from where (web, mcp agent, companion), newest first. Filter by session, show, surface (via: one value or a list, e.g. ["web", "companion"] for operators), MCP client or Companion device (clientName, as shown on each change: the MCP client name or the device name; shows_get lists a show\'s mcpClients and companionDevices), item kind (entity), one item (entityId: an event, topic, transcript segment or wiki page id — e.g. a segment id from transcript_find, to see its edits) or groupId. Transcript segment changes carry `text` and/or `speaker` as { before, after } for what they changed (text cut to 500 characters), so you can read the original line without undoing. `text` keeps only transcript segment changes whose text before or after contains that string (any case; pass sessionId, showId or groupId with it to keep it fast) — e.g. { sessionId, text: "Krisher" } answers where a transcript_replace changed a word, and how, in one call. Changes to session content carry atSec — seconds from the session start (as in transcript_text) of the event, topic or transcript segment they touched, read from the change\'s after snapshot (before for a delete); absent for other kinds and untimed events. entity audio_segment is a recording\'s transcription status (transcript_import with audioSegmentId marks it transcribed; undoing the import puts it back). sessionId: null lists only show-level changes — show wiki pages and event buttons (category), which belong to no session; with showId, that show\'s. teamId lists the team wiki\'s changes (team pages, and pages moved between a show and the team wiki). Every change one op call wrote shares a groupId (a bulk call such as transcript_renameSpeaker writes one change per segment). grouped: true (needs sessionId, showId or teamId) folds each group into one row — its newest change, with groupSize (how many changes match the filter, set when the group has more than one), groupUndone (how many of those are already undone) and, when the group also reaches other sessions, groupTotal (its size everywhere); revertedAt is then set only when the whole group is undone, and limit counts rows. Undo one change with changes_revert(changeId) or a whole op call with changes_revertGroup(groupId).',
   kind: 'read',
   surfaces: ['web', 'mcp'],
   async run(
     ctx,
-    { sessionId, showId, teamId, via, clientName, entity, entityId, groupId, grouped, limit },
+    { sessionId, showId, teamId, via, clientName, entity, entityId, text, groupId, grouped, limit },
   ) {
     if (sessionId) await requireSession(ctx, sessionId, 'read');
     if (showId) await requireShow(ctx, showId, 'read');
@@ -246,6 +246,14 @@ defineOp({
       entity ? eq(changes.entity, entity) : undefined,
       groupId ? eq(changes.groupId, groupId) : undefined,
       entityId ? eq(changes.entityId, entityId) : undefined,
+      // Transcript edits that touched this text, on either side of the change.
+      text
+        ? and(
+            eq(changes.entity, 'transcript_segment'),
+            sql`(position(lower(${text}) in lower(coalesce(${changes.before}->>'text', ''))) > 0
+              or position(lower(${text}) in lower(coalesce(${changes.after}->>'text', ''))) > 0)`,
+          )
+        : undefined,
     );
     if (!grouped) {
       const rows = await ctx.db

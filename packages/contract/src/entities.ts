@@ -420,6 +420,11 @@ export interface WikiLint {
   /** Pages with `[[` / `]]` that form no link (e.g. a nested link): they show as plain brackets. */
   strayBrackets: { pageId: string; title: string; kind: WikiKind; excerpts: string[] }[];
   /**
+   * Review, not errors: raw seconds written in prose ("comes back to it at 5577"), which mean
+   * nothing to a reader — cite the moment instead. Heuristic (see proseSeconds).
+   */
+  proseSeconds: { pageId: string; title: string; kind: WikiKind; excerpts: string[] }[];
+  /**
    * Review, not errors: blocks whose links likely tag citations they are not about, so
    * moments_search and graph_entity list those moments under the wrong pages (see TagWarning).
    */
@@ -455,6 +460,7 @@ export interface WikiLint {
     citations: number;
     badCitations: number;
     strayBrackets: number;
+    proseSeconds: number;
     tagWarnings: number;
     untaggableNames: number;
     unheardLinks: number;
@@ -468,8 +474,22 @@ export interface WikiLint {
  */
 export type WikiCitationProblem = 'unknown_session' | 'bad_range' | 'past_end' | 'label_mismatch';
 
+/**
+ * The saved page's own wiki.lint review items (#433), each absent when the page has none: counts
+ * plus the first 5, without the block Markdown (the writer has the body). Review, not errors.
+ */
+export interface WikiSavedReview {
+  /** Raw seconds written in prose (see WikiLint.proseSeconds): excerpts, at most 5. */
+  proseSeconds?: string[];
+  tagWarnings?: { count: number; blocks: Omit<TagWarning, 'markdown'>[] };
+  unheardLinks?: {
+    count: number;
+    items: Omit<WikiLint['unheardLinks'][number]['items'][number], 'markdown'>[];
+  };
+}
+
 /** What wiki.upsert / wiki.patch report about the saved page's citations (wiki.lint's checks). */
-export interface WikiSavedCitations {
+export interface WikiSavedCitations extends WikiSavedReview {
   /** Citations in the saved body, repeats counted. */
   citationCount: number;
   /** The saved page's citations that wiki.lint flags, in body order. */
@@ -761,6 +781,12 @@ export interface CommentHotspot {
   score: number;
   /** The most-liked comments of the hotspot, up to 3 (text cut at 300 characters). */
   top: { id: string; text: string; likes: number; atSec: number }[];
+  /**
+   * With `covered: true`: how many wiki citations (show wiki and team wiki) overlap the hotspot,
+   * and the 3 starting closest to it. citations 0 = the wiki has nothing there yet.
+   */
+  citations?: number;
+  coveredBy?: { pageId: string; title: string; startSec: number; endSec: number | null }[];
 }
 
 /** Matching comments per session (comments.list groupBy "session"). */
@@ -773,10 +799,14 @@ export interface CommentSessionCount {
   likes: number;
 }
 
-export type CommentList =
+export type CommentList = (
   | { total: number; comments: YoutubeComment[] }
   | { total: number; hotspots: CommentHotspot[] }
-  | { total: number; sessions: CommentSessionCount[] };
+  | { total: number; sessions: CommentSessionCount[] }
+) & {
+  /** Why nothing matched when the query itself can match nothing (only stop words). */
+  note?: string;
+};
 
 export interface Capabilities {
   googleAuth: boolean;
@@ -856,7 +886,7 @@ export interface MomentSearch {
   nextOffset: number | null;
   /** Only with `mergeGapSec`: this page's moments merged per session into clip ranges. */
   clips?: MomentClip[];
-  /** `entities` values that matched no page title, alias or id (the search ignored them). */
+  /** `entities` / `pages` values that matched no page title, alias or id; an unknown entity leaves no results. */
   unknownEntities?: string[];
   /**
    * True when the results include moments matching only part of `query` (at least half its
@@ -865,6 +895,8 @@ export interface MomentSearch {
   relaxedQuery?: boolean;
   /** True when more transcript lines matched than one search considers (5000, best first): narrow by session or query. */
   transcriptCapped?: boolean;
+  /** Why nothing matched when the query itself can match nothing (only stop words). */
+  note?: string;
 }
 
 /** A moment in `moments.search` with `compact: true`: text trimmed, entities as titles. */
@@ -902,6 +934,7 @@ export interface CompactMomentSearch {
   unknownEntities?: string[];
   relaxedQuery?: boolean;
   transcriptCapped?: boolean;
+  note?: string;
 }
 
 /** One page of the show wiki seen as a graph node, with its neighbourhood and where it is cited. */
@@ -935,6 +968,27 @@ export interface GraphEntity {
     weight: number;
     via: ('links' | 'linkedFrom' | 'coCited')[];
   }[];
+}
+
+/** Counts for many entities at once (`graph.entities`), in the order asked (or by title). */
+export interface GraphEntityCounts {
+  /** Entities matching, before limit/offset. */
+  total: number;
+  nextOffset: number | null;
+  entities: {
+    pageId: string;
+    title: string;
+    kind: WikiKind;
+    /** Citation moments about it (graph_entity momentCount). */
+    moments: number;
+    /** Topics and logged events whose text names it (title or an alias). */
+    topics: number;
+    events: number;
+    /** Per session with any of them, in episode order. */
+    sessions: { sessionId: string; moments: number; topics: number; events: number }[];
+  }[];
+  /** Names given that match no page. Absent when all matched. */
+  unknownEntities?: string[];
 }
 
 /** One page of rows of a show knowledge export (`graph.export`, format "jsonl"). */

@@ -153,6 +153,7 @@ describe('wiki lint and bulk read', () => {
     expect(lint.orphans.map((o) => o.title)).toEqual(['Cold open']);
     expect(lint.counts).toEqual({
       strayBrackets: 0,
+      proseSeconds: 0,
       tagWarnings: 0,
       unheardLinks: 0,
       untaggableNames: 0,

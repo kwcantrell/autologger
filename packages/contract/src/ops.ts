@@ -16,6 +16,7 @@ import type {
   Compilation,
   Dashboard,
   GraphEntity,
+  GraphEntityCounts,
   GraphExportJsonLd,
   GraphExportRows,
   Job,
@@ -586,7 +587,8 @@ export const opInputs = {
       compact,
     })
     .refine((v) => (v.bodyMd === undefined) !== (v.bodyUploadId === undefined), {
-      message: 'Pass exactly one of bodyMd or bodyUploadId',
+      message:
+        'Pass exactly one of bodyMd or bodyUploadId (to change only the aliases, use wiki_patch { pageId, aliases })',
     })
     .refine((v) => (v.showId === undefined) !== (v.teamId === undefined), {
       message: 'Pass exactly one of showId or teamId',
@@ -608,6 +610,8 @@ export const opInputs = {
       append: z.string().max(100_000).optional(),
       /** Instead of append: a file PUT to the uploadUrl of wiki.createUpload. */
       appendUploadId: id.optional(),
+      /** Replaces the page's aliases ([] removes them all); the body is left as it is. */
+      aliases: z.array(z.string().trim().min(1).max(200)).max(50).optional(),
       /** The revision the edit started from; a page that moved on since fails with conflict. */
       baseRevision: z.number().int().min(1).optional(),
       compact,
@@ -745,6 +749,8 @@ export const opInputs = {
       fromSec: sec.optional(),
       toSec: sec.optional(),
       groupBy: z.enum(['hotspot', 'session']).optional(),
+      /** With groupBy "hotspot": add the wiki citations covering each hotspot (coveredBy). */
+      covered: z.boolean().default(false),
       /** Whole comment texts (default: cut at 1000 characters). */
       fullText: z.boolean().default(false),
       limit: z.number().int().min(1).max(1000).default(100),
@@ -752,6 +758,9 @@ export const opInputs = {
     })
     .refine((v) => (v.sessionId === undefined) !== (v.showId === undefined), {
       message: 'Pass exactly one of sessionId or showId.',
+    })
+    .refine((v) => !v.covered || v.groupBy === 'hotspot', {
+      message: 'covered needs groupBy: "hotspot".',
     }),
   'media.importPlaylist': z
     .object({
@@ -927,11 +936,12 @@ export const opInputs = {
         v.query ||
         v.entities ||
         v.pages ||
+        v.kinds ||
         v.countOnly ||
         (v.sessionId && (v.fromSec !== undefined || v.toSec !== undefined)),
       {
         message:
-          'Pass query, entities or pages (or several) — or countOnly, or sessionId with fromSec/toSec.',
+          'Pass query, entities or pages (or several) — or kinds (every moment of those sources), countOnly, or sessionId with fromSec/toSec.',
       },
     )
     .refine((v) => v.sessionId || (v.fromSec === undefined && v.toSec === undefined), {
@@ -954,6 +964,18 @@ export const opInputs = {
       entity: z.string().trim().min(1).max(200),
       /** Max related pages returned. */
       relatedLimit: z.number().int().min(0).max(200).default(25),
+    })
+    .refine((v) => (v.showId === undefined) !== (v.teamId === undefined), {
+      message: 'Pass exactly one of showId or teamId',
+    }),
+  'graph.entities': z
+    .object({
+      showId: id.optional(),
+      teamId: id.optional(),
+      /** Page titles, aliases or page ids; default: every person, bit and topic page of the graph. */
+      entities: z.array(z.string().trim().min(1).max(200)).min(1).max(200).optional(),
+      limit: z.number().int().min(1).max(200).default(100),
+      offset: z.number().int().min(0).max(100000).default(0),
     })
     .refine((v) => (v.showId === undefined) !== (v.teamId === undefined), {
       message: 'Pass exactly one of showId or teamId',
@@ -1005,6 +1027,8 @@ export const opInputs = {
       groupId: id.optional(),
       /** Only changes to this item (an event, topic, segment or page id). */
       entityId: id.optional(),
+      /** Only transcript segment edits whose text before or after contains this (any case). */
+      text: z.string().trim().min(1).max(200).optional(),
       grouped: z.boolean().default(false),
       limit: z.number().int().min(1).max(500).default(100),
     })
@@ -1017,6 +1041,15 @@ export const opInputs = {
       {
         message: 'grouped: true needs a sessionId, showId or teamId.',
       },
+    )
+    .refine(
+      (v) =>
+        v.text === undefined ||
+        typeof v.sessionId === 'string' ||
+        v.showId !== undefined ||
+        v.groupId !== undefined ||
+        v.entityId !== undefined,
+      { message: 'text needs a sessionId, showId, groupId or entityId to search within.' },
     ),
   'changes.revert': z.object({ changeId: id }),
   'changes.revertGroup': z.object({ groupId: id }),
@@ -1410,6 +1443,7 @@ export interface OpOutputs {
   search: SearchHit[];
   'moments.search': MomentSearch;
   'graph.entity': GraphEntity;
+  'graph.entities': GraphEntityCounts;
   'graph.export': GraphExportRows | GraphExportJsonLd;
   'changes.list': Change[];
   'changes.revert': Change;
