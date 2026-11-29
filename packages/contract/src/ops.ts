@@ -407,8 +407,8 @@ export const opInputs = {
     .refine((v) => [v.sessionId, v.showId, v.teamId].filter((x) => x !== undefined).length === 1, {
       message: 'Pass exactly one of sessionId, showId or teamId',
     })
-    .refine((v) => v.sessionId !== undefined || !v.idsOnly, {
-      message: 'idsOnly needs sessionId (edits are per session)',
+    .refine((v) => v.sessionId !== undefined || (!v.idsOnly && !v.context), {
+      message: 'idsOnly and context need sessionId',
     })
     .refine((v) => v.sessionId !== undefined || (v.limit ?? 0) <= FIND_ACROSS_LIMIT_MAX, {
       message: `Over a show or team, limit is at most ${FIND_ACROSS_LIMIT_MAX} lines`,
@@ -549,7 +549,13 @@ export const opInputs = {
       /** With citesSession: per-page `citationCount` instead of the `citations` ranges. */
       countOnly: z.boolean().optional(),
       /** Only pages with a line containing this text (raw or as read); adds their raw `lines`. */
-      find: z.string().trim().min(2).max(500).optional(),
+      find: z
+        .string()
+        .trim()
+        .min(2)
+        .max(500)
+        .regex(/[\p{L}\p{N}]{2}/u, 'find needs at least two letters or digits in a row')
+        .optional(),
       limit: z.number().int().min(1).max(200).optional(),
       offset: z.number().int().min(0).optional(),
     })

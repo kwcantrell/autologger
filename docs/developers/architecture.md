@@ -90,7 +90,9 @@ export const createEvent = defineOp({
 
 There are no other REST routes for features. The only non-op routes are sign-in, OAuth, the MCP
 transport, file transfers (exports, wiki body uploads at `PUT /api/wiki-uploads/<uploadId>`), the
-import helper download and the WebSockets.
+import helper download and the WebSockets. The wiki upload route takes no sign-in by design (agents
+run it from a shell): the random `wup_` id of an unexpired `wiki_uploads` slot, created by
+`wiki.createUpload` with write access, is the credential, as a presigned URL's signature would be.
 
 ## Change log, attribution and undo
 

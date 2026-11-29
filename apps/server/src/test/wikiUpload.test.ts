@@ -26,6 +26,8 @@ const { asAgent, call, failsWith, makeUser, resetDb, setupDb, studio } = await i
   './harness.ts'
 );
 const { createApp } = await import('../http/app.ts');
+const { db, schema } = await import('../db/client.ts');
+const { eq } = await import('drizzle-orm');
 const app = createApp();
 
 beforeAll(setupDb);
@@ -67,6 +69,12 @@ describe('wiki body uploads', () => {
     expect((await put(up.uploadUrl.replace(/wup_\w+$/, 'wup_nope'), 'x')).status).toBe(404);
     const big = await call(agent, 'wiki.createUpload', { showId: show.id });
     expect((await put(big.uploadUrl, 'x'.repeat(400_001))).status).toBe(413);
+    // An expired slot takes no PUT.
+    await db
+      .update(schema.wikiUploads)
+      .set({ expiresAt: new Date(Date.now() - 1000) })
+      .where(eq(schema.wikiUploads.id, big.uploadId));
+    expect((await put(big.uploadUrl, 'late')).status).toBe(404);
     expect(stored.size).toBe(0);
     // Exactly one of bodyMd / bodyUploadId.
     await failsWith(

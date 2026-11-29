@@ -1048,6 +1048,8 @@ async function lintCitations(
 
 /** wiki.lint unheardLinks: seconds around a cited range that still count as heard. */
 const HEARD_PAD_SEC = 20;
+/** Citations wiki.lint checks for unheardLinks at most. */
+const UNHEARD_MAX_CHECKS = 5000;
 /** …and the range of a citation without `to`. */
 const HEARD_OPEN_SEC = 60;
 /** Name words too common to show that a page's subject is heard. */
@@ -1103,6 +1105,8 @@ async function unheardLinks(
     }
   }
   if (!checks.length) return [];
+  // Bounded: a huge wiki is checked up to UNHEARD_MAX_CHECKS citations (in page order).
+  checks.splice(UNHEARD_MAX_CHECKS);
   const targetIds = [...new Set(checks.flatMap((c) => c.targets.map((t) => t.pageId)))];
   const words = new Map<string, Set<string>>();
   for (const t of await ctx.db
@@ -1119,15 +1123,24 @@ async function unheardLinks(
     e: (c.cite.endSec ?? c.cite.startSec + HEARD_OPEN_SEC) + HEARD_PAD_SEC,
   }));
   const heardText = new Map<number, string>();
-  for (const r of await ctx.db.execute<{ i: number; text: string }>(sql`
+  // In a savepoint with a timeout: if the transcripts take too long, lint goes on without this list.
+  const heard = await ctx.db
+    .transaction(async (tx) => {
+      await tx.execute(sql`set local statement_timeout = '5s'`);
+      return tx.execute<{ i: number; text: string }>(sql`
     select c.i, lower(string_agg(t.text, ' ')) as text
     from jsonb_to_recordset(${JSON.stringify(ranges)}::jsonb) as c(i int, sid text, s float8, e float8)
     join ${sessions} se on se.id = c.sid
     join ${shows} sh on sh.id = se.show_id and sh.team_id = ${layer.teamId}
     join transcript_segments t on t.session_id = c.sid and t.start_sec < c.e and t.end_sec > c.s
     where ${readableShowCondition(ctx, sql`sh.id`)}
-    group by c.i`))
-    heardText.set(Number(r.i), r.text);
+    group by c.i`);
+    })
+    .catch((e) => {
+      console.warn(`wiki.lint unheardLinks skipped: ${(e as Error).message}`);
+      return [];
+    });
+  for (const r of heard) heardText.set(Number(r.i), r.text);
   const out = new Map<number, WikiLint['unheardLinks'][number]>();
   const raw = (t: string) => (t.length > 600 ? `${t.slice(0, 599)}…` : t.trim());
   for (const [i, c] of checks.entries()) {

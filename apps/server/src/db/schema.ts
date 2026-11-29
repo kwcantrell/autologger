@@ -581,6 +581,8 @@ export const changes = pgTable(
     index('changes_show').on(t.showId, t.at),
     index('changes_team').on(t.teamId, t.at).where(sql`team_id is not null`),
     index('changes_entity').on(t.entity, t.entityId, t.at),
+    // changes.list entityId alone (#430).
+    index('changes_entity_id').on(t.entityId, t.at),
     index('changes_group').on(t.groupId),
     // The show's MCP clients and Companion devices (shows.get): a skip scan over this index reads
     // one entry per distinct name instead of every change of the show.

@@ -1,0 +1,1 @@
+CREATE INDEX "changes_entity_id" ON "changes" USING btree ("entity_id","at");

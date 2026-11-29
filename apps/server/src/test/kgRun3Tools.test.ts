@@ -3,7 +3,7 @@ import { eq } from 'drizzle-orm';
 import { beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { newId } from '../core/ids.ts';
 import { db, schema } from '../db/client.ts';
-import { asAgent, call, failsWith, resetDb, setupDb, studio } from './harness.ts';
+import { asAgent, call, failsWith, makeUser, resetDb, setupDb, studio } from './harness.ts';
 
 beforeAll(setupDb);
 beforeEach(resetDb);
@@ -47,7 +47,11 @@ describe('transcript.find whole words, regex syntax, lines across a show (#426)'
       await find({ sessionId: session.id, pattern: 'b.rt', regex: true, wholeWord: true }),
     ).toMatchObject({ total: 2 });
     await failsWith(find({ sessionId: session.id, pattern: '\\mAI\\M' }), 'bad_request');
-    await failsWith(find({ sessionId: session.id, pattern: 'Bert|Tom' }), 'bad_request');
+    await failsWith(find({ sessionId: session.id, pattern: '(?:Bert)' }), 'bad_request');
+    // A literal | is fine in plain text.
+    expect(await find({ sessionId: session.id, pattern: 'A | B', countOnly: true })).toMatchObject({
+      total: 0,
+    });
 
     const across = await find({ teamId: team.id, pattern: 'bert', wholeWord: true, limit: 2 });
     expect(across).toMatchObject({ total: 3, sessionsTotal: 2, returned: 2 });
@@ -59,12 +63,23 @@ describe('transcript.find whole words, regex syntax, lines across a show (#426)'
     ]);
     expect(across.sessions[0]!.lines[1]).toMatchObject({ startSec: 5, matches: ['Bert'] });
     await failsWith(find({ showId: show.id, pattern: 'x', limit: 201 }), 'bad_request');
+    await failsWith(find({ teamId: team.id, pattern: 'x', context: 1 }), 'bad_request');
+    // Outsiders get not_found, for a show or a team.
+    const stranger = asAgent(await makeUser('stranger@example.com'));
+    for (const scope of [{ teamId: team.id }, { showId: show.id }])
+      await failsWith(
+        call(stranger, 'transcript.find', { ...scope, pattern: 'bert' } as never),
+        'not_found',
+      );
   });
 });
 
 describe('wiki_lint unheard links and reviewed blocks (#427)', () => {
   it('flags a link whose name is not heard in the cited range, unless the block is reviewed', async () => {
     const { owner, show, session } = await studio();
+    // Another team's session, whose transcript must never be read for this wiki.
+    const other = await studio();
+    await seed(other.session.id, [[0, 30, 'X', 'Nothing about sponsors']]);
     await seed(session.id, [
       [0, 30, 'Dana', 'This episode is brought to you by Helix sleep'],
       [200, 230, 'Dana', 'Quince has the best linen'],
@@ -86,6 +101,7 @@ describe('wiki_lint unheard links and reviewed blocks (#427)', () => {
         '- A read for [[Quince]] [00:00:00](@0-30)',
         '- [[Quince]] linen [00:03:20](@200-230)',
         '- Helix again [[Helix]] [00:00:00](@0-30)',
+        `- Elsewhere [[Quince]] [00:00:00](@${other.session.id}:0-30)`,
       ].join('\n'),
     });
     const lint = await call(agent, 'wiki.lint', { showId: show.id });
@@ -105,7 +121,12 @@ describe('wiki_lint unheard links and reviewed blocks (#427)', () => {
     ]);
     await call(agent, 'wiki.patch', {
       pageId: recap.id,
-      edits: [{ find: '(@0-30)\n', replace: '(@0-30) <!-- reviewed -->\n' }],
+      edits: [
+        {
+          find: 'Quince]] [00:00:00](@0-30)\n',
+          replace: 'Quince]] [00:00:00](@0-30) <!-- reviewed -->\n',
+        },
+      ],
     });
     expect((await call(agent, 'wiki.lint', { showId: show.id })).counts.unheardLinks).toBe(0);
   });
@@ -143,6 +164,14 @@ describe('wiki_patch outside links and raw lines from wiki_list (#428)', () => {
       { line: 3, markdown: '[[Ari Shaffir]] [Ari Shaffir at 1:00](@x:60-70) said so.' },
     ]);
     expect((await call(agent, 'wiki.list', { showId: show.id, find: 'nowhere' })).total).toBe(0);
+    await failsWith(call(agent, 'wiki.list', { showId: show.id, find: '--' }), 'bad_request');
+    await failsWith(
+      call(asAgent(await makeUser('stranger@example.com')), 'wiki.list', {
+        showId: show.id,
+        find: 'shaffir',
+      }),
+      'not_found',
+    );
   });
 });
 
