@@ -533,38 +533,96 @@ const wordsText = (words: SegmentRow['words']) => words.map((w) => w.w).join(' '
 /** Lower-case a word and drop punctuation, so "Okay." matches "okay". */
 const normWord = (w: string) => w.toLowerCase().replace(/[^\p{L}\p{N}]+/gu, '');
 
-/** Word index where `phrase` starts (split before it); it must occur exactly once, not at the start. */
-function splitIndexOfText(words: SegmentRow['words'], phrase: string): number {
+/**
+ * atText and atSec look in the segment named and in the rest of its paragraph as
+ * transcript.text's compact format prints it: up to this many following segments by the same
+ * speaker, with no other speaker between.
+ */
+const SPLIT_LOOKAHEAD = 50;
+
+/** `row` and the segments after it, in transcript order, until the speaker changes. */
+async function paragraphFrom(ctx: Ctx, row: SegmentRow): Promise<SegmentRow[]> {
+  const next = await ctx.db
+    .select()
+    .from(ts)
+    .where(
+      and(
+        eq(ts.sessionId, row.sessionId),
+        or(gt(ts.startSec, row.startSec), and(eq(ts.startSec, row.startSec), gt(ts.id, row.id))),
+      ),
+    )
+    .orderBy(asc(ts.startSec), asc(ts.id))
+    .limit(SPLIT_LOOKAHEAD);
+  const run = [row];
+  for (const r of next) {
+    if (r.speaker !== row.speaker) break;
+    run.push(r);
+  }
+  return run;
+}
+
+const at1 = (sec: number) => `@${sec.toFixed(1)}`;
+
+/** Where the words of segment `row` say so: "in this segment" or "in this segment and the N after it". */
+const lookedIn = (rows: SegmentRow[]) =>
+  rows.length > 1
+    ? `this segment or the ${rows.length - 1} after it by the same speaker`
+    : 'this segment';
+
+/** A split point that is already a segment start: say so, and how to change its speaker. */
+function alreadyBoundary(what: string, row: SegmentRow) {
+  return badRequest(
+    `${what} is where segment ${at1(row.startSec)} (${row.id}) starts: it already is a segment boundary, so there is nothing to split. To change who speaks from there, use transcript_updateSegment { segmentId: "${at1(row.startSec)}", sessionId, speaker }.`,
+  );
+}
+
+/**
+ * The segment of `rows` (the named one, then its paragraph) holding `phrase` once, and the word
+ * index to split before.
+ */
+function splitAtText(rows: SegmentRow[], phrase: string): { row: SegmentRow; at: number } {
   const want = phrase.split(/\s+/).map(normWord).filter(Boolean);
   if (want.length === 0) throw badRequest('atText has no words to look for.');
-  const have = words.map((w) => normWord(w.w));
-  const hits: number[] = [];
-  for (let i = 0; i + want.length <= have.length; i++) {
-    if (want.every((t, k) => have[i + k] === t)) hits.push(i);
+  const hits: { row: SegmentRow; at: number }[] = [];
+  for (const row of rows) {
+    const have = timedWords(row).map((w) => normWord(w.w));
+    for (let i = 0; i + want.length <= have.length; i++)
+      if (want.every((t, k) => have[i + k] === t)) hits.push({ row, at: i });
   }
   if (hits.length === 0)
     throw badRequest(
-      `atText "${phrase}" is not in this segment (matched word by word, ignoring case and punctuation).`,
+      `atText "${phrase}" is not in ${lookedIn(rows)} (matched word by word, ignoring case and punctuation); copy the words from transcript_text, or use atSec.`,
     );
   if (hits.length > 1)
     throw badRequest(
-      `atText "${phrase}" occurs ${hits.length} times in this segment; give more words or use atSec.`,
+      `atText "${phrase}" occurs ${hits.length} times in ${lookedIn(rows)}; give more words or use atSec.`,
     );
-  if (hits[0] === 0)
-    throw badRequest(
-      `atText "${phrase}" starts the segment; there is nothing to split off before it.`,
-    );
-  return hits[0]!;
+  const hit = hits[0]!;
+  if (hit.at === 0)
+    throw hit.row === rows[0]
+      ? badRequest(
+          `atText "${phrase}" starts the segment; there is nothing to split off before it.`,
+        )
+      : alreadyBoundary(`atText "${phrase}"`, hit.row);
+  return hit;
 }
 
-/** Index of the first word starting at or after `atSec`; it must leave words on both sides. */
-function splitIndexOfSec(words: SegmentRow['words'], atSec: number): number {
+/**
+ * The segment of `rows` holding `atSec`, and the index of its first word starting at or after
+ * it; it must leave words on both sides.
+ */
+function splitAtSec(rows: SegmentRow[], atSec: number): { row: SegmentRow; at: number } {
+  // A time read from a `[@…]` stamp is that segment's start (one decimal).
+  const starting = rows.find((r) => Math.abs(r.startSec - atSec) < 0.06);
+  if (starting) throw alreadyBoundary(`atSec ${atSec}`, starting);
+  const row = rows.findLast((r) => r.startSec < atSec) ?? rows[0]!;
+  const words = timedWords(row);
   const i = words.findIndex((w) => w.s >= atSec);
   if (i < 1)
     throw badRequest(
-      `atSec ${atSec} must fall after the first word (${words[0]?.s ?? '?'}s) and at or before the last word's start (${words.at(-1)?.s ?? '?'}s) of this segment.`,
+      `atSec ${atSec} must fall after the first word (${words[0]?.s ?? '?'}s) and at or before the last word's start (${words.at(-1)?.s ?? '?'}s) of ${rows.length > 1 ? `segment ${at1(row.startSec)}, the one of ${lookedIn(rows)} it falls in` : 'this segment'}.`,
     );
-  return i;
+  return { row, at: i };
 }
 
 defineOp({
@@ -670,21 +728,25 @@ defineOp({
 defineOp({
   name: 'transcript.splitSegment',
   description:
-    "Split one transcript segment (segmentId from transcript.find or transcript.get, or an \"@<seconds>\" ref from transcript.text with sessionId) in two. Say where with exactly one of: `atText`, a phrase from the segment's text to split before (e.g. the first words of the second speaker's reply; matched word by word ignoring case and punctuation; it must occur exactly once and not at the very start, else bad_request: add words or use atSec); `atSec`, seconds from session start (split before the first word starting at or after it, e.g. a time read from transcript_text `@seconds`); or `atWord`, a 0-based index into the segment's `words` from transcript.get, at least 1 and less than the word count. The original keeps its id and the words before `atWord`; a new segment gets that word and the rest. The split time is that word's start (seconds from session start). Both texts are rebuilt from their words. The new segment keeps the speaker unless `speaker` is given (use it when the speaker changes mid-segment). Change log: one entry per row (an update for the original and a create for the new segment), not one entry for the split; to undo the split, revert both together (any order) to restore the original exactly. Reverting only one leaves duplicate or missing words. Returns both segments in time order, with word timings.",
+    "Split one transcript segment (segmentId from transcript.find or transcript.get, or an \"@<seconds>\" ref from transcript.text with sessionId) in two. Say where with exactly one of: `atText`, a phrase to split before (e.g. the first words of the second speaker's reply; matched word by word ignoring case and punctuation); `atSec`, seconds from session start (split before the first word starting at or after it); or `atWord`, a 0-based index into the segment's `words` from transcript.get, at least 1 and less than the word count. atText and atSec look in the segment named and in the rest of its compact paragraph — the next segments by the same speaker (up to 50), as transcript_text format \"compact\" joins them — so the paragraph's `@` ref is enough, and the segment holding the phrase or time is the one split. The phrase must occur exactly once there and not where a segment already starts; an atSec equal to a segment's start (a `[@…]` stamp) is refused too, as that already is a boundary: to change who speaks from there, set that segment's speaker with transcript_updateSegment. The segment split keeps its id and the words before the split; a new segment gets the rest. The split time is the first moved word's start (seconds from session start). Both texts are rebuilt from their words. The new segment keeps the speaker unless `speaker` is given (use it when the speaker changes mid-segment). Change log: one entry per row (an update for the original and a create for the new segment), not one entry for the split; to undo the split, revert both together (any order) to restore the original exactly. Reverting only one leaves duplicate or missing words. Agents get `{ segments: [{ id, startSec, endSec, speaker, text }] }` by default (compact): both segments in time order; pass `compact: false` for full segments with word timings.",
   kind: 'write',
   surfaces: ['web', 'mcp'],
-  async run(ctx, { segmentId: ref, sessionId, atWord: givenWord, atText, atSec, speaker }) {
+  async run(
+    ctx,
+    { segmentId: ref, sessionId, atWord: givenWord, atText, atSec, speaker, compact },
+  ) {
     const [segmentId] = await resolveSegmentRefs(ctx, sessionId, [ref]);
-    const [row] = await ctx.db.select().from(ts).where(eq(ts.id, segmentId!));
-    if (!row || (sessionId && row.sessionId !== sessionId)) throw notFound('Transcript segment');
-    const { session } = await requireSession(ctx, row.sessionId, 'write');
-    const words = timedWords(row);
-    const atWord =
+    const [named] = await ctx.db.select().from(ts).where(eq(ts.id, segmentId!));
+    if (!named || (sessionId && named.sessionId !== sessionId))
+      throw notFound('Transcript segment');
+    const { session } = await requireSession(ctx, named.sessionId, 'write');
+    const { row, at: atWord } =
       atText !== undefined
-        ? splitIndexOfText(words, atText)
+        ? splitAtText(await paragraphFrom(ctx, named), atText)
         : atSec !== undefined
-          ? splitIndexOfSec(words, atSec)
-          : givenWord!;
+          ? splitAtSec(await paragraphFrom(ctx, named), atSec)
+          : { row: named, at: givenWord! };
+    const words = timedWords(row);
     if (atWord >= words.length)
       throw badRequest(
         `atWord must be between 1 and ${words.length - 1} for this segment (it has ${words.length} words).`,
@@ -734,7 +796,17 @@ defineOp({
       after: snapshot(second),
     });
     ctx.publish(`session:${row.sessionId}`, { type: 'invalidate', entity: 'transcript_segment' });
-    return [toTranscriptSegment(first!), toTranscriptSegment(second!)];
+    const out = [toTranscriptSegment(first!), toTranscriptSegment(second!)];
+    if (!compact) return out;
+    return {
+      segments: out.map(({ id, startSec, endSec, speaker, text }) => ({
+        id,
+        startSec,
+        endSec,
+        speaker,
+        text,
+      })),
+    };
   },
 });
 

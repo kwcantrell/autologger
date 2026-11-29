@@ -31,7 +31,7 @@ import {
   headObject,
   presignUpload,
   requireStorage,
-  UPLOAD_URL_TTL_SEC,
+  WIKI_UPLOAD_URL_TTL_SEC,
   wikiUploadKeyFor,
 } from '../media/s3.ts';
 import { iso, userRefs } from './map.ts';
@@ -974,19 +974,26 @@ const UPLOAD_MAX_BYTES = 400_000;
 defineOp({
   name: 'wiki.createUpload',
   description:
-    'Send a long page body as a file instead of inlining it in a tool call (saves output tokens when you drafted the Markdown in a local file). showId from shows_list (needs write access to the show), or teamId for a page of the team wiki. Returns { uploadId, uploadUrl, headers, expiresAt }: PUT the UTF-8 Markdown file to uploadUrl with exactly headers within 15 minutes (e.g. `curl -sf -X PUT -H "Content-Type: text/markdown" --data-binary @recap.md "<uploadUrl>"`), then pass uploadId as bodyUploadId to wiki_upsert (instead of bodyMd) or as appendUploadId to wiki_patch (instead of append) for a page of this wiki. The file is read exactly as bodyMd would be (at most 100000 characters, same citation forms) and deleted once a save uses it, so each uploadId works once; an unused one is removed after a few hours. Writes nothing else.',
+    'Send a long page body as a file instead of inlining it in a tool call (saves output tokens when you drafted the Markdown in a local file). showId from shows_list (needs write access to the show), or teamId for a page of the team wiki. Returns { uploadId, uploadUrl, headers, expiresAt }: PUT the UTF-8 Markdown file to uploadUrl with exactly headers within 2 hours (e.g. `curl -sf -X PUT -H "Content-Type: text/markdown" --data-binary @recap.md "<uploadUrl>"`), then pass uploadId as bodyUploadId to wiki_upsert (instead of bodyMd) or as appendUploadId to wiki_patch (instead of append) for a page of this wiki. For several pages, pass `count` (up to 50) to get { uploads: [{ uploadId, uploadUrl }], headers, expiresAt }, one upload per page. The file is read exactly as bodyMd would be (at most 100000 characters, same citation forms) and deleted once a save uses it, so each uploadId works once; an uploaded file left unused is removed after a few hours. Writes nothing else.',
   kind: 'write',
   surfaces: ['mcp'],
-  async run(ctx, { showId, teamId }) {
+  async run(ctx, { showId, teamId, count }) {
     const layer = await requireLayer(ctx, { showId, teamId }, 'write');
     requireStorage();
-    const uploadId = newId('wup');
-    return {
-      uploadId,
-      uploadUrl: await presignUpload(uploadKey(layer, uploadId), UPLOAD_TYPE),
-      headers: { 'Content-Type': UPLOAD_TYPE },
-      expiresAt: new Date(Date.now() + UPLOAD_URL_TTL_SEC * 1000).toISOString(),
-    };
+    const expiresAt = new Date(Date.now() + WIKI_UPLOAD_URL_TTL_SEC * 1000).toISOString();
+    const headers = { 'Content-Type': UPLOAD_TYPE };
+    const uploads = await Promise.all(
+      Array.from({ length: count ?? 1 }, async () => {
+        const uploadId = newId('wup');
+        const key = uploadKey(layer, uploadId);
+        return {
+          uploadId,
+          uploadUrl: await presignUpload(key, UPLOAD_TYPE, WIKI_UPLOAD_URL_TTL_SEC),
+        };
+      }),
+    );
+    if (count === undefined) return { ...uploads[0]!, headers, expiresAt };
+    return { uploads, headers, expiresAt };
   },
 });
 
@@ -1002,7 +1009,7 @@ async function readUpload(
   requireStorage();
   const missing = () =>
     conflict(
-      `Nothing was uploaded for ${field} ${uploadId} in this wiki: PUT the file to the uploadUrl of wiki_createUpload first (it works for 15 minutes), or it was already used by a save — create a new upload.`,
+      `Nothing was uploaded for ${field} ${uploadId} in this wiki: PUT the file to the uploadUrl of wiki_createUpload first (it works for 2 hours), or it was already used by a save — create a new upload.`,
     );
   if (!/^wup_[0-9a-z]+$/.test(uploadId)) throw missing();
   const key = uploadKey(layer, uploadId);

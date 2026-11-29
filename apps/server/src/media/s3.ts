@@ -28,6 +28,11 @@ import { unavailable } from '../core/errors.ts';
 import { env, storageConfigured } from '../env.ts';
 
 export const UPLOAD_URL_TTL_SEC = 15 * 60;
+/**
+ * Wiki body uploads (wiki.createUpload) are small text files, but agents often draft many pages
+ * first and upload them later, so their URLs last longer.
+ */
+export const WIKI_UPLOAD_URL_TTL_SEC = 2 * 60 * 60;
 export const PLAYBACK_URL_TTL_SEC = 60 * 60;
 /**
  * Files larger than this go up as a multipart upload in parts of this size (the last one smaller).
@@ -163,14 +168,16 @@ export function ensureBucket(): Promise<void> {
   return bucketReady;
 }
 
-export async function presignUpload(key: string, contentType: string): Promise<string> {
+export async function presignUpload(
+  key: string,
+  contentType: string,
+  ttlSec = UPLOAD_URL_TTL_SEC,
+): Promise<string> {
   await ensureBucket();
   return getSignedUrl(
     browser(),
     new PutObjectCommand({ Bucket: bucket(), Key: key, ContentType: contentType }),
-    {
-      expiresIn: UPLOAD_URL_TTL_SEC,
-    },
+    { expiresIn: ttlSec },
   );
 }
 

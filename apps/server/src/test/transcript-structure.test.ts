@@ -123,6 +123,7 @@ describe('transcript merge and split', () => {
       segmentId: a!,
       atWord: 1,
       speaker: 'Guest',
+      compact: false,
     });
     expect(first).toMatchObject({ id: a, startSec: 10, endSec: 12, text: 'Thanks.' });
     expect(second).toMatchObject({
@@ -167,23 +168,121 @@ describe('transcript merge and split', () => {
       'bad_request',
     );
 
-    const [q, ans] = await call(agent, 'transcript.splitSegment', {
+    const split = await call(agent, 'transcript.splitSegment', {
       segmentId: a!,
       atText: 'it WAS great',
       speaker: 'Guest',
+      compact: true,
     });
-    expect(q).toMatchObject({ id: a, endSec: 12, speaker: 'Tom', text: 'How was it?' });
-    expect(ans).toMatchObject({ startSec: 12, speaker: 'Guest', text: 'It was great, honestly.' });
+    expect(split).toEqual({
+      segments: [
+        { id: a, startSec: 10, endSec: 12, speaker: 'Tom', text: 'How was it?' },
+        {
+          id: expect.any(String),
+          startSec: 12,
+          endSec: 16,
+          speaker: 'Guest',
+          text: 'It was great, honestly.',
+        },
+      ],
+    });
+    const ans = split.segments[1]!;
 
-    const [, tail] = await call(agent, 'transcript.splitSegment', {
-      segmentId: ans!.id,
+    const {
+      segments: [, tail],
+    } = await call(agent, 'transcript.splitSegment', {
+      segmentId: ans.id,
       atSec: 13.5,
+      compact: true,
     });
     expect(tail).toMatchObject({ startSec: 14, endSec: 16, text: 'honestly.' });
     await failsWith(
       call(agent, 'transcript.splitSegment', { segmentId: tail!.id, atSec: 14 }),
       'bad_request',
     );
+  });
+
+  it('finds atText and atSec in the rest of the compact paragraph', async () => {
+    const { owner, session } = await studio();
+    const agent = asAgent(owner, 'Claude Code');
+    // transcript_text compact prints the first three as one paragraph "@0.0 Host: …".
+    const [a, b] = await seed(session.id, [
+      {
+        start: 0,
+        end: 4,
+        speaker: 'Host',
+        words: [
+          ['Welcome', 0, 1],
+          ['back.', 1, 4],
+        ],
+      },
+      {
+        start: 4,
+        end: 9,
+        speaker: 'Host',
+        words: [
+          ['This', 4, 5],
+          ['episode', 5, 6],
+          ['is', 6, 6.5],
+          ['brought', 6.5, 7],
+          ['to', 7, 8],
+          ['you', 8, 9],
+        ],
+      },
+      {
+        start: 9,
+        end: 12,
+        speaker: 'Host',
+        words: [
+          ['by', 9, 10],
+          ['Acme.', 10, 12],
+        ],
+      },
+      {
+        start: 12,
+        end: 15,
+        speaker: 'Guest',
+        words: [
+          ['Nice', 12, 13],
+          ['ad.', 13, 15],
+        ],
+      },
+    ]);
+    const ref = { segmentId: '@0.0', sessionId: session.id };
+
+    // Agents get the compact result by default: no word timings.
+    const byText = await call(agent, 'transcript.splitSegment', {
+      ...ref,
+      atText: 'brought to you',
+      speaker: 'Ad',
+    });
+    expect(byText).toEqual({
+      segments: [
+        { id: b, startSec: 4, endSec: 6.5, speaker: 'Host', text: 'This episode is' },
+        { id: expect.any(String), startSec: 6.5, endSec: 9, speaker: 'Ad', text: 'brought to you' },
+      ],
+    });
+    // The next paragraph ("Guest") is not searched, and a stamp is already a boundary.
+    await failsWith(
+      call(agent, 'transcript.splitSegment', { ...ref, atText: 'ad' }),
+      'bad_request',
+    );
+    await expect(
+      call(agent, 'transcript.splitSegment', { ...ref, atText: 'this episode' }),
+    ).rejects.toThrow(/already is a segment boundary/);
+    await expect(
+      call(agent, 'transcript.splitSegment', { segmentId: a!, atSec: 4 }),
+    ).rejects.toThrow(/already is a segment boundary/);
+
+    const bySec = await call(agent, 'transcript.splitSegment', {
+      segmentId: a!,
+      atSec: 5,
+      compact: true,
+    });
+    expect(bySec.segments).toMatchObject([
+      { id: b, endSec: 5, text: 'This' },
+      { startSec: 5, text: 'episode is' },
+    ]);
   });
 });
 
@@ -329,11 +428,14 @@ describe('"@seconds" segment refs (#377)', () => {
       'not_found',
     );
 
-    const [, second] = await call(agent, 'transcript.splitSegment', {
+    const {
+      segments: [, second],
+    } = await call(agent, 'transcript.splitSegment', {
       sessionId,
       segmentId: '@5',
       atText: 'Tom',
       speaker: 'Tom',
+      compact: true,
     });
     expect(second!.startSec).toBe(6);
     const merged = await call(agent, 'transcript.mergeSegments', {

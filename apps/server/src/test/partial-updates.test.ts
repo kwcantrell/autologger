@@ -271,5 +271,20 @@ describe('events.updateMany', () => {
     expect((await call(owner, 'events.list', { sessionId: session.id }))[0]!.message).toBe(
       '3 laughs',
     );
+
+    // `updates`, the name transcript_updateSegments uses, works too; neither or both fails.
+    expect(
+      await call(agent, 'events.updateMany', {
+        sessionId: session.id,
+        updates: [{ id: b!.id, message: 'outro' }],
+      }),
+    ).toMatchObject({ ids: [b!.id] });
+    expect((await call(owner, 'events.list', { sessionId: session.id }))[1]!.message).toBe('outro');
+    const both = [{ id: b!.id, message: 'x' }];
+    await failsWith(
+      call(agent, 'events.updateMany', { sessionId: session.id, events: both, updates: both }),
+      'bad_request',
+    );
+    await failsWith(call(agent, 'events.updateMany', { sessionId: session.id }), 'bad_request');
   });
 });

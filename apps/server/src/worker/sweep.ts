@@ -38,7 +38,7 @@ import {
 const { audioSegments, compilations, sessions, shows, teams } = schema;
 
 const HOUR_MS = 3600_000;
-/** Floor for both ages: a PUT URL lasts 15 minutes, imports and compiles well under an hour. */
+/** Floor for both ages: a PUT URL lasts at most 2 hours (counted from the PUT for wiki uploads, which the age is measured from), imports and compiles well under an hour. */
 const MIN_AGE_MS = HOUR_MS;
 /** Ids checked against Postgres per query. */
 const ID_BATCH = 500;

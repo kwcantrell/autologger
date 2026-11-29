@@ -164,6 +164,23 @@ export async function executeOp<N extends OpName, I = unknown>(
   }
 }
 
+/**
+ * Characters of JSON a compact listing (search, moments.search) returns at most per call, so one
+ * call stays within a few thousand tokens; the page stops early and the caller continues from its
+ * next offset.
+ */
+export const COMPACT_MAX_CHARS = 24_000;
+
+/** The longest prefix of `items` (at least one) whose JSON fits in COMPACT_MAX_CHARS. */
+export function fitCompact<T>(items: T[]): T[] {
+  let size = 0;
+  for (const [i, item] of items.entries()) {
+    size += JSON.stringify(item).length + 1;
+    if (size > COMPACT_MAX_CHARS && i > 0) return items.slice(0, i);
+  }
+  return items;
+}
+
 /** Whether op `name` takes a `compact` option. */
 export function hasCompactOption(name: OpName): boolean {
   const schema = opInputs[name] as z.ZodType;
