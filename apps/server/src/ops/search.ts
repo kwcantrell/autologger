@@ -65,7 +65,7 @@ defineOp({
         where s.search @@ ${q} and ${scope(sql`s.show_id`, sql`s.id`)}`);
     if (want.has('comment'))
       parts.push(sql`select 'comment', c.comment_id, c.session_id, s.show_id, s.title, ${sessionDate}, sh.name,
-        case when c.by_uploader then 'Comment by the uploader' else 'YouTube comment' end || ' (' || c.like_count || ' likes)',
+        case when c.by_uploader then 'Comment by the uploader' else 'YouTube comment' end || ' (' || c.like_count || case when c.like_count = 1 then ' like)' else ' likes)' end,
         ${hl(sql`c.text`)},
         (select min(a.start_sec) from youtube_comment_anchors a where a.comment_row_id = c.id),
         null::float, ts_rank(c.search, ${q}) * 0.5, null::text

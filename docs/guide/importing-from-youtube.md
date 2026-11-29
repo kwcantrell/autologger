@@ -99,6 +99,21 @@ tools), and the import helper has `--no-transcribe`. The audio is stored and dra
 Transcribe it later with **Transcribe again** in **Audio › Audio segments**, or with **Save &
 re-transcribe** in the Key terms dialog.
 
+## YouTube comments
+
+Agents can also fetch a video's YouTube comments into its session (`media_importComments`, or
+`comments: true` on the import tools). They are source material for agents, like the transcript,
+and are not shown in the app or the wiki. The video timestamps people write in comments ("12:34
+when he falls off the chair") point agents at moments worth clipping, and names and phrases that
+recur across a show's comments point at its running bits.
+
+- Only sessions imported from YouTube qualify, because the video's time has to match the
+  session's.
+- The server fetches the top 2000 comments by default (up to 10000), about 20 seconds per video,
+  one video at a time per team, using the team's YouTube sign-in. Fetching again replaces the
+  stored comments.
+- Commenter names and ids are not stored, except the uploader's own name.
+
 ## Let an agent do it
 
 The [import-videos skill](/docs/agents/plugins#autologger) imports a video or playlist, checks the

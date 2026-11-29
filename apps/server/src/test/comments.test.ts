@@ -1,4 +1,4 @@
-import { chmod, mkdtemp, writeFile } from 'node:fs/promises';
+import { chmod, mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { eq } from 'drizzle-orm';
@@ -14,8 +14,11 @@ vi.mock('../env.ts', async (orig) => {
 });
 const { claimJob, completeJob } = await import('../worker/queue.ts');
 const { handlers } = await import('../worker/handlers.ts');
+const { PermanentError } = await import('../media/deepgram.ts');
 
 let jsonFile = '';
+/** While this file exists, the fake yt-dlp fails like an age-restricted video. */
+let blockFile = '';
 const fakeComments = (comments: unknown[], duration = 3600) =>
   writeFile(jsonFile, JSON.stringify({ duration, comments }));
 const c = (id: string, text: string, likes = 0, extra: Record<string, unknown> = {}) => ({
@@ -33,8 +36,12 @@ beforeAll(async () => {
   await setupDb();
   const dir = await mkdtemp(join(tmpdir(), 'fake-yt-dlp-'));
   jsonFile = join(dir, 'comments.json');
+  blockFile = join(dir, 'blocked');
   const script = join(dir, 'yt-dlp');
-  await writeFile(script, `#!/bin/sh\ncat '${jsonFile}'\n`);
+  await writeFile(
+    script,
+    `#!/bin/sh\nif [ -e '${blockFile}' ]; then echo 'ERROR: [youtube] x: Sign in to confirm your age.' >&2; exit 1; fi\ncat '${jsonFile}'\n`,
+  );
   await chmod(script, 0o755);
   env.ytDlpPath = script;
 });
@@ -158,6 +165,20 @@ describe('YouTube comments', () => {
     const outsider = await makeUser('outsider@example.com');
     await failsWith(call(outsider, 'comments.list', { showId: show.id }), 'not_found');
     expect((await db.select().from(schema.jobs)).length).toBe(0);
+  });
+
+  it('fails a fetch YouTube refuses for good, without pointing at the import helper', async () => {
+    const { owner, session } = await youtubeSession();
+    const [job] = await call(owner, 'media.importComments', { sessionId: session.id });
+    await writeFile(blockFile, '');
+    try {
+      const err = await runCommentJob(job!.id).catch((e: Error) => e);
+      expect(err).toBeInstanceOf(PermanentError);
+      expect((err as Error).message).toMatch(/requires a signed-in account/);
+      expect((err as Error).message).not.toMatch(/import helper/);
+    } finally {
+      await rm(blockFile, { force: true });
+    }
   });
 
   it('runs one comment fetch at a time per team', async () => {

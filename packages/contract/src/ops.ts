@@ -675,7 +675,7 @@ export const opInputs = {
       kinds: z
         .array(z.enum(['transcribe', 'youtube_import', 'waveform', 'compile', 'youtube_comments']))
         .min(1)
-        .max(4)
+        .max(5)
         .optional(),
       limit: z.number().int().min(1).max(500).default(100),
       waitSec: z.number().int().min(1).max(55).optional(),

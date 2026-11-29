@@ -45,7 +45,13 @@ import {
 } from '../media/s3.ts';
 import { lockSession, nextSegmentSlot, STORED } from '../media/segments.ts';
 import { computePeaks, encodePeaks, ffmpegAvailable } from '../media/waveform.ts';
-import { downloadAudio, downloadSection, fetchComments } from '../media/youtube.ts';
+import {
+  downloadAudio,
+  downloadSection,
+  fetchComments,
+  HELPER_HINT,
+  YoutubeAuthError,
+} from '../media/youtube.ts';
 import { youtubeCookiesForShow } from '../media/youtubeCookies.ts';
 import { toAudioSegment } from '../ops/map.ts';
 import { setProgress } from './queue.ts';
@@ -319,6 +325,10 @@ const youtubeComments: Handler = {
       max: maxComments,
       timeoutMs: commentsTimeoutMs(maxComments),
       cookies: await youtubeCookiesForShow(session.showId),
+    }).catch((e: unknown) => {
+      // The import helper downloads videos, not comments: don't point there.
+      if (e instanceof YoutubeAuthError) e.message = e.message.replace(` ${HELPER_HINT}`, '');
+      throw e;
     });
     // Video time is session time for YouTube imports; drop timestamps past the video's end.
     let durationSec = fetched.durationSec;
