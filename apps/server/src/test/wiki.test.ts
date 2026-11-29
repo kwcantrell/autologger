@@ -154,6 +154,7 @@ describe('wiki lint and bulk read', () => {
     expect(lint.counts).toEqual({
       strayBrackets: 0,
       tagWarnings: 0,
+      untaggableNames: 0,
       pages: 5,
       links: 7,
       unresolvedLinks: 2,
@@ -483,7 +484,9 @@ describe('question pages and citations', () => {
       status: 'ready',
     });
     const silent = await call(owner, 'sessions.create', { showId: show.id });
-    const other = await call(owner, 'shows.create', { teamId: team.id, name: 'Other' });
+    // A session of another team (another show of this team may be cited).
+    const otherTeam = await call(owner, 'teams.create', { name: 'Elsewhere' });
+    const other = await call(owner, 'shows.create', { teamId: otherTeam.id, name: 'Other' });
     const elsewhere = await call(owner, 'sessions.create', { showId: other.id });
     const cite = (id: string, q: string) => `[x](/sessions/${id}?${q})`;
     const agent = asAgent(owner);
@@ -650,7 +653,8 @@ describe('question pages and citations', () => {
       edits: [{ find: 't=3661.5&to=3700', replace: 't=3600&to=3640', all: true }],
     });
     expect(fixed).toMatchObject({ revision: 2, citationCount: 6, badCitations: [] });
-    expect(fixed.relabeledCitations.map((c) => c.label)).toEqual(['01:00:00', '01:00:00']);
+    // The same citation twice is listed once.
+    expect(fixed.relabeledCitations.map((c) => c.label)).toEqual(['01:00:00']);
     await failsWith(
       call(await makeUser('stranger@example.com'), 'wiki.patch', { pageId: page.id, append: 'x' }),
       'not_found',
@@ -737,14 +741,13 @@ describe('question pages and citations', () => {
     expect(await citing()).toEqual(before);
     expect((await call(owner, 'wiki.lint', { showId: show.id })).counts.citations).toBe(5);
 
-    // Another show's session is refused; a stranger cannot read the show or the session.
+    // Another show's session of the team may be cited (none here); a stranger cannot read the show.
     const elsewhere = await call(owner, 'sessions.create', {
       showId: (await call(owner, 'shows.create', { teamId: team.id, name: 'Other' })).id,
     });
-    await failsWith(
-      call(owner, 'wiki.list', { showId: show.id, citesSession: elsewhere.id }),
-      'bad_request',
-    );
+    expect(
+      (await call(owner, 'wiki.list', { showId: show.id, citesSession: elsewhere.id })).total,
+    ).toBe(0);
     const stranger = await makeUser('stranger@example.com');
     await failsWith(
       call(stranger, 'wiki.list', { showId: show.id, citesSession: session.id }),

@@ -17,6 +17,19 @@ import {
  */
 export const STORY_CITATIONS = 3;
 
+/**
+ * A 2-character entity name in capitals ("AI", "UK"): too short to match case-insensitively, so it
+ * tags free text (topics, events, transcript lines) only as that exact capitalised word.
+ */
+export const shortCapsName = (name: string): boolean => /^\p{Lu}[\p{Lu}\p{N}]$/u.test(name.trim());
+
+/**
+ * Whether a page title or alias can tag free text: 3+ characters (whole words, any case), or a
+ * shortCapsName. Shorter names ("Al", "x") never tag; wiki.lint lists them.
+ */
+export const taggableName = (name: string): boolean =>
+  name.trim().length >= 3 || shortCapsName(name);
+
 /** One citation of a block with the words that make its claim. */
 export interface BlockCitation {
   citation: WikiCitation;
@@ -369,8 +382,13 @@ export function tagWarnings(bodyMd: string, pageSessionId?: string | null): TagW
       const spread =
         new Set(cites.map((c) => c.sessionId)).size > 1 ||
         Math.max(...starts) - Math.min(...starts) > SPREAD_SEC;
+      // One fact with several sources ("… by the [[Network]] [28](…) [29](…) [30](…)"): no words
+      // between the citations, so every citation is about the same words. Not a spread story.
+      const oneFact = block.claims.slice(1).every((c) => !/[\p{L}\p{N}]/u.test(c.text));
       // Links that a citation gets only from the whole-item rule, not from its own sentence.
-      const borrowed = block.links.filter((l) => block.claims.some((c) => !c.links.includes(l)));
+      const borrowed = oneFact
+        ? []
+        : block.links.filter((l) => block.claims.some((c) => !c.links.includes(l)));
       if (spread && borrowed.length)
         out.push({ excerpt: excerpt(block.text), links: borrowed, reason: 'story_spread' });
     } else if (shape === 'row' && n > 0) {

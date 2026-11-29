@@ -72,9 +72,12 @@ pages with an ordinary `[[Title]]`: links resolve to the show's own pages first,
 A team page can link down to a show page (a hub, a recap, a bit) the same way, and a show page
 across to another show's page, as long as only one show of the team has a page of that name —
 otherwise the link stays unresolved; link a more specific title or alias. Team pages are never
-recaps; they cite any show's sessions with `[label](@<sessionId>:<start>-<end>)`, or name the
-session by show code and episode, `[label](@HH-28:<start>-<end>)`, which the save rewrites to the
-session id. Each show has one **hub** page (`kind: "hub"`): format, hosts, sponsors and the episode
+recaps. Any page, show or team, may cite any show's sessions with
+`[label](@<sessionId>:<start>-<end>)`, or name the session by show code and episode,
+`[label](@HH-28:<start>-<end>)`, which the save rewrites to the session id (listed in the save's
+`episodeRefs`). A show page's citations of another show's session are moments of that show's graph
+too (citations only: the other show's topics, events and transcript stay in its own graph and the
+team graph). Each show has one **hub** page (`kind: "hub"`): format, hosts, sponsors and the episode
 guide.
 Every team member can read and edit the team wiki; its changes are listed with
 `changes_list {teamId}`. `moments_search {teamId}` and `graph_entity {teamId}` search every show
@@ -131,9 +134,10 @@ stop) takes the previous clause.
    about.
 2. For each recurring entity, `graph_entity`: `momentCount` > 0, the `sessions` list matches the
    notes, `related` makes sense. Then count how many topic and event moments each entity tags
-   (`moments_search {entities: [X], kinds: ["topic", "event"], countOnly: true}`): an entity
-   tagging a large share of them has a generic
-   alias — remove it. An entity with 0 moments has no cited block linking it — fix the
+   (`moments_search {entities: [X], kinds: ["topic", "event"], countOnly: true}`) against the
+   total (`moments_search {kinds: ["topic", "event"], countOnly: true}`): an entity tagging a
+   large share of them has a generic alias — remove it. Names under 3 characters never tag
+   (except capitals like "AI"); `wiki_lint` lists them as `untaggableNames`. An entity with 0 moments has no cited block linking it — fix the
    pages, not the search.
 3. Read each shared page once for repeats (the same quote in synthesis, notable lines and the
    episode list) and for synthesis claims its citations don't support.

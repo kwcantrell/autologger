@@ -22,8 +22,10 @@ import {
 import {
   countKeyTerms,
   DEFAULT_TRANSCRIPTION_OPTIONS,
+  describeGluedKeyTerms,
   describeKeyTermCounts,
   describeTranscriber,
+  gluedKeyTerms,
   mapDeepgram,
   PermanentError,
   selectKeyTerms,
@@ -194,6 +196,12 @@ const transcribe: Handler = {
       describeRuleCounts(counts, skipped),
       describeKeyTermCounts(
         countKeyTerms(
+          mapped.map((m) => m.text),
+          selectKeyTerms(opts.keyTerms),
+        ),
+      ),
+      describeGluedKeyTerms(
+        gluedKeyTerms(
           mapped.map((m) => m.text),
           selectKeyTerms(opts.keyTerms),
         ),

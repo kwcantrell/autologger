@@ -80,6 +80,48 @@ export function countKeyTerms(texts: string[], terms: string[]): { term: string;
 const MAX_DESCRIBED_KEY_TERMS = 15;
 
 /**
+ * Words where a key term is glued to other letters ("LeeAnnemi" from the key term "LeeAnn"): a
+ * sign that the key term pushed a name into audio that doesn't say it. Case-sensitive, terms of 4+
+ * characters, a possessive "'s" and a plural "s" / "es" are fine; at most 5 words per term, most frequent first.
+ */
+export function gluedKeyTerms(
+  texts: string[],
+  terms: string[],
+): { term: string; words: { word: string; count: number }[] }[] {
+  const text = texts.join('\n');
+  const out: { term: string; words: { word: string; count: number }[] }[] = [];
+  for (const term of terms) {
+    if (term.trim().length < 4) continue;
+    const re = new RegExp(
+      `[\\p{L}\\p{N}]*(?:(?<=[\\p{L}\\p{N}])${escapeRegex(term)}[\\p{L}\\p{N}]*|${escapeRegex(term)}[\\p{L}\\p{N}]+)`,
+      'gu',
+    );
+    const seen = new Map<string, number>();
+    for (const m of text.matchAll(re)) {
+      // A plural ("Mennonites" from "Mennonite") is the term itself.
+      if (m[0] === `${term}s` || m[0] === `${term}es`) continue;
+      seen.set(m[0], (seen.get(m[0]) ?? 0) + 1);
+    }
+    if (seen.size)
+      out.push({
+        term,
+        words: [...seen]
+          .sort((a, b) => b[1] - a[1])
+          .slice(0, 5)
+          .map(([word, count]) => ({ word, count })),
+      });
+  }
+  return out;
+}
+
+/** Job-result note for gluedKeyTerms, e.g. `key terms glued to other words: LeeAnn in "LeeAnnemi" ×2`. */
+export function describeGluedKeyTerms(glued: ReturnType<typeof gluedKeyTerms>): string {
+  if (!glued.length) return '';
+  const parts = glued.flatMap((g) => g.words.map((w) => `${g.term} in "${w.word}" ×${w.count}`));
+  return `key terms glued to other words (likely pushed into audio that doesn't say them; check these lines with transcript_find): ${parts.slice(0, MAX_DESCRIBED_KEY_TERMS).join(', ')}${parts.length > MAX_DESCRIBED_KEY_TERMS ? `, +${parts.length - MAX_DESCRIBED_KEY_TERMS} more` : ''}`;
+}
+
+/**
  * Job-result note, e.g. "key terms: Olu Dara ×0, Tom Segura ×41, +3 more". Terms that never occur
  * come first (the useful signal); at most 15 terms are listed.
  */
