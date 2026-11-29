@@ -280,6 +280,29 @@ describe('moment search: excluded words and stop words', () => {
       compact: false,
     });
     expect(r.moments.map((m) => m.startSec)).toEqual([10]);
+    // Partial matches are decided on merged results and on limit alone: every page agrees.
+    await call(agent, 'wiki.upsert', {
+      showId: show.id,
+      kind: 'topic',
+      title: 'Again',
+      bodyMd: `- Tom tells the horse story again [a](@${session.id}:10-20)\n- A horse, nothing else [d](@${session.id}:70-80)`,
+    });
+    const paged = (limit: number, offset = 0) =>
+      call(agent, 'moments.search', { showId: show.id, query: 'tom horse story', limit, offset });
+    // The two copies of 10–20 merge into one full match: a page of 1 needs no partial matches,
+    // on its first page or its second.
+    const [one, two] = [await paged(1), await paged(1, 1)];
+    expect([one.total, two.total, one.relaxedQuery, two.relaxedQuery]).toEqual([
+      1,
+      1,
+      undefined,
+      undefined,
+    ]);
+    expect((await paged(5)).relaxedQuery).toBe(true);
+    expect(await call(agent, 'moments.search', { showId: show.id, query: '-bert' })).toMatchObject({
+      total: 0,
+      note: expect.stringContaining('only excludes'),
+    });
     // Only stop words to find: no relaxed pass that would match everything without "bert".
     const stops = await call(agent, 'moments.search', { showId: show.id, query: 'the a -bert' });
     expect(stops.relaxedQuery).toBeUndefined();
@@ -289,7 +312,7 @@ describe('moment search: excluded words and stop words', () => {
       query: 'horse story -"bert alone"',
       compact: false,
     });
-    expect(phrase.moments.map((m) => m.startSec).sort()).toEqual([10, 30]);
+    expect(phrase.moments.map((m) => m.startSec).sort()).toEqual([10, 30, 70]);
     expect(
       await call(agent, 'moments.search', { showId: show.id, query: 'what it is' }),
     ).toMatchObject({ total: 0, note: expect.stringContaining('common words') });
