@@ -974,6 +974,8 @@ export const opInputs = {
       teamId: id.optional(),
       /** Page titles, aliases or page ids; default: every person, bit and topic page of the graph. */
       entities: z.array(z.string().trim().min(1).max(200)).min(1).max(200).optional(),
+      limit: z.number().int().min(1).max(200).default(100),
+      offset: z.number().int().min(0).max(100000).default(0),
     })
     .refine((v) => (v.showId === undefined) !== (v.teamId === undefined), {
       message: 'Pass exactly one of showId or teamId',

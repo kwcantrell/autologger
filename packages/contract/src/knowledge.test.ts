@@ -71,6 +71,31 @@ describe('claims', () => {
       'Tom Segura proposes it: "Like, after talking to Drew a bunch. Let\'s do some coke."',
       'Bert Kreischer agrees: \u201cYes! Jocko\u2019s footsteps.\u201d',
     ]);
+    // Abbreviations, initials and a lowercase word after a stop start no claim; a sentence that
+    // holds only links takes the previous one's words (its own links still tag it).
+    const [abbr] = wikiBlocks(
+      [
+        'Tom calls Dr. Drew about Ep. 29 [a](@1-2).',
+        'J. Edgar Hoover vs. the FBI [b](@3-4).',
+        'Tom jokes "Adele, do you want Bert?" [[Tom Segura]] [c](@5-6);',
+        '[[Bert Kreischer]] [d](@7-8).',
+        '"Really?" he asked [e](@9-10).',
+      ].join(' '),
+      'ses_a',
+    );
+    expect(abbr!.claims.map((c) => [c.text, c.links])).toEqual([
+      ['Tom calls Dr. Drew about Ep. 29', []],
+      ['J. Edgar Hoover vs. the FBI', []],
+      ['Tom jokes "Adele, do you want Bert?" Tom Segura', ['Tom Segura']],
+      ['Tom jokes "Adele, do you want Bert?" Tom Segura; Bert Kreischer', ['Bert Kreischer']],
+      ['"Really?" he asked', []],
+    ]);
+    // A capitalised word after a stop still starts one, a link included.
+    const [split] = wikiBlocks(
+      'In Vermont. [[Tom Segura]] laughs [a](@1-2). No. Then more [b](@3-4)',
+      'ses_a',
+    );
+    expect(split!.claims.map((c) => c.text)).toEqual(['Tom Segura laughs', 'Then more']);
   });
 });
 

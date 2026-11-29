@@ -70,6 +70,11 @@ describe('wiki saves return review items; aliases without the body (#433)', () =
     );
     const patched = await call(agent, 'wiki.patch', { pageId: saved.id, aliases: [] });
     expect(patched.revision).toBe(saved.revision + 1);
+    // The aliases write is in the change log and undoes like any edit.
+    const [change] = await call(agent, 'changes.list', { showId: show.id, entityId: saved.id });
+    await call(agent, 'changes.revert', { changeId: change!.id });
+    expect((await call(agent, 'wiki.get', { pageId: saved.id })).aliases).toEqual(['One']);
+    await call(agent, 'wiki.patch', { pageId: saved.id, aliases: [] });
     const page = await call(agent, 'wiki.get', { pageId: saved.id });
     expect(page.aliases).toEqual([]);
     expect(page.bodyMd).toContain('Fine line');
@@ -196,6 +201,7 @@ describe('verify tooling in one call (#435)', () => {
     expect(clips.clips).toMatchObject([{ startSec: 110, endSec: 140, moments: 2 }]);
 
     const counts = await call(agent, 'graph.entities', { showId: show.id });
+    expect(counts).toMatchObject({ total: 1, nextOffset: null });
     expect(counts.entities).toEqual([
       {
         pageId: expect.any(String),
@@ -274,6 +280,16 @@ describe('moment search: excluded words and stop words', () => {
       compact: false,
     });
     expect(r.moments.map((m) => m.startSec)).toEqual([10]);
+    // Only stop words to find: no relaxed pass that would match everything without "bert".
+    const stops = await call(agent, 'moments.search', { showId: show.id, query: 'the a -bert' });
+    expect(stops.relaxedQuery).toBeUndefined();
+    // An excluded phrase excludes the phrase, not each of its words.
+    const phrase = await call(agent, 'moments.search', {
+      showId: show.id,
+      query: 'horse story -"bert alone"',
+      compact: false,
+    });
+    expect(phrase.moments.map((m) => m.startSec).sort()).toEqual([10, 30]);
     expect(
       await call(agent, 'moments.search', { showId: show.id, query: 'what it is' }),
     ).toMatchObject({ total: 0, note: expect.stringContaining('common words') });

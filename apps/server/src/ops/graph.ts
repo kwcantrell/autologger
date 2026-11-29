@@ -392,7 +392,11 @@ function splitExcluded(query: string): { positive: string; excluded: string[] } 
     terms.push(term);
     return space;
   });
-  return { positive, excluded: terms.flatMap(queryWords) };
+  // A phrase stays a phrase (`a <-> b`), so -"shark tank" does not exclude every "tank".
+  return {
+    positive,
+    excluded: terms.map((t) => queryWords(t).join(' <-> ')).filter(Boolean),
+  };
 }
 
 /**
@@ -404,11 +408,23 @@ function tsQuery(query: string, any: boolean) {
   const { positive, excluded } = splitExcluded(query);
   // Letters and digits only, so the joined string is always valid to_tsquery syntax.
   const or = `(${queryWords(positive).join(' | ')})`;
-  return sql`to_tsquery('english', ${excluded.length ? `${or} & !(${excluded.join(' | ')})` : or})`;
+  const not = excluded.map((e) => `!(${e})`).join(' & ');
+  return sql`to_tsquery('english', ${not ? `${or} & ${not}` : or})`;
 }
 
-/** Whether `query` has more than one word to find, so OR-ing them can find more. */
-const severalWords = (query: string) => queryWords(splitExcluded(query).positive).length > 1;
+/**
+ * Whether OR-ing the words of `query` can find more: it has at least two words to find that
+ * full-text search keeps. (With only stop words left, e.g. "the a -foo", the OR-ed query would
+ * shrink to `!foo` and match everything.)
+ */
+async function severalWords(ctx: Ctx, query: string): Promise<boolean> {
+  const { positive } = splitExcluded(query);
+  if (queryWords(positive).length < 2) return false;
+  const [{ n } = { n: 0 }] = await ctx.db.execute<{ n: number }>(
+    sql`select coalesce(array_length(tsvector_to_array(to_tsvector('english', ${positive})), 1), 0)::int as n`,
+  );
+  return Number(n) > 1;
+}
 
 /** What a moment is ranked on: where it sits (page, headings, topic title) and what it says. */
 interface RankDoc {
@@ -800,7 +816,7 @@ defineOp({
     if (
       input.query &&
       candidates.length < input.offset + input.limit &&
-      severalWords(input.query)
+      (await severalWords(ctx, input.query))
     ) {
       const full = new Set(candidates.map((m) => m.id));
       const floor = Math.min(...candidates.map((m) => m.rank), Number.POSITIVE_INFINITY);
@@ -972,7 +988,7 @@ defineOp({
 defineOp({
   name: 'graph.entities',
   description:
-    'Counts for many knowledge-graph entities in one call (a verification pass needs no graph_entity / moments_search countOnly call per entity): in a show graph (showId) or the team graph (teamId), as in graph_entity. `entities` are page titles, aliases or page ids (up to 200); without it, every person, bit and topic page of the graph. Per entity, in the order asked (else by title): pageId, title, kind, moments (citation moments about it, the momentCount of graph_entity), topics and events (chapters and logged events whose text names its title or an alias as whole words — names under 3 characters never match, see wiki_lint untaggableNames; "Note" events never count), and sessions: [{ sessionId, moments, topics, events }] for each session with any, in episode order (titles are in sessions_list). An entity with moments 0 has no citing page yet; one cited but with topics 0 and events 0 is never named in chapters or the log. unknownEntities lists names matching no page. Read-only. Use graph_entity for one entity in depth (related pages, first moments).',
+    'Counts for many knowledge-graph entities in one call (a verification pass needs no graph_entity / moments_search countOnly call per entity): in a show graph (showId) or the team graph (teamId), as in graph_entity. `entities` are page titles, aliases or page ids (up to 200); without it, every person, bit and topic page of the graph. Per entity, in the order asked (else by title): pageId, title, kind, moments (citation moments about it, the momentCount of graph_entity), topics and events (chapters and logged events whose text names its title or an alias as whole words — names under 3 characters never match, see wiki_lint untaggableNames; "Note" events never count), and sessions: [{ sessionId, moments, topics, events }] for each session with any, in episode order (titles are in sessions_list). An entity with moments 0 has no citing page yet; one cited but with topics 0 and events 0 is never named in chapters or the log. unknownEntities lists names matching no page. Paged: total, limit (default 100, max 200), offset / nextOffset. Read-only. Use graph_entity for one entity in depth (related pages, first moments).',
   kind: 'read',
   surfaces: ['web', 'mcp'],
   async run(ctx, input): Promise<GraphEntityCounts> {
@@ -986,8 +1002,10 @@ defineOp({
             .map((p) => p.id),
           unknown: [],
         };
+    const total = ids.length;
+    const pageIds = ids.slice(input.offset, input.offset + input.limit);
     type Row = { moments: number; topics: number; events: number };
-    const counts = new Map<string, Map<string, Row>>(ids.map((id) => [id, new Map()]));
+    const counts = new Map<string, Map<string, Row>>(pageIds.map((id) => [id, new Map()]));
     const add = (pageId: string, sessionId: string, key: keyof Row) => {
       const per = counts.get(pageId);
       if (!per) return;
@@ -996,7 +1014,7 @@ defineOp({
       per.set(sessionId, row);
     };
     // Citation moments as graph_entity counts them: one per cited range.
-    for (const id of ids)
+    for (const id of pageIds)
       for (const m of mergeSameRange(
         k.citations.filter((c) => c.entities.some((e) => e.pageId === id)),
       ))
@@ -1012,7 +1030,9 @@ defineOp({
       if (!isNote(m)) for (const e of matchNames(m.text)) add(e.pageId, m.sessionId, 'events');
     const order = (sid: string) => k.sessions.get(sid)?.order ?? 0;
     return {
-      entities: ids.map((id) => {
+      total,
+      nextOffset: input.offset + pageIds.length < total ? input.offset + pageIds.length : null,
+      entities: pageIds.map((id) => {
         const p = k.pages.get(id)!;
         const per = [...counts.get(id)!.entries()].sort((a, b) => order(a[0]) - order(b[0]));
         const sum = (key: keyof Row) => per.reduce((n, [, r]) => n + r[key], 0);

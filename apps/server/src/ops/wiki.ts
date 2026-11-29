@@ -879,10 +879,12 @@ const TIMECODE = String.raw`(?:\d{1,2}:[0-5]\d|\d{1,3}):[0-5]\d(?:\.\d+)?`;
 /**
  * An episode before a label's timecode, as agents write on pages citing several sessions:
  * "17 51:40", "Ep 17 51:40", "HH 28 1:02:10", "#28 1:02:10", "Ep 28, 1:02:10",
- * "YBT 28 · 1:12:27", "YMH-886 51:40" (#434). At most two tokens, the last ending in the
- * episode number, so words before a clock time ("Tom at 5:30") are not read as one.
+ * "YBT 28 · 1:12:27", "YMH-886 51:40" (#434). At most two tokens — a show code (letters first,
+ * or like "2B1C") and one ending in the episode number (up to 4 digits) — so words before a
+ * clock time ("Tom at 5:30") are not read as one. A label like "June 12 5:30" still is: its clock
+ * then follows the cited range, as every labelled timecode does.
  */
-const EPISODE_PREFIX = String.raw`(?:[A-Za-z0-9#][A-Za-z0-9_.#-]{0,11}\s)?[A-Za-z#_.-]{0,8}\d{1,6}(?:\s*[·•|,–—-]\s*|\s+)`;
+const EPISODE_PREFIX = String.raw`(?:(?:[A-Za-z#][A-Za-z0-9_.#-]{0,11}|\d[A-Za-z][A-Za-z0-9]{0,6})\s)?[A-Za-z#_.-]{0,8}\d{1,4}(?:\s*[·•|,–—-]\s*|\s+)`;
 /**
  * A label that starts with a timecode or timecode range, optionally after an episode:
  * "01:01:01", "[1:01:01–1:02:00] …", "Ep 17 51:40".
@@ -1133,8 +1135,13 @@ async function unheardLinks(
   // In a savepoint with a timeout: if the transcripts take too long, lint goes on without this list.
   const heard = await ctx.db
     .transaction(async (tx) => {
+      // SET LOCAL in a released savepoint lasts until the outer transaction ends: put the
+      // caller's timeout back, so the rest of a save does not run under this one.
+      const [{ prev } = { prev: '0' }] = await tx.execute<{ prev: string }>(
+        sql`select current_setting('statement_timeout') as prev`,
+      );
       await tx.execute(sql`set local statement_timeout = '5s'`);
-      return tx.execute<{ i: number; text: string }>(sql`
+      const rows = await tx.execute<{ i: number; text: string }>(sql`
     select c.i, lower(string_agg(t.speaker || ' ' || t.text, ' ')) as text
     from jsonb_to_recordset(${JSON.stringify(ranges)}::jsonb) as c(i int, sid text, s float8, e float8)
     join ${sessions} se on se.id = c.sid
@@ -1142,6 +1149,8 @@ async function unheardLinks(
     join transcript_segments t on t.session_id = c.sid and t.start_sec < c.e and t.end_sec > c.s
     where ${readableShowCondition(ctx, sql`sh.id`)}
     group by c.i`);
+      await tx.execute(sql`select set_config('statement_timeout', ${prev}, true)`);
+      return rows;
     })
     .catch((e) => {
       console.warn(`wiki.lint unheardLinks skipped: ${(e as Error).message}`);

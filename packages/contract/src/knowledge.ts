@@ -156,15 +156,45 @@ function withoutQuoteStops(text: string): string {
   });
 }
 
+/** Titles before a name ("Dr. Drew"): their full stop never ends a sentence. */
+const TITLE_ABBR = new Set(
+  'Dr Mr Mrs Ms Mx St Prof Sgt Lt Capt Col Gen Rev Gov Sen Rep Pres Mt Ft'.split(' '),
+);
+/** Words whose full stop goes with the number after them ("Ep. 28", "No. 5"). */
+const NUMBER_ABBR = new Set('Ep Eps No Nos Vol Pt Ch Sec'.split(' '));
+
+/**
+ * Whether the full stop at `stop` in `text` only abbreviates — a title before a name ("Dr.
+ * Drew"), an initial ("J. K. Rowling", "Michael J. Fox") or "Ep. 28" — or is followed by a
+ * lowercase word ("vs. the", `"Really?" he asked`), so no sentence starts after it. `next` is the
+ * first character after the stop's whitespace.
+ */
+function notSentenceEnd(text: string, stop: number, next: string): boolean {
+  if (/\p{Ll}/u.test(next)) return true;
+  if (text[stop] !== '.') return false;
+  const word = /[\p{L}]+$/u.exec(text.slice(Math.max(0, stop - 6), stop))?.[0] ?? '';
+  // The word must start where it was found: "Mt" in "Vermont." is not an abbreviation.
+  const whole = !/[\p{L}\p{N}]/u.test(text[stop - word.length - 1] ?? '');
+  if (!word || !whole) return false;
+  if (TITLE_ABBR.has(word)) return /[\p{Lu}X]/u.test(next);
+  if (NUMBER_ABBR.has(word)) return /\d/.test(next);
+  return /^\p{Lu}$/u.test(word) && /\p{Lu}/u.test(next);
+}
+
 /**
  * Where claims start in a block: offset 0, after a sentence end or semicolon (`.`, `!`, `?`, `;`
  * followed by whitespace, closing marks allowed) and after a table-cell pipe. `masked` is the block
- * with citations blanked and [[links]] filled, so labels like "Ep. 1" and [[A|b]] don't split it.
+ * with citations blanked and [[links]] filled (with `X`, so a link reads as a capitalised word),
+ * so labels like "Ep. 1" and [[A|b]] don't split it. A stop that only abbreviates, or that a
+ * lowercase word follows, starts no claim (notSentenceEnd); a semicolon always does.
  */
 function claimStarts(masked: string): number[] {
   const starts = [0];
-  for (const m of withoutQuoteStops(masked).matchAll(/[.!?;]["'\u201d\u2019)\]*_]*\s+/g))
-    starts.push(m.index! + m[0].length);
+  for (const m of withoutQuoteStops(masked).matchAll(/[.!?;]["'\u201d\u2019)\]*_]*\s+/g)) {
+    const next = m.index! + m[0].length;
+    if (m[0][0] !== ';' && notSentenceEnd(masked, m.index!, masked[next] ?? '')) continue;
+    starts.push(next);
+  }
   for (const m of masked.matchAll(/(?<!\\)\|/g)) starts.push(m.index! + 1);
   return [...new Set(starts)].sort((a, b) => a - b);
 }
@@ -200,23 +230,34 @@ const CLAIM_MAX_CHARS = 600;
 function blockClaims(markdown: string, pageSessionId: string | null | undefined): BlockCitation[] {
   const all = allCitationSpans(markdown);
   const noCites = blankSpans(markdown, all);
-  const masked = noCites.replace(/\[\[[^\]\n]*\]\]/g, (l) => 'x'.repeat(l.length));
+  const masked = noCites.replace(/\[\[[^\]\n]*\]\]/g, (l) => 'X'.repeat(l.length));
   const starts = claimStarts(masked);
   const row = markdown.trimStart().startsWith('|');
   let k = 0;
   return wikiCitationSpans(markdown, pageSessionId).map(({ start, end, ...citation }) => {
     while (k + 1 < starts.length && starts[k + 1]! <= start) k++;
-    let from = starts[k]!;
-    if (!HAS_WORD.test(noCites.slice(from, start)) && k > 0) from = starts[k - 1]!;
     // A very long sentence (e.g. hundreds of comma-separated citations): keep its last part only.
-    if (start - from > CLAIM_MAX_CHARS) {
+    const capped = (at: number) => {
+      if (start - at <= CLAIM_MAX_CHARS) return at;
       const cut = start - CLAIM_MAX_CHARS;
       const space = masked.indexOf(' ', cut);
-      from = space === -1 || space >= start ? cut : space + 1;
+      const to = space === -1 || space >= start ? cut : space + 1;
       // Citations are blanked in `masked`, so the cut can land inside one: start after it.
-      const inside = spanAt(all, from);
-      if (inside && inside.end < start) from = inside.end;
-    }
+      const inside = spanAt(all, to);
+      return inside && inside.end < start ? inside.end : to;
+    };
+    const own = noCites.slice(starts[k]!, start);
+    const previous = k > 0 ? starts[k - 1]! : starts[k]!;
+    // The links come from the citation's own sentence, unless it has nothing at all.
+    const from = capped(HAS_WORD.test(own) ? starts[k]! : previous);
+    // The words too — but a sentence holding only links (`…in your life?" [[Tom Segura]] [cite]`,
+    // `…; [[Bert Kreischer]] [cite]`) says nothing by itself: its text reaches back to one with words.
+    let t = k;
+    const wordless = (at: number) =>
+      !HAS_WORD.test(noCites.slice(at, start).replace(/\[\[[^\]\n]*\]\]/g, ''));
+    // Bounded (a few sentences, within the claim length), so huge blocks stay linear.
+    while (t > 0 && k - t < 3 && start - starts[t]! <= CLAIM_MAX_CHARS && wordless(starts[t]!)) t--;
+    const textFrom = capped(starts[t]!);
     const piece = markdown.slice(from, end);
     let links = wikiLinkTargets(piece);
     // The citation's sentence ends at the next claim start after it (or with the block).
@@ -228,7 +269,10 @@ function blockClaims(markdown: string, pageSessionId: string | null | undefined)
     }
     return {
       citation,
-      text: plainText(piece, { citations: false }).replace(/[\s.,;:]+$/, ''),
+      text: plainText(markdown.slice(textFrom, end), { citations: false }).replace(
+        /[\s.,;:]+$/,
+        '',
+      ),
       links,
       linksSoFar,
     };

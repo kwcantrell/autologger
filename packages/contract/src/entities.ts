@@ -964,6 +964,9 @@ export interface GraphEntity {
 
 /** Counts for many entities at once (`graph.entities`), in the order asked (or by title). */
 export interface GraphEntityCounts {
+  /** Entities matching, before limit/offset. */
+  total: number;
+  nextOffset: number | null;
   entities: {
     pageId: string;
     title: string;
