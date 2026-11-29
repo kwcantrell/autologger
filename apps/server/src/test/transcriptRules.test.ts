@@ -184,7 +184,8 @@ describe('rule matching in PostgreSQL', () => {
       'ask dr Smith, the dr.',
       'the y\uFDD0 marker',
     ]);
-    expect(run.counts).toEqual([3, 3, 2, 1, 1]);
+    // Only matches that change the text count: "FUBU" was already right.
+    expect(run.counts).toEqual([3, 2, 2, 1, 1]);
 
     // The transcribe job's path applies it too.
     const seg = { startSec: 0, endSec: 2, text: 'The x said hi.', words: [] };

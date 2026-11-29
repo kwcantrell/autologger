@@ -61,6 +61,20 @@ export function matchCase(match: string, replace: string): string {
   return replace;
 }
 
+/**
+ * Whether position `at` of `text` is inside a web address, domain or handle ("satva.com/ymh",
+ * "@tom"): the whitespace-delimited token there has a dot before a letter, a slash or an @.
+ * Case-preserving rules keep a lower-case match lower case there ("satva.com" → "saatva.com").
+ */
+export function inWebAddress(text: string, at: number): boolean {
+  let from = at;
+  while (from > 0 && !/\s/.test(text[from - 1]!)) from--;
+  let to = at;
+  while (to < text.length && !/\s/.test(text[to]!)) to++;
+  const token = text.slice(from, to).replace(/[\uFDD0\uFDD1]/g, '');
+  return /\.\p{L}{2}|\/|@/u.test(token.replace(/[.,!?;:]+$/, ''));
+}
+
 // Case-preserving rules: PostgreSQL wraps each match in these markers (noncharacters, never in a
 // transcript; a text that has them anyway gets the plain replacement) and JS then swaps each
 // marked match for the replacement cased like it. Matching itself stays in PostgreSQL.
@@ -156,12 +170,25 @@ export async function runRules(
     };
     try {
       const rows = opts.onError === 'skip' ? await tx.transaction(run) : await run(tx);
-      current = rows.map((r, j) =>
-        preserve && !hasMarker(current[j]!)
-          ? r.out.replace(MARKED, (_, m: string) => matchCase(m, rule.replace))
-          : r.out,
-      );
-      counts[i] = rows.reduce((n, r) => n + Number(r.n), 0);
+      // Count only matches that change the text: a rule like "shark tank → Shark Tank" also
+      // matches text that is already right. Case-preserving rules are counted per match; others
+      // count a text's matches only when the text changed.
+      let changed = 0;
+      current = rows.map((r, j) => {
+        if (!(preserve && !hasMarker(current[j]!))) {
+          if (r.out !== current[j]) changed += Number(r.n);
+          return r.out;
+        }
+        return r.out.replace(MARKED, (_, m: string, at: number, whole: string) => {
+          const out =
+            inWebAddress(whole, at) && !/\p{Lu}/u.test(m)
+              ? rule.replace.toLowerCase()
+              : matchCase(m, rule.replace);
+          if (out !== m) changed++;
+          return out;
+        });
+      });
+      counts[i] = changed;
     } catch (e) {
       const { code, message } = pgCode(e);
       if (code !== QUERY_CANCELED && code !== INVALID_REGEX) throw e;

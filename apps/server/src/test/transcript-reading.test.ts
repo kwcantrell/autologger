@@ -65,6 +65,7 @@ describe('transcript reading', () => {
       text: '[00:00:00 @0.0s] Dana: hello\n[00:00:08 @8.5s] Speaker: straddles the boundary\n[00:00:10 @10.0s] Dana: second page',
       segments: 3,
       chars: all.text.length,
+      nextFromSec: null,
       totalSegments: 3,
       durationSec: 20.3,
       // Seeded without an audio segment: a session-level transcript counts as done (#282).
@@ -104,10 +105,15 @@ describe('transcript reading', () => {
     const segs = syntheticHour();
     await seed(session.id, segs);
 
-    const lines = await call(owner, 'transcript.text', { sessionId: session.id });
+    // Whole-hour reads, past the default page size.
+    const lines = await call(owner, 'transcript.text', {
+      sessionId: session.id,
+      maxChars: 500_000,
+    });
     const compact = await call(owner, 'transcript.text', {
       sessionId: session.id,
       format: 'compact',
+      maxChars: 500_000,
     });
     expect(compact.segments).toBe(segs.length);
     expect(compact.durationSec).toBeGreaterThanOrEqual(3600);
@@ -153,7 +159,8 @@ describe('transcript reading', () => {
     const segs = syntheticHour();
     await seed(hour.id, segs);
     const chars = async (args: Record<string, unknown>) =>
-      (await call(hourOwner, 'transcript.text', { sessionId: hour.id, ...args })).chars;
+      (await call(hourOwner, 'transcript.text', { sessionId: hour.id, maxChars: 500_000, ...args }))
+        .chars;
     const lines = await chars({});
     const compact = await chars({ format: 'compact' });
     const stamped = await chars({ format: 'compact', stampEverySec: 0 });
@@ -161,6 +168,7 @@ describe('transcript reading', () => {
       sessionId: hour.id,
       format: 'compact',
       stampEverySec: 0,
+      maxChars: 500_000,
     });
     console.info(
       `transcript.text on ${segs.length} segments: lines ${lines}, compact ${compact}, compact stampEverySec 0 ${stamped} chars`,

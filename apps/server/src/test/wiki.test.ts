@@ -152,6 +152,8 @@ describe('wiki lint and bulk read', () => {
     // Nothing links to Cold open; session recaps are never orphans.
     expect(lint.orphans.map((o) => o.title)).toEqual(['Cold open']);
     expect(lint.counts).toEqual({
+      strayBrackets: 0,
+      tagWarnings: 0,
       pages: 5,
       links: 7,
       unresolvedLinks: 2,

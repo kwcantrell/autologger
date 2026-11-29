@@ -436,7 +436,9 @@ export const wikiPages = pgTable(
     id: text('id').primaryKey(),
     showId: text('show_id').references(() => shows.id, { onDelete: 'cascade' }),
     teamId: text('team_id').references(() => teams.id, { onDelete: 'cascade' }),
-    kind: text('kind', { enum: ['person', 'topic', 'bit', 'session', 'question'] }).notNull(),
+    kind: text('kind', {
+      enum: ['person', 'topic', 'bit', 'session', 'question', 'hub'],
+    }).notNull(),
     title: text('title').notNull(),
     titleNorm: text('title_norm').notNull(),
     bodyMd: text('body_md').notNull().default(''),

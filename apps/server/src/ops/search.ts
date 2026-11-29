@@ -5,16 +5,18 @@ import {
   readableShowCondition,
   requireSession,
   requireShow,
+  requireTeamRole,
 } from '../core/authz.ts';
 import { COMPACT_MAX_CHARS, defineOp } from '../core/op.ts';
 
 defineOp({
   name: 'search',
   description:
-    "Full-text search across everything you can access: events, transcript lines, topics, wiki pages (team wiki pages too: showId null, teamId set, showName the team's name) and sessions. YouTube comments (media_importComments) are searched only when kinds includes \"comment\": a comment hit's id is YouTube's comment id (as in comments_list; unique within a session, so the same video imported into two sessions gives two hits with the same id — tell them apart by sessionId), atSec its first video timestamp (null when it has none), title says who wrote it and its likes; comments_list has more filters and hotspots. Narrow by show (its team's wiki pages included), session or kinds. Hits carry sessionId and atSec so you can jump to the moment (transcript lines and topics also endSec, where they end; null otherwise), plus sessionTitle and sessionDate (episode date, or creation time) to tell sessions apart. Hits come best match first, in a stable order; limit defaults to 30 (max 500), so getting exactly `limit` hits means there may be more — narrow by show, session, kinds or more words, raise the limit, or ask for the next page with offset (the number of hits already read). Agents get a compact result by default: `{ hits: [{ kind, id, sessionId, atSec, endSec, title, snippet }], sessions: { <sessionId>: { title, date, show } }, nextOffset }` — fields that would be null are left out, wiki hits carry showId (or teamId and teamName for a team wiki page), snippets are about 15 words, and a page stops early when it reaches about 24000 characters (continue with offset = nextOffset, null when there are no more hits); pass `compact: false` for full hits with session and show fields on each.",
+    'Full-text search across everything you can access: events, transcript lines, topics, wiki pages (team wiki pages too: showId null, teamId set, showName the team\'s name) and sessions. YouTube comments (media_importComments) are searched only when kinds includes "comment": a comment hit\'s id is YouTube\'s comment id (as in comments_list; unique within a session, so the same video imported into two sessions gives two hits with the same id — tell them apart by sessionId), atSec its first video timestamp (null when it has none), title says who wrote it and its likes; comments_list has more filters and hotspots. Narrow by team (teamId from teams_list: its shows and team wiki — without it, every team you belong to is searched), show (its team\'s wiki pages included), session or kinds. Hits carry sessionId and atSec so you can jump to the moment (transcript lines and topics also endSec, where they end; null otherwise), plus sessionTitle and sessionDate (episode date, or creation time) to tell sessions apart. Words are matched by English stem ("wonderful" also finds "wonder", "Wonders"), and a phrase in quotes only needs its words in order, not the exact text; for an exact word or phrase in transcripts use transcript_find (substring, or regex \\m…\\M for whole words). Hits come best match first, in a stable order; limit defaults to 30 (max 500), so getting exactly `limit` hits means there may be more — narrow by show, session, kinds or more words, raise the limit, or ask for the next page with offset (the number of hits already read). Agents get a compact result by default: `{ hits: [{ kind, id, sessionId, atSec, endSec, title, snippet }], sessions: { <sessionId>: { title, date, show } }, nextOffset }` — fields that would be null are left out, wiki hits carry showId (or teamId and teamName for a team wiki page), snippets are about 15 words, and a page stops early when it reaches about 24000 characters (continue with offset = nextOffset, null when there are no more hits); pass `compact: false` for full hits with session and show fields on each.',
   kind: 'read',
   surfaces: ['web', 'mcp'],
-  async run(ctx, { query, showId, sessionId, kinds, limit, offset, compact }) {
+  async run(ctx, { query, teamId, showId, sessionId, kinds, limit, offset, compact }) {
+    if (teamId) await requireTeamRole(ctx, teamId, 'member');
     if (showId) await requireShow(ctx, showId, 'read');
     if (sessionId) await requireSession(ctx, sessionId, 'read');
     // Comments are opt-in: they are many and noisy, and would crowd out the session's own data.
@@ -23,6 +25,7 @@ defineOp({
     const scope = (showCol: ReturnType<typeof sql>, sessCol: ReturnType<typeof sql> | null) =>
       sql`${readableShowCondition(ctx, showCol)}
         ${showId ? sql`and ${showCol} = ${showId}` : sql``}
+        ${teamId ? sql`and ${showCol} in (select id from shows where team_id = ${teamId})` : sql``}
         ${sessionId ? (sessCol ? sql`and ${sessCol} = ${sessionId}` : sql`and false`) : sql``}`;
     // Episode date when set, else the creation instant — tells apart sessions with the same title.
     const sessionDate = sql`coalesce(s.episode_date::text, to_char(s.created_at at time zone 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS"Z"'))`;
@@ -61,7 +64,8 @@ defineOp({
         from wiki_pages w join teams t on t.id = w.team_id
         where w.show_id is null and w.deleted_at is null and w.search @@ ${q}
           and ${memberTeamCondition(ctx, sql`w.team_id`)}
-          ${showId ? sql`and w.team_id = (select team_id from shows where id = ${showId})` : sql``}`);
+          ${showId ? sql`and w.team_id = (select team_id from shows where id = ${showId})` : sql``}
+          ${teamId ? sql`and w.team_id = ${teamId}` : sql``}`);
     if (want.has('session'))
       parts.push(sql`select 'session', s.id, s.id, s.show_id, s.title, ${sessionDate}, sh.name,
         s.title, ${hl(sql`s.title || ' ' || s.notes`)}, null::float, null::float, ts_rank(s.search, ${q}) * 2, null::text

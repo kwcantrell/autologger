@@ -2,6 +2,7 @@
 // Times are ISO strings; session-relative times are seconds (`*Sec`) or frames (`*Frames`).
 
 import type { DashboardSpec } from './dashboard.ts';
+import type { TagWarning } from './knowledge.ts';
 import type { TranscriptRule, TranscriptRuleCount } from './transcriptRules.ts';
 import type { WikiCitation } from './wikiLinks.ts';
 
@@ -346,7 +347,8 @@ export interface Dashboard {
   updatedAt: string;
 }
 
-export type WikiKind = 'person' | 'topic' | 'bit' | 'session' | 'question';
+/** `hub`: a show's main page (format, sponsors, episode guide); at most one per show wiki. */
+export type WikiKind = 'person' | 'topic' | 'bit' | 'session' | 'question' | 'hub';
 
 export interface WikiPageSummary {
   id: string;
@@ -395,6 +397,13 @@ export interface WikiLint {
     kind: WikiKind;
     citations: (WikiCitation & { problem: WikiCitationProblem })[];
   }[];
+  /** Pages with `[[` / `]]` that form no link (e.g. a nested link): they show as plain brackets. */
+  strayBrackets: { pageId: string; title: string; kind: WikiKind; excerpts: string[] }[];
+  /**
+   * Review, not errors: blocks whose links likely tag citations they are not about, so
+   * moments_search and graph_entity list those moments under the wrong pages (see TagWarning).
+   */
+  tagWarnings: { pageId: string; title: string; kind: WikiKind; blocks: TagWarning[] }[];
   counts: {
     pages: number;
     links: number;
@@ -402,6 +411,8 @@ export interface WikiLint {
     orphans: number;
     citations: number;
     badCitations: number;
+    strayBrackets: number;
+    tagWarnings: number;
   };
 }
 

@@ -24,7 +24,7 @@ import { Spinner } from '@/shared/components/ui/spinner';
 import { Dialog, DialogActions } from '@/shared/ui/Dialog';
 import { useWikiUpsert, WIKI_KIND_LABEL, wikiHref } from './wikiShared';
 
-const KINDS: WikiKind[] = ['person', 'topic', 'bit', 'session', 'question'];
+const KINDS: WikiKind[] = ['person', 'topic', 'bit', 'session', 'question', 'hub'];
 
 interface Props {
   scope: WikiScope;

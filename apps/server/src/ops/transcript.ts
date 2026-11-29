@@ -159,12 +159,12 @@ defineOp({
     'The @seconds values are what atSec / startSec fields in events.create and topics.create expect, and the start of a citation range. ' +
     'Every @seconds value printed at a segment start (`@123.4` or `[@183.4]` in compact, `@123.4s` in lines) is also a segment ref: the edit tools (transcript.updateSegment, updateSegments, mergeSegments, splitSegment) accept "@183.4" in place of a segment id, with the sessionId. So to read and fix a transcript in one pass, read it with `format: "compact", stampEverySec: 0` (every segment stamped) and edit by those refs — no ids needed. A ref matching two segments (both starting in the same tenth of a second) fails with bad_request listing their ids. ' +
     "`ids: true` adds segment ids, which cost far more output (use pages of ~10 minutes with them; prefer the @seconds refs above): the lines format prefixes each line with its id (`seg_… [HH:MM:SS @123.4s] Speaker: text`), the compact format puts `{seg_…}` before each segment's text, `{seg_…@183.4}` where a stamp is due. " +
-    'Paging: fromSec/toSec (seconds from session start) select the segments that START in [fromSec, toSec), so consecutive pages (0-1500, 1500-3000, ...) never repeat a line. ' +
-    'Returns `{ text, segments, chars, totalSegments, durationSec, transcriptStatus }`: segments and chars describe this page; totalSegments and durationSec (end of the last segment) describe the whole session, so the first call tells you how to page; transcriptStatus is as in sessions.get. Over MCP the text comes first, then the numbers as JSON. ' +
+    'Paging: fromSec/toSec (seconds from session start) select the segments that START in [fromSec, toSec), so consecutive pages (0-1500, 1500-3000, ...) never repeat a line. A page also stops before its text passes `maxChars` (default 40000, about 10k tokens; at a segment start): `nextFromSec` is then the start of the first segment left out — call again with fromSec = nextFromSec (same toSec) to read on; it is null when the range was read in full. ' +
+    'Returns `{ text, segments, chars, nextFromSec, totalSegments, durationSec, transcriptStatus }`: segments and chars describe this page; totalSegments and durationSec (end of the last segment) describe the whole session, so the first call tells you how to page; transcriptStatus is as in sessions.get. Over MCP the text comes first, then the numbers as JSON. ' +
     'When the page has no segments, the MCP text says why instead: "(transcript is empty: no speech detected)" when transcription finished (status done) but found no speech, e.g. a music-only video — final, do not wait or retranscribe; "(no transcript yet: …)" while it is pending or there is no audio yet; "(no transcript: transcription failed …)" when it failed; "(no segments start in this range …)" for an empty fromSec/toSec page of a non-empty transcript.',
   kind: 'read',
   surfaces: ['web', 'mcp'],
-  async run(ctx, { sessionId, fromSec, toSec, format, ids, stampEverySec }) {
+  async run(ctx, { sessionId, fromSec, toSec, format, ids, stampEverySec, maxChars }) {
     await requireSession(ctx, sessionId, 'read');
     const rows = await ctx.db
       .select({ id: ts.id, startSec: ts.startSec, speaker: ts.speaker, text: ts.text })
@@ -179,12 +179,29 @@ defineOp({
       })
       .from(ts)
       .where(eq(ts.sessionId, sessionId));
-    const text =
-      format === 'compact' ? compactText(rows, ids, stampEverySec) : linesText(rows, ids);
+    const render = (n: number) =>
+      format === 'compact'
+        ? compactText(rows.slice(0, n), ids, stampEverySec)
+        : linesText(rows.slice(0, n), ids);
+    // The most segments whose text fits in maxChars (at least one), by binary search.
+    let n = rows.length;
+    let text = render(n);
+    if (text.length > maxChars && n > 1) {
+      let lo = 1;
+      let hi = n - 1;
+      while (lo < hi) {
+        const mid = Math.ceil((lo + hi) / 2);
+        if (render(mid).length <= maxChars) lo = mid;
+        else hi = mid - 1;
+      }
+      n = lo;
+      text = render(n);
+    }
     return {
       text,
-      segments: rows.length,
+      segments: n,
       chars: text.length,
+      nextFromSec: n < rows.length ? rows[n]!.startSec : null,
       totalSegments: whole?.totalSegments ?? 0,
       durationSec: Math.round((whole?.durationSec ?? 0) * 10) / 10,
       transcriptStatus: await sessionTranscriptStatus(ctx, sessionId),
@@ -323,7 +340,7 @@ async function findContext(ctx: Ctx, sessionId: string, ids: string[], context: 
 defineOp({
   name: 'transcript.find',
   description:
-    'Find transcript segments (speaker turns) in one session whose text matches `pattern`, or any of `patterns` (up to 20, OR-ed; pass exactly one of the two, or `suspect: true` below), case-insensitive. By default patterns are plain text (substring match); set `regex: true` to use PostgreSQL regular expressions (POSIX style, e.g. `\\mdoctor\\M` for whole words, `x ?2`). Beware: `\\m`/`\\M` treat apostrophes as word boundaries, so `\\mm\\M` also matches "I\'m". Optional fromSec/toSec (seconds from session start) narrow the search to segments that START in [fromSec, toSec), the same rule as transcript.text, so consecutive windows never return a line twice. Regex searches time out after 2 seconds (bad_request). ' +
+    'Find transcript segments (speaker turns) in one session whose text matches `pattern`, or any of `patterns` (up to 20, OR-ed; pass exactly one of the two, or `suspect: true` below), case-insensitive. `speakers` (exact labels, e.g. ["Speaker 3", "Producer"]) keeps only those speakers\' turns; alone (no pattern) it lists every turn of them — e.g. to find the generic labels left after a cleanup. By default patterns are plain text (substring match); set `regex: true` to use PostgreSQL regular expressions (POSIX style, e.g. `\\mdoctor\\M` for whole words, `x ?2`). Beware: `\\m`/`\\M` treat apostrophes as word boundaries, so `\\mm\\M` also matches "I\'m". Optional fromSec/toSec (seconds from session start) narrow the search to segments that START in [fromSec, toSec), the same rule as transcript.text, so consecutive windows never return a line twice. Regex searches time out after 2 seconds (bad_request). ' +
     'Returns `{ total, lines }`: `total` is the number of matching lines in the range before `limit` is applied; `lines` holds `{ id, startSec, endSec, speaker, text, edited, matches, patternIndexes }` per matching line in time order, without word timings: `matches` lists the distinct matched substrings as written in the text, `patternIndexes` the 0-based indexes into `patterns` that matched (always `[0]` with `pattern`). At most `limit` matching lines (default 500); if total > lines returned, page with fromSec = the startSec of the last line returned (that line comes back again). ' +
     'Optional `context` (0-3, default 0) also returns up to that many neighbouring lines before and after each match (from the whole session, ignoring fromSec/toSec), flagged `context: true` and without matches or patternIndexes; use it when an error may span two segments. Pass the ids to transcript.updateSegments to fix them. ' +
     'Cheaper modes (context is ignored): `countOnly: true` returns only `{ total, counts }`, where counts[i] is the number of lines matching patterns[i] (use it to size a pattern before fetching lines); `idsOnly: true` returns `{ total, lines }` with only `{ id, startSec, speaker }` per line, up to `limit` (use it to collect ids to edit, e.g. regex `.` over a time range to relabel every line in it). ' +
@@ -331,16 +348,34 @@ defineOp({
   kind: 'read',
   surfaces: ['web', 'mcp'],
   async run(ctx, input) {
-    const { sessionId, regex, fromSec, toSec, limit, context, countOnly, idsOnly, suspect } = input;
-    const patterns = suspect ? [] : (input.patterns ?? [input.pattern ?? '']);
+    const {
+      sessionId,
+      regex,
+      fromSec,
+      toSec,
+      limit,
+      context,
+      countOnly,
+      idsOnly,
+      suspect,
+      speakers,
+    } = input;
+    const bySpeakerOnly = !suspect && input.pattern === undefined && !input.patterns;
+    const patterns = suspect || bySpeakerOnly ? [] : (input.patterns ?? [input.pattern ?? '']);
     await requireSession(ctx, sessionId, 'read');
     try {
       // Bound regex cost: this op's transaction is read-only, so a local timeout is safe.
       if (regex || suspect) await ctx.db.execute(sql`set local statement_timeout = '2s'`);
       const conditions = suspect
         ? suspectConditions()
-        : patterns.map((p) => findCondition(p, regex));
-      const where = and(startWhere(sessionId, fromSec, toSec), or(...conditions));
+        : bySpeakerOnly
+          ? [sql`true`]
+          : patterns.map((p) => findCondition(p, regex));
+      const where = and(
+        startWhere(sessionId, fromSec, toSec),
+        speakers ? inArray(ts.speaker, speakers) : undefined,
+        or(...conditions),
+      );
       const countAll = async () => {
         const [c] = await ctx.db
           .select({
@@ -477,47 +512,63 @@ defineOp({
     'Rename a speaker label in a session transcript (e.g. "Speaker 1" → "Dana"): every segment labelled `from` gets the label `to`. ' +
     'Optional fromSec/toSec (seconds from session start, as in transcript_text `@seconds`) limit it to segments that START in [fromSec, toSec), e.g. `{ fromSec: 0, toSec: 47, to: "Promo" }` for an intro. With a range, `from` may be omitted to relabel every segment in it whatever its speaker; without a range `from` is required and the whole session is renamed. ' +
     'A segment that starts inside the range but runs past it is renamed whole: split it first with transcript.splitSegment (atSec or atText). ' +
-    'Undo: each renamed segment is its own change-log entry (op transcript.renameSpeaker) and all entries of one call share a groupId: changes_revertGroup(groupId) undoes the whole rename in one call (groupId from changes_list, e.g. with grouped: true; the Agents tab offers "Undo all"). Do not rename back instead: that also relabels segments that already had the new label before. Prefer a narrow fromSec/toSec when only part of the session is wrong. Returns `{ updated }`, the number of segments renamed.',
+    'Undo: each renamed segment is its own change-log entry (op transcript.renameSpeaker) and all entries of one call share a groupId: changes_revertGroup(groupId) undoes the whole rename in one call (groupId from changes_list, e.g. with grouped: true; the Agents tab offers "Undo all"). Do not rename back instead: that also relabels segments that already had the new label before. Prefer a narrow fromSec/toSec when only part of the session is wrong. ' +
+    'When diarization merged voices, relabel many stretches in one call with `ranges: [{ fromSec, toSec, to, from? }]` (up to 200, applied in order; instead of the top-level from/to/fromSec/toSec): e.g. `[{ fromSec: 0, toSec: 1004, to: "Chris" }, { fromSec: 1004, toSec: 1430, to: "Yannis" }]`. All renames of one call share a groupId. ' +
+    'Returns `{ updated }`, the number of segments renamed, plus `perRange` (renamed per range, in order) with ranges.',
   kind: 'write',
   surfaces: ['web', 'mcp'],
-  async run(ctx, { sessionId, from, to, fromSec, toSec }) {
+  async run(ctx, { sessionId, from, to, fromSec, toSec, ranges }) {
     const { session } = await requireSession(ctx, sessionId, 'write');
-    const where = and(
-      eq(ts.sessionId, sessionId),
-      from !== undefined ? eq(ts.speaker, from) : undefined,
-      fromSec !== undefined ? gte(ts.startSec, fromSec) : undefined,
-      toSec !== undefined ? lt(ts.startSec, toSec) : undefined,
-      sql`${ts.speaker} <> ${to}`,
-    );
-    const before = await ctx.db.select().from(ts).where(where).orderBy(asc(ts.startSec));
-    if (before.length === 0) return { updated: 0 };
-    const rows = await ctx.db
-      .update(ts)
-      .set({ speaker: to, updatedAt: new Date() })
-      .where(
-        inArray(
-          ts.id,
-          before.map((r) => r.id),
-        ),
-      )
-      .returning();
-    const byId = new Map(rows.map((r) => [r.id, r]));
-    for (const r of before) {
-      await ctx.record({
-        entity: 'transcript_segment',
-        entityId: r.id,
-        kind: 'update',
-        summary: `Renamed speaker "${r.speaker}" to "${to}" at ${secondsToClock(r.startSec)}`,
-        showId: session.showId,
-        sessionId,
-        before: snapshot(r),
-        after: snapshot(byId.get(r.id)),
-      });
-    }
-    ctx.publish(`session:${sessionId}`, { type: 'invalidate', entity: 'transcript_segment' });
-    return { updated: rows.length };
+    if (!ranges)
+      return { updated: await renameSpeaker(ctx, session, { from, to: to!, fromSec, toSec }) };
+    const perRange: number[] = [];
+    for (const r of ranges) perRange.push(await renameSpeaker(ctx, session, r));
+    return { updated: perRange.reduce((a, b) => a + b, 0), perRange };
   },
 });
+
+/** Relabel the segments of `session` matching `from` and starting in [fromSec, toSec) as `to`. */
+async function renameSpeaker(
+  ctx: Ctx,
+  session: SessionRow,
+  { from, to, fromSec, toSec }: { from?: string; to: string; fromSec?: number; toSec?: number },
+): Promise<number> {
+  const sessionId = session.id;
+  const where = and(
+    eq(ts.sessionId, sessionId),
+    from !== undefined ? eq(ts.speaker, from) : undefined,
+    fromSec !== undefined ? gte(ts.startSec, fromSec) : undefined,
+    toSec !== undefined ? lt(ts.startSec, toSec) : undefined,
+    sql`${ts.speaker} <> ${to}`,
+  );
+  const before = await ctx.db.select().from(ts).where(where).orderBy(asc(ts.startSec));
+  if (before.length === 0) return 0;
+  const rows = await ctx.db
+    .update(ts)
+    .set({ speaker: to, updatedAt: new Date() })
+    .where(
+      inArray(
+        ts.id,
+        before.map((r) => r.id),
+      ),
+    )
+    .returning();
+  const byId = new Map(rows.map((r) => [r.id, r]));
+  for (const r of before) {
+    await ctx.record({
+      entity: 'transcript_segment',
+      entityId: r.id,
+      kind: 'update',
+      summary: `Renamed speaker "${r.speaker}" to "${to}" at ${secondsToClock(r.startSec)}`,
+      showId: session.showId,
+      sessionId,
+      before: snapshot(r),
+      after: snapshot(byId.get(r.id)),
+    });
+  }
+  ctx.publish(`session:${sessionId}`, { type: 'invalidate', entity: 'transcript_segment' });
+  return rows.length;
+}
 
 // ── Segment structure: merge and split ───────────────────────────────────────
 // Each row change is its own change-log entry (update / create / delete of a
@@ -882,7 +933,7 @@ defineOp({
     "Omit `rules` to apply the show's saved transcriptRules (e.g. to a session transcribed before they were set, without re-transcribing and losing manual edits). Optional fromSec/toSec (seconds from session start) limit it to segments overlapping that range. " +
     'Set `dryRun: true` first to preview: nothing is written and the result lists the would-be changes. Otherwise all changes apply in one transaction; each changed segment is its own change-log entry, undoable one by one, and all entries of one call share a groupId, so changes_revertGroup undoes the whole call at once; unchanged words keep their word timings. Segments a rule would empty are left unchanged. ' +
     'Limits (bad_request): invalid regexes or ones matching empty text; segments × rules over 200000 (narrow fromSec/toSec); a rule running over 2 s or all rules over 5 s. Segments over 20000 characters are skipped. ' +
-    'Returns `{ dryRun, changed, rules: [{ find, replace, count }], segments: [{ id, startSec, endSec, speaker, before, after }], truncated }`; `segments` lists at most 500 changes in time order (truncated is then true; narrow fromSec/toSec to see the rest). ' +
+    'Returns `{ dryRun, changed, rules: [{ find, replace, count }], segments: [{ id, startSec, endSec, speaker, before, after }], truncated }`; `count` is how many matches changed the text (text already as the rule writes it is not counted), `changed` how many segments changed; `segments` lists at most 500 changes in time order (truncated is then true; narrow fromSec/toSec to see the rest). ' +
     `Agents get \`{ dryRun, changed, replacements, rules: [{ find, count }], samples? }\` instead by default (compact; pass \`compact: false\` for the full result, tens of KB on long sessions): \`replacements\` is the total match count, \`rules\` lists only rules that matched, and a dry run adds \`samples\`: the first ${REPLACE_SAMPLES} changes as \`{ id, startSec, before, after }\`, each cut to the span from its first to its last changed word plus 3 words of context either side (\`…\` marks a cut). Check specific lines with transcript_find.`,
   kind: 'write',
   surfaces: ['web', 'mcp'],
