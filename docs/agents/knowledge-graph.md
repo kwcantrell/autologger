@@ -51,17 +51,21 @@ then, from that read:
    topic summaries are matched against entity names, so name people and bits in them.
 3. **Logs events** (`events_createMany`) with the show's buttons; put names in the message.
 4. **Writes the recap** (`wiki_upsert` kind `session`) following the moment rules below. A recap
-   drafted in a local file goes up as a file (`wiki_createUpload`, PUT, then `bodyUploadId`)
-   instead of being pasted into the call. Upload URLs last 2 hours; `wiki_createUpload {count}`
-   returns up to 50 at once for a batch of pages.
+   drafted in a local file goes up as a file (`wiki_createUpload`, then
+   `curl -sfT recap.md <uploadUrl>`, then `bodyUploadId`) instead of being pasted into the call.
+   Upload URLs are short and last 2 hours; `wiki_createUpload {count}` returns up to 50 at once
+   for a batch of pages. A session has one recap: a second one for the same session is refused.
 5. **Writes notes** for stage 4: facts about recurring people and bits, with long-form citations.
 
 ## 4. Shared pages
 
 Create a page only for a person, bit or topic that comes up in **two or more** sessions; fix all
 titles before writing so writers can link each other's pages. Split writers so no two edit the
-same page. Each page: what it is, a "By episode" list with one cited item per appearance, notable
-moments, and every alias.
+same page. Each page (the `show-wiki` skill's Shared page layout): what it is, its story told
+with the real lines (a bit's first time and best instances, a topic's story so far, a person's
+best stories), a best-of list, then a complete index — one full sentence per appearance with a
+visible clock label — and every alias. The hub opens with a few sentences for a newcomer, then
+its episode guide.
 
 ### Team wiki — entities that span shows
 
@@ -108,15 +112,14 @@ stop) takes the previous clause.
 - **Always give a tight range** (`to=` / `@start-end`) — the stretch where that item is said,
   usually under ~2 minutes, never a whole segment. Moments without an end are merged into clips
   as a fixed-length point.
-- **Synthesis, then depth, on shared pages**: open with what no single episode shows — format,
-  running threads and predictions across episodes, episodes without the segment, notable lines,
-  a person's themes — each statement cited to the episodes it rests on. Then one list item per
-  story, letter, headline or fact (not one per episode), each fact written once (by episode on
-  segment pages, by theme on person and topic pages; repeated mentions as one item with several
-  citations), each quote in one section (synthesis links to the item, it doesn't repeat it), and
-  no two pages holding the same items. The hub's episode guide cites every row.
-- **Synthesis without overreach**: a thread across episodes is not a cause, repeated jokes are not
-  an arc; say only what the cited ranges show.
+- **Story first, then a complete index**: tell what no single episode shows — how a bit started
+  and escalated, how a story develops, who a person is through their stories — quoting the real
+  lines, each sentence cited. Then the index: every moment once, as a full sentence with its
+  clock label (blind tests preferred this to synthesis bullets plus by-episode lists, and search
+  found as many moments). No two pages hold the same items; the hub's episode guide cites every
+  row.
+- **No overreach**: a thread across episodes is not a cause, repeated jokes are not an arc; say
+  only what the cited ranges show, and in a few words what they don't settle.
 - **Aliases on every page** for every _specific_ name the transcript or a person might use
   (nicknames, misspellings, "We're Wrong" for "You're Wrong"). Aliases also tag topics, events and
   transcript lines that mention them, so **no generic aliases**: no bare first names ("Tom",
@@ -130,8 +133,13 @@ stop) takes the previous clause.
 ## 5. Verify
 
 1. `wiki_lint` — no unresolved links, bad citations, orphans or stray `[[`/`]]` (a nested link),
-   and review its `tagWarnings`: list items and table rows whose links tag citations they are not
-   about.
+   and review its `tagWarnings` (list items and table rows whose links tag citations they are not
+   about) and `unheardLinks` (citations tagging a person who is neither named nor speaking in
+   the cited range ±20 s — often a link that belongs to another citation, or a summary sentence
+   citing the opening; at most 40 listed, `counts.unheardLinks` has the total). Both carry the
+   block's raw `markdown` for a `wiki_patch` find. An item checked and right as it is stays; say
+   which in the report. Saves report `brokenCitations` (`[[00:00:11]](@…)`: a citation needs single
+   brackets) — fix them at once.
 2. For each recurring entity, `graph_entity`: `momentCount` > 0, the `sessions` list matches the
    notes, `related` makes sense. Then count how many topic and event moments each entity tags
    (`moments_search {entities: [X], kinds: ["topic", "event"], countOnly: true}`) against the
@@ -139,8 +147,8 @@ stop) takes the previous clause.
    large share of them has a generic alias — remove it. Names under 3 characters never tag
    (except capitals like "AI"); `wiki_lint` lists them as `untaggableNames`. An entity with 0 moments has no cited block linking it — fix the
    pages, not the search.
-3. Read each shared page once for repeats (the same quote in synthesis, notable lines and the
-   episode list) and for synthesis claims its citations don't support.
+3. Read each shared page once for repeats (a moment told twice beyond its one index line) and for
+   claims its citations don't support.
    To check many entities at once, `moments_search {showId, entities: ["X"], countOnly: true}`
    returns just `total` per call.
 4. Spot-check `moments_search` with the questions users will ask (one entity, two entities, a

@@ -90,6 +90,7 @@ const TABLE_RULE = /^\s*\|?\s*:?-{2,}:?\s*(?:\|\s*:?-{2,}:?\s*)*\|?\s*$/;
  */
 export function plainText(markdown: string, opts: { citations?: boolean } = {}): string {
   return (opts.citations === false ? withoutCitations(markdown) : markdown)
+    .replace(/<!--[\s\S]*?-->/g, ' ')
     .replace(/\[\[([^[\]|\n]+?)(?:\\?\|([^[\]\n]+?))?\]\]/g, (_, t: string, l?: string) =>
       (l ?? t).trim(),
     )
@@ -137,13 +138,26 @@ function blankSpans(markdown: string, spans: { start: number; end: number }[]): 
 }
 
 /**
+ * `text` with the sentence ends inside double quotations blanked (same length), except one that
+ * closes the quotation: a quote of several sentences ("Like, after talking to Drew a bunch. Let's
+ * do some coke") stays part of the sentence that quotes it, so its citation's claim keeps the
+ * speaker's name instead of being only the quote's last sentence.
+ */
+function withoutQuoteStops(text: string): string {
+  return text.replace(/"[^"\n]*"|\u201c[^\u201d\n]*\u201d/g, (q) => {
+    const inner = q.slice(1, -1).replace(/[.!?;](?=.)/g, ',');
+    return q[0] + inner + q[q.length - 1];
+  });
+}
+
+/**
  * Where claims start in a block: offset 0, after a sentence end or semicolon (`.`, `!`, `?`, `;`
  * followed by whitespace, closing marks allowed) and after a table-cell pipe. `masked` is the block
  * with citations blanked and [[links]] filled, so labels like "Ep. 1" and [[A|b]] don't split it.
  */
 function claimStarts(masked: string): number[] {
   const starts = [0];
-  for (const m of masked.matchAll(/[.!?;]["'\u201d\u2019)\]*_]*\s+/g))
+  for (const m of withoutQuoteStops(masked).matchAll(/[.!?;]["'\u201d\u2019)\]*_]*\s+/g))
     starts.push(m.index! + m[0].length);
   for (const m of masked.matchAll(/(?<!\\)\|/g)) starts.push(m.index! + 1);
   return [...new Set(starts)].sort((a, b) => a - b);
@@ -333,6 +347,20 @@ function around(text: string, at: number, width = 40): string {
 }
 
 /**
+ * Citations written with double brackets, `[[00:00:11]](@ses_…:11-20)` or `[[x]](/sessions/…)`
+ * (#429): they save no citation — the `[[…]]` is read as a page link and the target as plain
+ * text. The text of each, at most `max`.
+ */
+export function doubleBracketCitations(bodyMd: string, max = 5): string[] {
+  const out: string[] = [];
+  for (const m of bodyMd.matchAll(/\[\[[^[\]\n]*\]\]\((?:@|\/sessions\/)[^)\n]*\)/g)) {
+    if (out.length >= max) break;
+    out.push(m[0].length > 120 ? `${m[0].slice(0, 119)}…` : m[0]);
+  }
+  return out;
+}
+
+/**
  * `[[` and `]]` in a body that are part of no link (outside code), e.g. a link nested in another
  * one (`[[Tom and [[Christina]]'s Divorce]]`): they render as plain brackets. Excerpts around each,
  * at most `max`.
@@ -348,13 +376,31 @@ export function strayLinkBrackets(bodyMd: string, max = 5): string[] {
     if (out.length >= max) break;
     out.push(around(bodyMd, m.index));
   }
+  // A citation in double brackets forms a link, but not the one meant.
+  for (const c of doubleBracketCitations(bodyMd, max - out.length))
+    out.push(`${c} (a citation takes single brackets: [label](@…))`);
   return out;
+}
+
+/**
+ * The [[link]] targets that tag each claim of a block in the graph (graph.ts moments), in claim
+ * order. In a short list item (one story, at most STORY_CITATIONS citations) every link of the
+ * item; in a longer one, or a table row, the claim's own sentence or cell (and the cells before
+ * it); a block with one citation is one claim: all its links.
+ */
+export function claimTargets(block: WikiBlock): string[][] {
+  const shape = blockKind(block.markdown);
+  const several = block.claims.length > 1 || shape === 'row';
+  const own = several && !(shape === 'list' && block.claims.length <= STORY_CITATIONS);
+  return block.claims.map((c) => (own ? c.links : block.links));
 }
 
 /** A block whose links may tag citations they are not about (wiki.lint `tagWarnings`). */
 export interface TagWarning {
   /** The block's readable text, cut to ~160 characters. */
   excerpt: string;
+  /** The block's raw Markdown (cut to ~600 characters): copy from it for a wiki.patch `find`. */
+  markdown: string;
   /** The links that tag citations outside their own sentence or cell. */
   links: string[];
   /**
@@ -373,6 +419,7 @@ const SPREAD_SEC = 300;
 export function tagWarnings(bodyMd: string, pageSessionId?: string | null): TagWarning[] {
   const out: TagWarning[] = [];
   const excerpt = (t: string) => (t.length > 160 ? `${t.slice(0, 159)}…` : t);
+  const raw = (t: string) => (t.length > 600 ? `${t.slice(0, 599)}…` : t.trim());
   for (const block of wikiBlocks(bodyMd, pageSessionId)) {
     const shape = blockKind(block.markdown);
     const n = block.claims.length;
@@ -390,7 +437,12 @@ export function tagWarnings(bodyMd: string, pageSessionId?: string | null): TagW
         ? []
         : block.links.filter((l) => block.claims.some((c) => !c.links.includes(l)));
       if (spread && borrowed.length)
-        out.push({ excerpt: excerpt(block.text), links: borrowed, reason: 'story_spread' });
+        out.push({
+          excerpt: excerpt(block.text),
+          markdown: raw(block.markdown),
+          links: borrowed,
+          reason: 'story_spread',
+        });
     } else if (shape === 'row' && n > 0) {
       const cells = block.markdown
         .trim()
@@ -404,6 +456,7 @@ export function tagWarnings(bodyMd: string, pageSessionId?: string | null): TagW
       if (firstCite > 1 && linkOnly.length)
         out.push({
           excerpt: excerpt(block.text),
+          markdown: raw(block.markdown),
           links: [...new Set(linkOnly.flatMap((c) => wikiLinkTargets(c)))],
           reason: 'row_columns',
         });

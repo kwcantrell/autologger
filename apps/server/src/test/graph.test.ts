@@ -95,13 +95,14 @@ describe('moments.search', () => {
     );
     const input = { showId: show.id, query: 'gate agent', kinds: ['transcript' as const] };
     const page = await call(owner, 'moments.search', { ...input, limit: 500, compact: true });
-    expect(page.total).toBe(200);
+    // 200 lines match both words; partial matches ("agent" alone) may follow them.
+    expect(page.total).toBeGreaterThanOrEqual(200);
     expect(page.moments.length).toBeLessThan(200);
     expect(JSON.stringify(page.moments).length).toBeLessThanOrEqual(24_000);
     expect(page.nextOffset).toBe(page.moments.length);
     // Full results are not cut.
     const full = await call(owner, 'moments.search', { ...input, limit: 500 });
-    expect(full.moments).toHaveLength(200);
+    expect(full.moments).toHaveLength(page.total);
   });
 
   it('finds citation moments by entity, tagged with the citing page and linked pages', async () => {
@@ -220,8 +221,11 @@ describe('moments.search', () => {
     expect(res.relaxedQuery).toBe(true);
     expect(res.moments.some((m) => m.text.includes('moose'))).toBe(true);
     expect(res.moments.some((m) => m.text.includes('airport'))).toBe(true);
+    // Full matches come first; with fewer than a page, half matches follow them (flagged).
     const strict = await call(owner, 'moments.search', { showId: show.id, query: 'airport story' });
-    expect(strict.relaxedQuery).toBeUndefined();
+    const full = strict.moments.filter((m) => /airport/i.test(m.text) && /story/i.test(m.text));
+    expect(full.length).toBeGreaterThan(0);
+    expect(strict.moments.slice(0, full.length)).toEqual(full);
     // Relaxed needs at least half the words: one of four is not enough.
     const thin = await call(owner, 'moments.search', {
       showId: show.id,

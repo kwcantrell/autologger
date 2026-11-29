@@ -277,6 +277,15 @@ export interface TranscriptReplaceResult {
   segments: TranscriptReplaceChange[];
   /** True when more segments changed than `segments` lists. */
   truncated: boolean;
+  /**
+   * dryRun only, for caseSensitive rules (#430): matches that differ from `find` only in case,
+   * which the rule leaves alone (e.g. "no CD" for `No CD`), with up to 3 sample lines.
+   */
+  caseNearMisses?: {
+    find: string;
+    count: number;
+    samples: { id: string; startSec: number; text: string }[];
+  }[];
 }
 
 /** transcript.replace with `compact: true`: counts instead of every before/after text. */
@@ -290,6 +299,15 @@ export interface TranscriptReplaceCompactResult {
   rules: { find: string; count: number }[];
   /** dryRun only: the first few changes, each cut to the changed words plus a little context. */
   samples?: { id: string; startSec: number; before: string; after: string }[];
+  /**
+   * dryRun only, for caseSensitive rules (#430): matches that differ from `find` only in case,
+   * which the rule leaves alone (e.g. "no CD" for `No CD`), with up to 3 sample lines.
+   */
+  caseNearMisses?: {
+    find: string;
+    count: number;
+    samples: { id: string; startSec: number; text: string }[];
+  }[];
 }
 
 /**
@@ -374,6 +392,8 @@ export interface WikiListItem extends WikiPageSummary {
   citations?: Omit<WikiCitation, 'sessionId'>[];
   /** With `citesSession` and `countOnly`: how many times this page cites that session. */
   citationCount?: number;
+  /** With `find`: the body lines holding it, as raw Markdown (1-based line numbers; first 10). */
+  lines?: { line: number; markdown: string }[];
 }
 
 /** A page of wiki.list. `nextOffset` is null on the last page. */
@@ -406,6 +426,27 @@ export interface WikiLint {
   tagWarnings: { pageId: string; title: string; kind: WikiKind; blocks: TagWarning[] }[];
   /** Titles and aliases too short to tag free text in the graph (see taggableName). */
   untaggableNames: { pageId: string; title: string; kind: WikiKind; names: string[] }[];
+  /**
+   * Review, not errors (#427): citations tagging a linked person page whose name words are neither
+   * said nor a speaker label in the cited transcript range (±20 s) — often a link that belongs to
+   * another citation. At most UNHEARD_LIST_MAX items in all; counts.unheardLinks has the full
+   * number.
+   */
+  unheardLinks: {
+    pageId: string;
+    title: string;
+    kind: WikiKind;
+    items: {
+      excerpt: string;
+      /** The block's raw Markdown (cut to ~600 characters). */
+      markdown: string;
+      sessionId: string;
+      startSec: number;
+      endSec?: number;
+      /** The links as written whose page names are not heard in the range. */
+      links: string[];
+    }[];
+  }[];
   counts: {
     pages: number;
     links: number;
@@ -416,6 +457,7 @@ export interface WikiLint {
     strayBrackets: number;
     tagWarnings: number;
     untaggableNames: number;
+    unheardLinks: number;
   };
 }
 
@@ -449,6 +491,11 @@ export interface WikiSavedCitations {
    * `@<sessionId>:` there, so a later wiki_patch `find` must use it. Absent when there were none.
    */
   episodeRefs?: { ref: string; sessionId: string }[];
+  /**
+   * Citations written with double brackets (`[[00:00:11]](@ses_…:11-20)`), which save no citation
+   * (the `[[…]]` reads as a page link): fix them to `[label](…)`. Absent when there were none.
+   */
+  brokenCitations?: string[];
 }
 
 export interface WikiPage extends WikiPageSummary {
@@ -515,6 +562,12 @@ export interface Change {
    * for other changes and for untimed events.
    */
   atSec?: number;
+  /**
+   * Transcript segment edits (#430): the segment's text and/or speaker before and after the
+   * change, only for what changed (text cut to 500 characters).
+   */
+  text?: { before: string; after: string };
+  speaker?: { before: string; after: string };
 }
 
 export interface ApiToken {
@@ -806,8 +859,8 @@ export interface MomentSearch {
   /** `entities` values that matched no page title, alias or id (the search ignored them). */
   unknownEntities?: string[];
   /**
-   * True when nothing matched every word of `query`, so these match at least half of its words
-   * (ranked by how many).
+   * True when the results include moments matching only part of `query` (at least half its
+   * words, ranked after every full match): fewer than a page matched every word.
    */
   relaxedQuery?: boolean;
   /** True when more transcript lines matched than one search considers (5000, best first): narrow by session or query. */

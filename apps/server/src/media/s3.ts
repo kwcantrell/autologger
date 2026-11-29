@@ -33,6 +33,10 @@ export const UPLOAD_URL_TTL_SEC = 15 * 60;
  * first and upload them later, so their URLs last longer.
  */
 export const WIKI_UPLOAD_URL_TTL_SEC = 2 * 60 * 60;
+/** Bytes a wiki body upload may hold: 100000 characters of UTF-8 at worst. */
+export const WIKI_UPLOAD_MAX_BYTES = 400_000;
+/** The short PUT URL of a wiki body upload: `<PUBLIC_URL>/api/wiki-uploads/<uploadId>` (http/uploads.ts). */
+export const WIKI_UPLOAD_ROUTE = '/api/wiki-uploads';
 export const PLAYBACK_URL_TTL_SEC = 60 * 60;
 /**
  * Files larger than this go up as a multipart upload in parts of this size (the last one smaller).

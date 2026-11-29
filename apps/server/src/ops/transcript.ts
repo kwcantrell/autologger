@@ -7,6 +7,8 @@ import {
   type TranscriptFindLine,
   type TranscriptLine,
   type TranscriptReplaceChange,
+  type TranscriptReplaceResult,
+  type TranscriptRule,
 } from '@autologger/contract';
 import {
   and,
@@ -34,7 +36,7 @@ import { badRequest, conflict, notFound } from '../core/errors.ts';
 import { newId } from '../core/ids.ts';
 import { type Ctx, defineOp, snapshot } from '../core/op.ts';
 import { schema } from '../db/client.ts';
-import { checkRules, ruleCounts, runRules } from '../media/rules.ts';
+import { checkRules, ruleCounts, ruleSql, runRules } from '../media/rules.ts';
 import { parseTranscript } from '../media/transcriptImport.ts';
 import { alignWordTimings } from '../media/words.ts';
 import { toAudioSegment, toTranscriptSegment } from './map.ts';
@@ -453,22 +455,37 @@ defineOp({
   },
 });
 
-/** The non-empty substrings of a segment's text that `pattern` matches, in order (text[]). */
-function matchArray(pattern: string, regex: boolean) {
-  // `***=` makes the rest of the pattern a literal, so plain text shares the regex functions.
-  const p = regex ? pattern : `***=${pattern}`;
+/** A plain-text pattern as a regular expression matching it literally. */
+const regexLiteral = (text: string) => text.replace(/[\\^$.*+?()[\]{}|]/g, (c) => `\\${c}`);
+
+/**
+ * The regular expression a find pattern stands for: plain text (`***=` makes the rest literal) or a
+ * regex, and with wholeWord only where no letter, digit or _ touches either end (#426).
+ */
+function patternRegex(pattern: string, regex: boolean, wholeWord: boolean) {
+  if (!wholeWord) return regex ? pattern : `***=${pattern}`;
+  const body = regex ? `(?:${pattern})` : regexLiteral(pattern);
+  return `(?<![[:alnum:]_])${body}(?![[:alnum:]_])`;
+}
+
+/** Regex syntax in a plain pattern: it would be searched literally and (almost) never match. */
+const REGEX_SYNTAX = /\\[mMyYwWdDsSbB]|\(\?/;
+
+/** The non-empty substrings of a segment's text that `re` (from patternRegex) matches, in order. */
+function matchArray(re: string) {
   // Patterns like `x*` also match the empty string everywhere; those hits are dropped.
-  return sql`array(select m from (select regexp_substr(${ts.text}, ${p}, 1, n, 'i') as m from generate_series(1, regexp_count(${ts.text}, ${p}, 1, 'i')) as n) as hits where m <> '')`;
+  return sql`array(select m from (select regexp_substr(${ts.text}, ${re}, 1, n, 'i') as m from generate_series(1, regexp_count(${ts.text}, ${re}, 1, 'i')) as n) as hits where m <> '')`;
 }
 
-function findCondition(pattern: string, regex: boolean) {
-  return regex
-    ? sql`(${ts.text} ~* ${pattern} and cardinality(${matchArray(pattern, regex)}) > 0)`
-    : ilike(ts.text, `%${pattern.replace(/[\\%_]/g, (c) => `\\${c}`)}%`);
+function findCondition(pattern: string, regex: boolean, wholeWord: boolean) {
+  if (!regex && !wholeWord)
+    return ilike(ts.text, `%${pattern.replace(/[\\%_]/g, (c) => `\\${c}`)}%`);
+  const re = patternRegex(pattern, regex, wholeWord);
+  return sql`(${ts.text} ~* ${re} and cardinality(${matchArray(re)}) > 0)`;
 }
 
-function findMatches(pattern: string, regex: boolean) {
-  return sql`to_jsonb(${matchArray(pattern, regex)})`;
+function findMatches(pattern: string, regex: boolean, wholeWord = false) {
+  return sql`to_jsonb(${matchArray(patternRegex(pattern, regex, wholeWord))})`;
 }
 
 /** A question mark followed by SUSPECT_QUESTION_WORDS more words in the same turn. */
@@ -506,10 +523,11 @@ async function findContext(ctx: Ctx, sessionId: string, ids: string[], context: 
 defineOp({
   name: 'transcript.find',
   description:
-    'Find transcript segments (speaker turns) in one session (sessionId) whose text matches `pattern`, or any of `patterns` (up to 20, OR-ed; pass exactly one of the two, or `suspect: true` below), case-insensitive. `speakers` (exact labels, e.g. ["Speaker 3", "Producer"]) keeps only those speakers\' turns; alone (no pattern) it lists every turn of them — e.g. to find the generic labels left after a cleanup. By default patterns are plain text (substring match); set `regex: true` to use PostgreSQL regular expressions (POSIX style, e.g. `\\mdoctor\\M` for whole words, `x ?2`). Beware: `\\m`/`\\M` treat apostrophes as word boundaries, so `\\mm\\M` also matches "I\'m". Optional fromSec/toSec (seconds from session start) narrow the search to segments that START in [fromSec, toSec), the same rule as transcript.text, so consecutive windows never return a line twice. Regex searches time out after 2 seconds (bad_request). ' +
+    'Find transcript segments (speaker turns) in one session (sessionId) — or across a show (showId) or team (teamId), see below — whose text matches `pattern`, or any of `patterns` (up to 20, OR-ed; pass exactly one of the two, or `suspect: true` below), case-insensitive. `speakers` (exact labels, e.g. ["Speaker 3", "Producer"]) keeps only those speakers\' turns; alone (no pattern) it lists every turn of them — e.g. to find the generic labels left after a cleanup. By default patterns are plain text matched as SUBSTRINGS, so a name also matches inside words ("Bert" in "liberty", "AI" in every "said") — pass `wholeWord: true` for names and short words: a match then needs no letter, digit or _ right before or after it ("Bert\'s" still matches). Set `regex: true` to use PostgreSQL regular expressions (POSIX style, e.g. `x ?2`; wholeWord works with it too). A plain pattern containing regex syntax (\\m, \\M, \\y, \\w, (?) is refused with bad_request, since it would be searched literally. Optional fromSec/toSec (seconds from session start) narrow the search to segments that START in [fromSec, toSec), the same rule as transcript.text, so consecutive windows never return a line twice. Regex searches time out after 2 seconds (bad_request). ' +
     'Returns `{ total, lines }`: `total` is the number of matching lines in the range before `limit` is applied; `lines` holds `{ id, startSec, endSec, speaker, text, edited, matches, patternIndexes }` per matching line in time order, without word timings: `matches` lists the distinct matched substrings as written in the text, `patternIndexes` the 0-based indexes into `patterns` that matched (always `[0]` with `pattern`). At most `limit` matching lines (default 500); if total > lines returned, page with fromSec = the startSec of the last line returned (that line comes back again). ' +
     'Optional `context` (0-3, default 0) also returns up to that many neighbouring lines before and after each match (from the whole session, ignoring fromSec/toSec), flagged `context: true` and without matches or patternIndexes; use it when an error may span two segments. Pass the ids to transcript.updateSegments to fix them. ' +
-    'Cheaper modes (context is ignored): `countOnly: true` returns only `{ total, counts }`, where counts[i] is the number of lines matching patterns[i] (use it to size a pattern before fetching lines) — plus, with `speakers`, `bySpeaker`: matching lines per speaker label given; and it may search many sessions at once: showId (from shows_list) or teamId (every show of the team you can read) instead of sessionId adds `sessions`: [{ sessionId, title, show, total, counts }] for each session with a match, most first (at most 100; sessionsTotal = how many sessions matched; a search over a show or team times out after 2 seconds — narrow it then) — e.g. every spelling of a name across a team in one call (patterns: ["Kreischer", "Krisher"]); `idsOnly: true` returns `{ total, lines }` with only `{ id, startSec, speaker }` per line, up to `limit` (use it to collect ids to edit, e.g. regex `.` over a time range to relabel every line in it). ' +
+    'Many sessions at once: showId (from shows_list) or teamId (every show of the team you can read) instead of sessionId returns `{ total, sessions: [{ sessionId, title, show, total, lines }], sessionsTotal, returned }` — the sessions with a match, most matches first (at most 100), each with its matching lines (as above) in time order, up to `limit` lines in all (default 50, at most 200; `returned` = lines given, total = all matches: read the rest per session with sessionId). context and idsOnly need sessionId (bad_request otherwise). A search over a show or team times out after 2 seconds (bad_request) — narrow it then. ' +
+    'Cheaper modes (context is ignored): `countOnly: true` returns only `{ total, counts }`, where counts[i] is the number of lines matching patterns[i] (use it to size a pattern before fetching lines) — plus, with `speakers`, `bySpeaker`: matching lines per speaker label given; and over a show or team it adds `sessions`: [{ sessionId, title, show, total, counts }] for each session with a match, most first (at most 100; sessionsTotal = how many sessions matched) — e.g. every spelling of a name across a team in one call (patterns: ["Kreischer", "Krisher"]); `idsOnly: true` returns `{ total, lines }` with only `{ id, startSec, speaker }` per line, up to `limit` (use it to collect ids to edit, e.g. regex `.` over a time range to relabel every line in it). ' +
     `\`suspect: true\` (instead of pattern/patterns; not with regex) lists turns that may hold two speakers, for checking speaker labels after diarization: each line has \`reasons\` — "question" (a question followed by ${SUSPECT_QUESTION_WORDS}+ more words in the same turn, often the interviewer's question and the guest's answer under one label; \`matches\` holds those question sentences) and/or "long" (longer than ${SUSPECT_LONG_SEC} s). Heuristic: many hits are one speaker asking a rhetorical question, so read each and fix real ones with transcript.splitSegment (atText = first words after the question, speaker = the other speaker); countOnly gives counts [question, long]. Combine with fromSec/toSec, limit and context as above.`,
   kind: 'read',
   surfaces: ['web', 'mcp'],
@@ -519,9 +537,9 @@ defineOp({
       showId,
       teamId,
       regex,
+      wholeWord,
       fromSec,
       toSec,
-      limit,
       context,
       countOnly,
       idsOnly,
@@ -530,6 +548,14 @@ defineOp({
     } = input;
     const bySpeakerOnly = !suspect && input.pattern === undefined && !input.patterns;
     const patterns = suspect || bySpeakerOnly ? [] : (input.patterns ?? [input.pattern ?? '']);
+    const limit = input.limit ?? (sessionId ? 500 : FIND_ACROSS_LIMIT_DEFAULT);
+    if (!regex) {
+      const odd = patterns.find((p) => REGEX_SYNTAX.test(p));
+      if (odd !== undefined)
+        throw badRequest(
+          `Pattern "${odd}" contains regular-expression syntax (\\m, \\M, \\y, \\w, (?) but regex is false, so it would be searched as literal text. Pass regex: true — or, for whole words, plain text with wholeWord: true.`,
+        );
+    }
     // The sessions searched: one, or (countOnly) every session of a show or of a team's readable shows.
     let scope: SQL;
     if (sessionId) {
@@ -555,13 +581,13 @@ defineOp({
     try {
       // Bound regex cost: this op's transaction is read-only, so a local timeout is safe.
       // A count over a whole show or team is bounded the same way.
-      if (regex || suspect || !sessionId)
+      if (regex || wholeWord || suspect || !sessionId)
         await ctx.db.execute(sql`set local statement_timeout = '2s'`);
       const conditions = suspect
         ? suspectConditions()
         : bySpeakerOnly
           ? [sql`true`]
-          : patterns.map((p) => findCondition(p, regex));
+          : patterns.map((p) => findCondition(p, regex, wholeWord));
       const where = and(
         scope,
         fromSec !== undefined ? gte(ts.startSec, fromSec) : undefined,
@@ -614,7 +640,62 @@ defineOp({
           sessionsTotal: perSession.length,
         };
       }
-      if (!sessionId) throw badRequest('showId / teamId need countOnly: true.');
+      if (!sessionId) {
+        // Lines over a show or team (#426), grouped by session, most matches first.
+        const perSession = await ctx.db
+          .select({
+            sessionId: ts.sessionId,
+            title: sessions.title,
+            show: shows.name,
+            total: sql<number>`count(*)::int`,
+          })
+          .from(ts)
+          .innerJoin(sessions, eq(sessions.id, ts.sessionId))
+          .innerJoin(shows, eq(shows.id, sessions.showId))
+          .where(where)
+          .groupBy(ts.sessionId, sessions.title, shows.name)
+          .orderBy(sql`count(*) desc`, asc(sessions.title));
+        const listed = perSession.slice(0, FIND_SESSIONS_MAX);
+        const order = listed.map((r) => r.sessionId);
+        const rows = order.length
+          ? await ctx.db
+              .select({
+                row: ts,
+                hits: sql<string[][]>`jsonb_build_array(${sql.join(
+                  suspect
+                    ? [findMatches(QUESTION_SENTENCE, true)]
+                    : patterns.map((p) => findMatches(p, regex, wholeWord)),
+                  sql`, `,
+                )})`,
+              })
+              .from(ts)
+              .where(and(where, inArray(ts.sessionId, order)))
+              .orderBy(
+                sql`array_position(array[${sql.join(
+                  order.map((i) => sql`${i}`),
+                  sql`, `,
+                )}]::text[], ${ts.sessionId})`,
+                asc(ts.startSec),
+                asc(ts.id),
+              )
+              .limit(limit)
+          : [];
+        const linesOf = new Map<string, TranscriptFindLine[]>();
+        for (const { row, hits } of rows) {
+          const line: TranscriptFindLine = {
+            ...toTranscriptLine(row),
+            matches: [...new Set(hits.flat().map((m) => (suspect ? m.trim() : m)))],
+            ...(suspect ? {} : { patternIndexes: hits.flatMap((h, i) => (h.length ? [i] : [])) }),
+          };
+          linesOf.set(row.sessionId, [...(linesOf.get(row.sessionId) ?? []), line]);
+        }
+        return {
+          total: perSession.reduce((n, r) => n + r.total, 0),
+          sessions: listed.map((r) => ({ ...r, lines: linesOf.get(r.sessionId) ?? [] })),
+          sessionsTotal: perSession.length,
+          returned: rows.length,
+        };
+      }
       if (idsOnly) {
         const lines = await ctx.db
           .select({ id: ts.id, startSec: ts.startSec, speaker: ts.speaker })
@@ -631,7 +712,7 @@ defineOp({
           hits: sql<string[][]>`jsonb_build_array(${sql.join(
             suspect
               ? [findMatches(QUESTION_SENTENCE, true)]
-              : patterns.map((p) => findMatches(p, regex)),
+              : patterns.map((p) => findMatches(p, regex, wholeWord)),
             sql`, `,
           )})`,
           flags: suspect
@@ -740,7 +821,7 @@ defineOp({
   name: 'transcript.renameSpeaker',
   description:
     'Rename a speaker label in a session transcript (e.g. "Speaker 1" → "Dana"): every segment labelled `from` gets the label `to`. ' +
-    'Optional fromSec/toSec (seconds from session start, as in transcript_text `@seconds`) limit it to segments that START in [fromSec, toSec), e.g. `{ fromSec: 0, toSec: 47, to: "Promo" }` for an intro. With a range, `from` may be omitted to relabel every segment in it whatever its speaker; without a range `from` is required and the whole session is renamed. ' +
+    'Optional fromSec/toSec (seconds from session start, as in transcript_text `@seconds`) limit it to segments that START in [fromSec, toSec) — read as printed stamps, so fromSec 7.8 includes a segment starting at 7.76 (printed @7.8) and toSec 47 excludes one at 46.96 (printed @47.0) — e.g. `{ fromSec: 0, toSec: 47, to: "Promo" }` for an intro. With a range, `from` may be omitted to relabel every segment in it whatever its speaker; without a range `from` is required and the whole session is renamed. ' +
     'A segment that starts inside the range but runs past it is renamed whole: split it first with transcript.splitSegment (atSec or atText). ' +
     'Undo: each renamed segment is its own change-log entry (op transcript.renameSpeaker) and all entries of one call share a groupId: changes_revertGroup(groupId) undoes the whole rename in one call (groupId from changes_list, e.g. with grouped: true; the Agents tab offers "Undo all"). Do not rename back instead: that also relabels segments that already had the new label before. Prefer a narrow fromSec/toSec when only part of the session is wrong. ' +
     'When diarization merged voices, relabel many stretches in one call with `ranges: [{ fromSec, toSec, to, from? }]` (up to 200, applied in order, so where ranges overlap the later one wins and a segment counts once per range that renamed it; instead of the top-level from/to/fromSec/toSec): e.g. `[{ fromSec: 0, toSec: 1004, to: "Chris" }, { fromSec: 1004, toSec: 1430, to: "Yannis" }]`. All renames of one call share a groupId. ' +
@@ -748,8 +829,19 @@ defineOp({
     'Returns `{ updated }`, the number of segments renamed, plus `perRange` (renamed per range, in order) with ranges.',
   kind: 'write',
   surfaces: ['web', 'mcp'],
-  async run(ctx, { sessionId, from, to, fromSec, toSec, ranges, dryRun }) {
+  async run(ctx, input) {
+    const { sessionId, from, to, dryRun } = input;
     const { session } = await requireSession(ctx, sessionId, 'write');
+    // Bounds are read as printed stamps (#430): `@7.8` is any start rounding to 7.8 (7.75–7.85).
+    const stamp = (sec: number | undefined) =>
+      sec === undefined ? undefined : Math.max(0, sec - STAMP_ROUNDING_SEC);
+    const fromSec = stamp(input.fromSec);
+    const toSec = stamp(input.toSec);
+    const ranges = input.ranges?.map((r) => ({
+      ...r,
+      fromSec: stamp(r.fromSec),
+      toSec: stamp(r.toSec),
+    }));
     if (dryRun)
       return renamePreview(
         ctx,
@@ -767,6 +859,11 @@ defineOp({
 
 /** Most sessions a show- or team-wide transcript.find count lists. */
 const FIND_SESSIONS_MAX = 100;
+/** transcript.find lines over a show or team when no limit is given. */
+const FIND_ACROSS_LIMIT_DEFAULT = 50;
+
+/** Half the 0.1 s step of the @seconds stamps transcript.text prints. */
+const STAMP_ROUNDING_SEC = 0.05;
 
 /** Most segments a renameSpeaker dry run lists. */
 const RENAME_PREVIEW_MAX = 200;
@@ -1225,7 +1322,7 @@ defineOp({
     'Set `dryRun: true` first to preview: nothing is written and the result lists the would-be changes. Otherwise all changes apply in one transaction; each changed segment is its own change-log entry, undoable one by one, and all entries of one call share a groupId, so changes_revertGroup undoes the whole call at once; unchanged words keep their word timings. Segments a rule would empty are left unchanged. ' +
     'Limits (bad_request): invalid regexes or ones matching empty text; segments × rules over 200000 (narrow fromSec/toSec); a rule running over 2 s or all rules over 5 s. Segments over 20000 characters are skipped. ' +
     'Returns `{ dryRun, changed, rules: [{ find, replace, count }], segments: [{ id, startSec, endSec, speaker, before, after }], truncated }`; `count` is how many matches changed the text (text already as the rule writes it is not counted), `changed` how many segments changed; `segments` lists at most 500 changes in time order (truncated is then true; narrow fromSec/toSec to see the rest). ' +
-    `Agents get \`{ dryRun, changed, replacements, rules: [{ find, count }], samples? }\` instead by default (compact; pass \`compact: false\` for the full result, tens of KB on long sessions): \`replacements\` is the total match count, \`rules\` lists only rules that matched, and a dry run adds \`samples\`: the first ${REPLACE_SAMPLES} changes as \`{ id, startSec, before, after }\`, each cut to the span from its first to its last changed word plus 3 words of context either side (\`…\` marks a cut). Check specific lines with transcript_find.`,
+    `Agents get \`{ dryRun, changed, replacements, rules: [{ find, count }], samples? }\` instead by default (compact; pass \`compact: false\` for the full result, tens of KB on long sessions): \`replacements\` is the total match count, \`rules\` lists only rules that matched, and a dry run adds \`samples\`: the first ${REPLACE_SAMPLES} changes as \`{ id, startSec, before, after }\`, each cut to the span from its first to its last changed word plus 3 words of context either side (\`…\` marks a cut). Check specific lines with transcript_find. A dry run with caseSensitive rules also returns \`caseNearMisses\`: [{ find, count, samples: [{ id, startSec, text }] }] — occurrences that differ from \`find\` only in case, which the rule skips (e.g. "no CD" for \`No CD\`) and no other rule of the call handles (text already equal to the replacement is not listed): add a rule for them if they are the same mistake. To fix every case of a word to one exact spelling (HIMSS, himss, Himss → Hims), one case-insensitive rule with \`preserveCase: false\` does it — no need for a caseSensitive rule per variant. Rules cannot tell a quoted mistake (a host mocking a mispronunciation) from a real one: check the dry-run samples (or transcript_find the find text first) and exclude those stretches with fromSec/toSec, or fix the rest line by line with transcript_updateSegments.`,
   kind: 'write',
   surfaces: ['web', 'mcp'],
   async run(ctx, { sessionId, rules: given, fromSec, toSec, dryRun, compact }) {
@@ -1278,6 +1375,10 @@ defineOp({
     }
     if (!dryRun && changes.length)
       ctx.publish(`session:${sessionId}`, { type: 'invalidate', entity: 'transcript_segment' });
+    const nearMisses = dryRun
+      ? await caseNearMisses(ctx, rangeWhere(sessionId, fromSec, toSec), rules)
+      : [];
+    const near = nearMisses.length ? { caseNearMisses: nearMisses } : {};
     if (compact)
       return {
         dryRun,
@@ -1293,6 +1394,7 @@ defineOp({
             ...diffExcerpt(c.before, c.after),
           })),
         }),
+        ...near,
       };
     return {
       dryRun,
@@ -1300,9 +1402,61 @@ defineOp({
       rules: ruleCounts(rules, run.counts),
       segments: changes.slice(0, TRANSCRIPT_REPLACE_LIST_LIMIT),
       truncated: changes.length > TRANSCRIPT_REPLACE_LIST_LIMIT,
+      ...near,
     };
   },
 });
+
+/**
+ * transcript.replace dry runs (#430): for each caseSensitive rule, the lines where `find` occurs
+ * in another case that no rule of the call handles, e.g. "no CD" for a rule `No CD → NOCD`.
+ */
+async function caseNearMisses(ctx: Ctx, where: SQL | undefined, rules: TranscriptRule[]) {
+  const out: NonNullable<TranscriptReplaceResult['caseNearMisses']> = [];
+  for (const rule of rules) {
+    if (!rule.caseSensitive) continue;
+    const { pattern } = ruleSql(rule);
+    // A match in another case is a near miss unless some rule of the call handles it (it matches
+    // as that rule's flags say) or it is already this rule's replacement ("Kill Tony").
+    const handled = sql.join(
+      rules.map((r) => {
+        const q = ruleSql(r);
+        return q.flags.includes('i') ? sql`m ~* ${q.pattern}` : sql`m ~ ${q.pattern}`;
+      }),
+      sql` or `,
+    );
+    const missed = sql<number>`(select count(*)::int from (select regexp_substr(${ts.text}, ${pattern}, 1, n, 'i') as m from generate_series(1, regexp_count(${ts.text}, ${pattern}, 1, 'i')) as n) as hits where m <> ${rule.replace} and not (${handled}))`;
+    // A savepoint with its own timeout: a slow or odd regex skips this hint, never the dry run.
+    const rows = await ctx.db
+      .transaction(async (tx) => {
+        await tx.execute(sql`set local statement_timeout = '2s'`);
+        return tx
+          .select({
+            id: ts.id,
+            startSec: ts.startSec,
+            text: ts.text,
+            n: sql<number>`${missed}::int`,
+            total: sql<number>`(sum(${missed}) over ())::int`,
+          })
+          .from(ts)
+          .where(and(where, sql`${missed} > 0`))
+          .orderBy(asc(ts.startSec))
+          .limit(3);
+      })
+      .catch(() => []);
+    if (!rows.length) continue;
+    out.push({
+      find: rule.find,
+      count: rows[0]!.total,
+      samples: rows.slice(0, 3).map((r) => ({
+        id: r.id,
+        startSec: r.startSec,
+        text: r.text.length > 160 ? `${r.text.slice(0, 159)}…` : r.text,
+      })),
+    });
+  }
+  return out;
+}
 
 // ── transcript.import: create segments from an external transcript (#282) ──
 

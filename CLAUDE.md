@@ -5,7 +5,8 @@ Read ARCHITECTURE.md first. The rules that keep this codebase clean:
 - **One op per capability.** New behaviour = a new op in `apps/server/src/ops/<domain>.ts`
   (`defineOp`) plus its input schema and output type in `packages/contract/src/ops.ts`. Do not
   add bespoke REST routes; HTTP RPC, MCP and Companion all dispatch through the registry. The
-  only non-op routes are auth, OAuth, MCP transport, file exports and WebSockets.
+  only non-op routes are auth, OAuth, MCP transport, file transfers (exports, wiki body uploads)
+  and WebSockets.
 - **Authorize inside the op** with `requireShow` / `requireSession` / `requireTeamRole`.
   Missing access answers `not_found`.
 - **Record content writes** (`ctx.record`) with before/after snapshots so the change can be

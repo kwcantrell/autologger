@@ -62,6 +62,15 @@ describe('claims', () => {
       [7, 'Joe answers', []],
     ]);
     expect(plainText('x [a](@1-2) y', { citations: false })).toBe('x y');
+    // Sentence ends inside a quotation don't cut the claim down to the quote's last sentence.
+    const [quoted] = wikiBlocks(
+      'Tom Segura proposes it: "Like, after talking to Drew a bunch. Let\'s do some coke." [e](@9-10) Bert Kreischer agrees: \u201cYes! Jocko\u2019s footsteps.\u201d [f](@11-12)',
+      'ses_a',
+    );
+    expect(quoted!.claims.map((c) => c.text)).toEqual([
+      'Tom Segura proposes it: "Like, after talking to Drew a bunch. Let\'s do some coke."',
+      'Bert Kreischer agrees: \u201cYes! Jocko\u2019s footsteps.\u201d',
+    ]);
   });
 });
 
