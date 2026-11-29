@@ -316,6 +316,19 @@ describe('moment search: excluded words and stop words', () => {
       compact: false,
     });
     expect(wide.moments.map((m) => m.startSec)).toEqual([3800, 0]);
+    // A quoted phrase is matched literally, stop words included.
+    await call(agent, 'wiki.upsert', {
+      showId: show.id,
+      kind: 'bit',
+      title: 'Catchphrase',
+      bodyMd: `- Chris says "It's just what it is" in the ad [x](@${session.id}:400-410)\n- Chris says what a day it is [y](@${session.id}:420-430)\n- Did we talk about this once [z](@${session.id}:440-450)\n- They talk about it [w](@${session.id}:460-470)`,
+    });
+    const quote = (query: string) =>
+      call(agent, 'moments.search', { showId: show.id, query, compact: false }).then((r) =>
+        r.moments.map((m) => m.startSec),
+      );
+    expect(await quote('"just what it is"')).toEqual([400]);
+    expect(await quote('"talk about this once"')).toEqual([440]);
     // Only stop words to find: no relaxed pass that would match everything without "bert".
     const stops = await call(agent, 'moments.search', { showId: show.id, query: 'the a -bert' });
     expect(stops.relaxedQuery).toBeUndefined();

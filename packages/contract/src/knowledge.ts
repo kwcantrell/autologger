@@ -259,7 +259,15 @@ function blockClaims(markdown: string, pageSessionId: string | null | undefined)
       !HAS_WORD.test(noCites.slice(at, start).replace(/\[\[[^\]\n]*\]\]/g, ''));
     // Bounded (a few sentences, within the claim length), so huge blocks stay linear.
     while (t > 0 && k - t < 3 && start - starts[t]! <= CLAIM_MAX_CHARS && wordless(starts[t]!)) t--;
-    const textFrom = capped(starts[t]!);
+    let textFrom = capped(starts[t]!);
+    if (row) {
+      // In a table the cell is the unit: the text is the citation's whole cell up to it (a `;`
+      // or full stop inside a cell cuts nothing off), or the nearest cell before it with words.
+      let cell = masked.lastIndexOf('|', start - 1) + 1;
+      for (let back = 0; back < 3 && cell > 1 && wordless(cell); back++)
+        cell = masked.lastIndexOf('|', cell - 2) + 1;
+      textFrom = capped(cell);
+    }
     const piece = markdown.slice(from, end);
     let links = wikiLinkTargets(piece);
     // The citation's sentence ends at the next claim start after it (or with the block).

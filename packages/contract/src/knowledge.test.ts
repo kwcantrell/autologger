@@ -99,6 +99,19 @@ describe('claims', () => {
   });
 });
 
+describe('table cells', () => {
+  it('describes a row citation by its whole cell, or the nearest cell with words', () => {
+    const blocks = wikiBlocks(
+      '| [[Ep 29]] | Adele talk; then college stories. And a pork rind | [YBT 29](@1-2) |\n| x | Quiz; answers [a](@3-4) | later |',
+      'ses_a',
+    );
+    expect(blocks.map((b) => b.claims[0]!.text)).toEqual([
+      'Adele talk; then college stories. And a pork rind',
+      'Quiz; answers',
+    ]);
+  });
+});
+
 describe('heading citations', () => {
   it('makes a citing heading a block of its own, under itself', () => {
     const blocks = wikiBlocks(

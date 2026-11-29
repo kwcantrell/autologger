@@ -437,6 +437,20 @@ async function severalWords(ctx: Ctx, query: string): Promise<boolean> {
   return Number(n) > 1;
 }
 
+/** Text reduced to lowercase words separated by single spaces, for literal phrase checks. */
+const normPhrase = (text: string) =>
+  ` ${(text.toLowerCase().match(/[\p{L}\p{N}]+/gu) ?? []).join(' ')} `;
+
+/**
+ * The quoted phrases of a query that are to be found (not `-"excluded"` ones), normalised. Full
+ * text search drops stop words, so `"talk about this once"` becomes just `talk` and `"what it
+ * is"` nothing at all: a quoted phrase is therefore also checked literally against the text.
+ */
+const quotedPhrases = (query: string) =>
+  [...splitExcluded(query).positive.matchAll(/"([^"]+)"/g)]
+    .map((m) => normPhrase(m[1]!))
+    .filter((p) => p.trim());
+
 /** What a moment is ranked on: where it sits (page, headings, topic title) and what it says. */
 interface RankDoc {
   head: string;
@@ -753,7 +767,7 @@ function compactMoment(m: Moment): CompactMoment {
 defineOp({
   name: 'moments.search',
   description:
-    'Find clip-ready moments of a show (showId) — or of every show of a team you can read (teamId, from teams_list) to search across shows: time ranges in sessions, each with what happens there and the wiki pages (people, recurring bits, topics) it is about. Sources, by `kinds` (default all): "citation" — every citation on the show wiki (including its citations of other shows\' sessions of the team, which a show page may cite) and on the team\'s shared wiki (team pages citing this show\'s sessions), described by the sentence or list item that cites it (a paragraph with one citation: its text up to the end of the citation\'s sentence) and tagged with its page plus the [[pages]] linked in that list item (in a list item with more than 3 citations or a paragraph with several: its own sentence; in a paragraph with one citation: the links up to the end of the citation\'s sentence, not those in later sentences; in a table row: its own cell and the cells before it) (the richest source once a wiki exists); "topic" — chapters; "event" — logged events (no end: endSec null; "Note" events are editorial and never tagged with entities); "transcript" — transcript lines (only those matching query or naming an entity). Filter with `query` (full text, websearch syntax: words, "phrases", -exclude, or; page titles and headings weigh most; a citation over 10 minutes long, e.g. a summary citing a whole episode, ranks lower the longer it is; moments matching every word come first; when they are fewer than `limit`, moments matching at least half the words follow them, ranked by how many, and relaxedQuery: true says such partial matches were added after the full ones — the top results may still match every word; also for countOnly), `entities` (page titles, aliases or ids — a moment must be about all of them, so one that names no page gives no results and is listed in unknownEntities; for topics, events and transcript lines that means naming each entity\'s title or an alias in its text, as whole words in any case — names under 3 characters never match, except 2 capitals or a capital and a digit like "AI", which match only that exact word; wiki_lint lists untaggableNames) or both, and `sessionId`. With a query, best matches first; without, in episode order (episode numbers when every session has one, else dates) then time. Every moment has sessionId, startSec and endSec (seconds from the session start; archived sessions included) — cite them, as [label](/sessions/<sessionId>?t=<startSec>&to=<endSec>), or use them as compilation clips. `mergeGapSec` > 0 also returns `clips`: this page\'s moments merged per session where they overlap or are at most that many seconds apart (moments without an end count as `pointSec` long), at most `maxClipSec` long (default 180; a moment longer than that, like a whole-segment topic, is left out where tighter moments cover it) and at least 1 s — pass them to compilations_create as they are; `clipsOnly: true` returns just the clips. Agents get compact results by default (text trimmed to 160 characters between words, entities and page as titles, clips with a moment count), and a compact page of moments stops early when it reaches about 24000 characters (continue from nextOffset; clips are built from the moments returned, and clipsOnly pages are not cut); pass `compact: false` for full moments (context, headings, entity ids). `countOnly: true` returns just total (and the flags below) with no moments, e.g. to check how many moments each entity has in a verification pass; it works without query, entities or pages too, e.g. `{ kinds: ["topic", "event"], countOnly: true }` for the show\'s total to compare an entity\'s tag count with (transcript lines count only with a query or entities). `sessionId` with `fromSec` / `toSec` keeps the moments overlapping that stretch, and needs no query: `{ sessionId, fromSec: 1830, toSec: 1900 }` lists what the graph has at a comment hotspot. `exclude` (moment ids, e.g. a transcript line id) leaves those moments out of this search; a transcript line that names an entity wrongly (a misheard name, key-term bleed) is a transcript error — fix its text with transcript_updateSegments so it stops tagging for good. For checking pages: `pages` (titles, aliases or ids) keeps only the citations written on those pages (usable without query or entities; citations only, so no other kinds; unknown page names are listed in unknownEntities), and `minDurationSec` only moments at least that long — e.g. `{ pages: ["Pig Talk"], minDurationSec: 180 }` lists that page\'s segment-wide citations, and `{ entities: ["Dana"], kinds: ["topic", "event"], countOnly: true }` counts the topics and events an entity tags. transcriptCapped: true means more transcript lines matched than one search considers (5000, best first): narrow it. Use graph_entity first to see an entity\'s aliases, related pages and the sessions it appears in. `kinds` alone (no query, entities or pages) lists every moment of those sources in episode order — e.g. `{ showId, kinds: ["citation"], mergeGapSec: 15, clipsOnly: true }` for a show\'s clips in one call (page with offset; clips are built per page of moments). To count many entities at once, use graph_entities. A query of only common words ("what it is") can match nothing: the result then has a `note` saying so. Paged: total, limit (default 30, max 500), offset / nextOffset.',
+    'Find clip-ready moments of a show (showId) — or of every show of a team you can read (teamId, from teams_list) to search across shows: time ranges in sessions, each with what happens there and the wiki pages (people, recurring bits, topics) it is about. Sources, by `kinds` (default all): "citation" — every citation on the show wiki (including its citations of other shows\' sessions of the team, which a show page may cite) and on the team\'s shared wiki (team pages citing this show\'s sessions), described by the sentence or list item that cites it (a paragraph with one citation: its text up to the end of the citation\'s sentence) and tagged with its page plus the [[pages]] linked in that list item (in a list item with more than 3 citations or a paragraph with several: its own sentence; in a paragraph with one citation: the links up to the end of the citation\'s sentence, not those in later sentences; in a table row: its own cell and the cells before it) (the richest source once a wiki exists); "topic" — chapters; "event" — logged events (no end: endSec null; "Note" events are editorial and never tagged with entities); "transcript" — transcript lines (only those matching query or naming an entity). Filter with `query` (full text, websearch syntax: words, "phrases", -exclude, or; page titles and headings weigh most; a citation over 10 minutes long, e.g. a summary citing a whole episode, ranks lower the longer it is; moments matching every word come first; when they are fewer than `limit`, moments matching at least half the words follow them, ranked by how many, and relaxedQuery: true says such partial matches were added after the full ones — the top results may still match every word; also for countOnly), `entities` (page titles, aliases or ids — a moment must be about all of them, so one that names no page gives no results and is listed in unknownEntities; for topics, events and transcript lines that means naming each entity\'s title or an alias in its text, as whole words in any case — names under 3 characters never match, except 2 capitals or a capital and a digit like "AI", which match only that exact word; wiki_lint lists untaggableNames) or both, and `sessionId`. With a query, best matches first; without, in episode order (episode numbers when every session has one, else dates) then time. Every moment has sessionId, startSec and endSec (seconds from the session start; archived sessions included) — cite them, as [label](/sessions/<sessionId>?t=<startSec>&to=<endSec>), or use them as compilation clips. `mergeGapSec` > 0 also returns `clips`: this page\'s moments merged per session where they overlap or are at most that many seconds apart (moments without an end count as `pointSec` long), at most `maxClipSec` long (default 180; a moment longer than that, like a whole-segment topic, is left out where tighter moments cover it) and at least 1 s — pass them to compilations_create as they are; `clipsOnly: true` returns just the clips. Agents get compact results by default (text trimmed to 160 characters between words, entities and page as titles, clips with a moment count), and a compact page of moments stops early when it reaches about 24000 characters (continue from nextOffset; clips are built from the moments returned, and clipsOnly pages are not cut); pass `compact: false` for full moments (context, headings, entity ids). `countOnly: true` returns just total (and the flags below) with no moments, e.g. to check how many moments each entity has in a verification pass; it works without query, entities or pages too, e.g. `{ kinds: ["topic", "event"], countOnly: true }` for the show\'s total to compare an entity\'s tag count with (transcript lines count only with a query or entities). `sessionId` with `fromSec` / `toSec` keeps the moments overlapping that stretch, and needs no query: `{ sessionId, fromSec: 1830, toSec: 1900 }` lists what the graph has at a comment hotspot. `exclude` (moment ids, e.g. a transcript line id) leaves those moments out of this search; a transcript line that names an entity wrongly (a misheard name, key-term bleed) is a transcript error — fix its text with transcript_updateSegments so it stops tagging for good. For checking pages: `pages` (titles, aliases or ids) keeps only the citations written on those pages (usable without query or entities; citations only, so no other kinds; unknown page names are listed in unknownEntities), and `minDurationSec` only moments at least that long — e.g. `{ pages: ["Pig Talk"], minDurationSec: 180 }` lists that page\'s segment-wide citations, and `{ entities: ["Dana"], kinds: ["topic", "event"], countOnly: true }` counts the topics and events an entity tags. transcriptCapped: true means more transcript lines matched than one search considers (5000, best first): narrow it. Use graph_entity first to see an entity\'s aliases, related pages and the sessions it appears in. `kinds` alone (no query, entities or pages) lists every moment of those sources in episode order — e.g. `{ showId, kinds: ["citation"], mergeGapSec: 15, clipsOnly: true }` for a show\'s clips in one call (page with offset; clips are built per page of moments). To count many entities at once, use graph_entities. A quoted phrase is also matched literally against the moment\'s own text (its words in that order, any case and punctuation), stop words included, so `"just what it is"` finds a catchphrase made of common words in citations, topics and events (for transcript lines use transcript_find). An unquoted query of only common words (what it is) can match nothing: the result then has a `note` saying so. Paged: total, limit (default 30, max 500), offset / nextOffset.',
   kind: 'read',
   surfaces: ['web', 'mcp'],
   async run(ctx, input) {
@@ -770,15 +784,19 @@ defineOp({
       ...(input.mergeGapSec > 0 ? { clips: [] } : {}),
       ...(unknown.length ? { unknownEntities: unknown } : {}),
     };
-    // A query of stop words only ("what it is") matches nothing in full-text search: say so.
+    // A query of stop words only ("what it is") matches nothing in full-text search: say so —
+    // unless it quotes a phrase, which is then matched literally.
+    const phrases = input.query ? quotedPhrases(input.query) : [];
+    let stopWordsOnly = false;
     if (input.query) {
       const [{ nodes } = { nodes: 1 }] = await ctx.db.execute<{ nodes: number }>(
         sql`select numnode(websearch_to_tsquery('english', ${input.query}))::int as nodes`,
       );
-      if (Number(nodes) === 0)
+      stopWordsOnly = Number(nodes) === 0;
+      if (stopWordsOnly && !phrases.length)
         return {
           ...empty,
-          note: `"${input.query}" has only common words (stop words such as "what", "it", "is") that full-text search ignores, so it matches nothing. Add a distinctive word, or find the exact phrase with transcript_find.`,
+          note: `"${input.query}" has only common words (stop words such as "what", "it", "is") that full-text search ignores, so it matches nothing. Put an exact phrase in double quotes to match it literally, add a distinctive word, or find the phrase in transcripts with transcript_find.`,
         };
     }
     // Only excluded words ("-bert"): nothing to rank, so nothing would come back.
@@ -836,17 +854,22 @@ defineOp({
           entityIds.every((id) => m.entities.some((e) => e.pageId === id)),
         );
       if (!input.query) return found;
-      const { ranks, hits } = await rankTexts(
-        ctx,
-        input.query,
-        found.map((m) => ({
-          head: [m.source?.pageTitle, ...(m.source?.headings ?? []), m.kind === 'topic' && m.title]
-            .filter(Boolean)
-            .join(' \n '),
-          body: m.kind === 'topic' ? m.text : `${m.title} \n ${m.text}`,
-        })),
-        any,
-      );
+      const docs = found.map((m) => ({
+        head: [m.source?.pageTitle, ...(m.source?.headings ?? []), m.kind === 'topic' && m.title]
+          .filter(Boolean)
+          .join(' \n '),
+        body: m.kind === 'topic' ? m.text : `${m.title} \n ${m.text}`,
+      }));
+      // A quoted phrase must be in the moment's own words as written (see quotedPhrases).
+      const literal = docs.map((d) => {
+        const text = normPhrase(d.body);
+        return phrases.every((p) => text.includes(p));
+      });
+      // Only stop words in the query: the phrases alone decide.
+      const { ranks, hits } = stopWordsOnly
+        ? { ranks: literal.map((ok) => (ok ? 1 : 0)), hits: literal.map(() => 0) }
+        : await rankTexts(ctx, input.query, docs, any);
+      if (phrases.length) for (const [i, ok] of literal.entries()) if (!ok) ranks[i] = 0;
       return found
         .map((m, i) => {
           const rank = ranks[i]! * KIND_WEIGHT[m.kind] * wideFactor(m);
@@ -891,7 +914,12 @@ defineOp({
     // other moment happens to use every word). Decided on the results as returned (merged and
     // filtered) and on `limit` alone, not the offset, so every page of a search agrees on total.
     let relaxed = false;
-    if (input.query && candidates.length < input.limit && (await severalWords(ctx, input.query))) {
+    if (
+      input.query &&
+      !stopWordsOnly &&
+      candidates.length < input.limit &&
+      (await severalWords(ctx, input.query))
+    ) {
       const seen = new Set(full.map((m) => m.id));
       const floor = Math.min(...full.map((m) => m.rank), Number.POSITIVE_INFINITY);
       const extra = (await collect(true)).filter((m) => !seen.has(m.id));
@@ -1042,7 +1070,7 @@ defineOp({
 defineOp({
   name: 'graph.entities',
   description:
-    'Counts for many knowledge-graph entities in one call (a verification pass needs no graph_entity / moments_search countOnly call per entity): in a show graph (showId) or the team graph (teamId), as in graph_entity. `entities` are page titles, aliases or page ids (up to 200); without it, every person, bit and topic page of the graph. Per entity, in the order asked (else by title): pageId, title, kind, moments (citation moments about it, the momentCount of graph_entity), topics and events (chapters and logged events whose text names its title or an alias as whole words — names under 3 characters never match, see wiki_lint untaggableNames; "Note" events never count), and sessions: [{ sessionId, moments, topics, events }] for each session with any, in episode order (titles are in sessions_list). An entity with moments 0 has no citing page yet; one cited but with topics 0 and events 0 is never named in chapters or the log. unknownEntities lists names matching no page. Paged: total, limit (default 100, max 200), offset / nextOffset. Read-only. Use graph_entity for one entity in depth (related pages, first moments).',
+    'Counts for many knowledge-graph entities in one call (a verification pass needs no graph_entity / moments_search countOnly call per entity): in a show graph (showId) or the team graph (teamId), as in graph_entity. `entities` are page titles, aliases or page ids (up to 200); without it, every person, bit and topic page of the graph. Per entity, in the order asked (else by title): pageId, title, kind, moments (citation moments about it, the momentCount of graph_entity; citations of the same range count once, so it is not a page\'s citationCount), topics and events (chapters and logged events whose text names its title or an alias as whole words — names under 3 characters never match, see wiki_lint untaggableNames; "Note" events never count), and sessions: [{ sessionId, moments, topics, events }] for each session with any, in episode order (titles are in sessions_list). An entity with moments 0 has no citing page yet; one cited but with topics 0 and events 0 is never named in chapters or the log. unknownEntities lists names matching no page. Paged: total, limit (default 100, max 200), offset / nextOffset. Read-only. Use graph_entity for one entity in depth (related pages, first moments).',
   kind: 'read',
   surfaces: ['web', 'mcp'],
   async run(ctx, input): Promise<GraphEntityCounts> {
