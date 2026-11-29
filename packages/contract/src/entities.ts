@@ -878,7 +878,7 @@ export interface MomentSearch {
   nextOffset: number | null;
   /** Only with `mergeGapSec`: this page's moments merged per session into clip ranges. */
   clips?: MomentClip[];
-  /** `entities` values that matched no page title, alias or id (the search ignored them). */
+  /** `entities` / `pages` values that matched no page title, alias or id; an unknown entity leaves no results. */
   unknownEntities?: string[];
   /**
    * True when the results include moments matching only part of `query` (at least half its

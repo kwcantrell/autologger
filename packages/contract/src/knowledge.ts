@@ -46,6 +46,8 @@ export interface BlockCitation {
    * sentence stays out (#434).
    */
   linksSoFar: string[];
+  /** Offset in the block's Markdown where the citation's sentence ends (see linksSoFar). */
+  sentenceEnd: number;
 }
 
 export interface WikiBlock {
@@ -275,6 +277,7 @@ function blockClaims(markdown: string, pageSessionId: string | null | undefined)
       ),
       links,
       linksSoFar,
+      sentenceEnd,
     };
   });
 }
