@@ -195,6 +195,74 @@ describe('YouTube comments', () => {
     await writeFile(countFile, '');
   });
 
+  it('counts per session, carries episode and date show-wide, and cuts long texts', async () => {
+    const { owner, show, session } = await youtubeSession();
+    const other = await call(owner, 'sessions.create', {
+      showId: show.id,
+      episode: '42',
+      episodeDate: '2026-01-02',
+    });
+    await db
+      .update(schema.sessions)
+      .set({ sourceKind: 'youtube', sourceUrl: 'https://youtu.be/bbbbbbbbbbb' })
+      .where(eq(schema.sessions.id, other.id));
+    await fakeComments([c('a1', 'the fish segment again', 3), c('a2', 'fish fish', 1)]);
+    const [j1] = await call(owner, 'media.importComments', { sessionId: session.id });
+    await runCommentJob(j1!.id);
+    await fakeComments([c('b1', `bring back the fish ${'x'.repeat(1200)}`, 7)]);
+    const [j2] = await call(owner, 'media.importComments', { sessionId: other.id });
+    await runCommentJob(j2!.id);
+
+    const counts = await call(owner, 'comments.list', {
+      showId: show.id,
+      query: 'fish',
+      groupBy: 'session',
+    });
+    if (!('sessions' in counts)) throw new Error('expected sessions');
+    expect(counts.total).toBe(2);
+    expect(counts.sessions).toEqual([
+      expect.objectContaining({ sessionId: session.id, comments: 2, likes: 4 }),
+      expect.objectContaining({
+        sessionId: other.id,
+        episode: '42',
+        episodeDate: '2026-01-02',
+        comments: 1,
+      }),
+    ]);
+
+    const listed = await call(owner, 'comments.list', { showId: show.id, query: 'bring' });
+    if (!('comments' in listed)) throw new Error('expected comments');
+    expect(listed.comments[0]).toMatchObject({
+      episode: '42',
+      episodeDate: '2026-01-02',
+      truncated: true,
+    });
+    expect(listed.comments[0]!.text).toHaveLength(1000);
+    const full = await call(owner, 'comments.list', { sessionId: other.id, fullText: true });
+    if (!('comments' in full)) throw new Error('expected comments');
+    expect(full.comments[0]!.text.length).toBeGreaterThan(1200);
+    expect(full.comments[0]!.truncated).toBeUndefined();
+  });
+
+  it('keeps one queued comment fetch per session, also from an import with comments: true', async () => {
+    const { owner, session } = await youtubeSession();
+    const [a, b] = await Promise.all([
+      call(owner, 'media.importComments', { sessionId: session.id }),
+      call(owner, 'media.importComments', { sessionId: session.id }),
+    ]);
+    expect(a[0]!.id).toBe(b[0]!.id);
+    const { enqueueCommentsJob } = await import('../media/jobs.ts');
+    const again = await enqueueCommentsJob(db, {
+      kind: 'youtube_comments',
+      sessionId: session.id,
+      actorId: owner.user.id,
+      payload: { url: 'https://www.youtube.com/watch?v=aaaaaaaaaaa', maxComments: 10 },
+    });
+    expect(again).toMatchObject({ created: false, job: { id: a[0]!.id } });
+    const all = await db.select().from(schema.jobs).where(eq(schema.jobs.kind, 'youtube_comments'));
+    expect(all).toHaveLength(1);
+  });
+
   it('fails a fetch YouTube refuses for good, without pointing at the import helper', async () => {
     const { owner, session } = await youtubeSession();
     const [job] = await call(owner, 'media.importComments', { sessionId: session.id });

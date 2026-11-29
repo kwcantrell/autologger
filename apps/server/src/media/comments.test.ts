@@ -87,6 +87,44 @@ describe('hotspots', () => {
     expect(best!.top.map((t) => t.id)).toEqual(['x', 'y']);
     expect(next).toMatchObject({ startSec: 2000, comments: 1, score: 55 });
   });
+
+  it('splits a comment with several timestamps between them', () => {
+    const list = hotspots([
+      {
+        sessionId: 's',
+        commentId: 'two',
+        text: '',
+        likeCount: 100,
+        startSec: 100,
+        endSec: null,
+        stamps: 2,
+      },
+      {
+        sessionId: 's',
+        commentId: 'two',
+        text: '',
+        likeCount: 100,
+        startSec: 900,
+        endSec: null,
+        stamps: 2,
+      },
+      {
+        sessionId: 's',
+        commentId: 'one',
+        text: '',
+        likeCount: 60,
+        startSec: 500,
+        endSec: null,
+        stamps: 1,
+      },
+    ]);
+    // 60 + 5 beats (100 + 5) / 2 = 52.5 at each of the list's moments.
+    expect(list.map((h) => [h.startSec, h.likes, h.score])).toEqual([
+      [500, 60, 65],
+      [100, 50, 53],
+      [900, 50, 53],
+    ]);
+  });
 });
 
 describe('commentsUnchanged', () => {

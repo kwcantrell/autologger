@@ -618,7 +618,9 @@ export const opInputs = {
       /** Only comments with a timestamp in [fromSec, toSec) (session seconds). */
       fromSec: sec.optional(),
       toSec: sec.optional(),
-      groupBy: z.enum(['hotspot']).optional(),
+      groupBy: z.enum(['hotspot', 'session']).optional(),
+      /** Whole comment texts (default: cut at 1000 characters). */
+      fullText: z.boolean().default(false),
       limit: z.number().int().min(1).max(1000).default(100),
       offset: z.number().int().min(0).max(100000).default(0),
     })

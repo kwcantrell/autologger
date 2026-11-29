@@ -123,6 +123,8 @@ export interface AnchoredComment {
   likeCount: number;
   startSec: number;
   endSec: number | null;
+  /** How many timestamps the comment has in all: its weight is split between them. */
+  stamps?: number;
 }
 
 export interface Hotspot {
@@ -131,6 +133,7 @@ export interface Hotspot {
   endSec: number;
   /** Distinct comments pointing into the window. */
   comments: number;
+  /** Their likes, each comment's split evenly between its timestamps (rounded). */
   likes: number;
   score: number;
   top: { id: string; text: string; likes: number; atSec: number }[];
@@ -139,8 +142,9 @@ export interface Hotspot {
 /**
  * Group timestamps into hotspots per session: sorted by time, a hotspot starts at a timestamp and
  * takes every later one within HOTSPOT_WINDOW_SEC. endSec is the latest timestamp or range end in
- * it (at least startSec). score = summed likes of its distinct comments + HOTSPOT_COMMENT_WEIGHT
- * per comment. Sorted best score first (ties: session, time).
+ * it (at least startSec). Each distinct comment adds (likes + HOTSPOT_COMMENT_WEIGHT) / its number
+ * of timestamps to the score, so a comment listing two moments votes half for each. Sorted best
+ * score first (ties: session, time).
  */
 export function hotspots(anchors: AnchoredComment[], topN = 3): Hotspot[] {
   const bySession = new Map<string, AnchoredComment[]>();
@@ -160,14 +164,16 @@ export function hotspots(anchors: AnchoredComment[], topN = 3): Hotspot[] {
       const distinct = new Map<string, AnchoredComment>();
       for (const a of group) if (!distinct.has(a.commentId)) distinct.set(a.commentId, a);
       const comments = [...distinct.values()];
-      const likes = comments.reduce((n, c) => n + c.likeCount, 0);
+      const share = (c: AnchoredComment) => 1 / Math.max(1, c.stamps ?? 1);
+      const likes = comments.reduce((n, c) => n + c.likeCount * share(c), 0);
+      const weight = comments.reduce((n, c) => n + HOTSPOT_COMMENT_WEIGHT * share(c), 0);
       out.push({
         sessionId,
         startSec,
         endSec: Math.max(startSec, ...group.map((a) => a.endSec ?? a.startSec)),
         comments: comments.length,
-        likes,
-        score: likes + HOTSPOT_COMMENT_WEIGHT * comments.length,
+        likes: Math.round(likes),
+        score: Math.round(likes + weight),
         top: comments
           .sort((a, b) => b.likeCount - a.likeCount)
           .slice(0, topN)

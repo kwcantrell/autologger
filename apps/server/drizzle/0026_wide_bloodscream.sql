@@ -1,0 +1,1 @@
+CREATE UNIQUE INDEX "jobs_one_active_comment_fetch" ON "jobs" USING btree ("session_id") WHERE kind = 'youtube_comments' and status in ('queued', 'running');

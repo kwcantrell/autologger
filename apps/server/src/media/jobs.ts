@@ -88,6 +88,48 @@ export async function enqueueJob(
   return row!;
 }
 
+/**
+ * Queue a comment fetch for a session, or return the one already queued or running there (the
+ * partial unique index jobs_one_active_comment_fetch makes that atomic across concurrent calls).
+ * `created` is false when an existing job was returned.
+ */
+export async function enqueueCommentsJob(
+  tx: DbOrTx,
+  spec: Extract<JobSpec, { kind: 'youtube_comments' }>,
+  opts: { at?: Date } = {},
+): Promise<{ job: JobRow; created: boolean }> {
+  const [row] = await tx
+    .insert(schema.jobs)
+    .values({
+      id: newId('job'),
+      kind: spec.kind,
+      sessionId: spec.sessionId,
+      payload: spec.payload,
+      actorId: spec.actorId,
+      progress: 'Queued',
+      ...(opts.at ? { createdAt: opts.at, runAfter: opts.at } : {}),
+    })
+    .onConflictDoNothing()
+    .returning();
+  if (row) {
+    await tx.execute(sql`select pg_notify(${JOBS_CHANNEL}, ${row.id})`);
+    return { job: row, created: true };
+  }
+  const [existing] = await tx
+    .select()
+    .from(schema.jobs)
+    .where(
+      and(
+        sql`${schema.jobs.sessionId} = ${spec.sessionId}`,
+        sql`${schema.jobs.kind} = 'youtube_comments'`,
+        inArray(schema.jobs.status, ['queued', 'running']),
+      ),
+    );
+  if (!existing)
+    throw new Error('A comment fetch was queued and finished at the same moment; retry.');
+  return { job: existing, created: false };
+}
+
 export function toJob(r: JobRow): Job {
   const payload = r.payload as {
     segmentId?: unknown;
