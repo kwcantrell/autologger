@@ -140,10 +140,13 @@ describe('YouTube comments', () => {
     ]);
 
     // search: opt-in kind; id is YouTube's, atSec the first timestamp.
-    expect(await call(agent, 'search', { query: 'chair', showId: show.id })).not.toContainEqual(
-      expect.objectContaining({ kind: 'comment' }),
-    );
-    const hits = await call(agent, 'search', { query: 'chair', kinds: ['comment'] });
+    const plain = await call(agent, 'search', { query: 'chair', showId: show.id, compact: true });
+    expect(plain.hits).not.toContainEqual(expect.objectContaining({ kind: 'comment' }));
+    const hits = await call(agent, 'search', {
+      query: 'chair',
+      kinds: ['comment'],
+      compact: false,
+    });
     expect(hits.map((h) => [h.id, h.atSec])).toEqual(
       expect.arrayContaining([
         ['c1', 754],

@@ -420,13 +420,13 @@ export const useWikiRevisions = (pageId: string | undefined, enabled = true) =>
     { pageId: pageId ?? '' },
     { enabled: !!pageId && enabled },
   );
-export const useSearch = (input: OpInput<'search'> | null) =>
+export const useSearch = (input: FullOpInput<'search'> | null) =>
   useOpQuery(qk.search(input ?? { query: '' }), 'search', input ?? { query: '' }, {
     enabled: !!input && input.query.trim().length >= 2,
     placeholderData: (prev) => prev,
   });
 /** Search results a page of `input.limit` at a time; fetchNextPage asks for the next page (offset). */
-export const useSearchPages = (input: OpInput<'search'> | null) => {
+export const useSearchPages = (input: FullOpInput<'search'> | null) => {
   const base = input ?? { query: '' };
   const pageSize = base.limit ?? 30;
   return useInfiniteQuery({

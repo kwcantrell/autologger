@@ -72,6 +72,38 @@ async function knowledgeShow() {
 }
 
 describe('moments.search', () => {
+  it('counts only with countOnly, and stops compact pages at the size cap', async () => {
+    const { owner, show, ep2 } = await knowledgeShow();
+    expect(
+      await call(owner, 'moments.search', {
+        showId: show.id,
+        entities: ['Carly'],
+        countOnly: true,
+      }),
+    ).toEqual({ total: expect.any(Number), moments: [], nextOffset: null });
+
+    await db.insert(schema.transcriptSegments).values(
+      Array.from({ length: 200 }, (_, i) => ({
+        id: newId('seg'),
+        sessionId: ep2.id,
+        startSec: 2000 + i * 10,
+        endSec: 2005 + i * 10,
+        speaker: 'Carly',
+        text: `The gate agent ${i} ${'said no again and again '.repeat(10)}`,
+        words: [],
+      })),
+    );
+    const input = { showId: show.id, query: 'gate agent', kinds: ['transcript' as const] };
+    const page = await call(owner, 'moments.search', { ...input, limit: 500, compact: true });
+    expect(page.total).toBe(200);
+    expect(page.moments.length).toBeLessThan(200);
+    expect(JSON.stringify(page.moments).length).toBeLessThanOrEqual(24_000);
+    expect(page.nextOffset).toBe(page.moments.length);
+    // Full results are not cut.
+    const full = await call(owner, 'moments.search', { ...input, limit: 500 });
+    expect(full.moments).toHaveLength(200);
+  });
+
   it('finds citation moments by entity, tagged with the citing page and linked pages', async () => {
     const { owner, show, ep1, ep2 } = await knowledgeShow();
     const res = await call(owner, 'moments.search', {

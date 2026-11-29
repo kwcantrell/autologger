@@ -1,4 +1,4 @@
-import type { SearchHit } from '@autologger/contract';
+import type { CompactSearch, CompactSearchHit, SearchHit } from '@autologger/contract';
 import { sql } from 'drizzle-orm';
 import {
   memberTeamCondition,
@@ -6,15 +6,15 @@ import {
   requireSession,
   requireShow,
 } from '../core/authz.ts';
-import { defineOp } from '../core/op.ts';
+import { defineOp, fitCompact } from '../core/op.ts';
 
 defineOp({
   name: 'search',
   description:
-    "Full-text search across everything you can access: events, transcript lines, topics, wiki pages (team wiki pages too: showId null, teamId set, showName the team's name) and sessions. YouTube comments (media_importComments) are searched only when kinds includes \"comment\": a comment hit's id is YouTube's comment id (as in comments_list; unique within a session, so the same video imported into two sessions gives two hits with the same id — tell them apart by sessionId), atSec its first video timestamp (null when it has none), title says who wrote it and its likes; comments_list has more filters and hotspots. Narrow by show (its team's wiki pages included), session or kinds. Hits carry sessionId and atSec so you can jump to the moment (transcript lines and topics also endSec, where they end; null otherwise), plus sessionTitle and sessionDate (episode date, or creation time) to tell sessions apart. Hits come best match first, in a stable order; limit defaults to 30 (max 500), so getting exactly `limit` hits means there may be more — narrow by show, session, kinds or more words, raise the limit, or ask for the next page with offset (the number of hits already read).",
+    "Full-text search across everything you can access: events, transcript lines, topics, wiki pages (team wiki pages too: showId null, teamId set, showName the team's name) and sessions. YouTube comments (media_importComments) are searched only when kinds includes \"comment\": a comment hit's id is YouTube's comment id (as in comments_list; unique within a session, so the same video imported into two sessions gives two hits with the same id — tell them apart by sessionId), atSec its first video timestamp (null when it has none), title says who wrote it and its likes; comments_list has more filters and hotspots. Narrow by show (its team's wiki pages included), session or kinds. Hits carry sessionId and atSec so you can jump to the moment (transcript lines and topics also endSec, where they end; null otherwise), plus sessionTitle and sessionDate (episode date, or creation time) to tell sessions apart. Hits come best match first, in a stable order; limit defaults to 30 (max 500), so getting exactly `limit` hits means there may be more — narrow by show, session, kinds or more words, raise the limit, or ask for the next page with offset (the number of hits already read). Agents get a compact result by default: `{ hits: [{ kind, id, sessionId, atSec, endSec, title, snippet }], sessions: { <sessionId>: { title, date, show } }, nextOffset }` — fields that would be null are left out, wiki hits carry showId (or teamId for a team wiki page), snippets are about 15 words, and a page stops early when it reaches about 24000 characters (continue with offset = nextOffset, null when there are no more hits); pass `compact: false` for full hits with session and show fields on each.",
   kind: 'read',
   surfaces: ['web', 'mcp'],
-  async run(ctx, { query, showId, sessionId, kinds, limit, offset }) {
+  async run(ctx, { query, showId, sessionId, kinds, limit, offset, compact }) {
     if (showId) await requireShow(ctx, showId, 'read');
     if (sessionId) await requireSession(ctx, sessionId, 'read');
     // Comments are opt-in: they are many and noisy, and would crowd out the session's own data.
@@ -27,7 +27,9 @@ defineOp({
     // Episode date when set, else the creation instant — tells apart sessions with the same title.
     const sessionDate = sql`coalesce(s.episode_date::text, to_char(s.created_at at time zone 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS"Z"'))`;
     const hl = (col: ReturnType<typeof sql>) =>
-      sql`ts_headline('english', ${col}, ${q}, 'StartSel=«,StopSel=»,MaxWords=24,MinWords=8,MaxFragments=1')`;
+      compact
+        ? sql`ts_headline('english', ${col}, ${q}, 'StartSel=«,StopSel=»,MaxWords=15,MinWords=6,MaxFragments=1')`
+        : sql`ts_headline('english', ${col}, ${q}, 'StartSel=«,StopSel=»,MaxWords=24,MinWords=8,MaxFragments=1')`;
 
     const parts: ReturnType<typeof sql>[] = [];
     if (want.has('event'))
@@ -47,7 +49,9 @@ defineOp({
         from topics p join sessions s on s.id = p.session_id join shows sh on sh.id = s.show_id
         where p.search @@ ${q} and ${scope(sql`s.show_id`, sql`p.session_id`)}`);
     if (want.has('wiki'))
-      parts.push(sql`select 'wiki', w.id, w.session_id, w.show_id, null, null, sh.name,
+      // A compact result lists a recap's session in `sessions`, so it needs its title.
+      parts.push(sql`select 'wiki', w.id, w.session_id, w.show_id,
+        ${compact ? sql`(select title from sessions where id = w.session_id)` : sql`null`}, null, sh.name,
         w.title, ${hl(sql`w.body_md`)}, null::float, null::float, ts_rank(w.search, ${q}) * 1.5, null::text
         from wiki_pages w join shows sh on sh.id = w.show_id
         where w.deleted_at is null and w.search @@ ${q} and ${scope(sql`w.show_id`, sql`w.session_id`)}`);
@@ -71,31 +75,20 @@ defineOp({
         null::float, ts_rank(c.search, ${q}) * 0.5, null::text
         from youtube_comments c join sessions s on s.id = c.session_id join shows sh on sh.id = s.show_id
         where c.search @@ ${q} and ${scope(sql`s.show_id`, sql`c.session_id`)}`);
-    if (parts.length === 0) return [];
+    if (parts.length === 0) return compact ? { hits: [], sessions: {}, nextOffset: null } : [];
 
     const union = sql.join(parts, sql` union all `);
-    const rows = await ctx.db.execute<{
-      kind: SearchHit['kind'];
-      id: string;
-      session_id: string | null;
-      show_id: string | null;
-      team_id: string | null;
-      session_title: string | null;
-      session_date: string | null;
-      show_name: string;
-      title: string;
-      snippet: string;
-      at_sec: number | null;
-      end_sec: number | null;
-      rank: number;
-    }>(
+    const rows = await ctx.db.execute<HitRow & { rank: number }>(
       // Name the columns here: a union takes its names from its first part, which varies with `kinds`.
       // Ties in rank are common, so kind and id break them: pages taken with offset never overlap.
       sql`select * from (${union}) hits(kind, id, session_id, show_id, session_title, session_date,
         show_name, title, snippet, at_sec, end_sec, rank, team_id) order by rank desc, kind, id
-        limit ${limit} offset ${offset}`,
+        limit ${limit + 1} offset ${offset}`,
     );
-    return rows.map((r) => ({
+    const more = rows.length > limit;
+    const page = rows.slice(0, limit);
+    if (compact) return compactHits(page, offset, more);
+    return page.map((r) => ({
       kind: r.kind,
       id: r.id,
       sessionId: r.session_id,
@@ -112,3 +105,44 @@ defineOp({
     }));
   },
 });
+
+type HitRow = {
+  kind: SearchHit['kind'];
+  id: string;
+  session_id: string | null;
+  show_id: string | null;
+  team_id: string | null;
+  session_title: string | null;
+  session_date: string | null;
+  show_name: string;
+  title: string;
+  snippet: string;
+  at_sec: number | null;
+  end_sec: number | null;
+};
+
+/** The compact search result: lean hits, each session once, cut to COMPACT_MAX_CHARS. */
+function compactHits(rows: HitRow[], offset: number, more: boolean): CompactSearch {
+  const all = rows.map(
+    (r): CompactSearchHit => ({
+      kind: r.kind,
+      id: r.id,
+      ...(r.session_id ? { sessionId: r.session_id } : {}),
+      ...(r.at_sec !== null ? { atSec: r.at_sec } : {}),
+      ...(r.end_sec !== null ? { endSec: r.end_sec } : {}),
+      ...(r.kind === 'wiki' ? (r.team_id ? { teamId: r.team_id } : { showId: r.show_id! }) : {}),
+      title: r.title,
+      snippet: r.snippet,
+    }),
+  );
+  const hits = fitCompact(all);
+  const sessions: CompactSearch['sessions'] = {};
+  for (const r of rows.slice(0, hits.length))
+    if (r.session_id && r.session_title !== null && !sessions[r.session_id])
+      sessions[r.session_id] = { title: r.session_title, date: r.session_date, show: r.show_name };
+  return {
+    hits,
+    sessions,
+    nextOffset: hits.length < all.length || more ? offset + hits.length : null,
+  };
+}

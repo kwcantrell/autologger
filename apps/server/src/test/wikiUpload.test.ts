@@ -31,6 +31,13 @@ beforeEach(() => {
   return resetDb();
 });
 
+/** wiki.createUpload without `count`: one upload. */
+async function createUpload(actor: Parameters<typeof call>[0], wiki: { showId: string }) {
+  const up = await call(actor, 'wiki.createUpload', wiki);
+  if (!('uploadId' in up)) throw new Error('expected one upload');
+  return up;
+}
+
 /** What a client's PUT to uploadUrl does. */
 function put(uploadUrl: string, text: string) {
   stored.set(uploadUrl.replace('http://upload.invalid/', ''), new TextEncoder().encode(text));
@@ -40,8 +47,10 @@ describe('wiki body uploads', () => {
   it('saves an uploaded body or appended section once, then the upload is gone', async () => {
     const { owner, show } = await studio();
     const agent = asAgent(owner);
-    const up = await call(agent, 'wiki.createUpload', { showId: show.id });
+    const up = await createUpload(agent, { showId: show.id });
     expect(up.headers).toEqual({ 'Content-Type': 'text/markdown' });
+    // Agents draft many pages before uploading: the URL lasts 2 hours.
+    expect(Date.parse(up.expiresAt) - Date.now()).toBeGreaterThan(119 * 60_000);
 
     // Not PUT yet: conflict, nothing saved.
     const save = { showId: show.id, kind: 'person' as const, title: 'Dana' };
@@ -61,7 +70,7 @@ describe('wiki body uploads', () => {
     );
     await failsWith(call(agent, 'wiki.upsert', save as never), 'bad_request');
 
-    const more = await call(agent, 'wiki.createUpload', { showId: show.id });
+    const more = await createUpload(agent, { showId: show.id });
     put(more.uploadUrl, '## Bits\nThe cold open.');
     await call(agent, 'wiki.patch', { pageId: page.id, appendUploadId: more.uploadId });
     expect((await call(owner, 'wiki.get', { pageId: page.id })).bodyMd).toBe(
@@ -70,7 +79,7 @@ describe('wiki body uploads', () => {
 
     // An upload is only usable in its own show; strangers cannot create one.
     const other = await studio();
-    const theirs = await call(asAgent(other.owner), 'wiki.createUpload', { showId: other.show.id });
+    const theirs = await createUpload(asAgent(other.owner), { showId: other.show.id });
     put(theirs.uploadUrl, 'Not yours.');
     await failsWith(
       call(agent, 'wiki.patch', { pageId: page.id, appendUploadId: theirs.uploadId }),
@@ -81,6 +90,30 @@ describe('wiki body uploads', () => {
         showId: show.id,
       }),
       'not_found',
+    );
+  });
+
+  it('creates several uploads in one call with count', async () => {
+    const { owner, show } = await studio();
+    const agent = asAgent(owner);
+    const batch = await call(agent, 'wiki.createUpload', { showId: show.id, count: 3 });
+    if (!('uploads' in batch)) throw new Error('expected a list');
+    expect(batch.uploads).toHaveLength(3);
+    expect(new Set(batch.uploads.map((u) => u.uploadId)).size).toBe(3);
+    expect(batch.headers).toEqual({ 'Content-Type': 'text/markdown' });
+    for (const [i, u] of batch.uploads.entries()) {
+      put(u.uploadUrl, `Page ${i}.`);
+      await call(agent, 'wiki.upsert', {
+        showId: show.id,
+        kind: 'topic',
+        title: `Topic ${i}`,
+        bodyUploadId: u.uploadId,
+      });
+    }
+    expect(stored.size).toBe(0);
+    await failsWith(
+      call(agent, 'wiki.createUpload', { showId: show.id, count: 51 }),
+      'bad_request',
     );
   });
 

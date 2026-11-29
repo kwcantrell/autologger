@@ -115,6 +115,22 @@ const TopicFields = {
   summary: z.string().max(10000).default(''),
 };
 
+/** events.updateMany: up to 500 `{ id, …fields to change }` items. */
+const EventChanges = z
+  .array(
+    z.object({
+      id,
+      categoryId: id.nullable().optional(),
+      category: z.string().trim().max(60).optional(),
+      message: z.string().max(5000).optional(),
+      value: z.string().max(200).nullable().optional(),
+      timecode: timecode.optional(),
+      atSec: sec.optional(),
+    }),
+  )
+  .min(1)
+  .max(500);
+
 /** `compact: true`: a small acknowledgement / listing instead of full entities (see CompactOpOutputs). */
 const compact = z.boolean().default(false);
 
@@ -257,24 +273,18 @@ export const opInputs = {
     timecode: timecode.optional(),
     atSec: sec.optional(),
   }),
-  'events.updateMany': z.object({
-    sessionId: id,
-    events: z
-      .array(
-        z.object({
-          id,
-          categoryId: id.nullable().optional(),
-          category: z.string().trim().max(60).optional(),
-          message: z.string().max(5000).optional(),
-          value: z.string().max(200).nullable().optional(),
-          timecode: timecode.optional(),
-          atSec: sec.optional(),
-        }),
-      )
-      .min(1)
-      .max(500),
-    compact,
-  }),
+  'events.updateMany': z
+    .object({
+      sessionId: id,
+      events: EventChanges.optional(),
+      /** The same as `events`, under the name transcript.updateSegments uses (pass one of them). */
+      updates: EventChanges.optional(),
+      compact,
+    })
+    .refine((v) => (v.events === undefined) !== (v.updates === undefined), {
+      message: 'Pass the changes as `events` (an array of { id, …fields to change }), once',
+      path: ['events'],
+    }),
   'events.delete': z.object({ eventId: id }),
   'events.importCsv': z.object({ sessionId: id, csv: z.string().max(5_000_000) }),
 
@@ -366,6 +376,7 @@ export const opInputs = {
       atText: z.string().trim().min(1).max(500).optional(),
       atSec: sec.optional(),
       speaker: z.string().trim().max(80).optional(),
+      compact,
     })
     .refine((v) => [v.atWord, v.atText, v.atSec].filter((x) => x !== undefined).length === 1, {
       message: 'Pass exactly one of atWord, atText or atSec',
@@ -495,7 +506,12 @@ export const opInputs = {
       message: 'Pass at most one of append or appendUploadId',
     }),
   'wiki.createUpload': z
-    .object({ showId: id.optional(), teamId: id.optional() })
+    .object({
+      showId: id.optional(),
+      teamId: id.optional(),
+      /** How many uploads to create at once (one per page); the result is then a list. */
+      count: z.number().int().min(1).max(50).optional(),
+    })
     .refine((v) => (v.showId === undefined) !== (v.teamId === undefined), {
       message: 'Pass exactly one of showId or teamId',
     }),
@@ -749,6 +765,7 @@ export const opInputs = {
     limit: z.number().int().min(1).max(500).default(30),
     /** Hits to skip, for the next page: pass the number of hits already read. */
     offset: z.number().int().min(0).max(10000).default(0),
+    compact,
   }),
 
   // ── knowledge graph ───────────────────────────────────────
@@ -780,6 +797,8 @@ export const opInputs = {
       maxClipSec: z.number().min(10).max(1200).default(180),
       /** With mergeGapSec: return only the clips (moments: []). */
       clipsOnly: z.boolean().default(false),
+      /** Return only `total` (and the flags): no moments or clips. */
+      countOnly: z.boolean().default(false),
       compact,
     })
     .refine((v) => v.query || v.entities, { message: 'Pass query, entities or both.' })
@@ -921,6 +940,35 @@ export interface CompactEventsAck {
 export type CompactTopic = Pick<Topic, 'id' | 'startSec' | 'level' | 'title'>;
 export type CompactDashboard = Pick<Dashboard, 'id' | 'revision'>;
 // Compact read / write results for the ops agents call most on long sessions.
+/** A search hit with `compact: true`: session and show details move to CompactSearch.sessions. */
+export interface CompactSearchHit {
+  kind: SearchHit['kind'];
+  id: string;
+  /** Omitted when null (wiki pages other than recaps). */
+  sessionId?: string;
+  atSec?: number;
+  endSec?: number;
+  /** Wiki hits only: the page's show, or teamId for a team wiki page. */
+  showId?: string;
+  teamId?: string;
+  title: string;
+  /** A short highlighted excerpt (about 15 words). */
+  snippet: string;
+}
+
+export interface CompactSearch {
+  hits: CompactSearchHit[];
+  /** Each session the hits point at: its title, episode date (or creation time) and show. */
+  sessions: Record<string, { title: string; date: string | null; show: string }>;
+  /** Offset of the next page, or null when there are no more hits. */
+  nextOffset: number | null;
+}
+
+/** A transcript segment without its word timings (transcript.splitSegment with `compact: true`). */
+export type CompactTranscriptSegment = Pick<
+  TranscriptSegment,
+  'id' | 'startSec' | 'endSec' | 'speaker' | 'text'
+>;
 export type CompactEventLine = Pick<SessionEvent, 'id' | 'atSec' | 'category' | 'message'>;
 export type CompactTopicLine = Pick<
   Topic,
@@ -990,6 +1038,13 @@ export interface WikiUpload {
   uploadUrl: string;
   headers: Record<string, string>;
   /** When uploadUrl stops working (ISO time). */
+  expiresAt: string;
+}
+
+/** wiki.createUpload with `count`: that many uploads, sharing headers and expiry. */
+export interface WikiUploads {
+  uploads: Pick<WikiUpload, 'uploadId' | 'uploadUrl'>[];
+  headers: Record<string, string>;
   expiresAt: string;
 }
 
@@ -1128,7 +1183,7 @@ export interface OpOutputs {
   'wiki.revisions': WikiRevision[];
   'wiki.restore': WikiPage;
   'wiki.lint': WikiLint;
-  'wiki.createUpload': WikiUpload;
+  'wiki.createUpload': WikiUpload | WikiUploads;
   'wiki.move': WikiPage & WikiSavedCitations;
   'media.list': AudioSegment[];
   'media.createUpload': UploadTarget & { segment: AudioSegment };
@@ -1179,6 +1234,7 @@ export interface CompactOpOutputs {
   'events.createMany': CompactEventsAck;
   'events.updateMany': CompactEventsAck;
   'transcript.updateSegments': { updated: number; ids: string[] };
+  'transcript.splitSegment': { segments: CompactTranscriptSegment[] };
   'transcript.replace': TranscriptReplaceCompactResult;
   'topics.list': CompactTopicLine[];
   'topics.replace': CompactTopic[];
@@ -1188,6 +1244,7 @@ export interface CompactOpOutputs {
   'wiki.patch': CompactWikiPage;
   'wiki.move': CompactWikiPage;
   'moments.search': CompactMomentSearch;
+  search: CompactSearch;
 }
 
 /**

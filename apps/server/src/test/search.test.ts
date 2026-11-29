@@ -1,7 +1,7 @@
 import { beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { newId } from '../core/ids.ts';
 import { db, schema } from '../db/client.ts';
-import { call, failsWith, makeUser, resetDb, setupDb, studio } from './harness.ts';
+import { asAgent, call, failsWith, makeUser, resetDb, setupDb, studio } from './harness.ts';
 
 beforeAll(setupDb);
 beforeEach(resetDb);
@@ -137,5 +137,72 @@ describe('search', () => {
     expect(new Set(ids).size).toBe(25);
     const all = await call(owner, 'search', { ...input, limit: 500 });
     expect(ids).toEqual(all.map((h) => h.id));
+  });
+
+  it('gives agents compact hits, each session once, paged by nextOffset', async () => {
+    const { owner, show, session } = await studio();
+    await call(owner, 'events.createMany', {
+      sessionId: session.id,
+      events: [
+        { category: 'Note', message: 'heckle from the back', atSec: 5 },
+        { category: 'Note', message: 'another heckle', atSec: 9 },
+      ],
+    });
+    const agent = asAgent(owner);
+    const input = { query: 'heckle', showId: show.id, kinds: ['event' as const], limit: 1 };
+    const first = await call(agent, 'search', input);
+    expect(first).toEqual({
+      hits: [
+        {
+          kind: 'event',
+          id: expect.any(String),
+          sessionId: session.id,
+          atSec: expect.any(Number),
+          title: 'Note',
+          snippet: expect.stringContaining('«heckle»'),
+        },
+      ],
+      sessions: {
+        [session.id]: { title: session.title, date: expect.any(String), show: show.name },
+      },
+      nextOffset: 1,
+    });
+    const last = await call(agent, 'search', { ...input, offset: 1, compact: true });
+    expect(last.hits).toHaveLength(1);
+    expect(last.nextOffset).toBeNull();
+
+    // A recap hit's session is listed too.
+    await call(owner, 'wiki.upsert', {
+      showId: show.id,
+      kind: 'session',
+      sessionId: session.id,
+      title: 'Recap',
+      bodyMd: 'The heckle.',
+    });
+    const recap = await call(agent, 'search', { ...input, kinds: ['wiki'], compact: true });
+    expect(recap.hits[0]).toMatchObject({ kind: 'wiki', sessionId: session.id, showId: show.id });
+    expect(recap.sessions[session.id]).toMatchObject({ title: session.title, show: show.name });
+  });
+
+  it('stops a compact page at the size cap', async () => {
+    const { owner, show, session } = await studio();
+    const long = `bombing ${'word '.repeat(80)}`;
+    await call(owner, 'events.createMany', {
+      sessionId: session.id,
+      events: Array.from({ length: 300 }, (_, i) => ({
+        category: 'Note',
+        message: long,
+        atSec: i,
+      })),
+    });
+    const page = await call(asAgent(owner), 'search', {
+      query: 'bombing',
+      showId: show.id,
+      limit: 500,
+      compact: true,
+    });
+    expect(page.hits.length).toBeLessThan(300);
+    expect(JSON.stringify(page.hits).length).toBeLessThanOrEqual(24_000);
+    expect(page.nextOffset).toBe(page.hits.length);
   });
 });

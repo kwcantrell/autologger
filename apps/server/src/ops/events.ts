@@ -307,10 +307,11 @@ defineOp({
 defineOp({
   name: 'events.updateMany',
   description:
-    '`events`: up to 500 items, each `{ id, …fields to change }` — edits events of one session (sessionId) in one call. Each item is { id (event id from events_list), and only the fields to change: categoryId | category (button), message, value, atSec (seconds from the session start, as in transcript_text; snaps to the session’s frame grid as in events_create) | timecode }; omitted fields stay as they are. All-or-nothing: an unknown id or an event from another session fails the whole call with nothing changed. Each edit is its own entry in the change log, so it can be undone per event. Agents get `{ ids, freeLabels }` by default (compact): ids in input order, and `[{ category, indexes }]` for new category names that matched no button and became free labels. Pass `compact: false` for the updated events.',
+    '`events`: up to 500 items, each `{ id, …fields to change }` — edits events of one session (sessionId) in one call. Each item is { id (event id from events_list), and only the fields to change: categoryId | category (button), message, value, atSec (seconds from the session start, as in transcript_text; snaps to the session’s frame grid as in events_create) | timecode }; omitted fields stay as they are. The array may also be sent as `updates` (as in transcript_updateSegments). All-or-nothing: an unknown id or an event from another session fails the whole call with nothing changed. Each edit is its own entry in the change log, so it can be undone per event. Agents get `{ ids, freeLabels }` by default (compact): ids in input order, and `[{ category, indexes }]` for new category names that matched no button and became free labels. Pass `compact: false` for the updated events.',
   kind: 'write',
   surfaces: ['web', 'mcp'],
-  async run(ctx, { sessionId, events: list, compact }) {
+  async run(ctx, { sessionId, events: given, updates, compact }) {
+    const list = (given ?? updates)!;
     const { session } = await requireSession(ctx, sessionId, 'write', 'share');
     const ids = list.map((e) => e.id);
     if (new Set(ids).size !== ids.length) throw badRequest('Each event id may appear only once.');
