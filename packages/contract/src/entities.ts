@@ -861,8 +861,8 @@ export interface MomentSearch {
   /** `entities` values that matched no page title, alias or id (the search ignored them). */
   unknownEntities?: string[];
   /**
-   * True when nothing matched every word of `query`, so these match at least half of its words
-   * (ranked by how many).
+   * True when the results include moments matching only part of `query` (at least half its
+   * words, ranked after every full match): fewer than a page matched every word.
    */
   relaxedQuery?: boolean;
   /** True when more transcript lines matched than one search considers (5000, best first): narrow by session or query. */
