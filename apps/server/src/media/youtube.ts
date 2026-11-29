@@ -491,6 +491,35 @@ export async function downloadSection(
   return join(dir, file);
 }
 
+/**
+ * YouTube's comment count for a video (top-level and replies), read from its metadata without
+ * fetching any comment page; null when YouTube doesn't say. One request.
+ */
+export async function videoCommentCount(
+  ytDlpPath: string,
+  url: string,
+  opts: { timeoutMs: number; cookies?: YtCookies | null },
+): Promise<number | null> {
+  const { stdout } = await run(
+    ytDlpPath,
+    [
+      '--ignore-config',
+      '--skip-download',
+      '--no-playlist',
+      '--no-warnings',
+      '-O',
+      '%(comment_count)s',
+      '--',
+      url,
+    ],
+    opts.timeoutMs,
+    opts.cookies,
+  );
+  // yt-dlp prints "NA" (or nothing) when YouTube doesn't say.
+  const last = stdout.trim().split('\n').at(-1) ?? '';
+  return /^\d+$/.test(last) ? Number(last) : null;
+}
+
 /** Replies kept per comment thread (YouTube's top replies first). */
 export const REPLIES_PER_THREAD = 5;
 

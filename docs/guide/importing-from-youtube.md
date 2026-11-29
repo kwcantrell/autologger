@@ -112,7 +112,7 @@ recur across a show's comments point at its running bits.
 - The server fetches the top 2000 comments by default (up to 10000), about 20 seconds per video.
   A team with a YouTube sign-in fetches one video at a time, since every request uses that
   account; without one, several videos are fetched at once. Fetching again replaces the stored
-  comments.
+  comments, but a video whose comment count hasn't changed since the last fetch is skipped.
 - Commenter names and ids are not stored, except the uploader's own name.
 
 ## Let an agent do it

@@ -19,6 +19,8 @@ const { PermanentError } = await import('../media/deepgram.ts');
 let jsonFile = '';
 /** While this file exists, the fake yt-dlp fails like an age-restricted video. */
 let blockFile = '';
+/** What the fake yt-dlp answers for the video's comment count (empty: YouTube didn't say). */
+let countFile = '';
 const fakeComments = (comments: unknown[], duration = 3600) =>
   writeFile(jsonFile, JSON.stringify({ duration, comments }));
 const c = (id: string, text: string, likes = 0, extra: Record<string, unknown> = {}) => ({
@@ -37,10 +39,12 @@ beforeAll(async () => {
   const dir = await mkdtemp(join(tmpdir(), 'fake-yt-dlp-'));
   jsonFile = join(dir, 'comments.json');
   blockFile = join(dir, 'blocked');
+  countFile = join(dir, 'count');
+  await writeFile(countFile, '');
   const script = join(dir, 'yt-dlp');
   await writeFile(
     script,
-    `#!/bin/sh\nif [ -e '${blockFile}' ]; then echo 'ERROR: [youtube] x: Sign in to confirm your age.' >&2; exit 1; fi\ncat '${jsonFile}'\n`,
+    `#!/bin/sh\nif [ -e '${blockFile}' ]; then echo 'ERROR: [youtube] x: Sign in to confirm your age.' >&2; exit 1; fi\ncase "$*" in *comment_count*) cat '${countFile}';; *) cat '${jsonFile}';; esac\n`,
   );
   await chmod(script, 0o755);
   env.ytDlpPath = script;
@@ -165,6 +169,30 @@ describe('YouTube comments', () => {
     const outsider = await makeUser('outsider@example.com');
     await failsWith(call(outsider, 'comments.list', { showId: show.id }), 'not_found');
     expect((await db.select().from(schema.jobs)).length).toBe(0);
+  });
+
+  it('skips a refresh while the video comment count has not moved, unless forced', async () => {
+    const { owner, session } = await youtubeSession();
+    const refresh = async (force = false) => {
+      const [job] = await call(owner, 'media.importComments', { sessionId: session.id, force });
+      return runCommentJob(job!.id);
+    };
+    await writeFile(countFile, '1000\n');
+    await fakeComments([c('a', '1:00 first', 1)]);
+    expect(await refresh()).toMatch(/Stored 1 comment/);
+    // 1004 is within max(5, 1%) of 1000: nothing is fetched.
+    await writeFile(countFile, '1004\n');
+    await fakeComments([c('b', '2:00 second', 1)]);
+    expect(await refresh()).toMatch(/^Unchanged: 1004 comments on YouTube, 1 stored/);
+    expect(await refresh(true)).toMatch(/Stored 1 comment/);
+    const forced = await call(owner, 'comments.list', { sessionId: session.id });
+    if (!('comments' in forced)) throw new Error('expected comments');
+    expect(forced.comments.map((x) => x.id)).toEqual(['b']);
+    // The forced fetch stored 1004 as the new baseline; 1100 has moved.
+    await writeFile(countFile, '1100\n');
+    await fakeComments([c('c', '3:00 third', 1)]);
+    expect(await refresh()).toMatch(/Stored 1 comment/);
+    await writeFile(countFile, '');
   });
 
   it('fails a fetch YouTube refuses for good, without pointing at the import helper', async () => {

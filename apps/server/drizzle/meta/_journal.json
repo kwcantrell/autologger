@@ -176,6 +176,13 @@
       "when": 1795944718819,
       "tag": "0024_sudden_timeslip",
       "breakpoints": true
+    },
+    {
+      "idx": 25,
+      "version": "7",
+      "when": 1795951167710,
+      "tag": "0025_amusing_anthem",
+      "breakpoints": true
     }
   ]
 }

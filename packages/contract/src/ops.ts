@@ -596,6 +596,8 @@ export const opInputs = {
       sessionId: id.optional(),
       sessionIds: z.array(id).min(1).max(200).optional(),
       maxComments: z.number().int().min(1).max(10000).default(2000),
+      /** true: refetch even when the video's comment count hasn't changed. */
+      force: z.boolean().default(false),
     })
     .refine((v) => (v.sessionId === undefined) !== (v.sessionIds === undefined), {
       message: 'Pass exactly one of sessionId or sessionIds.',

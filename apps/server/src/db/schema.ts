@@ -342,6 +342,20 @@ export const youtubeComments = pgTable(
   ],
 );
 
+/**
+ * The last comment fetch of a session (youtube_comments job): YouTube's comment count then, so a
+ * refresh can skip a video whose count hasn't moved.
+ */
+export const youtubeCommentFetches = pgTable('youtube_comment_fetches', {
+  sessionId: text('session_id')
+    .primaryKey()
+    .references(() => sessions.id, { onDelete: 'cascade' }),
+  /** YouTube's comment count (top-level and replies) when fetched; null when it didn't say. */
+  videoCommentCount: integer('video_comment_count'),
+  storedCount: integer('stored_count').notNull(),
+  fetchedAt: ts('fetched_at').notNull().defaultNow(),
+});
+
 /** Video timestamps written in a comment ("12:34", "1:02:03", "12:34-13:10"), in session seconds. */
 export const youtubeCommentAnchors = pgTable(
   'youtube_comment_anchors',
