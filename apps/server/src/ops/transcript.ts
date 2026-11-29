@@ -1318,7 +1318,7 @@ function wordsBack(cs: readonly string[], words: number): number {
 /**
  * `before` and `after` cut to the span from the first to the last difference plus `words` words
  * of context either side (`…` marks a cut); a span over `maxSpan` characters is cut in the
- * middle. Works on code points, so a surrogate pair is never split.
+ * middle, between words. Works on code points, so a surrogate pair is never split.
  */
 function diffExcerpt(
   before: string,
@@ -1338,7 +1338,19 @@ function diffExcerpt(
   const end = tail.length - wordsBack([...tail].reverse(), words);
   const cut = (cs: string[]) => {
     let mid = cs.slice(start, cs.length - q + end);
-    if (mid.length > maxSpan) mid = [...mid.slice(0, maxSpan / 2), '…', ...mid.slice(-maxSpan / 2)];
+    if (mid.length > maxSpan) {
+      // Cut at word boundaries, so the elision never leaves half a word ("all f…d?") that reads
+      // like a change.
+      const head = mid.slice(0, maxSpan / 2);
+      const tail = mid.slice(-maxSpan / 2);
+      const headEnd = head.findLastIndex(isSpace);
+      const tailStart = tail.findIndex(isSpace);
+      mid = [
+        ...(headEnd > 0 ? head.slice(0, headEnd) : head),
+        ' … ',
+        ...(tailStart >= 0 ? tail.slice(tailStart + 1) : tail),
+      ];
+    }
     return `${start > 0 ? '…' : ''}${mid.join('')}${end < tail.length ? '…' : ''}`;
   };
   return { before: cut(b), after: cut(a) };

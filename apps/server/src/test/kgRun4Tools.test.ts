@@ -303,6 +303,19 @@ describe('moment search: excluded words and stop words', () => {
       total: 0,
       note: expect.stringContaining('only excludes'),
     });
+    // A summary citing the whole episode ranks below the moment itself.
+    await call(agent, 'wiki.upsert', {
+      showId: show.id,
+      kind: 'topic',
+      title: 'Summary',
+      bodyMd: `Maimonides and the messiah, Maimonides again [all](@${session.id}:0-5000).\n\nMaimonides lists what the messiah must do [one](@${session.id}:3800-3900).`,
+    });
+    const wide = await call(agent, 'moments.search', {
+      showId: show.id,
+      query: 'maimonides messiah',
+      compact: false,
+    });
+    expect(wide.moments.map((m) => m.startSec)).toEqual([3800, 0]);
     // Only stop words to find: no relaxed pass that would match everything without "bert".
     const stops = await call(agent, 'moments.search', { showId: show.id, query: 'the a -bert' });
     expect(stops.relaxedQuery).toBeUndefined();
