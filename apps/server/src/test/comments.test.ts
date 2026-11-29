@@ -181,22 +181,26 @@ describe('YouTube comments', () => {
     }
   });
 
-  it('runs one comment fetch at a time per team', async () => {
-    const a = await youtubeSession();
-    const second = await call(a.owner, 'sessions.create', { showId: a.show.id });
+  it('runs one comment fetch at a time for a signed-in team, several for a signed-out one', async () => {
+    async function teamWithTwo() {
+      const t = await youtubeSession();
+      const second = await call(t.owner, 'sessions.create', { showId: t.show.id });
+      await db
+        .update(schema.sessions)
+        .set({ sourceKind: 'youtube', sourceUrl: 'https://youtu.be/bbbbbbbbbbb' })
+        .where(eq(schema.sessions.id, second.id));
+      await call(t.owner, 'media.importComments', { sessionIds: [t.session.id, second.id] });
+      return { ...t, second };
+    }
+    const signedIn = await teamWithTwo();
     await db
-      .update(schema.sessions)
-      .set({ sourceKind: 'youtube', sourceUrl: 'https://youtu.be/bbbbbbbbbbb' })
-      .where(eq(schema.sessions.id, second.id));
-    const b = await youtubeSession(); // another team
-    await call(a.owner, 'media.importComments', { sessionIds: [a.session.id, second.id] });
-    await call(b.owner, 'media.importComments', { sessionId: b.session.id });
+      .insert(schema.teamYoutubeCookies)
+      .values({ teamId: signedIn.team.id, cookies: '# Netscape HTTP Cookie File\n' });
+    const signedOut = await teamWithTwo();
 
-    const first = await claimJob();
-    expect(first!.sessionId).toBe(a.session.id);
-    // Team A's second fetch waits; team B's runs.
-    const next = await claimJob();
-    expect(next!.sessionId).toBe(b.session.id);
-    expect(await claimJob()).toBeNull();
+    const claimed: string[] = [];
+    for (let job = await claimJob(); job; job = await claimJob()) claimed.push(job.sessionId!);
+    // The signed-in team's second fetch waits for its first; the other team runs both.
+    expect(claimed).toEqual([signedIn.session.id, signedOut.session.id, signedOut.second.id]);
   });
 });

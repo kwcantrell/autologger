@@ -3,6 +3,7 @@
 import { eq, sql } from 'drizzle-orm';
 import { changeMessage, publish } from '../core/bus.ts';
 import { db, schema } from '../db/client.ts';
+import { env } from '../env.ts';
 import { type JobRow, jobTopic, toJob } from '../media/jobs.ts';
 
 const { jobs, workers } = schema;
@@ -25,8 +26,10 @@ function publishJob(job: JobRow): void {
  * `after`), so it takes its parent's place; the kind tie-break keeps it ahead of sibling imports
  * inserted in the same transaction (identical now() timestamps). id makes the order total.
  *
- * A youtube_comments job waits while another of its team runs (two workers claiming at the same
- * instant can still overlap once; it is politeness, not a lock).
+ * A youtube_comments job of a team with a stored YouTube sign-in (team_youtube_cookies) waits
+ * while YOUTUBE_COMMENTS_PER_TEAM of that team's run, since every request uses that account (two
+ * workers claiming at the same instant can still overlap once; it is politeness, not a lock).
+ * Teams without one fetch signed out, so only the per-kind slots limit them.
  *
  * `skipKinds`: kinds this worker has no free slot for (per-kind concurrency); the next job of
  * another kind is claimed instead.
@@ -44,12 +47,15 @@ export async function claimJob(skipKinds: readonly JobRow['kind'][] = []): Promi
     where id = (
       select q.id from jobs q
       where q.status = 'queued' and q.run_after <= now() ${skip}
-        -- Comment fetches: one at a time per team (each makes many requests on its sign-in).
+        -- Comment fetches of a signed-in team: a few at a time (many requests on its account).
         and not (q.kind = 'youtube_comments' and exists (
-          select 1 from jobs r
-          join sessions rs on rs.id = r.session_id join shows rsh on rsh.id = rs.show_id
-          join sessions qs on qs.id = q.session_id join shows qsh on qsh.id = qs.show_id
-          where r.kind = 'youtube_comments' and r.status = 'running' and rsh.team_id = qsh.team_id))
+          select 1 from sessions qs join shows qsh on qsh.id = qs.show_id
+          join team_youtube_cookies yc on yc.team_id = qsh.team_id
+          where qs.id = q.session_id and (
+            select count(*) from jobs r
+            join sessions rs on rs.id = r.session_id join shows rsh on rsh.id = rs.show_id
+            where r.kind = 'youtube_comments' and r.status = 'running'
+              and rsh.team_id = qsh.team_id) >= ${env.youtubeCommentsPerTeam}))
       order by (q.kind = 'waveform'), q.run_after, (q.kind = 'transcribe') desc, q.created_at, q.id
       limit 1
       for update skip locked
