@@ -1,0 +1,1 @@
+CREATE UNIQUE INDEX "wiki_pages_one_hub" ON "wiki_pages" USING btree ("show_id") WHERE kind = 'hub' and deleted_at is null;

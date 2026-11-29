@@ -2,7 +2,9 @@
 import { beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { newId } from '../core/ids.ts';
 import { db, schema } from '../db/client.ts';
-import { asAgent, call, failsWith, resetDb, setupDb, studio } from './harness.ts';
+import { createApp } from '../http/app.ts';
+import { inWebAddress } from '../media/rules.ts';
+import { asAgent, call, failsWith, makeUser, resetDb, setupDb, studio } from './harness.ts';
 
 beforeAll(setupDb);
 beforeEach(resetDb);
@@ -301,5 +303,110 @@ describe('moments.search pages / minDurationSec and wiki.list body cap (#410)', 
     });
     expect(first.pages).toHaveLength(1);
     expect(first.nextOffset).toBe(1);
+  });
+});
+
+describe('review fixes for #416', () => {
+  it('exports the whole transcript past the page size, and never splits same-start segments', async () => {
+    const { owner, session } = await studio();
+    await seed(
+      session.id,
+      Array.from(
+        { length: 300 },
+        (_, i) =>
+          [
+            Math.floor(i / 2) * 10,
+            Math.floor(i / 2) * 10 + 9,
+            'S',
+            `line ${i} ${'word '.repeat(40)}`,
+          ] as [number, number, string, string],
+      ),
+    );
+    const { token } = await call(owner, 'tokens.createPat', { name: 'export' });
+    const res = await createApp().request(`/api/sessions/${session.id}/export/transcript.txt`, {
+      headers: { authorization: `Bearer ${token}` },
+    });
+    const text = await res.text();
+    expect(text.length).toBeGreaterThan(40_000);
+    expect(text.split('\n')).toHaveLength(300);
+    // Pages stop between start times, never inside a pair that shares one.
+    let fromSec: number | undefined;
+    let seen = 0;
+    for (let guard = 0; guard < 100; guard++) {
+      const page = await call(owner, 'transcript.text', {
+        sessionId: session.id,
+        fromSec,
+        maxChars: 5000,
+      });
+      seen += page.segments;
+      if (page.nextFromSec === null) break;
+      expect(page.segments % 2).toBe(0);
+      fromSec = page.nextFromSec;
+    }
+    expect(seen).toBe(300);
+  });
+
+  it('updates a hub by alias without conflicting with itself; the database allows one hub', async () => {
+    const { owner, show } = await studio();
+    await call(owner, 'wiki.upsert', {
+      showId: show.id,
+      kind: 'hub',
+      title: 'Late Night Talk',
+      aliases: ['LNT'],
+      bodyMd: 'v1',
+    });
+    await call(owner, 'wiki.upsert', { showId: show.id, kind: 'hub', title: 'lnt', bodyMd: 'v2' });
+    const list = await call(owner, 'wiki.list', { showId: show.id, kind: 'hub' });
+    expect(list.pages).toHaveLength(1);
+  });
+
+  it('backlinks and lint see cross-show links; members never resolve shows they cannot read', async () => {
+    const { owner, team, show } = await studio();
+    const other = await call(owner, 'shows.create', { teamId: team.id, name: 'Morning Pod' });
+    const hub = await call(owner, 'wiki.upsert', {
+      showId: other.id,
+      kind: 'hub',
+      title: 'Morning Pod',
+      bodyMd: 'Hub.',
+    });
+    await call(owner, 'wiki.upsert', {
+      showId: show.id,
+      kind: 'topic',
+      title: 'Crossovers',
+      bodyMd: 'See [[Morning Pod]].',
+    });
+    expect(
+      (await call(owner, 'wiki.get', { pageId: hub.id })).backlinks.map((b) => b.title),
+    ).toEqual(['Crossovers']);
+    // A member with a grant on the first show only.
+    const member = await makeUser(`m-${newId('x')}@example.com`);
+    await db
+      .insert(schema.teamMembers)
+      .values({ teamId: team.id, userId: member.user.id, role: 'member' });
+    await db
+      .insert(schema.showGrants)
+      .values({ showId: show.id, userId: member.user.id, canWrite: true });
+    await failsWith(
+      call(member, 'wiki.get', { showId: show.id, title: 'Morning Pod' }),
+      'not_found',
+    );
+    const saved = await call(asAgent(member), 'wiki.upsert', {
+      showId: show.id,
+      kind: 'topic',
+      title: 'Member page',
+      bodyMd: 'See [[Morning Pod]].',
+      compact: true,
+    });
+    expect(saved.unresolvedLinks).toEqual(['Morning Pod']);
+  });
+
+  it('treats only real web addresses as web addresses', () => {
+    const at = (t: string, w: string) => inWebAddress(t, t.indexOf(w));
+    expect(at('go to satva.com/ymh now', 'satva')).toBe(true);
+    expect(at('www.satva.com', 'satva')).toBe(true);
+    expect(at('follow @satva', 'satva')).toBe(true);
+    expect(at('and/or satva', 'satva')).toBe(false);
+    expect(at('AC/DC', 'DC')).toBe(false);
+    expect(at('well...satva', 'satva')).toBe(false);
   });
 });

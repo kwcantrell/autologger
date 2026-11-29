@@ -141,6 +141,8 @@ export async function wikiNames(
   db: Ctx['db'],
   layer: Layer,
   own = false,
+  /** When given, other shows' pages resolve only for shows this actor can read. */
+  reader?: Ctx,
 ): Promise<Map<string, string>> {
   const teamLayer: Layer = { showId: null, teamId: layer.teamId };
   const select = (l: Layer) =>
@@ -152,16 +154,22 @@ export async function wikiNames(
   if (own) return mine;
   // Below the layer's own names: the team wiki's (for a show), then names exactly one show of the
   // team uses — a team page links down to a show page, a show page across to another show's.
-  const across = await teamShowNames(db, layer.teamId);
+  const across = await teamShowNames(db, layer.teamId, reader);
   if (!layer.showId) return new Map([...across, ...mine]);
   return new Map([...across, ...namesOf(await select(teamLayer)), ...mine]);
 }
 
 /**
- * The names of the team's show pages that a team page's [[links]] reach: per show its titles and
- * aliases (titles first), keeping only names that resolve in exactly one show.
+ * The names of the team's show pages that a team page's [[links]] reach (and a show page's, across
+ * to another show): per show its titles and aliases (titles first), keeping only names that
+ * resolve in exactly one show. Uniqueness counts every show; with `reader`, names of shows that
+ * actor cannot read are then left out, so a link never reveals a page they can't see.
  */
-export async function teamShowNames(db: Ctx['db'], teamId: string): Promise<Map<string, string>> {
+export async function teamShowNames(
+  db: Ctx['db'],
+  teamId: string,
+  reader?: Ctx,
+): Promise<Map<string, string>> {
   const rows = await db
     .select({ id: pages.id, showId: pages.showId, title: pages.title, aliases: pages.aliases })
     .from(pages)
@@ -172,7 +180,32 @@ export async function teamShowNames(db: Ctx['db'], teamId: string): Promise<Map<
   const found = new Map<string, string | null>();
   for (const list of byShow.values())
     for (const [n, id] of namesOf(list)) found.set(n, found.has(n) ? null : id);
-  return new Map([...found].filter((e): e is [string, string] => e[1] !== null));
+  let readable: Set<string> | undefined;
+  if (reader)
+    readable = new Set(
+      (
+        await db
+          .select({ id: shows.id })
+          .from(shows)
+          .where(and(eq(shows.teamId, teamId), readableShowCondition(reader, shows.id)))
+      ).map((r) => r.id),
+    );
+  const showOf = new Map(rows.map((r) => [r.id, r.showId!]));
+  return new Map(
+    [...found].filter(
+      (e): e is [string, string] => e[1] !== null && (!readable || readable.has(showOf.get(e[1])!)),
+    ),
+  );
+}
+
+/**
+ * The names under which pages of OTHER shows of the team reach show page `pageId` of `layer`:
+ * names only its show uses that the team wiki doesn't take (team pages win a name).
+ */
+async function crossShowNames(db: Ctx['db'], layer: Layer, pageId: string): Promise<string[]> {
+  const across = await teamShowNames(db, layer.teamId);
+  const team = await wikiNames(db, { showId: null, teamId: layer.teamId }, true);
+  return [...across].filter(([n, id]) => id === pageId && !team.has(n)).map(([n]) => n);
 }
 
 /**
@@ -257,7 +290,10 @@ async function resolveEpisodeRefs(
     const [, code, ep] = EPISODE_REF.exec(c.sessionId)!;
     const id = byRef.get(`${code!.toUpperCase()}-${Number(ep)}`);
     if (!id) continue;
-    const written = out.slice(c.start, c.end).replace(`@${c.sessionId}:`, `@${id}:`);
+    // The ref is the link target, after any label text that might repeat it.
+    const span = out.slice(c.start, c.end);
+    const at = span.lastIndexOf(`@${c.sessionId}:`);
+    const written = span.slice(0, at) + `@${id}:` + span.slice(at + c.sessionId.length + 2);
     out = out.slice(0, c.start) + written + out.slice(c.end);
   }
   return out;
@@ -310,10 +346,11 @@ export async function unresolvedTargets(
   db: Ctx['db'],
   layer: Layer,
   bodyMd: string,
+  reader?: Ctx,
 ): Promise<string[]> {
   const targets = wikiLinkTargets(bodyMd);
   if (!targets.length) return [];
-  const byName = await wikiNames(db, layer);
+  const byName = await wikiNames(db, layer, false, reader);
   return targets.filter((t) => !byName.has(normTitle(t)));
 }
 
@@ -355,7 +392,8 @@ async function fullPage(ctx: Ctx, row: PageRow): Promise<WikiPage> {
  * Condition on `pages` for the live pages whose [[links]] resolve to `row` (itself excluded), from
  * the link index; undefined when nothing links it. Links resolve as in the renderer and
  * wiki.lint: by normTitle, titles winning over aliases — resolved here, at read time, so renames
- * and alias changes need no reindex. A show page is linked only from its show. A team page is
+ * and alias changes need no reindex. A show page is linked from its show, from team pages, and
+ * from pages of the team's other shows the actor can read by a name only its show uses. A team page is
  * linked from team pages and from pages of the team's shows (those the actor can read) whose show
  * has no page of that name itself.
  */
@@ -373,10 +411,28 @@ async function linkingTo(ctx: Ctx, row: PageRow): Promise<SQL | undefined> {
     const fromTeam = [...(await wikiNames(ctx.db, { showId: null, teamId: layer.teamId }))]
       .filter(([, id]) => id === row.id)
       .map(([n]) => n);
+    const across = await crossShowNames(ctx.db, layer, row.id);
     return and(
       ne(pages.id, row.id),
       or(
         and(eq(pages.showId, layer.showId), inArray(pages.id, linkers)),
+        across.length
+          ? and(
+              ne(pages.showId, layer.showId),
+              inArray(
+                pages.showId,
+                ctx.db.select({ id: shows.id }).from(shows).where(eq(shows.teamId, layer.teamId)),
+              ),
+              readableShowCondition(ctx, pages.showId as never),
+              inArray(
+                pages.id,
+                ctx.db
+                  .select({ id: links.fromPageId })
+                  .from(links)
+                  .where(inArray(links.targetNorm, across)),
+              ),
+            )
+          : undefined,
         fromTeam.length
           ? and(
               isNull(pages.showId),
@@ -529,7 +585,7 @@ async function findByTitle(
   title: string,
   own = true,
 ): Promise<PageRow | undefined> {
-  const id = (await wikiNames(ctx.db, layer, own)).get(normTitle(title));
+  const id = (await wikiNames(ctx.db, layer, own, ctx)).get(normTitle(title));
   if (!id) return undefined;
   const [row] = await ctx.db
     .select()
@@ -939,7 +995,7 @@ defineOp({
       .from(pages)
       .where(and(live, inLayer(layer)))
       .orderBy(asc(pages.kind), asc(pages.title));
-    const byName = await wikiNames(ctx.db, layer);
+    const byName = await wikiNames(ctx.db, layer, false, ctx);
     // The link index of the layer's live pages, in each body's order (no bodies are parsed).
     const targetsOf = new Map<string, { target: string; norm: string }[]>();
     for (const l of await ctx.db
@@ -980,16 +1036,24 @@ defineOp({
         const target = teamNames.get(l.norm);
         if (target) linked.add(target);
       }
-      // …and from other shows' pages, by names only this show uses.
+      // …and from other shows' pages, by names only this show uses (unless a team page takes them).
       const across = await teamShowNames(ctx.db, layer.teamId);
+      const teamOwn = await wikiNames(ctx.db, { showId: null, teamId: layer.teamId }, true);
       for (const l of await ctx.db
         .select({ norm: links.targetNorm })
         .from(links)
         .innerJoin(pages, eq(pages.id, links.fromPageId))
         .innerJoin(shows, eq(shows.id, pages.showId))
-        .where(and(live, eq(shows.teamId, layer.teamId), ne(pages.showId, layer.showId)))) {
+        .where(
+          and(
+            live,
+            eq(shows.teamId, layer.teamId),
+            ne(pages.showId, layer.showId),
+            readableShowCondition(ctx, pages.showId as never),
+          ),
+        )) {
         const target = across.get(l.norm);
-        if (target) linked.add(target);
+        if (target && !teamOwn.has(l.norm)) linked.add(target);
       }
     }
     // Team pages are also linked from the team's shows, where no show page takes the name.
@@ -1067,7 +1131,10 @@ defineOp({
     const row = await findByTitle(ctx, layer, title, !layer.showId);
     if (!row) throw notFound('Wiki page');
     // A name only another show of the team uses resolves there, as a [[link]] does.
-    if (row.showId && row.showId !== layer.showId) await requireShow(ctx, row.showId, 'read');
+    if (row.showId && row.showId !== layer.showId)
+      await requireShow(ctx, row.showId, 'read').catch(() => {
+        throw notFound('Wiki page');
+      });
     return fullPage(ctx, row);
   },
 });
@@ -1169,6 +1236,8 @@ defineOp({
     if (input.kind === 'hub') {
       if (!layer.showId)
         throw badRequest("A hub is a show's main page: create it in the show wiki (showId).");
+      // The page this save updates (by pageId, else by title or alias as below) may be the hub.
+      const self = input.pageId ?? (await findByTitle(ctx, layer, input.title))?.id;
       const [other] = await ctx.db
         .select({ id: pages.id, title: pages.title })
         .from(pages)
@@ -1177,7 +1246,7 @@ defineOp({
             live,
             eq(pages.showId, layer.showId),
             eq(pages.kind, 'hub'),
-            input.pageId ? ne(pages.id, input.pageId) : ne(pages.title, input.title),
+            self ? ne(pages.id, self) : undefined,
           ),
         )
         .limit(1);
@@ -1292,7 +1361,7 @@ defineOp({
         title: row.title,
         kind: row.kind,
         revision: row.revision,
-        unresolvedLinks: await unresolvedTargets(ctx.db, layer, row.bodyMd),
+        unresolvedLinks: await unresolvedTargets(ctx.db, layer, row.bodyMd, ctx),
         ...cited,
       };
     return { ...(await fullPage(ctx, row)), ...cited };
@@ -1381,7 +1450,7 @@ defineOp({
         title: after.title,
         kind: after.kind,
         revision: after.revision,
-        unresolvedLinks: await unresolvedTargets(ctx.db, layer, after.bodyMd),
+        unresolvedLinks: await unresolvedTargets(ctx.db, layer, after.bodyMd, ctx),
         ...cited,
       };
     const [summary] = await summaries(ctx, [after]);
@@ -1546,7 +1615,7 @@ defineOp({
         title: after.title,
         kind: after.kind,
         revision: after.revision,
-        unresolvedLinks: await unresolvedTargets(ctx.db, to, after.bodyMd),
+        unresolvedLinks: await unresolvedTargets(ctx.db, to, after.bodyMd, ctx),
         ...cited,
       };
     return { ...(await fullPage(ctx, after)), ...cited };

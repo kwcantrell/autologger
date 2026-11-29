@@ -195,6 +195,13 @@ defineOp({
         else hi = mid - 1;
       }
       n = lo;
+      // fromSec is inclusive: never stop between segments that start at the same time, or the
+      // next page would repeat them. Step back before them (or past them, when they open the page).
+      const at = rows[n]!.startSec;
+      let m = n;
+      while (m > 0 && rows[m - 1]!.startSec === at) m--;
+      if (m === 0) while (n < rows.length && rows[n]!.startSec === at) n++;
+      else n = m;
       text = render(n);
     }
     return {
@@ -513,7 +520,7 @@ defineOp({
     'Optional fromSec/toSec (seconds from session start, as in transcript_text `@seconds`) limit it to segments that START in [fromSec, toSec), e.g. `{ fromSec: 0, toSec: 47, to: "Promo" }` for an intro. With a range, `from` may be omitted to relabel every segment in it whatever its speaker; without a range `from` is required and the whole session is renamed. ' +
     'A segment that starts inside the range but runs past it is renamed whole: split it first with transcript.splitSegment (atSec or atText). ' +
     'Undo: each renamed segment is its own change-log entry (op transcript.renameSpeaker) and all entries of one call share a groupId: changes_revertGroup(groupId) undoes the whole rename in one call (groupId from changes_list, e.g. with grouped: true; the Agents tab offers "Undo all"). Do not rename back instead: that also relabels segments that already had the new label before. Prefer a narrow fromSec/toSec when only part of the session is wrong. ' +
-    'When diarization merged voices, relabel many stretches in one call with `ranges: [{ fromSec, toSec, to, from? }]` (up to 200, applied in order; instead of the top-level from/to/fromSec/toSec): e.g. `[{ fromSec: 0, toSec: 1004, to: "Chris" }, { fromSec: 1004, toSec: 1430, to: "Yannis" }]`. All renames of one call share a groupId. ' +
+    'When diarization merged voices, relabel many stretches in one call with `ranges: [{ fromSec, toSec, to, from? }]` (up to 200, applied in order, so where ranges overlap the later one wins and a segment counts once per range that renamed it; instead of the top-level from/to/fromSec/toSec): e.g. `[{ fromSec: 0, toSec: 1004, to: "Chris" }, { fromSec: 1004, toSec: 1430, to: "Yannis" }]`. All renames of one call share a groupId. ' +
     'Returns `{ updated }`, the number of segments renamed, plus `perRange` (renamed per range, in order) with ranges.',
   kind: 'write',
   surfaces: ['web', 'mcp'],

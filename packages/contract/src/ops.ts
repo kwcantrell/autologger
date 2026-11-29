@@ -847,6 +847,9 @@ export const opInputs = {
     .refine((v) => v.query || v.entities || v.pages, {
       message: 'Pass query, entities or pages (or several).',
     })
+    .refine((v) => !v.pages || !v.kinds || (v.kinds.length === 1 && v.kinds[0] === 'citation'), {
+      message: 'pages searches citations only: leave out kinds, or pass kinds: ["citation"]',
+    })
     .refine((v) => (v.showId === undefined) !== (v.teamId === undefined), {
       message: 'Pass exactly one of showId or teamId',
     }),

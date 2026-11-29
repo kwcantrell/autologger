@@ -7,6 +7,7 @@ import {
   requireShow,
   requireTeamRole,
 } from '../core/authz.ts';
+import { badRequest } from '../core/errors.ts';
 import { COMPACT_MAX_CHARS, defineOp } from '../core/op.ts';
 
 defineOp({
@@ -17,7 +18,11 @@ defineOp({
   surfaces: ['web', 'mcp'],
   async run(ctx, { query, teamId, showId, sessionId, kinds, limit, offset, compact }) {
     if (teamId) await requireTeamRole(ctx, teamId, 'member');
-    if (showId) await requireShow(ctx, showId, 'read');
+    if (showId) {
+      const { show } = await requireShow(ctx, showId, 'read');
+      if (teamId && show.teamId !== teamId)
+        throw badRequest('That show belongs to another team than teamId; pass one or the other.');
+    }
     if (sessionId) await requireSession(ctx, sessionId, 'read');
     // Comments are opt-in: they are many and noisy, and would crowd out the session's own data.
     const want = new Set(kinds ?? ['event', 'transcript', 'topic', 'wiki', 'session']);

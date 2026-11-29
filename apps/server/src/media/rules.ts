@@ -63,7 +63,9 @@ export function matchCase(match: string, replace: string): string {
 
 /**
  * Whether position `at` of `text` is inside a web address, domain or handle ("satva.com/ymh",
- * "@tom"): the whitespace-delimited token there has a dot before a letter, a slash or an @.
+ * "www.satva.com", "@tom"): the whitespace-delimited token there (surrounding punctuation trimmed)
+ * starts with a scheme, "www." or "@", or is a domain — dot-separated labels ending in a letter TLD,
+ * with an optional path. Prose such as "and/or", "AC/DC" or "…satva" is not.
  * Case-preserving rules keep a lower-case match lower case there ("satva.com" → "saatva.com").
  */
 export function inWebAddress(text: string, at: number): boolean {
@@ -71,8 +73,14 @@ export function inWebAddress(text: string, at: number): boolean {
   while (from > 0 && !/\s/.test(text[from - 1]!)) from--;
   let to = at;
   while (to < text.length && !/\s/.test(text[to]!)) to++;
-  const token = text.slice(from, to).replace(/[\uFDD0\uFDD1]/g, '');
-  return /\.\p{L}{2}|\/|@/u.test(token.replace(/[.,!?;:]+$/, ''));
+  const token = text
+    .slice(from, to)
+    .replace(/[\uFDD0\uFDD1]/g, '')
+    .replace(/^[("'“‘.…]+|[)"'”’.,!?;:…]+$/g, '');
+  return (
+    /^(https?:\/\/|www\.|@\w)/i.test(token) ||
+    /^[\p{L}\p{N}-]+(\.[\p{L}\p{N}-]+)*\.\p{L}{2,}(\/\S*)?$/u.test(token)
+  );
 }
 
 // Case-preserving rules: PostgreSQL wraps each match in these markers (noncharacters, never in a

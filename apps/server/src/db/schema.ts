@@ -462,6 +462,8 @@ export const wikiPages = pgTable(
       .on(t.teamId, t.titleNorm)
       .where(sql`deleted_at is null and team_id is not null`),
     index('wiki_pages_search').using('gin', t.search),
+    // One hub (a show's main page) per show wiki.
+    uniqueIndex('wiki_pages_one_hub').on(t.showId).where(sql`kind = 'hub' and deleted_at is null`),
     check('wiki_pages_layer', sql`(show_id is null) <> (team_id is null)`),
   ],
 );
