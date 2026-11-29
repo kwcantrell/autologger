@@ -40,6 +40,12 @@ export interface BlockCitation {
    * citation's cell (the row's subject, e.g. the recap a guide row is about), not those after it.
    */
   links: string[];
+  /**
+   * [[link]] targets from the start of the block to the end of the citation's sentence (the next
+   * sentence end after the citation): what a one-citation paragraph tags, so a link in a later
+   * sentence stays out (#434).
+   */
+  linksSoFar: string[];
 }
 
 export interface WikiBlock {
@@ -213,6 +219,9 @@ function blockClaims(markdown: string, pageSessionId: string | null | undefined)
     }
     const piece = markdown.slice(from, end);
     let links = wikiLinkTargets(piece);
+    // The citation's sentence ends at the next claim start after it (or with the block).
+    const sentenceEnd = starts.find((s) => s >= end) ?? markdown.length;
+    const linksSoFar = wikiLinkTargets(markdown.slice(0, sentenceEnd));
     if (row) {
       const cell = masked.lastIndexOf('|', start - 1);
       if (cell > 0) links = [...new Set([...wikiLinkTargets(markdown.slice(0, cell)), ...links])];
@@ -221,6 +230,7 @@ function blockClaims(markdown: string, pageSessionId: string | null | undefined)
       citation,
       text: plainText(piece, { citations: false }).replace(/[\s.,;:]+$/, ''),
       links,
+      linksSoFar,
     };
   });
 }
@@ -386,13 +396,16 @@ export function strayLinkBrackets(bodyMd: string, max = 5): string[] {
  * The [[link]] targets that tag each claim of a block in the graph (graph.ts moments), in claim
  * order. In a short list item (one story, at most STORY_CITATIONS citations) every link of the
  * item; in a longer one, or a table row, the claim's own sentence or cell (and the cells before
- * it); a block with one citation is one claim: all its links.
+ * it); a paragraph with one citation is one claim: its links up to the end of the citation's
+ * sentence, so a link in a later sentence (another subject) does not tag it (#434).
  */
 export function claimTargets(block: WikiBlock): string[][] {
   const shape = blockKind(block.markdown);
   const several = block.claims.length > 1 || shape === 'row';
   const own = several && !(shape === 'list' && block.claims.length <= STORY_CITATIONS);
-  return block.claims.map((c) => (own ? c.links : block.links));
+  return block.claims.map((c) =>
+    own ? c.links : shape === 'paragraph' ? c.linksSoFar : block.links,
+  );
 }
 
 /** A block whose links may tag citations they are not about (wiki.lint `tagWarnings`). */

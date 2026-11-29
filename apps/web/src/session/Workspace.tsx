@@ -32,6 +32,7 @@ import {
 import { Spinner } from '@/shared/components/ui/spinner';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/shared/components/ui/tabs';
 import { cn } from '@/shared/lib/utils';
+import { useConfirm } from '@/shared/ui/ConfirmDialog';
 import { isOverlayOpen } from '@/shared/ui/overlayOpen';
 import { AudioMenu, UploadBanner } from './AudioMenu';
 import { usePlayer } from './audio/usePlayer';
@@ -394,6 +395,7 @@ function SessionWikiButton({ session }: { session: Session }) {
   const [busy, setBusy] = useState(false);
   const citing = useWikiCiting(session.showId, session.id);
   const count = citing.data?.length ?? 0;
+  const { confirm, confirmElement } = useConfirm();
   const open = async () => {
     setBusy(true);
     try {
@@ -410,14 +412,23 @@ function SessionWikiButton({ session }: { session: Session }) {
         );
         return;
       }
+      // Creating is a write: ask first, so a click that only meant "is there a recap?" leaves no
+      // empty page behind (#438).
+      const title = session.title || `Session ${session.id}`;
+      const ok = await confirm({
+        title: 'Create a recap page?',
+        message: `This session has no recap page yet. Create an empty one titled “${title}”?`,
+        confirmLabel: 'Create page',
+      });
+      if (!ok) return;
       const page = await rpc('wiki.upsert', {
         showId: session.showId,
         kind: 'session',
-        title: session.title || `Session ${session.id}`,
+        title,
         bodyMd: '',
         sessionId: session.id,
       });
-      navigate(`/wiki/${encodeURIComponent(page.id)}`);
+      navigate(`/wiki/${encodeURIComponent(page.id)}?edit=1`);
     } catch (e) {
       showToast(`Could not open the wiki page. ${errorMessage(e)}`, true);
     } finally {
@@ -425,65 +436,68 @@ function SessionWikiButton({ session }: { session: Session }) {
     }
   };
   return (
-    <DropdownMenu onOpenChange={(o) => o && void citing.refetch()}>
-      <DropdownMenuTrigger
-        disabled={busy}
-        render={<Button variant="ghost" size="sm" className="text-si-muted hover:text-si-fg" />}
-      >
-        {busy ? <Spinner /> : <BookOpenIcon aria-hidden="true" />}
-        <span className="max-xl:sr-only">Wiki</span>
-        {count > 0 && (
-          <Badge
-            variant="outline"
-            aria-label={`, cited in ${count} wiki ${count === 1 ? 'page' : 'pages'}`}
-          >
-            {count}
-          </Badge>
-        )}
-      </DropdownMenuTrigger>
-      <DropdownMenuContent align="end" className="w-[320px] max-w-[calc(100vw-2rem)]">
-        <DropdownMenuItem onClick={() => void open()}>
-          <BookOpenIcon aria-hidden="true" />
-          <span>Session recap page</span>
-        </DropdownMenuItem>
-        <DropdownMenuSeparator />
-        <DropdownMenuGroup>
-          <DropdownMenuLabel>Cited in{count > 0 ? ` (${count})` : ''}</DropdownMenuLabel>
-          {citing.isPending ? (
-            <div className="flex justify-center py-2">
-              <Spinner />
-            </div>
-          ) : citing.isError ? (
-            <p className="px-2 py-1.5 text-xs text-muted-foreground">
-              Could not load citing pages. {errorMessage(citing.error)}
-            </p>
-          ) : count === 0 ? (
-            <p className="px-2 py-1.5 text-xs text-muted-foreground">
-              No wiki page cites this session yet.
-            </p>
-          ) : (
-            <div className="max-h-[50svh] overflow-y-auto">
-              {citing.data.map((p) => (
-                <DropdownMenuItem
-                  key={p.id}
-                  onClick={() => navigate(`/wiki/${encodeURIComponent(p.id)}`)}
-                >
-                  <FileTextIcon aria-hidden="true" />
-                  <span className="flex min-w-0 flex-col">
-                    <span className="truncate">{p.title}</span>
-                    <span
-                      className="truncate text-xs text-muted-foreground tabular-nums"
-                      title={rangesLabel(p.citations ?? [], Infinity)}
-                    >
-                      {p.kind} · {rangesLabel(p.citations ?? [])}
-                    </span>
-                  </span>
-                </DropdownMenuItem>
-              ))}
-            </div>
+    <>
+      {confirmElement}
+      <DropdownMenu onOpenChange={(o) => o && void citing.refetch()}>
+        <DropdownMenuTrigger
+          disabled={busy}
+          render={<Button variant="ghost" size="sm" className="text-si-muted hover:text-si-fg" />}
+        >
+          {busy ? <Spinner /> : <BookOpenIcon aria-hidden="true" />}
+          <span className="max-xl:sr-only">Wiki</span>
+          {count > 0 && (
+            <Badge
+              variant="outline"
+              aria-label={`, cited in ${count} wiki ${count === 1 ? 'page' : 'pages'}`}
+            >
+              {count}
+            </Badge>
           )}
-        </DropdownMenuGroup>
-      </DropdownMenuContent>
-    </DropdownMenu>
+        </DropdownMenuTrigger>
+        <DropdownMenuContent align="end" className="w-[320px] max-w-[calc(100vw-2rem)]">
+          <DropdownMenuItem onClick={() => void open()}>
+            <BookOpenIcon aria-hidden="true" />
+            <span>Session recap page</span>
+          </DropdownMenuItem>
+          <DropdownMenuSeparator />
+          <DropdownMenuGroup>
+            <DropdownMenuLabel>Cited in{count > 0 ? ` (${count})` : ''}</DropdownMenuLabel>
+            {citing.isPending ? (
+              <div className="flex justify-center py-2">
+                <Spinner />
+              </div>
+            ) : citing.isError ? (
+              <p className="px-2 py-1.5 text-xs text-muted-foreground">
+                Could not load citing pages. {errorMessage(citing.error)}
+              </p>
+            ) : count === 0 ? (
+              <p className="px-2 py-1.5 text-xs text-muted-foreground">
+                No wiki page cites this session yet.
+              </p>
+            ) : (
+              <div className="max-h-[50svh] overflow-y-auto">
+                {citing.data.map((p) => (
+                  <DropdownMenuItem
+                    key={p.id}
+                    onClick={() => navigate(`/wiki/${encodeURIComponent(p.id)}`)}
+                  >
+                    <FileTextIcon aria-hidden="true" />
+                    <span className="flex min-w-0 flex-col">
+                      <span className="truncate">{p.title}</span>
+                      <span
+                        className="truncate text-xs text-muted-foreground tabular-nums"
+                        title={rangesLabel(p.citations ?? [], Infinity)}
+                      >
+                        {p.kind} · {rangesLabel(p.citations ?? [])}
+                      </span>
+                    </span>
+                  </DropdownMenuItem>
+                ))}
+              </div>
+            )}
+          </DropdownMenuGroup>
+        </DropdownMenuContent>
+      </DropdownMenu>
+    </>
   );
 }

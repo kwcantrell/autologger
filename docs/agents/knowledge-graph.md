@@ -107,7 +107,7 @@ stop) takes the previous clause.
   Carly only, while `[[Dana]] hosts the first three and [[Carly]] takes over in EP 4 [c1] [c2]`
   tags both citations with both.
 - **Link every entity the claim is about**, every time: `- [[Carly]] reads a [[Pig Talk]] letter
-  about a moose [VAH_0006 00:20:00](/sessions/…?t=1200&to=1260)`. An unlinked name is invisible to
+about a moose [VAH_0006 00:20:00](/sessions/…?t=1200&to=1260)`. An unlinked name is invisible to
   entity search on that moment.
 - **Always give a tight range** (`to=` / `@start-end`) — the stretch where that item is said,
   usually under ~2 minutes, never a whole segment. Moments without an end are merged into clips
@@ -139,18 +139,20 @@ stop) takes the previous clause.
    citing the opening; at most 40 listed, `counts.unheardLinks` has the total). Both carry the
    block's raw `markdown` for a `wiki_patch` find. An item checked and right as it is stays; say
    which in the report. Saves report `brokenCitations` (`[[00:00:11]](@…)`: a citation needs single
-   brackets) — fix them at once.
-2. For each recurring entity, `graph_entity`: `momentCount` > 0, the `sessions` list matches the
-   notes, `related` makes sense. Then count how many topic and event moments each entity tags
-   (`moments_search {entities: [X], kinds: ["topic", "event"], countOnly: true}`) against the
-   total (`moments_search {kinds: ["topic", "event"], countOnly: true}`): an entity tagging a
-   large share of them has a generic alias — remove it. Names under 3 characters never tag
+   brackets) — fix them at once. Every save also returns the saved page's own `tagWarnings` and
+   `unheardLinks` (counts and the first 5), so writers fix a page right after saving it.
+2. `graph_entities {showId}` (or `teamId`) lists every person, bit and topic with its `moments`,
+   `topics` and `events` counts and the sessions they fall in, in one call: `moments` > 0, the
+   sessions match the notes. Compare `topics` + `events` with the total
+   (`moments_search {kinds: ["topic", "event"], countOnly: true}`): an entity tagging a large
+   share of them has a generic alias — remove it. Use `graph_entity` for one entity in depth
+   (`related`, first moments). Names under 3 characters never tag
    (except capitals like "AI"); `wiki_lint` lists them as `untaggableNames`. An entity with 0 moments has no cited block linking it — fix the
    pages, not the search.
 3. Read each shared page once for repeats (a moment told twice beyond its one index line) and for
    claims its citations don't support.
-   To check many entities at once, `moments_search {showId, entities: ["X"], countOnly: true}`
-   returns just `total` per call.
+   For audience coverage, `comments_list {showId, groupBy: "hotspot", covered: true}` adds to
+   each hotspot how many wiki citations overlap it (`citations: 0` = nothing written there yet).
 4. Spot-check `moments_search` with the questions users will ask (one entity, two entities, a
    phrase) and open a few `startSec`s in the transcript.
 
@@ -164,6 +166,7 @@ stop) takes the previous clause.
 | A theme in anyone's words            | `moments_search {showId, query: "airport stories"}` (add `kinds` to narrow)                                                                                                        |
 | Exact quote                          | `moments_search {showId, query: "\"never again\"", kinds: ["transcript"]}`                                                                                                         |
 | A supercut                           | `moments_search {…, mergeGapSec: 20, clipsOnly: true}` → pass `clips` (sessionId, startSec, endSec, label) to `compilations_create`; clips stay under `maxClipSec` (default 180 s) |
+| Every clip of a show                 | `moments_search {showId, kinds: ["citation"], mergeGapSec: 15, clipsOnly: true}` (page with `offset`)                                                                              |
 | Moments the audience flagged         | `comments_list {showId, groupBy: "hotspot"}` (timestamps in YouTube comments; confirm with `transcript_text`)                                                                      |
 | A running bit across episodes        | `comments_list {showId, query: "\"bring back\""}` (or `search {kinds: ["comment"]}`); compare sessions                                                                             |
 | Cite it in an answer                 | `[label](/sessions/<sessionId>?t=<startSec>&to=<endSec>)`                                                                                                                          |

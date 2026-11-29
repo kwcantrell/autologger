@@ -527,7 +527,7 @@ defineOp({
     'Returns `{ total, lines }`: `total` is the number of matching lines in the range before `limit` is applied; `lines` holds `{ id, startSec, endSec, speaker, text, edited, matches, patternIndexes }` per matching line in time order, without word timings: `matches` lists the distinct matched substrings as written in the text, `patternIndexes` the 0-based indexes into `patterns` that matched (always `[0]` with `pattern`). At most `limit` matching lines (default 500); if total > lines returned, page with fromSec = the startSec of the last line returned (that line comes back again). ' +
     'Optional `context` (0-3, default 0) also returns up to that many neighbouring lines before and after each match (from the whole session, ignoring fromSec/toSec), flagged `context: true` and without matches or patternIndexes; use it when an error may span two segments. Pass the ids to transcript.updateSegments to fix them. ' +
     'Many sessions at once: showId (from shows_list) or teamId (every show of the team you can read) instead of sessionId returns `{ total, sessions: [{ sessionId, title, show, total, lines }], sessionsTotal, returned }` — the sessions with a match, most matches first (at most 100), each with its matching lines (as above) in time order, up to `limit` lines in all (default 50, at most 200; `returned` = lines given, total = all matches: read the rest per session with sessionId). context and idsOnly need sessionId (bad_request otherwise). A search over a show or team times out after 2 seconds (bad_request) — narrow it then. ' +
-    'Cheaper modes (context is ignored): `countOnly: true` returns only `{ total, counts }`, where counts[i] is the number of lines matching patterns[i] (use it to size a pattern before fetching lines) — plus, with `speakers`, `bySpeaker`: matching lines per speaker label given; and over a show or team it adds `sessions`: [{ sessionId, title, show, total, counts }] for each session with a match, most first (at most 100; sessionsTotal = how many sessions matched) — e.g. every spelling of a name across a team in one call (patterns: ["Kreischer", "Krisher"]); `idsOnly: true` returns `{ total, lines }` with only `{ id, startSec, speaker }` per line, up to `limit` (use it to collect ids to edit, e.g. regex `.` over a time range to relabel every line in it). ' +
+    'Cheaper modes (context is ignored): `countOnly: true` returns only `{ total, counts }`, where counts[i] is the number of lines matching patterns[i] (use it to size a pattern before fetching lines) — plus, with `speakers`, `bySpeaker`: matching lines per speaker label given; and over a show or team it adds `sessions`: [{ sessionId, title, show, total, counts }] for each session with a match, most first (at most 100; sessionsTotal = how many sessions matched) — e.g. every spelling of a name across a team in one call (patterns: ["Kreischer", "Krisher"]); `idsOnly: true` returns `{ total, lines }` with only `{ id, startSec, speaker }` per line, up to `limit` (use it to collect ids to edit, e.g. regex `.` over a time range to relabel every line in it). For every line of a speaker, pass `speakers` alone (with idsOnly or countOnly as needed), not a regex like `.` with speakers: a pattern is checked against every line and can time out. ' +
     `\`suspect: true\` (instead of pattern/patterns; not with regex) lists turns that may hold two speakers, for checking speaker labels after diarization: each line has \`reasons\` — "question" (a question followed by ${SUSPECT_QUESTION_WORDS}+ more words in the same turn, often the interviewer's question and the guest's answer under one label; \`matches\` holds those question sentences) and/or "long" (longer than ${SUSPECT_LONG_SEC} s). Heuristic: many hits are one speaker asking a rhetorical question, so read each and fix real ones with transcript.splitSegment (atText = first words after the question, speaker = the other speaker); countOnly gives counts [question, long]. Combine with fromSec/toSec, limit and context as above.`,
   kind: 'read',
   surfaces: ['web', 'mcp'],
@@ -763,7 +763,7 @@ defineOp({
       // 57014 query_canceled (statement_timeout)
       if (code === '57014') {
         throw badRequest(
-          'Pattern too slow: simplify the regular expression or narrow fromSec/toSec.',
+          'Pattern too slow: simplify the regular expression or narrow fromSec/toSec. (For every line of a speaker, pass speakers alone, without a pattern.)',
         );
       }
       throw e;
@@ -1001,6 +1001,25 @@ async function paragraphFrom(ctx: Ctx, row: SegmentRow): Promise<SegmentRow[]> {
   return run;
 }
 
+/** Segments after the paragraph that a refused atText is looked for in, to say where it is. */
+const SPLIT_HINT_SEGMENTS = 5;
+
+/** The few segments right after `rows` (past the speaker change), in transcript order. */
+async function segmentsAfter(ctx: Ctx, rows: SegmentRow[]): Promise<SegmentRow[]> {
+  const last = rows[rows.length - 1]!;
+  return ctx.db
+    .select()
+    .from(ts)
+    .where(
+      and(
+        eq(ts.sessionId, last.sessionId),
+        or(gt(ts.startSec, last.startSec), and(eq(ts.startSec, last.startSec), gt(ts.id, last.id))),
+      ),
+    )
+    .orderBy(asc(ts.startSec), asc(ts.id))
+    .limit(SPLIT_HINT_SEGMENTS);
+}
+
 const at1 = (sec: number) => `@${sec.toFixed(1)}`;
 
 /** Where the words of segment `row` say so: "in this segment" or "in this segment and the N after it". */
@@ -1020,7 +1039,11 @@ function alreadyBoundary(what: string, row: SegmentRow) {
  * The segment of `rows` (the named one, then its paragraph) holding `phrase`, and the word index
  * to split before: the one match in the named segment, else the one match in the paragraph.
  */
-function splitAtText(rows: SegmentRow[], phrase: string): { row: SegmentRow; at: number } {
+function splitAtText(
+  rows: SegmentRow[],
+  phrase: string,
+  after: SegmentRow[] = [],
+): { row: SegmentRow; at: number } {
   const want = phrase.split(/\s+/).map(normWord).filter(Boolean);
   if (want.length === 0) throw badRequest('atText has no words to look for.');
   const matches = (row: SegmentRow) => {
@@ -1032,10 +1055,15 @@ function splitAtText(rows: SegmentRow[], phrase: string): { row: SegmentRow; at:
   };
   const own = matches(rows[0]!);
   const hits = own.length > 0 ? own : rows.slice(1).flatMap(matches);
-  if (hits.length === 0)
+  if (hits.length === 0) {
+    // The phrase often starts in the next speaker's turn, which a split never reaches: say where.
+    const [next] = after.flatMap(matches);
     throw badRequest(
-      `atText "${phrase}" is not in ${lookedIn(rows)} (matched word by word, ignoring case and punctuation); copy the words from transcript_text, or use atSec.`,
+      next
+        ? `atText "${phrase}" is not in ${lookedIn(rows)}: it is in the next turn, segment ${at1(next.row.startSec)} (${next.row.id}, speaker "${next.row.speaker}")${next.at === 0 ? ', which starts with it — that already is a segment boundary: to change who speaks from there, use transcript_updateSegment on that segment' : '; name that segment to split there'}.`
+        : `atText "${phrase}" is not in ${lookedIn(rows)} (matched word by word, ignoring case and punctuation; a split never looks past a speaker change); copy the words from transcript_text, or use atSec.`,
     );
+  }
   if (hits.length > 1)
     throw badRequest(
       `atText "${phrase}" occurs ${hits.length} times in ${own.length > 0 ? 'this segment' : lookedIn(rows)}; give more words or use atSec.`,
@@ -1180,7 +1208,7 @@ defineOp({
 defineOp({
   name: 'transcript.splitSegment',
   description:
-    "Split one transcript segment (segmentId from transcript.find or transcript.get, or an \"@<seconds>\" ref from transcript.text with sessionId) in two. Say where with exactly one of: `atText`, a phrase to split before (e.g. the first words of the second speaker's reply; matched word by word ignoring case and punctuation); `atSec`, seconds from session start (split before the first word starting at or after it); or `atWord`, a 0-based index into the segment's `words` from transcript.get, at least 1 and less than the word count. atText and atSec look in the segment named and in the rest of its compact paragraph — the next segments by the same speaker (up to 50), as transcript_text format \"compact\" joins them — so the paragraph's `@` ref is enough, and the segment holding the phrase or time is the one split. The phrase must occur exactly once there and not where a segment already starts; an atSec equal to a segment's start (a `[@…]` stamp) is refused too, as that already is a boundary: to change who speaks from there, set that segment's speaker with transcript_updateSegment. The segment split keeps its id and the words before the split; a new segment gets the rest. The split time is the first moved word's start (seconds from session start). Both texts are rebuilt from their words. The new segment keeps the speaker unless `speaker` is given (use it when the speaker changes mid-segment). Change log: one entry per row (an update for the original and a create for the new segment), not one entry for the split; to undo the split, revert both together (any order) to restore the original exactly. Reverting only one leaves duplicate or missing words. Agents get `{ segments: [{ id, startSec, endSec, speaker, text }] }` by default (compact): both segments in time order; pass `compact: false` for full segments with word timings.",
+    "Split one transcript segment (segmentId from transcript.find or transcript.get, or an \"@<seconds>\" ref from transcript.text with sessionId) in two. Say where with exactly one of: `atText`, a phrase to split before (e.g. the first words of the second speaker's reply; matched word by word ignoring case and punctuation); `atSec`, seconds from session start (split before the first word starting at or after it); or `atWord`, a 0-based index into the segment's `words` from transcript.get, at least 1 and less than the word count. atText and atSec look in the segment named and in the rest of its compact paragraph — the next segments by the same speaker (up to 50), as transcript_text format \"compact\" joins them — so the paragraph's `@` ref is enough, and the segment holding the phrase or time is the one split. They never look past a speaker change: a phrase that starts in the next speaker's turn is refused, naming the segment that holds it (name that segment instead, or, when the phrase starts it, set its speaker with transcript_updateSegment). The phrase must occur exactly once there and not where a segment already starts; an atSec equal to a segment's start (a `[@…]` stamp) is refused too, as that already is a boundary: to change who speaks from there, set that segment's speaker with transcript_updateSegment. The segment split keeps its id and the words before the split; a new segment gets the rest. The split time is the first moved word's start (seconds from session start). Both texts are rebuilt from their words. The new segment keeps the speaker unless `speaker` is given (use it when the speaker changes mid-segment). Change log: one entry per row (an update for the original and a create for the new segment), not one entry for the split; to undo the split, revert both together (any order) to restore the original exactly. Reverting only one leaves duplicate or missing words. Agents get `{ segments: [{ id, startSec, endSec, speaker, text }] }` by default (compact): both segments in time order; pass `compact: false` for full segments with word timings.",
   kind: 'write',
   surfaces: ['web', 'mcp'],
   async run(
@@ -1194,7 +1222,10 @@ defineOp({
     const { session } = await requireSession(ctx, named.sessionId, 'write');
     const { row, at: atWord } =
       atText !== undefined
-        ? splitAtText(await paragraphFrom(ctx, named), atText)
+        ? await (async () => {
+            const rows = await paragraphFrom(ctx, named);
+            return splitAtText(rows, atText, await segmentsAfter(ctx, rows));
+          })()
         : atSec !== undefined
           ? splitAtSec(await paragraphFrom(ctx, named), atSec)
           : { row: named, at: givenWord! };
