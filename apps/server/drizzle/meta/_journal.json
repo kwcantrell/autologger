@@ -169,6 +169,13 @@
       "when": 1795492085657,
       "tag": "0023_team_wiki",
       "breakpoints": true
+    },
+    {
+      "idx": 24,
+      "version": "7",
+      "when": 1795944718819,
+      "tag": "0024_sudden_timeslip",
+      "breakpoints": true
     }
   ]
 }

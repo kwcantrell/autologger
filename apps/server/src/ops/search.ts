@@ -11,12 +11,13 @@ import { defineOp } from '../core/op.ts';
 defineOp({
   name: 'search',
   description:
-    "Full-text search across everything you can access: events, transcript lines, topics, wiki pages (team wiki pages too: showId null, teamId set, showName the team's name) and sessions. Narrow by show (its team's wiki pages included), session or kinds. Hits carry sessionId and atSec so you can jump to the moment (transcript lines and topics also endSec, where they end; null otherwise), plus sessionTitle and sessionDate (episode date, or creation time) to tell sessions apart. Hits come best match first, in a stable order; limit defaults to 30 (max 500), so getting exactly `limit` hits means there may be more — narrow by show, session, kinds or more words, raise the limit, or ask for the next page with offset (the number of hits already read).",
+    "Full-text search across everything you can access: events, transcript lines, topics, wiki pages (team wiki pages too: showId null, teamId set, showName the team's name) and sessions. YouTube comments (media_importComments) are searched only when kinds includes \"comment\": a comment hit's id is YouTube's comment id (as in comments_list), atSec its first video timestamp (null when it has none), title says who wrote it and its likes; comments_list has more filters and hotspots. Narrow by show (its team's wiki pages included), session or kinds. Hits carry sessionId and atSec so you can jump to the moment (transcript lines and topics also endSec, where they end; null otherwise), plus sessionTitle and sessionDate (episode date, or creation time) to tell sessions apart. Hits come best match first, in a stable order; limit defaults to 30 (max 500), so getting exactly `limit` hits means there may be more — narrow by show, session, kinds or more words, raise the limit, or ask for the next page with offset (the number of hits already read).",
   kind: 'read',
   surfaces: ['web', 'mcp'],
   async run(ctx, { query, showId, sessionId, kinds, limit, offset }) {
     if (showId) await requireShow(ctx, showId, 'read');
     if (sessionId) await requireSession(ctx, sessionId, 'read');
+    // Comments are opt-in: they are many and noisy, and would crowd out the session's own data.
     const want = new Set(kinds ?? ['event', 'transcript', 'topic', 'wiki', 'session']);
     const q = sql`websearch_to_tsquery('english', ${query})`;
     const scope = (showCol: ReturnType<typeof sql>, sessCol: ReturnType<typeof sql> | null) =>
@@ -62,6 +63,14 @@ defineOp({
         s.title, ${hl(sql`s.title || ' ' || s.notes`)}, null::float, null::float, ts_rank(s.search, ${q}) * 2, null::text
         from sessions s join shows sh on sh.id = s.show_id
         where s.search @@ ${q} and ${scope(sql`s.show_id`, sql`s.id`)}`);
+    if (want.has('comment'))
+      parts.push(sql`select 'comment', c.comment_id, c.session_id, s.show_id, s.title, ${sessionDate}, sh.name,
+        case when c.by_uploader then 'Comment by the uploader' else 'YouTube comment' end || ' (' || c.like_count || case when c.like_count = 1 then ' like)' else ' likes)' end,
+        ${hl(sql`c.text`)},
+        (select min(a.start_sec) from youtube_comment_anchors a where a.comment_row_id = c.id),
+        null::float, ts_rank(c.search, ${q}) * 0.5, null::text
+        from youtube_comments c join sessions s on s.id = c.session_id join shows sh on sh.id = s.show_id
+        where c.search @@ ${q} and ${scope(sql`s.show_id`, sql`c.session_id`)}`);
     if (parts.length === 0) return [];
 
     const union = sql.join(parts, sql` union all `);

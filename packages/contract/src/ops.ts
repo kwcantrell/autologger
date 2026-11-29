@@ -10,6 +10,7 @@ import type {
   AudioSegment,
   Category,
   Change,
+  CommentList,
   CompactMomentSearch,
   CompanionDevice,
   Compilation,
@@ -587,7 +588,41 @@ export const opInputs = {
     url: z.url(),
     /** false: download only (audio + waveform), no transcription. */
     transcribe: z.boolean().default(true),
+    /** true: also fetch the video's YouTube comments after the download (media.importComments). */
+    comments: z.boolean().default(false),
   }),
+  'media.importComments': z
+    .object({
+      sessionId: id.optional(),
+      sessionIds: z.array(id).min(1).max(200).optional(),
+      maxComments: z.number().int().min(1).max(10000).default(2000),
+    })
+    .refine((v) => (v.sessionId === undefined) !== (v.sessionIds === undefined), {
+      message: 'Pass exactly one of sessionId or sessionIds.',
+    }),
+  'comments.list': z
+    .object({
+      sessionId: id.optional(),
+      showId: id.optional(),
+      /** Full-text query (websearch syntax) over comment text. */
+      query: z.string().trim().min(1).max(200).optional(),
+      /** Only comments with a video timestamp. */
+      timestamped: z.boolean().default(false),
+      minLikes: z.number().int().min(0).optional(),
+      /** Only comments the channel pinned or hearted, or wrote itself. */
+      fromChannel: z.boolean().default(false),
+      /** false: top-level comments only. */
+      replies: z.boolean().default(true),
+      /** Only comments with a timestamp in [fromSec, toSec) (session seconds). */
+      fromSec: sec.optional(),
+      toSec: sec.optional(),
+      groupBy: z.enum(['hotspot']).optional(),
+      limit: z.number().int().min(1).max(1000).default(100),
+      offset: z.number().int().min(0).max(100000).default(0),
+    })
+    .refine((v) => (v.sessionId === undefined) !== (v.showId === undefined), {
+      message: 'Pass exactly one of sessionId or showId.',
+    }),
   'media.importPlaylist': z
     .object({
       showId: id,
@@ -610,6 +645,8 @@ export const opInputs = {
       dryRun: z.boolean().default(false),
       /** false: download only (audio + waveform), no transcription. */
       transcribe: z.boolean().default(true),
+      /** true: also fetch each video's YouTube comments after its download. */
+      comments: z.boolean().default(false),
       /** Per-video session key terms, by YouTube video id; set before any job is queued. */
       keyTerms: z
         .record(z.string().regex(/^[A-Za-z0-9_-]{11}$/, 'a YouTube video id'), keyTermList)
@@ -636,9 +673,9 @@ export const opInputs = {
         .max(4)
         .optional(),
       kinds: z
-        .array(z.enum(['transcribe', 'youtube_import', 'waveform', 'compile']))
+        .array(z.enum(['transcribe', 'youtube_import', 'waveform', 'compile', 'youtube_comments']))
         .min(1)
-        .max(4)
+        .max(5)
         .optional(),
       limit: z.number().int().min(1).max(500).default(100),
       waitSec: z.number().int().min(1).max(55).optional(),
@@ -702,7 +739,9 @@ export const opInputs = {
     query: z.string().trim().min(1).max(200),
     showId: id.optional(),
     sessionId: id.optional(),
-    kinds: z.array(z.enum(['event', 'transcript', 'topic', 'wiki', 'session'])).optional(),
+    kinds: z
+      .array(z.enum(['event', 'transcript', 'topic', 'wiki', 'session', 'comment']))
+      .optional(),
     limit: z.number().int().min(1).max(500).default(30),
     /** Hits to skip, for the next page: pass the number of hits already read. */
     offset: z.number().int().min(0).max(10000).default(0),
@@ -1096,6 +1135,8 @@ export interface OpOutputs {
   'media.waveform': SegmentWaveform[];
   'media.importYoutube': Job;
   'media.importPlaylist': PlaylistImport;
+  'media.importComments': Job[];
+  'comments.list': CommentList;
   'media.retranscribe': Job[];
   'media.rewaveform': Job[];
   'media.delete': { deleted: true };

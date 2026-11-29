@@ -24,6 +24,7 @@ const KIND_LABEL: Record<string, string> = {
   transcribe: 'Transcription',
   waveform: 'Waveform',
   compile: 'Video compilation',
+  youtube_comments: 'YouTube comments',
 };
 const kindLabel = (kind: string) => KIND_LABEL[kind] ?? kind;
 const plural = (n: number, one: string, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;
@@ -43,6 +44,7 @@ function markLabel(j: Job): string {
   if (j.status === 'queued') return 'Queued';
   if (j.kind === 'waveform') return 'Analyzing';
   if (j.kind === 'compile') return 'Compiling';
+  if (j.kind === 'youtube_comments') return 'Fetching comments';
   return j.kind === 'youtube_import' ? 'Importing' : 'Transcribing';
 }
 

@@ -12,6 +12,7 @@ import './graph.ts';
 import './changes.ts';
 import './admin.ts';
 import './media.ts';
+import './comments.ts';
 import './compilations.ts';
 import './tokens.ts';
 import './companion.ts';

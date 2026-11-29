@@ -1,5 +1,5 @@
 // Worker entrypoint: `node src/worker/main.ts`. Runs background jobs from the `jobs` table
-// (transcribe, youtube_import, waveform, compile). Several workers may run side by side; claiming uses
+// (transcribe, youtube_import, waveform, compile, youtube_comments). Several workers may run side by side; claiming uses
 // FOR UPDATE SKIP LOCKED.
 
 import { eq } from 'drizzle-orm';

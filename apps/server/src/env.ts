@@ -99,7 +99,8 @@ export const env = {
   workerConcurrency,
   /**
    * Per job kind, how many of a worker's slots it may fill at once (WORKER_CONCURRENCY_<KIND>,
-   * 1 up to workerConcurrency, which is also the default; waveform and compile default to 1).
+   * 1 up to workerConcurrency, which is also the default; waveform, compile and youtube_comments
+   * default to 1).
    */
   workerKindConcurrency: {
     transcribe: kindConcurrency('WORKER_CONCURRENCY_TRANSCRIBE'),
@@ -108,6 +109,9 @@ export const env = {
     waveform: kindConcurrency('WORKER_CONCURRENCY_WAVEFORM', 1),
     // Video compilations download and re-encode video: heavy, one at a time by default.
     compile: kindConcurrency('WORKER_CONCURRENCY_COMPILE', 1),
+    // YouTube comment fetches: many small requests on a team's sign-in; claimJob also keeps
+    // them to one per team.
+    youtube_comments: kindConcurrency('WORKER_CONCURRENCY_YOUTUBE_COMMENTS', 1),
   },
   /**
    * Media sweep (worker, src/worker/sweep.ts): removes uploads stuck in `uploading` and stored

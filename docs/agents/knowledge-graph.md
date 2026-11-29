@@ -18,7 +18,8 @@ The pipeline has six stages. Stages 3 and 4 run per session in parallel; the res
 
 - Local files: `media_importFiles` (one session per file; pass `title`, `episode` and
   `episodeDate` from your manifest — the default episode counter follows upload order, not air
-  order). YouTube: `media_importPlaylist` / `media_importYoutube`.
+  order). YouTube: `media_importPlaylist` / `media_importYoutube`; pass `comments: true` (or call
+  `media_importComments` later) to fetch each video's YouTube comments for `comments_list`.
 - Pass `transcribe: false` to `media_completeUploads` if conventions (stage 2) are not set yet;
   transcribe later with `media_retranscribe`.
 
@@ -141,6 +142,8 @@ stop) takes the previous clause.
 | A theme in anyone's words            | `moments_search {showId, query: "airport stories"}` (add `kinds` to narrow)                                                                                                        |
 | Exact quote                          | `moments_search {showId, query: "\"never again\"", kinds: ["transcript"]}`                                                                                                         |
 | A supercut                           | `moments_search {…, mergeGapSec: 20, clipsOnly: true}` → pass `clips` (sessionId, startSec, endSec, label) to `compilations_create`; clips stay under `maxClipSec` (default 180 s) |
+| Moments the audience flagged         | `comments_list {showId, groupBy: "hotspot"}` (timestamps in YouTube comments; confirm with `transcript_text`)                                                                      |
+| A running bit across episodes        | `comments_list {showId, query: "\"bring back\""}` (or `search {kinds: ["comment"]}`); compare sessions                                                                             |
 | Cite it in an answer                 | `[label](/sessions/<sessionId>?t=<startSec>&to=<endSec>)`                                                                                                                          |
 
 Whole-graph consumers (graph databases, vector stores) download

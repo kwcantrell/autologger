@@ -490,3 +490,53 @@ export async function downloadSection(
   if (!file) throw new Error('yt-dlp finished but produced no video file.');
   return join(dir, file);
 }
+
+/** Replies kept per comment thread (YouTube's top replies first). */
+export const REPLIES_PER_THREAD = 5;
+
+export interface FetchedComments {
+  /** yt-dlp's comment objects, in YouTube's "top" order (replies after their parent). */
+  comments: unknown[];
+  durationSec: number | null;
+}
+
+/**
+ * Up to `max` comments of one video (top-level and replies together, at most REPLIES_PER_THREAD
+ * per thread and half of `max` in all, so a few busy threads cannot crowd out the top-level
+ * comments), sorted by YouTube's "top" order. Downloads no media; prints only the fields read,
+ * so stdout stays small. YouTube serves comments about 20 per request: give `timeoutMs` room.
+ */
+export async function fetchComments(
+  ytDlpPath: string,
+  url: string,
+  opts: { max: number; timeoutMs: number; cookies?: YtCookies | null },
+): Promise<FetchedComments> {
+  const { stdout } = await run(
+    ytDlpPath,
+    [
+      '--ignore-config',
+      '--skip-download',
+      '--get-comments',
+      '--no-playlist',
+      '--no-warnings',
+      '--extractor-args',
+      `youtube:comment_sort=top;max_comments=${opts.max},all,${Math.floor(opts.max / 2)},${REPLIES_PER_THREAD}`,
+      '-O',
+      '%(.{duration,comments})j',
+      '--',
+      url,
+    ],
+    opts.timeoutMs,
+    opts.cookies,
+  );
+  let info: { duration?: unknown; comments?: unknown };
+  try {
+    info = JSON.parse(stdout.trim().split('\n').at(-1) ?? '');
+  } catch {
+    throw new Error('yt-dlp returned unreadable comment data.');
+  }
+  return {
+    comments: Array.isArray(info.comments) ? info.comments.slice(0, opts.max) : [],
+    durationSec: typeof info.duration === 'number' && info.duration > 0 ? info.duration : null,
+  };
+}
