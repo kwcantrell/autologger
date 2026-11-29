@@ -109,9 +109,10 @@ recur across a show's comments point at its running bits.
 
 - Only sessions imported from YouTube qualify, because the video's time has to match the
   session's.
-- The server fetches the top 2000 comments by default (up to 10000), about 20 seconds per video,
-  one video at a time per team, using the team's YouTube sign-in. Fetching again replaces the
-  stored comments.
+- The server fetches the top 2000 comments by default (up to 10000), about 20 seconds per video.
+  A team with a YouTube sign-in fetches one video at a time, since every request uses that
+  account; without one, several videos are fetched at once. Fetching again replaces the stored
+  comments.
 - Commenter names and ids are not stored, except the uploader's own name.
 
 ## Let an agent do it

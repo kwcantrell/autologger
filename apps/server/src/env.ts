@@ -99,9 +99,18 @@ export const env = {
   workerConcurrency,
   /**
    * Per job kind, how many of a worker's slots it may fill at once (WORKER_CONCURRENCY_<KIND>,
-   * 1 up to workerConcurrency, which is also the default; waveform, compile and youtube_comments
-   * default to 1).
+   * 1 up to workerConcurrency, which is also the default; waveform and compile default to 1,
+   * youtube_comments to 3, all capped at workerConcurrency).
    */
+  /**
+   * Comment fetches that may run at once for a team with a stored YouTube sign-in
+   * (YOUTUBE_COMMENTS_PER_TEAM, default 1): each makes many requests on that account. Teams
+   * without one are limited only by WORKER_CONCURRENCY_YOUTUBE_COMMENTS.
+   */
+  youtubeCommentsPerTeam: Math.max(
+    1,
+    Math.floor(Number(str('YOUTUBE_COMMENTS_PER_TEAM', '1'))) || 1,
+  ),
   workerKindConcurrency: {
     transcribe: kindConcurrency('WORKER_CONCURRENCY_TRANSCRIBE'),
     youtube_import: kindConcurrency('WORKER_CONCURRENCY_YOUTUBE_IMPORT'),
@@ -109,9 +118,9 @@ export const env = {
     waveform: kindConcurrency('WORKER_CONCURRENCY_WAVEFORM', 1),
     // Video compilations download and re-encode video: heavy, one at a time by default.
     compile: kindConcurrency('WORKER_CONCURRENCY_COMPILE', 1),
-    // YouTube comment fetches: many small requests on a team's sign-in; claimJob also keeps
-    // them to one per team.
-    youtube_comments: kindConcurrency('WORKER_CONCURRENCY_YOUTUBE_COMMENTS', 1),
+    // YouTube comment fetches: many small requests, one after another (network-bound); claimJob
+    // also limits teams with a stored sign-in (youtubeCommentsPerTeam).
+    youtube_comments: kindConcurrency('WORKER_CONCURRENCY_YOUTUBE_COMMENTS', 3),
   },
   /**
    * Media sweep (worker, src/worker/sweep.ts): removes uploads stuck in `uploading` and stored
