@@ -1166,7 +1166,14 @@ async function unheardLinks(
     const heardWords = new Set(text.split(/[^\p{L}\p{N}]+/u));
     const missing = c.targets.filter((t) => {
       const w = words.get(t.pageId);
-      return w?.size && ![...w].some((x) => heardWords.has(x) || heardWords.has(`${x}s`));
+      // A longer name word also counts inside another word: "yannispappascomedy.com".
+      return (
+        w?.size &&
+        ![...w].some(
+          (x) =>
+            heardWords.has(x) || heardWords.has(`${x}s`) || (x.length >= 6 && text.includes(x)),
+        )
+      );
     });
     if (!missing.length) continue;
     if (++total > listMax) continue;
