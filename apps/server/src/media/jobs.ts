@@ -34,7 +34,7 @@ export type JobSpec =
       kind: 'youtube_comments';
       sessionId: string;
       actorId: string | null;
-      payload: { url: string; maxComments: number };
+      payload: { url: string; maxComments: number; force?: boolean };
     }
   | {
       /** Waveform peaks of one audio segment (media/waveform.ts). */

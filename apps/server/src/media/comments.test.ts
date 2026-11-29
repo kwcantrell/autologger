@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { hotspots, parseTimestamps, toCommentRows } from './comments.ts';
+import { commentsUnchanged, hotspots, parseTimestamps, toCommentRows } from './comments.ts';
 
 const starts = (text: string, duration: number | null = 7200) =>
   parseTimestamps(text, duration).map((a) =>
@@ -86,5 +86,16 @@ describe('hotspots', () => {
     expect(best).toMatchObject({ startSec: 600, endSec: 615, comments: 2, likes: 103, score: 113 });
     expect(best!.top.map((t) => t.id)).toEqual(['x', 'y']);
     expect(next).toMatchObject({ startSec: 2000, comments: 1, score: 55 });
+  });
+});
+
+describe('commentsUnchanged', () => {
+  it('allows max(5, 1%) and never skips unknown counts', () => {
+    expect(commentsUnchanged(100, 105)).toBe(true);
+    expect(commentsUnchanged(100, 106)).toBe(false);
+    expect(commentsUnchanged(10000, 9900)).toBe(true);
+    expect(commentsUnchanged(10000, 9899)).toBe(false);
+    expect(commentsUnchanged(null, 5)).toBe(false);
+    expect(commentsUnchanged(5, null)).toBe(false);
   });
 });

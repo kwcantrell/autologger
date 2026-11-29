@@ -10,7 +10,7 @@ import { changeMessage, publish } from '../core/bus.ts';
 import { newId } from '../core/ids.ts';
 import { db, schema } from '../db/client.ts';
 import { env, transcriptionConfigured } from '../env.ts';
-import { toCommentRows } from '../media/comments.ts';
+import { commentsUnchanged, toCommentRows } from '../media/comments.ts';
 import {
   type ClipSource,
   compilationMessage,
@@ -50,6 +50,7 @@ import {
   downloadSection,
   fetchComments,
   HELPER_HINT,
+  videoCommentCount,
   YoutubeAuthError,
 } from '../media/youtube.ts';
 import { youtubeCookiesForShow } from '../media/youtubeCookies.ts';
@@ -65,6 +66,7 @@ const {
   shows,
   youtubeComments: commentsTable,
   youtubeCommentAnchors,
+  youtubeCommentFetches,
 } = schema;
 type SegmentRow = typeof audioSegments.$inferSelect;
 
@@ -308,9 +310,19 @@ const commentsTimeoutMs = (max: number) => 120_000 + max * 150;
 /** Rows per insert statement (Postgres caps bind parameters at 65535). */
 const INSERT_CHUNK = 500;
 
+/** The import helper downloads videos, not comments: a comment job's error doesn't point there. */
+function withoutHelperHint(e: YoutubeAuthError): YoutubeAuthError {
+  e.message = e.message.replace(` ${HELPER_HINT}`, '');
+  return e;
+}
+
 const youtubeComments: Handler = {
   async run(job) {
-    const { url, maxComments } = job.payload as { url?: string; maxComments?: number };
+    const { url, maxComments, force } = job.payload as {
+      url?: string;
+      maxComments?: number;
+      force?: boolean;
+    };
     if (!url || !job.sessionId || !maxComments)
       throw new PermanentError('Job payload has no url, maxComments or session.');
     const sessionId = job.sessionId;
@@ -320,15 +332,32 @@ const youtubeComments: Handler = {
       .where(eq(sessions.id, sessionId));
     if (!session) return 'Session was deleted';
 
+    const cookies = await youtubeCookiesForShow(session.showId);
+    // A refresh of a video whose comment count hasn't moved changes nothing: one cheap request
+    // instead of every comment page.
+    const [last] = await db
+      .select()
+      .from(youtubeCommentFetches)
+      .where(eq(youtubeCommentFetches.sessionId, sessionId));
+    // Read on the first fetch too, as the baseline for later refreshes. A sign-in error here is
+    // the same one the fetch would hit, so it fails the job; anything else just means unknown.
+    await setProgress(job, 'Checking the comment count');
+    const count = await videoCommentCount(env.ytDlpPath, url, { timeoutMs: 60_000, cookies }).catch(
+      (e: unknown) => {
+        if (e instanceof YoutubeAuthError) throw withoutHelperHint(e);
+        return null;
+      },
+    );
+    if (last && !force && commentsUnchanged(last.videoCommentCount, count))
+      return `Unchanged: ${count} comments on YouTube, ${last.storedCount} stored ${last.fetchedAt.toISOString().slice(0, 10)}`;
+
     await setProgress(job, `Fetching up to ${maxComments} comments from YouTube`);
     const fetched = await fetchComments(env.ytDlpPath, url, {
       max: maxComments,
       timeoutMs: commentsTimeoutMs(maxComments),
-      cookies: await youtubeCookiesForShow(session.showId),
+      cookies,
     }).catch((e: unknown) => {
-      // The import helper downloads videos, not comments: don't point there.
-      if (e instanceof YoutubeAuthError) e.message = e.message.replace(` ${HELPER_HINT}`, '');
-      throw e;
+      throw e instanceof YoutubeAuthError ? withoutHelperHint(e) : e;
     });
     // Video time is session time for YouTube imports; drop timestamps past the video's end.
     let durationSec = fetched.durationSec;
@@ -362,6 +391,11 @@ const youtubeComments: Handler = {
         await tx.insert(commentsTable).values(values.slice(i, i + INSERT_CHUNK));
       for (let i = 0; i < anchors.length; i += INSERT_CHUNK)
         await tx.insert(youtubeCommentAnchors).values(anchors.slice(i, i + INSERT_CHUNK));
+      const fetch = { videoCommentCount: count, storedCount: rows.length, fetchedAt };
+      await tx
+        .insert(youtubeCommentFetches)
+        .values({ sessionId, ...fetch })
+        .onConflictDoUpdate({ target: youtubeCommentFetches.sessionId, set: fetch });
       return anchors.length;
     });
     if (stored === false) return 'Session was deleted';

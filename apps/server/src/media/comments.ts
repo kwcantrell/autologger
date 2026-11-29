@@ -185,3 +185,12 @@ export function hotspots(anchors: AnchoredComment[], topN = 3): Hotspot[] {
       b.score - a.score || a.sessionId.localeCompare(b.sessionId) || a.startSec - b.startSec,
   );
 }
+
+/**
+ * Whether a refresh can skip the fetch: the video's comment count moved by at most
+ * max(5, 1%) since the last fetch. Unknown counts never skip.
+ */
+export function commentsUnchanged(before: number | null, now: number | null): boolean {
+  if (before === null || now === null) return false;
+  return Math.abs(now - before) <= Math.max(5, Math.round(before * 0.01));
+}
