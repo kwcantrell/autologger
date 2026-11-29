@@ -1,0 +1,28 @@
+{
+  "$schema": "https://json.schemastore.org/claude-code-settings.json",
+  "extraKnownMarketplaces": {
+    "autologger": {
+      "source": {
+        "source": "github",
+        "repo": "kwcantrell/autologger-marketplace"
+      }
+    },
+    "impeccable": {
+      "source": {
+        "source": "github",
+        "repo": "pbakaus/impeccable"
+      }
+    }
+  },
+  "enabledPlugins": {
+    "autologger@autologger": true,
+    "autologger-ask@autologger": true,
+    "autologger-contribute@autologger": true,
+    "autologger-dev@autologger": true,
+    "impeccable@impeccable": true,
+    "react-best-practices@autologger": true,
+    "composition-patterns@autologger": true,
+    "react-view-transitions@autologger": true,
+    "react-expert@autologger": true
+  }
+}

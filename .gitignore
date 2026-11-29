@@ -6,3 +6,4 @@ dist/
 *.log
 coverage/
 .claude/worktrees/
+.claude/settings.local.json
