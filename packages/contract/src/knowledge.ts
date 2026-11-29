@@ -293,8 +293,8 @@ function finish<T extends { markdown: string }>(
 
 /**
  * The blocks of a page body: each paragraph, list item (with its indented continuation lines) and
- * table row (not the header rule) is one block, with the headings it sits under. Fenced code is
- * skipped. Short citations resolve to `pageSessionId` (the page's own session), as in wikiCitations.
+ * table row (not the header rule) is one block, with the headings it sits under; a heading with a
+ * citation is one as well. Fenced code is skipped. Short citations resolve to `pageSessionId` (the page's own session), as in wikiCitations.
  */
 export function wikiBlocks(bodyMd: string, pageSessionId?: string | null): WikiBlock[] {
   const blocks: WikiBlock[] = [];
@@ -330,6 +330,12 @@ export function wikiBlocks(bodyMd: string, pageSessionId?: string | null): WikiB
       const level = h[1]!.length;
       while (headings.length && headings[headings.length - 1]!.level >= level) headings.pop();
       headings.push({ level, text: plainText(h[2] ?? '') });
+      // A heading that cites (a story heading carrying the story's whole range) is a block too,
+      // under itself: its citation is the moment for the whole story, described by the heading.
+      if (wikiCitations(h[2] ?? '', pageSessionId).length) {
+        current = [h[2]!];
+        flush();
+      }
       continue;
     }
     if (!line.trim()) {

@@ -99,6 +99,20 @@ describe('claims', () => {
   });
 });
 
+describe('heading citations', () => {
+  it('makes a citing heading a block of its own, under itself', () => {
+    const blocks = wikiBlocks(
+      '## The quit [00:33:56](@2036-2200)\n[[Bert]] quits [a](@2040-2050).\n\n## Plain\nText.',
+      'ses_a',
+    );
+    expect(blocks.map((b) => [b.headings, b.text, b.citations.length])).toEqual([
+      [['The quit 00:33:56'], 'The quit 00:33:56', 1],
+      [['The quit 00:33:56'], 'Bert quits a.', 1],
+      [['Plain'], 'Text.', 0],
+    ]);
+  });
+});
+
 describe('claims at scale', () => {
   it('does not split sentences inside citation labels', () => {
     const [block] = wikiBlocks(
