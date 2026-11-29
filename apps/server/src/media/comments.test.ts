@@ -21,6 +21,9 @@ describe('parseTimestamps', () => {
   it('ignores scores, clock times, spelled-out times and bad clocks', () => {
     expect(starts('they won 3:2 at 3:30 pm, at 12 mins in')).toEqual([]);
     expect(starts('12:34:56:78 and 1:75 and 4.2:30')).toEqual([]);
+    // Seen in real comments.
+    expect(starts('it took until 5-6:30 in the morning, home by 11:15 at night')).toEqual([]);
+    expect(starts('so true 1:11:38 I would')).toEqual([4298]);
   });
 
   it('drops stamps past the video end and backwards ranges', () => {

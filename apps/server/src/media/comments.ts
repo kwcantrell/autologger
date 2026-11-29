@@ -9,10 +9,12 @@ export interface Anchor {
 }
 
 // h:mm:ss or m:ss (minutes up to 3 digits for long streams). Not part of a longer number or
-// clock run ("12:34:56:78", "1.2:30"), not a ratio or score with a one-digit tail ("3:2").
+// clock run ("12:34:56:78", "1.2:30"), not a ratio or score with a one-digit tail ("3:2"), not
+// a clock time ("3:30 pm", "6:30 in the morning", the second hour of "5-6:30").
 const TIME = String.raw`(?:(\d{1,2}):([0-5]\d):([0-5]\d)|(\d{1,3}):([0-5]\d))`;
+const CLOCK = String.raw`\s?(?:[ap]\.?m\b|o'?clock|in the (?:morning|afternoon|evening|night)|at night|tonight)`;
 const STAMP = new RegExp(
-  String.raw`(?<![\d:.])${TIME}(?:\s*(?:-|–|—|~|to)\s*${TIME})?(?![\d:])(?!\s?[ap]\.?m\b)`,
+  String.raw`(?<![\d:.]|\d\s?-\s?)${TIME}(?:\s*(?:-|–|—|~|to)\s*${TIME})?(?![\d:])(?!${CLOCK})`,
   'gi',
 );
 
