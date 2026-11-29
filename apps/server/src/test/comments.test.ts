@@ -66,6 +66,7 @@ describe('YouTube comments', () => {
       c('c2', '12:50 I can not breathe', 300),
       c('c3', 'bring back the fish segment', 120, { author: '@Host', author_is_uploader: true }),
       c('c4', '2:00:00 past the end', 5),
+      c('c5', 'Chapters: 1:00 intro / 12:40 the chair / 20:00 ads / 30:00 outro', 500),
     ]);
 
     const [job] = await call(agent, 'media.importComments', { sessionId: session.id });
@@ -76,19 +77,26 @@ describe('YouTube comments', () => {
     // A second call keeps the queued job.
     const [again] = await call(agent, 'media.importComments', { sessionIds: [session.id] });
     expect(again!.id).toBe(job!.id);
-    expect(await runCommentJob(job!.id)).toMatch(/Stored 5 comments; 2 with timestamps/);
+    expect(await runCommentJob(job!.id)).toMatch(/Stored 6 comments; 3 with timestamps/);
 
     const all = await call(agent, 'comments.list', { sessionId: session.id });
-    expect(all.total).toBe(5);
+    expect(all.total).toBe(6);
     if (!('comments' in all)) throw new Error('expected comments');
-    expect(all.comments.map((x) => x.id)).toEqual(['c1', 'c1.r', 'c2', 'c3', 'c4']);
+    expect(all.comments.map((x) => x.id)).toEqual(['c1', 'c1.r', 'c2', 'c3', 'c4', 'c5']);
     expect(all.comments[0]).toMatchObject({
       pinned: true,
       anchors: [{ startSec: 754, endSec: null }],
     });
     expect(all.comments[1]!.parentId).toBe('c1');
     // Names only for the uploader; ids never.
-    expect(all.comments.map((x) => x.uploaderName)).toEqual([null, null, null, '@Host', null]);
+    expect(all.comments.map((x) => x.uploaderName)).toEqual([
+      null,
+      null,
+      null,
+      '@Host',
+      null,
+      null,
+    ]);
     expect(JSON.stringify(all)).not.toContain('UCc1');
     expect(all.comments[4]!.anchors).toEqual([]);
 
@@ -107,6 +115,7 @@ describe('YouTube comments', () => {
     });
     expect(channel.total).toBe(2);
 
+    // The chapter list (c5, 4 timestamps, one at 12:40) is not a vote: the hotspot stays c1 + c2.
     const hot = await call(agent, 'comments.list', { sessionId: session.id, groupBy: 'hotspot' });
     if (!('hotspots' in hot)) throw new Error('expected hotspots');
     expect(hot.hotspots).toEqual([

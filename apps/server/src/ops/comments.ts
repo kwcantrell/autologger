@@ -6,11 +6,16 @@ import type { CommentHotspot, YoutubeComment } from '@autologger/contract';
 import { type SQL, sql } from 'drizzle-orm';
 import { requireSession, requireShow } from '../core/authz.ts';
 import { defineOp } from '../core/op.ts';
-import { HOTSPOT_COMMENT_WEIGHT, HOTSPOT_WINDOW_SEC, hotspots } from '../media/comments.ts';
+import {
+  HOTSPOT_COMMENT_WEIGHT,
+  HOTSPOT_MAX_STAMPS,
+  HOTSPOT_WINDOW_SEC,
+  hotspots,
+} from '../media/comments.ts';
 
 defineOp({
   name: 'comments.list',
-  description: `YouTube comments of a session's video (sessionId) or of every session of a show (showId), fetched by media_importComments (empty until then; check jobs_list kinds ["youtube_comments"]). Use them as audience signal to find clippable moments and running bits; they are not transcript text, so confirm a moment against transcript_text before citing it. Each comment: id (YouTube's), sessionId (and sessionTitle with showId), parentId (null for top-level; replies follow YouTube's top replies, at most 5 per thread), text, likes, pinned, hearted (by the channel), byUploader (and uploaderName, the only commenter name stored), postedAt (approximate) and anchors: the video timestamps written in the text as [{startSec, endSec}] in session seconds (video time is session time; endSec is set for a written range like "12:34-13:10"). Filters: query (full-text, websearch syntax, e.g. "fish segment" or "\\"bring back\\""), timestamped (only comments with anchors), minLikes, fromChannel (pinned, hearted or by the uploader), replies: false (top-level only), fromSec/toSec (only comments with an anchor in [fromSec, toSec)). Order: with sessionId YouTube's top order; with showId most likes first. groupBy "hotspot" returns {total, hotspots} instead of comments: moments many comments point at, from the anchors of the matching comments — each hotspot starts at a timestamp and takes every timestamp up to ${HOTSPOT_WINDOW_SEC} s later, with startSec/endSec (session seconds), comments (distinct comments), likes, score (likes + ${HOTSPOT_COMMENT_WEIGHT} per comment) and top (up to 3 most-liked comments {id, text, likes, atSec}), best score first; per session, also with showId. For running bits, search the show's comments with query for a recurring name or phrase (or search with kinds ["comment"]) and compare sessions. limit defaults to 100 (max 1000); total is the number of matching comments (or hotspots), so page with offset.`,
+  description: `YouTube comments of a session's video (sessionId) or of every session of a show (showId), fetched by media_importComments (empty until then; check jobs_list kinds ["youtube_comments"]). Use them as audience signal to find clippable moments and running bits; they are not transcript text, so confirm a moment against transcript_text before citing it. Each comment: id (YouTube's), sessionId (and sessionTitle with showId), parentId (null for top-level; replies follow YouTube's top replies, at most 5 per thread), text, likes, pinned, hearted (by the channel), byUploader (and uploaderName, the only commenter name stored), postedAt (approximate) and anchors: the video timestamps written in the text as [{startSec, endSec}] in session seconds (video time is session time; endSec is set for a written range like "12:34-13:10"). Filters: query (full-text, websearch syntax, e.g. "fish segment" or "\\"bring back\\""), timestamped (only comments with anchors), minLikes, fromChannel (pinned, hearted or by the uploader), replies: false (top-level only), fromSec/toSec (only comments with an anchor in [fromSec, toSec)). Order: with sessionId YouTube's top order; with showId most likes first. groupBy "hotspot" returns {total, hotspots} instead of comments: moments many comments point at, from the anchors of the matching comments — each hotspot starts at a timestamp and takes every timestamp up to ${HOTSPOT_WINDOW_SEC} s later, with startSec/endSec (session seconds), comments (distinct comments), likes, score (likes + ${HOTSPOT_COMMENT_WEIGHT} per comment) and top (up to 3 most-liked comments {id, text, likes, atSec}), best score first; per session, also with showId. Comments with more than ${HOTSPOT_MAX_STAMPS} timestamps are timestamp lists (chapter outlines), not votes, and are left out of hotspots (they are still listed without groupBy). For running bits, search the show's comments with query for a recurring name or phrase (or search with kinds ["comment"]) and compare sessions. limit defaults to 100 (max 1000); total is the number of matching comments (or hotspots), so page with offset.`,
   kind: 'read',
   surfaces: ['web', 'mcp'],
   async run(
@@ -70,7 +75,9 @@ defineOp({
         from youtube_comments c
         join sessions s on s.id = c.session_id
         join youtube_comment_anchors a on a.comment_row_id = c.id ${anchorRange('a')}
-        where ${where}`);
+        where ${where}
+          and (select count(*) from youtube_comment_anchors n where n.comment_row_id = c.id)
+            <= ${HOTSPOT_MAX_STAMPS}`);
       const titles = new Map(rows.map((r) => [r.session_id, r.session_title]));
       const all = hotspots(
         rows.map((r) => ({

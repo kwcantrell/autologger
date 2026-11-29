@@ -108,6 +108,11 @@ export function toCommentRows(raw: unknown, durationSec: number | null): Comment
 
 /** Seconds of video one hotspot spans at most from its first timestamp. */
 export const HOTSPOT_WINDOW_SEC = 30;
+/**
+ * Comments with more timestamps than this are timestamp lists (chapter outlines, often
+ * generated), not votes for a moment: hotspots leave them out.
+ */
+export const HOTSPOT_MAX_STAMPS = 3;
 /** Each comment in a hotspot counts as this many likes in its score. */
 export const HOTSPOT_COMMENT_WEIGHT = 5;
 
