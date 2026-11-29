@@ -115,6 +115,24 @@ const TopicFields = {
   summary: z.string().max(10000).default(''),
 };
 
+/**
+ * A text edit of one transcript segment: the whole new `text`, or an exact `find` (must occur
+ * once in the segment) and its `replace`. `force` saves a `text` that drops most of the old words,
+ * which agents are otherwise refused.
+ */
+const SegmentTextEdit = {
+  text: z.string().max(20000).optional(),
+  find: z.string().min(1).max(2000).optional(),
+  replace: z.string().max(2000).optional(),
+  force: z.boolean().optional(),
+};
+const segmentTextEditOk = (v: { text?: string; find?: string; replace?: string }) =>
+  (v.find === undefined) === (v.replace === undefined) &&
+  !(v.find !== undefined && v.text !== undefined);
+const segmentTextEditMessage = {
+  message: 'Pass text, or find with replace (not both)',
+};
+
 /** transcript.renameSpeaker `ranges`: one relabelling of a time range (and optionally one label). */
 const SpeakerRename = z
   .object({
@@ -299,31 +317,58 @@ export const opInputs = {
       path: ['events'],
     }),
   'events.delete': z.object({ eventId: id }),
+  'events.deleteMany': z.object({ sessionId: id, eventIds: z.array(id).min(1).max(500) }),
   'events.importCsv': z.object({ sessionId: id, csv: z.string().max(5_000_000) }),
 
   // ── transcript ────────────────────────────────────────────
   'transcript.get': z.object({ sessionId: id, fromSec: sec.optional(), toSec: sec.optional() }),
-  'transcript.text': z.object({
-    sessionId: id,
-    fromSec: sec.optional(),
-    toSec: sec.optional(),
-    format: z.enum(['lines', 'compact']).default('lines'),
-    ids: z.boolean().default(false),
-    /** compact only: seconds between inline `[@…]` stamps; 0 stamps every segment. */
-    stampEverySec: z.number().min(0).max(3600).default(60),
-    /** The page stops before passing this many characters of text (at a segment start). */
-    maxChars: z.number().int().min(1000).max(500_000).default(40_000),
-  }),
-  'transcript.updateSegment': z.object({
-    segmentId: segmentRef,
-    /** Needed when segmentId is an "@<seconds>" ref. */
-    sessionId: id.optional(),
-    text: z.string().max(20000).optional(),
-    speaker: z.string().trim().max(80).optional(),
-  }),
-  'transcript.find': z
+  'transcript.text': z
     .object({
       sessionId: id,
+      fromSec: sec.optional(),
+      toSec: sec.optional(),
+      /** Instead of fromSec/toSec: several ranges, each read as its own block (segments overlapping it). */
+      ranges: z
+        .array(
+          z
+            .object({ fromSec: sec, toSec: sec })
+            .refine((r) => r.toSec > r.fromSec, { message: 'toSec must be greater than fromSec' })
+            .refine((r) => r.toSec - r.fromSec <= 1800, {
+              message: 'A range spans at most 1800 s; page longer stretches with fromSec/toSec',
+            }),
+        )
+        .min(1)
+        .max(20)
+        .optional(),
+      /** Seconds of context added before and after each of `ranges`. */
+      contextSec: z.number().min(0).max(300).default(0),
+      format: z.enum(['lines', 'compact']).default('lines'),
+      ids: z.boolean().default(false),
+      /** compact only: seconds between inline `[@…]` stamps; 0 stamps every segment. */
+      stampEverySec: z.number().min(0).max(3600).default(60),
+      /** Print each printed segment start with its end: `@183.4–191.2`. */
+      ends: z.boolean().default(false),
+      /** The page stops before passing this many characters of text (at a segment start). */
+      maxChars: z.number().int().min(1000).max(500_000).default(40_000),
+    })
+    .refine((v) => !v.ranges || (v.fromSec === undefined && v.toSec === undefined), {
+      message: 'Pass ranges or fromSec/toSec, not both.',
+    }),
+  'transcript.updateSegment': z
+    .object({
+      segmentId: segmentRef,
+      /** Needed when segmentId is an "@<seconds>" ref. */
+      sessionId: id.optional(),
+      ...SegmentTextEdit,
+      speaker: z.string().trim().max(80).optional(),
+    })
+    .refine(segmentTextEditOk, segmentTextEditMessage),
+  'transcript.find': z
+    .object({
+      /** One session; or, with countOnly, every session of a show (showId) or team (teamId). */
+      sessionId: id.optional(),
+      showId: id.optional(),
+      teamId: id.optional(),
       pattern: z.string().min(1).max(500).optional(),
       patterns: z.array(z.string().min(1).max(500)).min(1).max(20).optional(),
       regex: z.boolean().default(false),
@@ -352,16 +397,24 @@ export const opInputs = {
     })
     .refine((v) => !(v.countOnly && v.idsOnly), {
       message: 'Pass at most one of countOnly or idsOnly',
+    })
+    .refine((v) => [v.sessionId, v.showId, v.teamId].filter((x) => x !== undefined).length === 1, {
+      message: 'Pass exactly one of sessionId, showId or teamId',
+    })
+    .refine((v) => v.sessionId !== undefined || v.countOnly, {
+      message: 'showId / teamId search many sessions and need countOnly: true (per-session counts)',
     }),
   'transcript.updateSegments': z.object({
     sessionId: id,
     updates: z
       .array(
-        z.object({
-          segmentId: segmentRef,
-          text: z.string().max(20000).optional(),
-          speaker: z.string().trim().max(80).optional(),
-        }),
+        z
+          .object({
+            segmentId: segmentRef,
+            ...SegmentTextEdit,
+            speaker: z.string().trim().max(80).optional(),
+          })
+          .refine(segmentTextEditOk, segmentTextEditMessage),
       )
       .min(1)
       .max(500),
@@ -376,6 +429,8 @@ export const opInputs = {
       toSec: sec.optional(),
       /** Instead of from/to/fromSec/toSec: several renames, applied in order in one call. */
       ranges: z.array(SpeakerRename).min(1).max(200).optional(),
+      /** List what would be renamed, change nothing. */
+      dryRun: z.boolean().default(false),
     })
     .refine((v) => (v.ranges === undefined) !== (v.to === undefined), {
       message: 'Pass either `to` (with from and/or fromSec/toSec) or `ranges`',
@@ -445,6 +500,7 @@ export const opInputs = {
     level: z.number().int().min(1).max(3).optional(),
     title: z.string().trim().min(1).max(300).optional(),
     summary: z.string().max(10000).optional(),
+    compact,
   }),
   'topics.delete': z.object({ topicId: id }),
   'topics.replace': z.object({
@@ -822,6 +878,11 @@ export const opInputs = {
       /** Only moments at least this many seconds long (moments without an end are left out). */
       minDurationSec: z.number().min(0).max(86400).optional(),
       sessionId: id.optional(),
+      /** With sessionId: only moments overlapping [fromSec, toSec] (seconds from the session start). */
+      fromSec: z.number().min(0).optional(),
+      toSec: z.number().min(0).optional(),
+      /** Moment ids to leave out (e.g. a transcript line known to name an entity wrongly). */
+      exclude: z.array(z.string().min(1).max(200)).max(200).optional(),
       kinds: z
         .array(z.enum(['citation', 'topic', 'event', 'transcript']))
         .min(1)
@@ -844,8 +905,23 @@ export const opInputs = {
       countOnly: z.boolean().default(false),
       compact,
     })
-    .refine((v) => v.query || v.entities || v.pages, {
-      message: 'Pass query, entities or pages (or several).',
+    .refine(
+      (v) =>
+        v.query ||
+        v.entities ||
+        v.pages ||
+        v.countOnly ||
+        (v.sessionId && (v.fromSec !== undefined || v.toSec !== undefined)),
+      {
+        message:
+          'Pass query, entities or pages (or several) — or countOnly, or sessionId with fromSec/toSec.',
+      },
+    )
+    .refine((v) => v.sessionId || (v.fromSec === undefined && v.toSec === undefined), {
+      message: 'fromSec/toSec need sessionId',
+    })
+    .refine((v) => v.fromSec === undefined || v.toSec === undefined || v.fromSec <= v.toSec, {
+      message: 'fromSec must not be after toSec',
     })
     .refine((v) => !v.pages || !v.kinds || (v.kinds.length === 1 && v.kinds[0] === 'citation'), {
       message: 'pages searches citations only: leave out kinds, or pass kinds: ["citation"]',
@@ -1011,6 +1087,8 @@ export interface CompactSearch {
   sessions: Record<string, { title: string; date: string | null; show: string }>;
   /** Offset of the next page, or null when there are no more hits. */
   nextOffset: number | null;
+  /** Why there are no hits when the query itself can match nothing (only stop words). */
+  note?: string;
 }
 
 /** A transcript segment without its word timings (transcript.splitSegment with `compact: true`). */
@@ -1088,8 +1166,13 @@ export interface WikiUpload {
   headers: Record<string, string>;
   /** When uploadUrl stops working (ISO time). */
   expiresAt: string;
-  /** Only with `count`: every upload created, the first being uploadId / uploadUrl above. */
-  uploads?: Pick<WikiUpload, 'uploadId' | 'uploadUrl'>[];
+  /** A ready command to PUT a file: replace FILE with its path. */
+  curl: string;
+  /**
+   * Only with `count`: every upload created (the first being uploadId above), each with its ready
+   * curl command.
+   */
+  uploads?: Pick<WikiUpload, 'uploadId' | 'curl'>[];
 }
 
 /** compilations.createUpload: what the local import helper downloads, and where it PUTs the MP4. */
@@ -1169,6 +1252,7 @@ export interface OpOutputs {
   'events.update': SessionEvent;
   'events.updateMany': SessionEvent[];
   'events.delete': { deleted: true };
+  'events.deleteMany': { deleted: number };
   'events.importCsv': { imported: number; skipped: { line: number; reason: string }[] };
   'transcript.get': TranscriptSegment[];
   'transcript.text': {
@@ -1187,17 +1271,48 @@ export interface OpOutputs {
     durationSec: number;
     /** As Session.transcriptStatus: done with 0 totalSegments means no speech was found. */
     transcriptStatus: Session['transcriptStatus'];
+    /**
+     * With toSec (no ranges): what is left after it — the start of the first segment at or after
+     * toSec (null when none) and how many segments start there or later.
+     */
+    afterToSec?: { fromSec: number | null; segments: number };
+    /** With ranges: how many of them (from the first) this page holds; read the rest in another call. */
+    rangesRead?: number;
   };
   'transcript.updateSegment': TranscriptSegment;
   'transcript.find':
     | { total: number; lines: TranscriptFindLine[] }
-    | { total: number; counts: number[] }
+    | {
+        total: number;
+        counts: number[];
+        /** With speakers: matching lines per speaker label given (0 included). */
+        bySpeaker?: Record<string, number>;
+        /**
+         * With showId / teamId: the sessions with at least one match, most matches first, each
+         * with its own total and counts.
+         */
+        sessions?: {
+          sessionId: string;
+          title: string;
+          show: string;
+          total: number;
+          counts: number[];
+        }[];
+        /** With showId / teamId: sessions that matched (sessions lists at most 100). */
+        sessionsTotal?: number;
+      }
     | { total: number; lines: TranscriptFindId[] };
   'transcript.updateSegments': { updated: number; segments: TranscriptLine[] };
   'transcript.renameSpeaker': {
     updated: number;
     /** With `ranges`: segments renamed by each range, in input order. */
     perRange?: number[];
+    /**
+     * With dryRun: the segments that would be renamed (first 200, transcript order), with their
+     * label now and the label they would end with; nothing was changed.
+     */
+    dryRun?: true;
+    segments?: { id: string; startSec: number; speaker: string; to: string; text: string }[];
   };
   'transcript.mergeSegments': TranscriptSegment;
   'transcript.splitSegment': TranscriptSegment[];
@@ -1291,6 +1406,7 @@ export interface CompactOpOutputs {
   'transcript.replace': TranscriptReplaceCompactResult;
   'topics.list': CompactTopicLine[];
   'topics.replace': CompactTopic[];
+  'topics.update': CompactTopic;
   'dashboards.save': CompactDashboard;
   'dashboards.updateWidgets': CompactDashboard;
   'wiki.upsert': CompactWikiPage;

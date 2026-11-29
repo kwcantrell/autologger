@@ -129,10 +129,11 @@ defineOp({
 
 defineOp({
   name: 'topics.update',
-  description: 'Edit a topic’s title, summary, level or time range.',
+  description:
+    'Edit a topic’s title, summary, level or time range (send only the fields to change). Agents get `{ id, startSec, level, title }` by default (compact); pass `compact: false` for the full topic.',
   kind: 'write',
   surfaces: ['web', 'mcp'],
-  async run(ctx, { topicId, ...patch }) {
+  async run(ctx, { topicId, compact, ...patch }) {
     const { row, session } = await loadTopic(ctx, topicId);
     const set = Object.fromEntries(Object.entries(patch).filter(([, v]) => v !== undefined));
     const [after] = await ctx.db
@@ -152,6 +153,8 @@ defineOp({
     });
     const [out] = await entities(ctx, [after!]);
     ctx.publish(`session:${session.id}`, changeMessage('topic', 'upsert', topicId, out));
+    if (compact)
+      return { id: out!.id, startSec: out!.startSec, level: out!.level, title: out!.title };
     return out!;
   },
 });

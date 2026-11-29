@@ -16,8 +16,11 @@ import {
   normTitle,
   plainText,
   STORY_CITATIONS,
+  shortCapsName,
+  taggableName,
   type WikiKind,
   wikiBlocks,
+  wikiCitations,
   wikiSections,
 } from '@autologger/contract';
 import { and, asc, eq, inArray, isNull, or, sql } from 'drizzle-orm';
@@ -40,6 +43,7 @@ const {
 
 interface SessionInfo {
   id: string;
+  showId: string;
   title: string;
   episode: string;
   episodeDate: string | null;
@@ -68,7 +72,13 @@ interface Knowledge {
   /** The show of a show graph; null for a team graph (every show of the team the actor reads). */
   show: { id: string; name: string; code: string } | null;
   team: { id: string; name: string };
+  /**
+   * The scope's sessions, then (in a show graph) sessions of the team's other shows that the
+   * show's own pages cite: those count only for citations, never for topics, events or lines.
+   */
   sessions: Map<string, SessionInfo>;
+  /** The scope's own sessions (every show's in a team graph): where topics, events and lines come from. */
+  ownSessionIds: string[];
   /** The scope's show pages and the team wiki's pages. */
   pages: Map<string, PageInfo>;
   /**
@@ -82,7 +92,10 @@ interface Knowledge {
    * wiki's; on a team page the team wiki's, then a show page whose name only one show uses.
    */
   resolve(from: PageInfo, target: string): string | undefined;
-  /** Every citation of a session of this show, as a moment (rank 0). */
+  /**
+   * Every citation of a session of this scope, as a moment (rank 0); in a show graph also the
+   * show's own pages' citations of other shows' sessions of the team (that the actor can read).
+   */
   citations: Moment[];
 }
 
@@ -128,22 +141,25 @@ async function loadKnowledge(
     .from(teams)
     .where(eq(teams.id, teamId));
   if (!team) throw notFound('Team');
+  const sessionColumns = {
+    id: sessions.id,
+    showId: sessions.showId,
+    title: sessions.title,
+    episode: sessions.episode,
+    episodeDate: sessions.episodeDate,
+    createdAt: sessions.createdAt,
+    frameRate: sessions.frameRate,
+    startOffsetFrames: sessions.startOffsetFrames,
+  };
   const sessionRows = await ctx.db
-    .select({
-      id: sessions.id,
-      title: sessions.title,
-      episode: sessions.episode,
-      episodeDate: sessions.episodeDate,
-      createdAt: sessions.createdAt,
-      frameRate: sessions.frameRate,
-      startOffsetFrames: sessions.startOffsetFrames,
-    })
+    .select(sessionColumns)
     .from(sessions)
     .where(showIds.length ? inArray(sessions.showId, showIds) : sql`false`);
-  const withDate = sessionRows.map((s) => ({
+  const dated = (s: (typeof sessionRows)[number]) => ({
     ...s,
     date: s.episodeDate ?? s.createdAt.toISOString().replace(/\.\d{3}Z$/, 'Z'),
-  }));
+  });
+  const withDate = sessionRows.map(dated);
   // Episode numbers when every session has one (dates are often import dates), else the date.
   const numbered = show !== null && withDate.every((s) => /^\d+$/.test(s.episode.trim()));
   withDate.sort(
@@ -153,21 +169,22 @@ async function loadKnowledge(
       a.title.localeCompare(b.title, undefined, { numeric: true }) ||
       a.id.localeCompare(b.id),
   );
-  const sessionMap = new Map<string, SessionInfo>(
-    withDate.map((s, i) => [
-      s.id,
-      {
-        id: s.id,
-        title: s.title,
-        episode: s.episode,
-        episodeDate: s.episodeDate,
-        date: s.date,
-        order: i,
-        frameRate: s.frameRate,
-        startOffsetFrames: s.startOffsetFrames,
-      },
-    ]),
-  );
+  const info = (s: ReturnType<typeof dated>, i: number): [string, SessionInfo] => [
+    s.id,
+    {
+      id: s.id,
+      showId: s.showId,
+      title: s.title,
+      episode: s.episode,
+      episodeDate: s.episodeDate,
+      date: s.date,
+      order: i,
+      frameRate: s.frameRate,
+      startOffsetFrames: s.startOffsetFrames,
+    },
+  ];
+  const sessionMap = new Map<string, SessionInfo>(withDate.map(info));
+  const ownSessionIds = [...sessionMap.keys()];
 
   const pageRows = await ctx.db
     .select()
@@ -198,6 +215,33 @@ async function loadKnowledge(
       },
     ]),
   );
+  if (show) {
+    // The show's own pages may cite sessions of the team's other shows: those citations are the
+    // show's moments too (after its own sessions, by date), if the actor can read that show.
+    const foreign = new Set<string>();
+    for (const p of pageMap.values())
+      if (p.showId === show.id)
+        for (const c of wikiCitations(p.bodyMd, p.sessionId))
+          if (!sessionMap.has(c.sessionId)) foreign.add(c.sessionId);
+    if (foreign.size) {
+      const rows = (
+        await ctx.db
+          .select(sessionColumns)
+          .from(sessions)
+          .innerJoin(shows, eq(shows.id, sessions.showId))
+          .where(
+            and(
+              inArray(sessions.id, [...foreign]),
+              eq(shows.teamId, teamId),
+              readableShowCondition(ctx, shows.id),
+            ),
+          )
+      )
+        .map(dated)
+        .sort((a, b) => a.date.localeCompare(b.date) || a.id.localeCompare(b.id));
+      for (const [i, s] of rows.entries()) sessionMap.set(...info(s, ownSessionIds.length + i));
+    }
+  }
   const all = [...pageMap.values()];
   const teamNames = namesOf(all.filter((p) => !p.showId));
   const showNames = new Map(showIds.map((id) => [id, namesOf(all.filter((p) => p.showId === id))]));
@@ -230,7 +274,8 @@ async function loadKnowledge(
       for (const { citation: c, text, links } of block.claims) {
         ord++;
         const s = sessionMap.get(c.sessionId);
-        if (!s) continue;
+        // In a show graph a team page counts only for the show's own sessions.
+        if (!s || (show && !page.showId && s.showId !== show.id)) continue;
         // The claim's own sentence and links; a block with one citation is one claim.
         const linked = (
           several && !(shape === 'list' && block.claims.length <= STORY_CITATIONS)
@@ -262,7 +307,16 @@ async function loadKnowledge(
       }
     }
   }
-  return { show, team, sessions: sessionMap, pages: pageMap, names, resolve, citations };
+  return {
+    show,
+    team,
+    sessions: sessionMap,
+    ownSessionIds,
+    pages: pageMap,
+    names,
+    resolve,
+    citations,
+  };
 }
 
 /** Resolve page titles, aliases or ids to page ids; unknown values are returned separately. */
@@ -285,8 +339,9 @@ const words = (text: string) =>
 
 /**
  * A matcher that finds which pages a free text (topic, event, transcript line) names: whole-word,
- * case-insensitive matches of their titles and aliases (3+ characters), by looking up the text's
- * word n-grams in a map — linear in the text, whatever the number of names.
+ * case-insensitive matches of their titles and aliases (3+ characters; a 2-character name in
+ * capitals, like "AI", only as that exact word), by looking up the text's word n-grams in a map —
+ * linear in the text, whatever the number of names.
  */
 function nameMatcher(k: Knowledge): (text: string) => MomentEntity[] {
   const byWords = new Map<string, string>();
@@ -298,10 +353,22 @@ function nameMatcher(k: Knowledge): (text: string) => MomentEntity[] {
     if (!byWords.has(key)) byWords.set(key, id);
     longest = Math.max(longest, w.length);
   }
-  if (!byWords.size) return () => [];
+  // Short capitalised names, as written, to the page that wins that name.
+  const caps = new Map<string, string>();
+  for (const p of k.pages.values())
+    for (const n of [p.title, ...p.aliases]) {
+      const id = k.names.get(normTitle(n));
+      if (shortCapsName(n) && id && !caps.has(n.trim())) caps.set(n.trim(), id);
+    }
+  if (!byWords.size && !caps.size) return () => [];
   return (text) => {
     const w = words(text);
     const found = new Set<string>();
+    if (caps.size)
+      for (const t of text.match(/[\p{L}\p{N}]+/gu) ?? []) {
+        const id = caps.get(t);
+        if (id) found.add(id);
+      }
     for (let i = 0; i < w.length; i++) {
       let key = '';
       for (let n = 0; n < longest && i + n < w.length; n++) {
@@ -431,19 +498,21 @@ async function transcriptMoments(
   any = false,
 ): Promise<{ moments: Moment[]; capped: boolean }> {
   if (!sessionIds.length || (!query && !names.length)) return { moments: [], capped: false };
-  // Names: whole words, any non-word characters between them (the same matching as nameMatcher).
+  // Names: whole words, any non-word characters between them (the same matching as nameMatcher);
+  // a short capitalised name only as that exact word.
   const namePatterns = names
-    .map((n) => words(n))
-    .filter((w) => w.length)
-    .map((w) => `\\m${w.join('[^[:alnum:]]+')}\\M`);
+    .map((n) => ({ caps: shortCapsName(n), w: words(n) }))
+    .filter(({ w }) => w.length)
+    .map(({ caps, w }) =>
+      caps
+        ? sql`${segments.text} ~ ${`\\m${w[0]!.toUpperCase()}\\M`}`
+        : sql`${segments.text} ~* ${`\\m${w.join('[^[:alnum:]]+')}\\M`}`,
+    );
   if (!query && !namePatterns.length) return { moments: [], capped: false };
   const q = query ? tsQuery(query, any) : null;
   const textMatch = q
     ? sql`${segments.search} @@ ${q}`
-    : sql`(${sql.join(
-        namePatterns.map((p) => sql`${segments.text} ~* ${p}`),
-        sql` or `,
-      )})`;
+    : sql`(${sql.join(namePatterns, sql` or `)})`;
   const rows = await ctx.db
     .select()
     .from(segments)
@@ -618,7 +687,7 @@ function compactMoment(m: Moment): CompactMoment {
 defineOp({
   name: 'moments.search',
   description:
-    'Find clip-ready moments of a show (showId) — or of every show of a team you can read (teamId, from teams_list) to search across shows: time ranges in sessions, each with what happens there and the wiki pages (people, recurring bits, topics) it is about. Sources, by `kinds` (default all): "citation" — every citation on the show wiki and on the team\'s shared wiki (team pages citing this show\'s sessions), described by the sentence or list item that cites it and tagged with its page plus the [[pages]] linked in that list item (in a list item with more than 3 citations or a paragraph with several: its own sentence; in a table row: its own cell and the cells before it) (the richest source once a wiki exists); "topic" — chapters; "event" — logged events (no end: endSec null; "Note" events are editorial and never tagged with entities); "transcript" — transcript lines (only those matching query or naming an entity). Filter with `query` (full text, websearch syntax: words, "phrases", -exclude, or; page titles and headings weigh most; when nothing matches every word, moments matching at least half the words are returned, ranked by how many, with relaxedQuery: true), `entities` (page titles, aliases or ids — a moment must be about all of them; for topics, events and transcript lines that means naming each entity\'s title or an alias in its text) or both, and `sessionId`. With a query, best matches first; without, in episode order (episode numbers when every session has one, else dates) then time. Every moment has sessionId, startSec and endSec (seconds from the session start; archived sessions included) — cite them, as [label](/sessions/<sessionId>?t=<startSec>&to=<endSec>), or use them as compilation clips. `mergeGapSec` > 0 also returns `clips`: this page\'s moments merged per session where they overlap or are at most that many seconds apart (moments without an end count as `pointSec` long), at most `maxClipSec` long (default 180; a moment longer than that, like a whole-segment topic, is left out where tighter moments cover it) and at least 1 s — pass them to compilations_create as they are; `clipsOnly: true` returns just the clips. Agents get compact results by default (text trimmed to 160 characters, entities and page as titles, clips with a moment count), and a compact page of moments stops early when it reaches about 24000 characters (continue from nextOffset; clips are built from the moments returned, and clipsOnly pages are not cut); pass `compact: false` for full moments (context, headings, entity ids). `countOnly: true` returns just total (and the flags below) with no moments, e.g. to check how many moments each entity has in a verification pass. For checking pages: `pages` (titles, aliases or ids) keeps only the citations written on those pages (usable without query or entities; citations only, so no other kinds; unknown page names are listed in unknownEntities), and `minDurationSec` only moments at least that long — e.g. `{ pages: ["Pig Talk"], minDurationSec: 180 }` lists that page\'s segment-wide citations, and `{ entities: ["Dana"], kinds: ["topic", "event"], countOnly: true }` counts the topics and events an entity tags. transcriptCapped: true means more transcript lines matched than one search considers (5000, best first): narrow it. Use graph_entity first to see an entity\'s aliases, related pages and the sessions it appears in. Paged: total, limit (default 30, max 500), offset / nextOffset.',
+    'Find clip-ready moments of a show (showId) — or of every show of a team you can read (teamId, from teams_list) to search across shows: time ranges in sessions, each with what happens there and the wiki pages (people, recurring bits, topics) it is about. Sources, by `kinds` (default all): "citation" — every citation on the show wiki (including its citations of other shows\' sessions of the team, which a show page may cite) and on the team\'s shared wiki (team pages citing this show\'s sessions), described by the sentence or list item that cites it and tagged with its page plus the [[pages]] linked in that list item (in a list item with more than 3 citations or a paragraph with several: its own sentence; in a table row: its own cell and the cells before it) (the richest source once a wiki exists); "topic" — chapters; "event" — logged events (no end: endSec null; "Note" events are editorial and never tagged with entities); "transcript" — transcript lines (only those matching query or naming an entity). Filter with `query` (full text, websearch syntax: words, "phrases", -exclude, or; page titles and headings weigh most; when nothing matches every word, moments matching at least half the words are returned, ranked by how many, with relaxedQuery: true), `entities` (page titles, aliases or ids — a moment must be about all of them; for topics, events and transcript lines that means naming each entity\'s title or an alias in its text, as whole words in any case — names under 3 characters never match, except 2 capitals or a capital and a digit like "AI", which match only that exact word; wiki_lint lists untaggableNames) or both, and `sessionId`. With a query, best matches first; without, in episode order (episode numbers when every session has one, else dates) then time. Every moment has sessionId, startSec and endSec (seconds from the session start; archived sessions included) — cite them, as [label](/sessions/<sessionId>?t=<startSec>&to=<endSec>), or use them as compilation clips. `mergeGapSec` > 0 also returns `clips`: this page\'s moments merged per session where they overlap or are at most that many seconds apart (moments without an end count as `pointSec` long), at most `maxClipSec` long (default 180; a moment longer than that, like a whole-segment topic, is left out where tighter moments cover it) and at least 1 s — pass them to compilations_create as they are; `clipsOnly: true` returns just the clips. Agents get compact results by default (text trimmed to 160 characters, entities and page as titles, clips with a moment count), and a compact page of moments stops early when it reaches about 24000 characters (continue from nextOffset; clips are built from the moments returned, and clipsOnly pages are not cut); pass `compact: false` for full moments (context, headings, entity ids). `countOnly: true` returns just total (and the flags below) with no moments, e.g. to check how many moments each entity has in a verification pass; it works without query, entities or pages too, e.g. `{ kinds: ["topic", "event"], countOnly: true }` for the show\'s total to compare an entity\'s tag count with (transcript lines count only with a query or entities). `sessionId` with `fromSec` / `toSec` keeps the moments overlapping that stretch, and needs no query: `{ sessionId, fromSec: 1830, toSec: 1900 }` lists what the graph has at a comment hotspot. `exclude` (moment ids, e.g. a transcript line id) leaves those moments out of this search; a transcript line that names an entity wrongly (a misheard name, key-term bleed) is a transcript error — fix its text with transcript_updateSegments so it stops tagging for good. For checking pages: `pages` (titles, aliases or ids) keeps only the citations written on those pages (usable without query or entities; citations only, so no other kinds; unknown page names are listed in unknownEntities), and `minDurationSec` only moments at least that long — e.g. `{ pages: ["Pig Talk"], minDurationSec: 180 }` lists that page\'s segment-wide citations, and `{ entities: ["Dana"], kinds: ["topic", "event"], countOnly: true }` counts the topics and events an entity tags. transcriptCapped: true means more transcript lines matched than one search considers (5000, best first): narrow it. Use graph_entity first to see an entity\'s aliases, related pages and the sessions it appears in. Paged: total, limit (default 30, max 500), offset / nextOffset.',
   kind: 'read',
   surfaces: ['web', 'mcp'],
   async run(ctx, input) {
@@ -641,12 +710,15 @@ defineOp({
     const kinds = new Set(
       pageIds.length ? ['citation'] : (input.kinds ?? ['citation', 'topic', 'event', 'transcript']),
     );
-    const sessionIds = input.sessionId ? [input.sessionId] : [...k.sessions.keys()];
+    // Topics, events and lines only of the scope's own sessions (cited other-show sessions: citations only).
+    const sessionIds = input.sessionId
+      ? k.ownSessionIds.filter((id) => id === input.sessionId)
+      : k.ownSessionIds;
     const matchNames = nameMatcher(k);
     // For free-text sources, an entity is named by its title or any alias.
     const entityNames = entityIds.flatMap((id) => {
       const p = k.pages.get(id)!;
-      return [p.title, ...p.aliases].filter((n) => n.trim().length >= 3);
+      return [p.title, ...p.aliases].filter(taggableName);
     });
 
     let transcriptCapped = false;
@@ -703,6 +775,15 @@ defineOp({
     if (input.minDurationSec !== undefined) {
       const min = input.minDurationSec;
       candidates = candidates.filter((m) => m.endSec !== null && m.endSec - m.startSec >= min);
+    }
+    if (input.fromSec !== undefined || input.toSec !== undefined) {
+      const from = input.fromSec ?? 0;
+      const to = input.toSec ?? Number.POSITIVE_INFINITY;
+      candidates = candidates.filter((m) => m.startSec <= to && (m.endSec ?? m.startSec) >= from);
+    }
+    if (input.exclude?.length) {
+      const drop = new Set(input.exclude);
+      candidates = candidates.filter((m) => !drop.has(m.id));
     }
     const flags = {
       ...(relaxed ? { relaxedQuery: true } : {}),
@@ -867,6 +948,7 @@ async function graphRows(ctx: Ctx, k: Knowledge) {
       episode: s.episode || null,
       date: s.date,
       order: s.order + 1,
+      ...(s.showId !== show.id ? { showId: s.showId } : {}),
     });
   for (const p of k.pages.values())
     nodes.push({
@@ -884,8 +966,8 @@ async function graphRows(ctx: Ctx, k: Knowledge) {
     });
 
   const edges: Record<string, unknown>[] = [];
-  for (const s of k.sessions.values())
-    edges.push({ type: 'edge', label: 'PART_OF', from: s.id, to: show.id });
+  for (const id of k.ownSessionIds)
+    edges.push({ type: 'edge', label: 'PART_OF', from: id, to: show.id });
   for (const p of k.pages.values()) {
     if (p.sessionId && k.sessions.has(p.sessionId))
       edges.push({ type: 'edge', label: 'RECAP_OF', from: p.id, to: p.sessionId });
@@ -909,7 +991,7 @@ async function graphRows(ctx: Ctx, k: Knowledge) {
     edges.push({ type: 'edge', label: 'APPEARS_IN', from, to, moments });
   }
 
-  const sessionIds = [...k.sessions.keys()];
+  const sessionIds = k.ownSessionIds;
   const matchNames = nameMatcher(k);
   const [topicRows, eventRows] = await Promise.all([
     topicMoments(ctx, k, sessionIds),
@@ -983,7 +1065,8 @@ function jsonLd(k: Knowledge, rows: Awaited<ReturnType<typeof graphRows>>) {
       ...(s.episode ? { episodeNumber: s.episode } : {}),
       ...(s.episodeDate ? { datePublished: s.episodeDate } : {}),
       position: s.order + 1,
-      partOfSeries: ref(show.id),
+      // Another show's episode cited by this show's pages: its series isn't in this document.
+      ...(s.showId === show.id ? { partOfSeries: ref(show.id) } : {}),
     });
   const type: Record<WikiKind, string | string[]> = {
     person: 'Person',
@@ -1041,7 +1124,7 @@ function jsonLd(k: Knowledge, rows: Awaited<ReturnType<typeof graphRows>>) {
 defineOp({
   name: 'graph.export',
   description:
-    'Export a show\'s knowledge graph, built live from its sessions, wiki pages (the show\'s and the team wiki\'s; nodes carry wiki "show" or "team") ([[links]], aliases, citations), topics and events. format "jsonl" (default) returns property-graph rows, paged with limit/offset: `section` "nodes" (show, episodes, wiki pages with summaries), "edges" (PART_OF, RECAP_OF, LINKS_TO, APPEARS_IN with a moment count), "moments" (citations, topics and events as clip ranges tagged with entities — what moments_search searches) or "chunks" (each wiki section with its heading path, plain text, citations and entities: ready for a vector index), or "all" (in that order). format "jsonld" returns one schema.org JSON-LD document (PodcastSeries, PodcastEpisode, Person, Clip with startOffset/endOffset and about) — large: prefer the file download GET /api/shows/<showId>/export/graph.jsonld (also graph.jsonl, moments.jsonl, chunks.jsonl) with the same bearer token. To query rather than copy the graph, use moments_search and graph_entity — a "moments" export of a whole show is hundreds of KB; to check one page\'s citations or an entity\'s tags, use moments_search pages / minDurationSec / countOnly instead.',
+    'Export a show\'s knowledge graph, built live from its sessions, wiki pages (the show\'s and the team wiki\'s; nodes carry wiki "show" or "team") ([[links]], aliases, citations), topics and events. format "jsonl" (default) returns property-graph rows, paged with limit/offset: `section` "nodes" (show, episodes — plus other shows\' episodes the show\'s pages cite, with their showId and no PART_OF edge — wiki pages with summaries), "edges" (PART_OF, RECAP_OF, LINKS_TO, APPEARS_IN with a moment count), "moments" (citations, topics and events as clip ranges tagged with entities — what moments_search searches) or "chunks" (each wiki section with its heading path, plain text, citations and entities: ready for a vector index), or "all" (in that order). format "jsonld" returns one schema.org JSON-LD document (PodcastSeries, PodcastEpisode, Person, Clip with startOffset/endOffset and about) — large: prefer the file download GET /api/shows/<showId>/export/graph.jsonld (also graph.jsonl, moments.jsonl, chunks.jsonl) with the same bearer token. To query rather than copy the graph, use moments_search and graph_entity — a "moments" export of a whole show is hundreds of KB; to check one page\'s citations or an entity\'s tags, use moments_search pages / minDurationSec / countOnly instead.',
   kind: 'read',
   surfaces: ['web', 'mcp'],
   async run(ctx, input) {

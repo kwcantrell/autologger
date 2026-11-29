@@ -131,7 +131,7 @@ export const TopicsTab = memo(function TopicsTab() {
               canWrite={canWrite}
               onJump={(sec) => seek(sec, true)}
               onSave={(patch) =>
-                write('topics.update', { topicId: t.id, ...patch }).catch((e) => {
+                write('topics.update', { topicId: t.id, ...patch, compact: false }).catch((e) => {
                   showToast(`Saving the topic failed. ${errorMessage(e)}`, true);
                   throw e;
                 })

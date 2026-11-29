@@ -367,7 +367,8 @@ export async function deleteEvent(ctx: Ctx, session: SessionRow, row: EventRow):
 
 defineOp({
   name: 'events.delete',
-  description: 'Delete an event (it can be restored from the change log).',
+  description:
+    'Delete an event (it can be restored from the change log). For several events of a session, use events_deleteMany.',
   kind: 'write',
   surfaces: ['web', 'mcp'],
   async run(ctx, { eventId }) {
@@ -375,6 +376,35 @@ defineOp({
     await deleteEvent(ctx, session, row);
     await publishSession(ctx, session.id);
     return { deleted: true };
+  },
+});
+
+defineOp({
+  name: 'events.deleteMany',
+  description:
+    "Delete up to 500 events of one session in one call: `eventIds` (from events_list). All-or-nothing: an unknown id, or an event of another session, fails the call with nothing deleted. Each deletion is its own change-log entry, all sharing the call's groupId, so changes_revertGroup restores them all at once (or undo them one by one from the Agents tab). Returns `{ deleted }`.",
+  kind: 'write',
+  surfaces: ['web', 'mcp'],
+  async run(ctx, { sessionId, eventIds }) {
+    const { session } = await requireSession(ctx, sessionId, 'write', 'share');
+    if (new Set(eventIds).size !== eventIds.length)
+      throw badRequest('Each event id may appear only once.');
+    const rows = await ctx.db
+      .select()
+      .from(events)
+      .where(and(eq(events.sessionId, sessionId), inArray(events.id, eventIds)));
+    if (rows.length !== eventIds.length) {
+      const found = new Set(rows.map((r) => r.id));
+      throw notFound(
+        `Event ${eventIds
+          .filter((i) => !found.has(i))
+          .slice(0, 5)
+          .join(', ')} (in this session)`,
+      );
+    }
+    for (const row of rows) await deleteEvent(ctx, session, row);
+    await publishSession(ctx, session.id);
+    return { deleted: rows.length };
   },
 });
 

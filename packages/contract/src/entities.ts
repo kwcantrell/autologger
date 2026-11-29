@@ -404,6 +404,8 @@ export interface WikiLint {
    * moments_search and graph_entity list those moments under the wrong pages (see TagWarning).
    */
   tagWarnings: { pageId: string; title: string; kind: WikiKind; blocks: TagWarning[] }[];
+  /** Titles and aliases too short to tag free text in the graph (see taggableName). */
+  untaggableNames: { pageId: string; title: string; kind: WikiKind; names: string[] }[];
   counts: {
     pages: number;
     links: number;
@@ -413,12 +415,13 @@ export interface WikiLint {
     badCitations: number;
     strayBrackets: number;
     tagWarnings: number;
+    untaggableNames: number;
   };
 }
 
 /**
- * Why wiki.lint flags a citation: `unknown_session` (no session with that id in this show),
- * `bad_range` (`to` is not after `t`), `past_end` (the range ends after the session's audio),
+ * Why wiki.lint flags a citation: `unknown_session` (no session with that id in a show of the
+ * page's team that the reader can read), `bad_range` (`to` is not after `t`), `past_end` (the range ends after the session's audio),
  * `label_mismatch` (the label starts with an HH:MM:SS timecode that is not the cited `t` / `to`).
  */
 export type WikiCitationProblem = 'unknown_session' | 'bad_range' | 'past_end' | 'label_mismatch';
@@ -441,6 +444,11 @@ export interface WikiSavedCitations {
    * stored label, `sentLabel` the label as sent. The stored body then differs from what was sent.
    */
   relabeledCitations: (WikiCitation & { sentLabel: string })[];
+  /**
+   * Episode refs (`@HH-28:`) this save rewrote to session ids, once each: the stored body has
+   * `@<sessionId>:` there, so a later wiki_patch `find` must use it. Absent when there were none.
+   */
+  episodeRefs?: { ref: string; sessionId: string }[];
 }
 
 export interface WikiPage extends WikiPageSummary {

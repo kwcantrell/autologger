@@ -93,10 +93,13 @@ describe('wiki body uploads', () => {
     const uploads = batch.uploads ?? [];
     expect(uploads).toHaveLength(3);
     expect(new Set(uploads.map((u) => u.uploadId)).size).toBe(3);
-    expect(uploads[0]).toEqual({ uploadId: batch.uploadId, uploadUrl: batch.uploadUrl });
+    expect(uploads[0]).toEqual({ uploadId: batch.uploadId, curl: batch.curl });
+    expect(batch.curl).toBe(
+      `curl -sf -X PUT -H "Content-Type: text/markdown" --data-binary @FILE "${batch.uploadUrl}"`,
+    );
     expect(batch.headers).toEqual({ 'Content-Type': 'text/markdown' });
     for (const [i, u] of uploads.entries()) {
-      put(u.uploadUrl, `Page ${i}.`);
+      put(/"([^"]+)"$/.exec(u.curl)![1]!, `Page ${i}.`);
       await call(agent, 'wiki.upsert', {
         showId: show.id,
         kind: 'topic',
