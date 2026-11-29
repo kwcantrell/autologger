@@ -775,7 +775,7 @@ export interface CommentHotspot {
   top: { id: string; text: string; likes: number; atSec: number }[];
   /**
    * With `covered: true`: how many wiki citations (show wiki and team wiki) overlap the hotspot,
-   * and the first 3 by start. citations 0 = the wiki has nothing there yet.
+   * and the 3 starting closest to it. citations 0 = the wiki has nothing there yet.
    */
   citations?: number;
   coveredBy?: { pageId: string; title: string; startSec: number; endSec: number | null }[];

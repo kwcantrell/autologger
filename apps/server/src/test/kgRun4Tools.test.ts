@@ -200,6 +200,36 @@ describe('verify tooling in one call (#435)', () => {
     });
     expect(clips.clips).toMatchObject([{ startSec: 110, endSec: 140, moments: 2 }]);
 
+    // Clips never share seconds, even when maxClipSec splits a run of moments.
+    await call(agent, 'wiki.upsert', {
+      showId: show.id,
+      kind: 'topic',
+      title: 'Run',
+      bodyMd: `- A [a](@${session.id}:1000-1150)\n- B [b](@${session.id}:1140-1300)\n- C [c](@${session.id}:1290-1400)`,
+    });
+    const run = await call(agent, 'moments.search', {
+      showId: show.id,
+      pages: ['Run'],
+      mergeGapSec: 15,
+      clipsOnly: true,
+    });
+    expect(run.clips!.map((c) => [c.startSec, c.endSec])).toEqual([
+      [1000, 1150],
+      [1150, 1300],
+      [1300, 1400],
+    ]);
+    await call(agent, 'wiki.delete', {
+      pageId: (await call(agent, 'wiki.get', { showId: show.id, title: 'Run' })).id,
+    });
+    // A possessive in a chapter names its owner.
+    await call(agent, 'topics.replace', {
+      sessionId: session.id,
+      topics: [
+        { startSec: 0, durationSec: 60, title: 'Dana Lee arrives' },
+        { startSec: 60, durationSec: 60, title: "Dana Lee's horse" },
+      ],
+    });
+
     const counts = await call(agent, 'graph.entities', { showId: show.id });
     expect(counts).toMatchObject({ total: 1, nextOffset: null });
     expect(counts.entities).toEqual([
@@ -208,9 +238,9 @@ describe('verify tooling in one call (#435)', () => {
         title: 'Dana Lee',
         kind: 'person',
         moments: 1,
-        topics: 1,
+        topics: 2,
         events: 0,
-        sessions: [{ sessionId: session.id, moments: 1, topics: 1, events: 0 }],
+        sessions: [{ sessionId: session.id, moments: 1, topics: 2, events: 0 }],
       },
     ]);
     expect(

@@ -381,7 +381,9 @@ function nameMatcher(k: Knowledge): (text: string) => MomentEntity[] {
       let key = '';
       for (let n = 0; n < longest && i + n < w.length; n++) {
         key = n ? `${key} ${w[i + n]}` : w[i]!;
-        const id = byWords.get(key);
+        // A possessive names its owner too: "Trump's funeral" is about Trump.
+        const id =
+          byWords.get(key) ?? (key.endsWith("'s") ? byWords.get(key.slice(0, -2)) : undefined);
         if (id) found.add(id);
       }
     }
@@ -709,11 +711,14 @@ function mergeClips(
           if (!cur.entities.some((x) => x.pageId === e.pageId)) cur.entities.push(e);
         continue;
       }
+      // A moment that would grow the clip past maxSec starts the next one where this one ends,
+      // so two clips of a session never share seconds (a compilation would play them twice).
+      const startSec: number = cur ? Math.max(m.startSec, cur.endSec) : m.startSec;
       if (cur) clips.push(cur);
       cur = {
         sessionId: m.sessionId,
         sessionTitle: m.sessionTitle,
-        startSec: m.startSec,
+        startSec,
         endSec: end,
         label: '',
         momentIds: [m.id],
