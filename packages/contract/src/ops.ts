@@ -115,6 +115,16 @@ const TopicFields = {
   summary: z.string().max(10000).default(''),
 };
 
+/** transcript.renameSpeaker `ranges`: one relabelling of a time range (and optionally one label). */
+const SpeakerRename = z
+  .object({
+    fromSec: sec,
+    toSec: sec,
+    to: z.string().trim().min(1).max(80),
+    from: z.string().max(80).optional(),
+  })
+  .refine((v) => v.fromSec <= v.toSec, { message: 'fromSec must not be after toSec' });
+
 /** events.updateMany: up to 500 `{ id, …fields to change }` items. */
 const EventChanges = z
   .array(
@@ -254,6 +264,9 @@ export const opInputs = {
   // ── events ────────────────────────────────────────────────
   'events.list': z.object({
     sessionId: id,
+    /** Only events at or after / before these seconds from the session start (atSec). */
+    fromSec: sec.optional(),
+    toSec: sec.optional(),
     categoryIds: z.array(id).optional(),
     source: z.enum(['operator', 'companion', 'agent', 'import']).optional(),
     compact,
@@ -298,6 +311,8 @@ export const opInputs = {
     ids: z.boolean().default(false),
     /** compact only: seconds between inline `[@…]` stamps; 0 stamps every segment. */
     stampEverySec: z.number().min(0).max(3600).default(60),
+    /** The page stops before passing this many characters of text (at a segment start). */
+    maxChars: z.number().int().min(1000).max(500_000).default(40_000),
   }),
   'transcript.updateSegment': z.object({
     segmentId: segmentRef,
@@ -320,11 +335,17 @@ export const opInputs = {
       idsOnly: z.boolean().default(false),
       /** Instead of a pattern: turns likely to hold two speakers (see SUSPECT_TURN_REASONS). */
       suspect: z.boolean().default(false),
+      /** Only turns with one of these speaker labels (exact); alone, every turn of them. */
+      speakers: z.array(z.string().max(80)).min(1).max(20).optional(),
     })
     .refine(
-      (v) =>
-        [v.pattern !== undefined, v.patterns !== undefined, v.suspect].filter(Boolean).length === 1,
-      { message: 'Pass exactly one of pattern, patterns or suspect: true' },
+      (v) => {
+        const n = [v.pattern !== undefined, v.patterns !== undefined, v.suspect].filter(
+          Boolean,
+        ).length;
+        return n === 1 || (n === 0 && v.speakers !== undefined);
+      },
+      { message: 'Pass exactly one of pattern, patterns or suspect: true (or only speakers)' },
     )
     .refine((v) => !(v.suspect && v.regex), {
       message: 'regex applies to pattern or patterns, not to suspect',
@@ -350,13 +371,29 @@ export const opInputs = {
     .object({
       sessionId: id,
       from: z.string().max(80).optional(),
-      to: z.string().trim().min(1).max(80),
+      to: z.string().trim().min(1).max(80).optional(),
       fromSec: sec.optional(),
       toSec: sec.optional(),
+      /** Instead of from/to/fromSec/toSec: several renames, applied in order in one call. */
+      ranges: z.array(SpeakerRename).min(1).max(200).optional(),
     })
-    .refine((v) => v.from !== undefined || v.fromSec !== undefined || v.toSec !== undefined, {
-      message: 'Pass from, or a fromSec/toSec range to relabel every speaker in it',
+    .refine((v) => (v.ranges === undefined) !== (v.to === undefined), {
+      message: 'Pass either `to` (with from and/or fromSec/toSec) or `ranges`',
     })
+    .refine(
+      (v) =>
+        v.ranges !== undefined ||
+        v.from !== undefined ||
+        v.fromSec !== undefined ||
+        v.toSec !== undefined,
+      { message: 'Pass from, or a fromSec/toSec range to relabel every speaker in it' },
+    )
+    .refine(
+      (v) =>
+        v.ranges === undefined ||
+        (v.from === undefined && v.fromSec === undefined && v.toSec === undefined),
+      { message: 'With ranges, put from / fromSec / toSec inside each range' },
+    )
     .refine((v) => v.fromSec === undefined || v.toSec === undefined || v.fromSec <= v.toSec, {
       message: 'fromSec must not be after toSec',
     }),
@@ -440,7 +477,7 @@ export const opInputs = {
       /** A show's wiki, or (teamId) its team's shared wiki; exactly one. */
       showId: id.optional(),
       teamId: id.optional(),
-      kind: z.enum(['person', 'topic', 'bit', 'session', 'question']).optional(),
+      kind: z.enum(['person', 'topic', 'bit', 'session', 'question', 'hub']).optional(),
       include: z.enum(['summary', 'body']).optional(),
       linksTo: id.optional(),
       citesSession: id.optional(),
@@ -464,7 +501,7 @@ export const opInputs = {
       showId: id.optional(),
       teamId: id.optional(),
       pageId: id.optional(),
-      kind: z.enum(['person', 'topic', 'bit', 'session', 'question']),
+      kind: z.enum(['person', 'topic', 'bit', 'session', 'question', 'hub']),
       title: z.string().trim().min(1).max(200),
       bodyMd: z.string().max(100_000).optional(),
       /** Instead of bodyMd: a file PUT to the uploadUrl of wiki.createUpload. */
@@ -757,6 +794,8 @@ export const opInputs = {
   // ── search ────────────────────────────────────────────────
   search: z.object({
     query: z.string().trim().min(1).max(200),
+    /** Only this team's shows and its team wiki. */
+    teamId: id.optional(),
     showId: id.optional(),
     sessionId: id.optional(),
     kinds: z
@@ -778,6 +817,10 @@ export const opInputs = {
       query: z.string().trim().min(1).max(200).optional(),
       /** Page titles, aliases or page ids; a moment must be about all of them. */
       entities: z.array(z.string().trim().min(1).max(200)).min(1).max(10).optional(),
+      /** Only citations written on these pages (titles, aliases or ids): a page's own moments. */
+      pages: z.array(z.string().trim().min(1).max(200)).min(1).max(10).optional(),
+      /** Only moments at least this many seconds long (moments without an end are left out). */
+      minDurationSec: z.number().min(0).max(86400).optional(),
       sessionId: id.optional(),
       kinds: z
         .array(z.enum(['citation', 'topic', 'event', 'transcript']))
@@ -801,7 +844,12 @@ export const opInputs = {
       countOnly: z.boolean().default(false),
       compact,
     })
-    .refine((v) => v.query || v.entities, { message: 'Pass query, entities or both.' })
+    .refine((v) => v.query || v.entities || v.pages, {
+      message: 'Pass query, entities or pages (or several).',
+    })
+    .refine((v) => !v.pages || !v.kinds || (v.kinds.length === 1 && v.kinds[0] === 'citation'), {
+      message: 'pages searches citations only: leave out kinds, or pass kinds: ["citation"]',
+    })
     .refine((v) => (v.showId === undefined) !== (v.teamId === undefined), {
       message: 'Pass exactly one of showId or teamId',
     }),
@@ -1128,6 +1176,11 @@ export interface OpOutputs {
     segments: number;
     /** Characters in `text`. */
     chars: number;
+    /**
+     * Set when the page stopped at maxChars: the start (seconds) of the first segment left out —
+     * pass it as fromSec (with the same toSec) to read on. Null when the range was read in full.
+     */
+    nextFromSec: number | null;
     /** Segments in the whole session, regardless of fromSec/toSec. */
     totalSegments: number;
     /** End of the last segment in the session, seconds from session start. */
@@ -1141,7 +1194,11 @@ export interface OpOutputs {
     | { total: number; counts: number[] }
     | { total: number; lines: TranscriptFindId[] };
   'transcript.updateSegments': { updated: number; segments: TranscriptLine[] };
-  'transcript.renameSpeaker': { updated: number };
+  'transcript.renameSpeaker': {
+    updated: number;
+    /** With `ranges`: segments renamed by each range, in input order. */
+    perRange?: number[];
+  };
   'transcript.mergeSegments': TranscriptSegment;
   'transcript.splitSegment': TranscriptSegment[];
   'transcript.replace': TranscriptReplaceResult;

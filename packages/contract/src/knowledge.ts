@@ -4,11 +4,18 @@
 // tagged with the pages it links.
 
 import {
+  WIKI_LINK,
   type WikiCitation,
   wikiCitationSpans,
   wikiCitations,
   wikiLinkTargets,
 } from './wikiLinks.ts';
+
+/**
+ * Most citations a list item can have and still be read as one story: every link of such an item
+ * tags each of its citations (see the server's loadKnowledge).
+ */
+export const STORY_CITATIONS = 3;
 
 /** One citation of a block with the words that make its claim. */
 export interface BlockCitation {
@@ -303,4 +310,86 @@ export function wikiSections(bodyMd: string, pageSessionId?: string | null): Wik
   }
   flush();
   return sections;
+}
+
+/** A short excerpt of `text` around `at`. */
+function around(text: string, at: number, width = 40): string {
+  const from = Math.max(0, at - width);
+  const to = Math.min(text.length, at + width);
+  return `${from > 0 ? '…' : ''}${text.slice(from, to).replace(/\s+/g, ' ')}${to < text.length ? '…' : ''}`;
+}
+
+/**
+ * `[[` and `]]` in a body that are part of no link (outside code), e.g. a link nested in another
+ * one (`[[Tom and [[Christina]]'s Divorce]]`): they render as plain brackets. Excerpts around each,
+ * at most `max`.
+ */
+export function strayLinkBrackets(bodyMd: string, max = 5): string[] {
+  const blank = (m: string) => ' '.repeat(m.length);
+  const masked = bodyMd
+    .replace(/^ {0,3}(`{3,}|~{3,})[^\n]*\n[\s\S]*?(^ {0,3}\1[^\n]*$|(?![\s\S]))/gm, blank)
+    .replace(/`[^`\n]*`/g, blank)
+    .replace(WIKI_LINK, blank);
+  const out: string[] = [];
+  for (const m of masked.matchAll(/\[\[|\]\]/g)) {
+    if (out.length >= max) break;
+    out.push(around(bodyMd, m.index));
+  }
+  return out;
+}
+
+/** A block whose links may tag citations they are not about (wiki.lint `tagWarnings`). */
+export interface TagWarning {
+  /** The block's readable text, cut to ~160 characters. */
+  excerpt: string;
+  /** The links that tag citations outside their own sentence or cell. */
+  links: string[];
+  /**
+   * `story_spread`: a list item with 2–3 citations is read as one story, so each of its links
+   * tags every citation — but these citations are in different sessions or over 5 minutes apart
+   * (separate stories: give each its own item, or more than 3 citations). `row_columns`: a table
+   * row has cells holding only links before the citation's cell, so those links tag the row's
+   * citation (put the citation before such columns, or in the cell it supports).
+   */
+  reason: 'story_spread' | 'row_columns';
+}
+
+const SPREAD_SEC = 300;
+
+/** Blocks of a body whose links likely tag citations they are not about. */
+export function tagWarnings(bodyMd: string, pageSessionId?: string | null): TagWarning[] {
+  const out: TagWarning[] = [];
+  const excerpt = (t: string) => (t.length > 160 ? `${t.slice(0, 159)}…` : t);
+  for (const block of wikiBlocks(bodyMd, pageSessionId)) {
+    const shape = blockKind(block.markdown);
+    const n = block.claims.length;
+    if (shape === 'list' && n >= 2 && n <= STORY_CITATIONS) {
+      const cites = block.claims.map((c) => c.citation);
+      const starts = cites.map((c) => c.startSec);
+      const spread =
+        new Set(cites.map((c) => c.sessionId)).size > 1 ||
+        Math.max(...starts) - Math.min(...starts) > SPREAD_SEC;
+      // Links that a citation gets only from the whole-item rule, not from its own sentence.
+      const borrowed = block.links.filter((l) => block.claims.some((c) => !c.links.includes(l)));
+      if (spread && borrowed.length)
+        out.push({ excerpt: excerpt(block.text), links: borrowed, reason: 'story_spread' });
+    } else if (shape === 'row' && n > 0) {
+      const cells = block.markdown
+        .trim()
+        .replace(/^\||\|$/g, '')
+        .split(/(?<!\\)\|/);
+      const firstCite = cells.findIndex((c) => wikiCitations(c, pageSessionId).length > 0);
+      const linkOnly = cells
+        .slice(1, firstCite)
+        .filter((c) => wikiLinkTargets(c).length > 0)
+        .filter((c) => !/[\p{L}\p{N}]/u.test(c.replace(WIKI_LINK, '')));
+      if (firstCite > 1 && linkOnly.length)
+        out.push({
+          excerpt: excerpt(block.text),
+          links: [...new Set(linkOnly.flatMap((c) => wikiLinkTargets(c)))],
+          reason: 'row_columns',
+        });
+    }
+  }
+  return out;
 }

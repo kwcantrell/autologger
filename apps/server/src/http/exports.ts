@@ -142,8 +142,21 @@ exportRoutes.get('/api/sessions/:sessionId/export/:format', async (c) => {
       return send([header.join(','), ...lines].join('\n'), 'text/csv', 'events.csv');
     }
     if (format === 'transcript.txt') {
-      const { text } = await executeOp('transcript.text', { sessionId }, actor, surface);
-      return send(text, 'text/plain', 'transcript.txt');
+      // transcript.text pages stop at maxChars: read on from nextFromSec to the end.
+      const pages: string[] = [];
+      let fromSec: number | undefined;
+      for (;;) {
+        const page = await executeOp(
+          'transcript.text',
+          { sessionId, fromSec, maxChars: 500_000 },
+          actor,
+          surface,
+        );
+        if (page.text) pages.push(page.text);
+        if (page.nextFromSec === null || page.nextFromSec === fromSec) break;
+        fromSec = page.nextFromSec;
+      }
+      return send(pages.join('\n'), 'text/plain', 'transcript.txt');
     }
     if (format === 'transcript.srt') {
       const segs = await executeOp('transcript.get', { sessionId }, actor, surface);

@@ -147,6 +147,15 @@ export async function executeOp<N extends OpName, I = unknown>(
       'Text may not contain NUL characters (\\u0000).',
       nul.map((path) => ({ path, message: 'Remove the NUL character (\\u0000).' })),
     );
+  if (surface === 'mcp') {
+    const unknown = unknownFields(name, rawInput);
+    if (unknown.length)
+      throw new AppError(
+        'bad_request',
+        `${toolName(name)} has no field${unknown.length > 1 ? 's' : ''} ${unknown.join(', ')}; it takes ${Object.keys(objectShape(name)!).join(', ')}.`,
+        unknown.map((path) => ({ path, message: 'Unknown field.' })),
+      );
+  }
   const input = opInputs[name].parse(surfaceDefaults(name, rawInput, surface)) as OpParsed<N>;
   const prepared = op.prepare ? await op.prepare(actor, input) : undefined;
 
@@ -181,7 +190,25 @@ export function fitCompact<T>(items: T[]): T[] {
   return items;
 }
 
-/** Whether op `name` takes a `compact` option. */
+/** The MCP tool name of op `name` (`events.list` → `events_list`). */
+const toolName = (name: OpName) => name.replaceAll('.', '_');
+
+/** The fields of op `name`'s input object, or undefined when its input is not one object. */
+function objectShape(name: OpName): Record<string, unknown> | undefined {
+  const schema = opInputs[name] as z.ZodType;
+  return schema instanceof z.ZodObject ? schema.shape : undefined;
+}
+
+/**
+ * Top-level fields of `raw` that op `name` does not take. Parsing would drop them silently, so an
+ * agent passing a filter the tool lacks (e.g. events_list fromSec) would think it applied.
+ */
+function unknownFields(name: OpName, raw: unknown): string[] {
+  const shape = objectShape(name);
+  if (!shape || !raw || typeof raw !== 'object' || Array.isArray(raw)) return [];
+  return Object.keys(raw).filter((k) => !(k in shape));
+}
+
 export function hasCompactOption(name: OpName): boolean {
   const schema = opInputs[name] as z.ZodType;
   return schema instanceof z.ZodObject && 'compact' in schema.shape;

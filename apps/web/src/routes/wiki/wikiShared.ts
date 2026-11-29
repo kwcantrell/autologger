@@ -25,6 +25,7 @@ export const WIKI_KIND_LABEL: Record<WikiKind, string> = {
   bit: 'Running bit',
   session: 'Session',
   question: 'Question',
+  hub: 'Show hub',
 };
 
 /** Any page, show or team wiki: the page itself says which wiki holds it. */

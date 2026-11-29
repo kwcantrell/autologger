@@ -436,7 +436,9 @@ export const wikiPages = pgTable(
     id: text('id').primaryKey(),
     showId: text('show_id').references(() => shows.id, { onDelete: 'cascade' }),
     teamId: text('team_id').references(() => teams.id, { onDelete: 'cascade' }),
-    kind: text('kind', { enum: ['person', 'topic', 'bit', 'session', 'question'] }).notNull(),
+    kind: text('kind', {
+      enum: ['person', 'topic', 'bit', 'session', 'question', 'hub'],
+    }).notNull(),
     title: text('title').notNull(),
     titleNorm: text('title_norm').notNull(),
     bodyMd: text('body_md').notNull().default(''),
@@ -460,6 +462,8 @@ export const wikiPages = pgTable(
       .on(t.teamId, t.titleNorm)
       .where(sql`deleted_at is null and team_id is not null`),
     index('wiki_pages_search').using('gin', t.search),
+    // One hub (a show's main page) per show wiki.
+    uniqueIndex('wiki_pages_one_hub').on(t.showId).where(sql`kind = 'hub' and deleted_at is null`),
     check('wiki_pages_layer', sql`(show_id is null) <> (team_id is null)`),
   ],
 );

@@ -69,9 +69,13 @@ A team has a shared **team wiki** besides each show's wiki. Put a person, bit or
 appears in more than one show of the team there (`wiki_upsert {teamId}`), or promote an existing
 show page with `wiki_move {pageId, teamId}` (keeps its id, history and links). Show pages link team
 pages with an ordinary `[[Title]]`: links resolve to the show's own pages first, then the team's.
-A team page can link down to a show page (a hub, a recap, a bit) the same way, as long as only one
-show of the team has a page of that name — otherwise the link stays unresolved; link a more
-specific title or alias. Team pages are never recaps; they cite any show's sessions with `[label](@<sessionId>:<start>-<end>)`.
+A team page can link down to a show page (a hub, a recap, a bit) the same way, and a show page
+across to another show's page, as long as only one show of the team has a page of that name —
+otherwise the link stays unresolved; link a more specific title or alias. Team pages are never
+recaps; they cite any show's sessions with `[label](@<sessionId>:<start>-<end>)`, or name the
+session by show code and episode, `[label](@HH-28:<start>-<end>)`, which the save rewrites to the
+session id. Each show has one **hub** page (`kind: "hub"`): format, hosts, sponsors and the episode
+guide.
 Every team member can read and edit the team wiki; its changes are listed with
 `changes_list {teamId}`. `moments_search {teamId}` and `graph_entity {teamId}` search every show
 of the team at once.
@@ -122,10 +126,13 @@ stop) takes the previous clause.
 
 ## 5. Verify
 
-1. `wiki_lint` — no unresolved links, bad citations or orphans.
+1. `wiki_lint` — no unresolved links, bad citations, orphans or stray `[[`/`]]` (a nested link),
+   and review its `tagWarnings`: list items and table rows whose links tag citations they are not
+   about.
 2. For each recurring entity, `graph_entity`: `momentCount` > 0, the `sessions` list matches the
    notes, `related` makes sense. Then count how many topic and event moments each entity tags
-   (`graph_export {section: "moments"}`): an entity tagging a large share of them has a generic
+   (`moments_search {entities: [X], kinds: ["topic", "event"], countOnly: true}`): an entity
+   tagging a large share of them has a generic
    alias — remove it. An entity with 0 moments has no cited block linking it — fix the
    pages, not the search.
 3. Read each shared page once for repeats (the same quote in synthesis, notable lines and the

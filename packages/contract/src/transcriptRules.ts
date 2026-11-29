@@ -24,10 +24,11 @@ export interface TranscriptRule {
   preserveCase?: boolean;
 }
 
-/** How often one rule matched (in a transcription job, or a transcript.replace call). */
+/** How often one rule changed the text (in a transcription job, or a transcript.replace call). */
 export interface TranscriptRuleCount {
   find: string;
   replace: string;
+  /** Matches that changed the text; text already as the rule writes it is not counted. */
   count: number;
 }
 

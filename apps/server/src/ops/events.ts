@@ -154,10 +154,10 @@ export async function publishEvents(
 defineOp({
   name: 'events.list',
   description:
-    'All events logged in a session, in timecode order. Each event has `atSec` (seconds from the session start, rounded to ms; lines up with transcript_text @seconds and is the same value events_create/update accept as atSec) and `timecodeFrames` (frame count on the session clock, including startOffsetFrames — see sessions_get for frameRate). atSec is null only when the event has no timecode. Agents get `[{ id, atSec, category, message }]` per event by default (compact); pass `compact: false` for full events.',
+    'All events logged in a session, in timecode order. Each event has `atSec` (seconds from the session start, rounded to ms; lines up with transcript_text @seconds and is the same value events_create/update accept as atSec) and `timecodeFrames` (frame count on the session clock, including startOffsetFrames — see sessions_get for frameRate). atSec is null only when the event has no timecode. fromSec / toSec (optional) keep only events with fromSec ≤ atSec < toSec (untimed events are then left out). Agents get `[{ id, atSec, category, message }]` per event by default (compact); pass `compact: false` for full events.',
   kind: 'read',
   surfaces: ['web', 'mcp'],
-  async run(ctx, { sessionId, categoryIds, source, compact }) {
+  async run(ctx, { sessionId, fromSec, toSec, categoryIds, source, compact }) {
     const { session } = await requireSession(ctx, sessionId, 'read');
     const rows = await ctx.db
       .select()
@@ -170,7 +170,14 @@ defineOp({
         ),
       )
       .orderBy(asc(events.timecodeFrames), asc(events.createdAt));
-    const out = await eventEntities(ctx, session, rows);
+    const ranged = fromSec !== undefined || toSec !== undefined;
+    const out = (await eventEntities(ctx, session, rows)).filter(
+      (e) =>
+        !ranged ||
+        (e.atSec !== null &&
+          (fromSec === undefined || e.atSec >= fromSec) &&
+          (toSec === undefined || e.atSec < toSec)),
+    );
     return compact
       ? out.map(({ id, atSec, category, message }) => ({ id, atSec, category, message }))
       : out;

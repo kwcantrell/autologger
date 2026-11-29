@@ -2,6 +2,8 @@ import {
   normTitle,
   setCitationEnds,
   setCitationLabels,
+  strayLinkBrackets,
+  tagWarnings,
   unresolvedShortCitations,
   type WikiCitation,
   type WikiCitationProblem,
@@ -11,6 +13,7 @@ import {
   type WikiPage,
   type WikiPageSummary,
   type WikiSavedCitations,
+  wikiCitationSpans,
   wikiCitations,
   wikiLinkTargets,
 } from '@autologger/contract';
@@ -138,6 +141,8 @@ export async function wikiNames(
   db: Ctx['db'],
   layer: Layer,
   own = false,
+  /** When given, other shows' pages resolve only for shows this actor can read. */
+  reader?: Ctx,
 ): Promise<Map<string, string>> {
   const teamLayer: Layer = { showId: null, teamId: layer.teamId };
   const select = (l: Layer) =>
@@ -147,15 +152,24 @@ export async function wikiNames(
       .where(and(live, inLayer(l)));
   const mine = namesOf(await select(layer));
   if (own) return mine;
-  if (!layer.showId) return new Map([...(await teamShowNames(db, layer.teamId)), ...mine]);
-  return new Map([...namesOf(await select(teamLayer)), ...mine]);
+  // Below the layer's own names: the team wiki's (for a show), then names exactly one show of the
+  // team uses — a team page links down to a show page, a show page across to another show's.
+  const across = await teamShowNames(db, layer.teamId, reader);
+  if (!layer.showId) return new Map([...across, ...mine]);
+  return new Map([...across, ...namesOf(await select(teamLayer)), ...mine]);
 }
 
 /**
- * The names of the team's show pages that a team page's [[links]] reach: per show its titles and
- * aliases (titles first), keeping only names that resolve in exactly one show.
+ * The names of the team's show pages that a team page's [[links]] reach (and a show page's, across
+ * to another show): per show its titles and aliases (titles first), keeping only names that
+ * resolve in exactly one show. Uniqueness counts every show; with `reader`, names of shows that
+ * actor cannot read are then left out, so a link never reveals a page they can't see.
  */
-export async function teamShowNames(db: Ctx['db'], teamId: string): Promise<Map<string, string>> {
+export async function teamShowNames(
+  db: Ctx['db'],
+  teamId: string,
+  reader?: Ctx,
+): Promise<Map<string, string>> {
   const rows = await db
     .select({ id: pages.id, showId: pages.showId, title: pages.title, aliases: pages.aliases })
     .from(pages)
@@ -166,7 +180,32 @@ export async function teamShowNames(db: Ctx['db'], teamId: string): Promise<Map<
   const found = new Map<string, string | null>();
   for (const list of byShow.values())
     for (const [n, id] of namesOf(list)) found.set(n, found.has(n) ? null : id);
-  return new Map([...found].filter((e): e is [string, string] => e[1] !== null));
+  let readable: Set<string> | undefined;
+  if (reader)
+    readable = new Set(
+      (
+        await db
+          .select({ id: shows.id })
+          .from(shows)
+          .where(and(eq(shows.teamId, teamId), readableShowCondition(reader, shows.id)))
+      ).map((r) => r.id),
+    );
+  const showOf = new Map(rows.map((r) => [r.id, r.showId!]));
+  return new Map(
+    [...found].filter(
+      (e): e is [string, string] => e[1] !== null && (!readable || readable.has(showOf.get(e[1])!)),
+    ),
+  );
+}
+
+/**
+ * The names under which pages of OTHER shows of the team reach show page `pageId` of `layer`:
+ * names only its show uses that the team wiki doesn't take (team pages win a name).
+ */
+async function crossShowNames(db: Ctx['db'], layer: Layer, pageId: string): Promise<string[]> {
+  const across = await teamShowNames(db, layer.teamId);
+  const team = await wikiNames(db, { showId: null, teamId: layer.teamId }, true);
+  return [...across].filter(([n, id]) => id === pageId && !team.has(n)).map(([n]) => n);
 }
 
 /**
@@ -216,6 +255,50 @@ function checkShortCitations(bodyMd: string, sessionId: string | null) {
     );
 }
 
+/** `<show code>-<episode>`, e.g. `HH-28`: a session named by its show's code and episode number. */
+const EPISODE_REF = /^([A-Za-z0-9]{1,16})-([0-9]{1,6})$/;
+
+/**
+ * The body with short citations that name a session by show code and episode
+ * (`[label](@HH-28:3173-3228)`) rewritten to its session id (`@ses_…:3173-3228`), when exactly one
+ * session of the team's shows has that code and episode number; other refs are left as written
+ * (and reported as unknown_session).
+ */
+async function resolveEpisodeRefs(
+  ctx: Ctx,
+  layer: Layer,
+  bodyMd: string,
+  pageSessionId: string | null,
+): Promise<string> {
+  const refs = wikiCitationSpans(bodyMd, pageSessionId).filter((c) =>
+    EPISODE_REF.test(c.sessionId),
+  );
+  if (!refs.length) return bodyMd;
+  const byRef = new Map<string, string | null>();
+  for (const r of await ctx.db
+    .select({ id: sessions.id, code: shows.code, episode: sessions.episode })
+    .from(sessions)
+    .innerJoin(shows, eq(shows.id, sessions.showId))
+    .where(eq(shows.teamId, layer.teamId))) {
+    const ep = /^0*(\d+)$/.exec(r.episode ?? '')?.[1];
+    if (!r.code || !ep) continue;
+    const key = `${r.code.toUpperCase()}-${ep}`;
+    byRef.set(key, byRef.has(key) ? null : r.id);
+  }
+  let out = bodyMd;
+  for (const c of [...refs].reverse()) {
+    const [, code, ep] = EPISODE_REF.exec(c.sessionId)!;
+    const id = byRef.get(`${code!.toUpperCase()}-${Number(ep)}`);
+    if (!id) continue;
+    // The ref is the link target, after any label text that might repeat it.
+    const span = out.slice(c.start, c.end);
+    const at = span.lastIndexOf(`@${c.sessionId}:`);
+    const written = span.slice(0, at) + `@${id}:` + span.slice(at + c.sessionId.length + 2);
+    out = out.slice(0, c.start) + written + out.slice(c.end);
+  }
+  return out;
+}
+
 /**
  * Index the links and citations of pages written before those indexes existed: pages (live or
  * deleted) whose body contains `[[` but that have no wiki_links rows, or contains `/sessions/` but
@@ -263,10 +346,11 @@ export async function unresolvedTargets(
   db: Ctx['db'],
   layer: Layer,
   bodyMd: string,
+  reader?: Ctx,
 ): Promise<string[]> {
   const targets = wikiLinkTargets(bodyMd);
   if (!targets.length) return [];
-  const byName = await wikiNames(db, layer);
+  const byName = await wikiNames(db, layer, false, reader);
   return targets.filter((t) => !byName.has(normTitle(t)));
 }
 
@@ -308,7 +392,8 @@ async function fullPage(ctx: Ctx, row: PageRow): Promise<WikiPage> {
  * Condition on `pages` for the live pages whose [[links]] resolve to `row` (itself excluded), from
  * the link index; undefined when nothing links it. Links resolve as in the renderer and
  * wiki.lint: by normTitle, titles winning over aliases — resolved here, at read time, so renames
- * and alias changes need no reindex. A show page is linked only from its show. A team page is
+ * and alias changes need no reindex. A show page is linked from its show, from team pages, and
+ * from pages of the team's other shows the actor can read by a name only its show uses. A team page is
  * linked from team pages and from pages of the team's shows (those the actor can read) whose show
  * has no page of that name itself.
  */
@@ -326,10 +411,28 @@ async function linkingTo(ctx: Ctx, row: PageRow): Promise<SQL | undefined> {
     const fromTeam = [...(await wikiNames(ctx.db, { showId: null, teamId: layer.teamId }))]
       .filter(([, id]) => id === row.id)
       .map(([n]) => n);
+    const across = await crossShowNames(ctx.db, layer, row.id);
     return and(
       ne(pages.id, row.id),
       or(
         and(eq(pages.showId, layer.showId), inArray(pages.id, linkers)),
+        across.length
+          ? and(
+              ne(pages.showId, layer.showId),
+              inArray(
+                pages.showId,
+                ctx.db.select({ id: shows.id }).from(shows).where(eq(shows.teamId, layer.teamId)),
+              ),
+              readableShowCondition(ctx, pages.showId as never),
+              inArray(
+                pages.id,
+                ctx.db
+                  .select({ id: links.fromPageId })
+                  .from(links)
+                  .where(inArray(links.targetNorm, across)),
+              ),
+            )
+          : undefined,
         fromTeam.length
           ? and(
               isNull(pages.showId),
@@ -482,7 +585,7 @@ async function findByTitle(
   title: string,
   own = true,
 ): Promise<PageRow | undefined> {
-  const id = (await wikiNames(ctx.db, layer, own)).get(normTitle(title));
+  const id = (await wikiNames(ctx.db, layer, own, ctx)).get(normTitle(title));
   if (!id) return undefined;
   const [row] = await ctx.db
     .select()
@@ -494,7 +597,7 @@ async function findByTitle(
 defineOp({
   name: 'wiki.list',
   description:
-    'Wiki pages of a show (people, topics, recurring bits, session recaps, answered questions) — showId from shows_list — or, with teamId instead (from teams_list), of the team\'s shared wiki: people, bits and topics that span its shows, which every show page can [[link]] by title. Sorted by kind then title, as { pages, total, nextOffset }. Paged: limit (default 50, max 200) and offset; while nextOffset is not null, call again with offset = nextOffset. Metadata only by default. Bulk read: include "summary" adds each page\'s first paragraph (headings skipped, max 400 chars); include "body" adds every page\'s full bodyMd (several KB each) — narrow it with kind (e.g. "session" for all recaps, "question" for questions already answered — check these before answering one again) and a smaller limit. linksTo (a pageId of this show, from wiki_list / wiki_get) keeps the pages whose [[links]] point to that page: its full backlinks list (wiki_get lists only the first 50). ' +
+    'Wiki pages of a show (people, topics, recurring bits, session recaps, answered questions) — showId from shows_list — or, with teamId instead (from teams_list), of the team\'s shared wiki: people, bits and topics that span its shows, which every show page can [[link]] by title. Sorted by kind then title, as { pages, total, nextOffset }. Paged: limit (default 50, max 200) and offset; while nextOffset is not null, call again with offset = nextOffset. Metadata only by default. Bulk read: include "summary" adds each page\'s first paragraph (headings skipped, max 400 chars); include "body" adds every page\'s full bodyMd (several KB each; a page of results stops early once its bodies pass about 40000 characters — continue from nextOffset) — narrow it with kind (e.g. "session" for all recaps, "question" for questions already answered — check these before answering one again) and a smaller limit. linksTo (a pageId of this show, from wiki_list / wiki_get) keeps the pages whose [[links]] point to that page: its full backlinks list (wiki_get lists only the first 50). ' +
     "citesSession (a sessionId of this show, from sessions_list) keeps the pages that cite that session (any citation form, any page kind) and adds to each page `citations`: [{ startSec, endSec?, label }] in body order, in seconds from the session start, plus `citationTotal`: that session's citations across all matching pages. Use it to see what the wiki already says about a session before answering again or rewriting its recap. " +
     'countOnly: true (with citesSession) gives each page `citationCount` instead of `citations`; with limit 1, `total` (citing pages) and `citationTotal` measure coverage in one small call.',
   kind: 'read',
@@ -606,13 +709,22 @@ defineOp({
       list = list.map((p) => ({ ...p, citations: ranges.get(p.id) ?? [] }));
     }
     const nextOffset = offset + rows.length < total ? offset + rows.length : null;
-    if (include === 'body')
+    if (include === 'body') {
+      // Bodies stop at LIST_BODY_MAX_CHARS (at least one page); nextOffset continues after them.
+      let size = 0;
+      let kept = 0;
+      while (kept < rows.length) {
+        size += rows[kept]!.bodyMd.length;
+        if (size > LIST_BODY_MAX_CHARS && kept > 0) break;
+        kept++;
+      }
       return {
-        pages: list.map((p, i) => ({ ...p, bodyMd: rows[i]!.bodyMd })),
+        pages: list.slice(0, kept).map((p, i) => ({ ...p, bodyMd: rows[i]!.bodyMd })),
         total,
-        nextOffset,
+        nextOffset: kept < rows.length ? offset + kept : nextOffset,
         ...(citationTotal != null ? { citationTotal } : {}),
       };
+    }
     if (include === 'summary')
       return {
         pages: list.map((p, i) => ({ ...p, summary: firstParagraph(rows[i]!.bodyMd) })),
@@ -688,6 +800,7 @@ async function clampCitationEnds(
   pageSessionId: string | null,
 ): Promise<{ bodyMd: string; clamped: WikiSavedCitations['clampedCitations'] }> {
   const clamped: WikiSavedCitations['clampedCitations'] = [];
+  bodyMd = await resolveEpisodeRefs(ctx, layer, bodyMd, pageSessionId);
   const ids = [...new Set(wikiCitations(bodyMd, pageSessionId).map((c) => c.sessionId))];
   if (!ids.length) return { bodyMd, clamped };
   const audioEnd = await sessionAudioEnds(ctx, layer, ids);
@@ -709,9 +822,17 @@ async function clampCitationEnds(
 
 /** `H:MM:SS` or `M:SS`, fraction allowed (the web shows a citation's range as HH:MM:SS). */
 const TIMECODE = String.raw`(?:\d{1,2}:[0-5]\d|\d{1,3}):[0-5]\d(?:\.\d+)?`;
-/** A label that starts with a timecode or timecode range: "01:01:01", "[1:01:01–1:02:00] …". */
+/**
+ * An episode before a label's timecode, as agents write on pages citing several sessions:
+ * "17 51:40", "Ep 17 51:40", "HH 28 1:02:10".
+ */
+const EPISODE_PREFIX = String.raw`(?:[A-Za-z]{1,6}\.?\s?)?\d{1,4}\s+`;
+/**
+ * A label that starts with a timecode or timecode range, optionally after an episode:
+ * "01:01:01", "[1:01:01–1:02:00] …", "Ep 17 51:40".
+ */
 const TIMECODE_LABEL = new RegExp(
-  String.raw`^\[?(${TIMECODE})(?:\s*[–—-]\s*(${TIMECODE}))?(?![\d:.])`,
+  String.raw`^\[?(?:${EPISODE_PREFIX})?(${TIMECODE})(?:\s*[–—-]\s*(${TIMECODE}))?(?![\d:.])`,
 );
 const timecodeSec = (tc: string) => tc.split(':').reduce((sec, part) => sec * 60 + Number(part), 0);
 
@@ -739,7 +860,7 @@ function timecodeLike(sec: number, like: string): string {
 
 /** A written label's leading timecode (or range), as TIMECODE_LABEL reads it but on raw Markdown. */
 const WRITTEN_TIMECODE_LABEL = new RegExp(
-  String.raw`^(\\?\[)?(${TIMECODE})(?:(\s*[–—-]\s*)(${TIMECODE}))?(?![\d:.])`,
+  String.raw`^((?:\\?\[)?(?:${EPISODE_PREFIX})?)(${TIMECODE})(?:(\s*[–—-]\s*)(${TIMECODE}))?(?![\d:.])`,
 );
 
 /**
@@ -864,7 +985,7 @@ async function lintCitations(
 defineOp({
   name: 'wiki.lint',
   description:
-    'Check the links of a whole show wiki (showId) or of the team\'s shared wiki (teamId) in one call, as the wiki renders them. Read-only. unresolved: pages with [[Target]] / [[Target|label]] links (also [[Target\\|label]] in table cells; links inside code are ignored) matching no page title or alias (case-insensitive, spaces collapsed) — in a show, of the show\'s pages or the team wiki\'s; on a team page, of team pages, then of pages in the team\'s shows for names exactly one show uses (a name two shows use stays unresolved: link a more specific title or alias) — with the missing targets as written — create those pages with wiki_upsert or fix the links. orphans: person, topic and bit pages no other page links to (recaps and question pages are left out; a team page linked only from show pages, or a show page linked only from team pages, is not an orphan). badCitations: pages whose citations (any form, see wiki_upsert) are wrong, each with problem "unknown_session" (no such session in this show — for the team wiki, in any show of the team), "bad_range" (to is not greater than t), "past_end" (the range ends after the session\'s audio, audioSeconds in sessions_get; sessions without audio are not checked; saves clamp a `to` at most 5 s past the end, so these overshoot by more or are older) or "label_mismatch" (the label starts with a timecode, e.g. 01:01:01 or 1:01:01–1:02:00, HH:MM:SS from the session start, more than a second off t / to) — fix them with wiki_patch (saves now rewrite mismatched timecode labels themselves, so label_mismatch only shows on pages saved before that). counts: pages, distinct links, unresolved links, orphans, citations, bad citations.',
+    'Check the links of a whole show wiki (showId) or of the team\'s shared wiki (teamId) in one call, as the wiki renders them. Read-only. unresolved: pages with [[Target]] / [[Target|label]] links (also [[Target\\|label]] in table cells; links inside code are ignored) matching no page title or alias (case-insensitive, spaces collapsed) — in a show, of the show\'s pages or the team wiki\'s; on a team page, of team pages, then of pages in the team\'s shows for names exactly one show uses (a name two shows use stays unresolved: link a more specific title or alias) — with the missing targets as written — create those pages with wiki_upsert or fix the links. orphans: person, topic and bit pages no other page links to (recaps and question pages are left out; a team page linked only from show pages, or a show page linked only from team pages, is not an orphan). badCitations: pages whose citations (any form, see wiki_upsert) are wrong, each with problem "unknown_session" (no such session in this show — for the team wiki, in any show of the team), "bad_range" (to is not greater than t), "past_end" (the range ends after the session\'s audio, audioSeconds in sessions_get; sessions without audio are not checked; saves clamp a `to` at most 5 s past the end, so these overshoot by more or are older) or "label_mismatch" (the label starts with a timecode, e.g. 01:01:01 or 1:01:01–1:02:00, HH:MM:SS from the session start, more than a second off t / to) — fix them with wiki_patch (saves now rewrite mismatched timecode labels themselves, so label_mismatch only shows on pages saved before that). strayBrackets: pages with `[[` or `]]` that form no link (e.g. a nested link `[[Tom and [[Christina]]\'s Divorce]]`, which shows as plain brackets), with excerpts — fix them. tagWarnings (review, not errors): blocks whose links likely tag citations they are not about, so moments_search / graph_entity file those moments under the wrong pages — reason "story_spread" (a list item with 2–3 citations reads as one story and each of its links tags every citation, but these are in different sessions or over 5 minutes apart: split it into one item per story) or "row_columns" (a table row has link-only cells before its citation, which tag it: move the citation before them or into the cell it supports). counts: pages, distinct links, unresolved links, orphans, citations, bad citations, stray brackets, tag warnings.',
   kind: 'read',
   surfaces: ['web', 'mcp'],
   async run(ctx, { showId, teamId }): Promise<WikiLint> {
@@ -874,7 +995,7 @@ defineOp({
       .from(pages)
       .where(and(live, inLayer(layer)))
       .orderBy(asc(pages.kind), asc(pages.title));
-    const byName = await wikiNames(ctx.db, layer);
+    const byName = await wikiNames(ctx.db, layer, false, ctx);
     // The link index of the layer's live pages, in each body's order (no bodies are parsed).
     const targetsOf = new Map<string, { target: string; norm: string }[]>();
     for (const l of await ctx.db
@@ -915,6 +1036,25 @@ defineOp({
         const target = teamNames.get(l.norm);
         if (target) linked.add(target);
       }
+      // …and from other shows' pages, by names only this show uses (unless a team page takes them).
+      const across = await teamShowNames(ctx.db, layer.teamId);
+      const teamOwn = await wikiNames(ctx.db, { showId: null, teamId: layer.teamId }, true);
+      for (const l of await ctx.db
+        .select({ norm: links.targetNorm })
+        .from(links)
+        .innerJoin(pages, eq(pages.id, links.fromPageId))
+        .innerJoin(shows, eq(shows.id, pages.showId))
+        .where(
+          and(
+            live,
+            eq(shows.teamId, layer.teamId),
+            ne(pages.showId, layer.showId),
+            readableShowCondition(ctx, pages.showId as never),
+          ),
+        )) {
+        const target = across.get(l.norm);
+        if (target && !teamOwn.has(l.norm)) linked.add(target);
+      }
     }
     // Team pages are also linked from the team's shows, where no show page takes the name.
     if (!layer.showId) {
@@ -931,13 +1071,38 @@ defineOp({
       }
     }
     const orphans = rows
-      .filter((r) => r.kind !== 'session' && r.kind !== 'question' && !linked.has(r.id))
+      .filter(
+        (r) =>
+          r.kind !== 'session' && r.kind !== 'question' && r.kind !== 'hub' && !linked.has(r.id),
+      )
       .map((r) => ({ pageId: r.id, title: r.title, kind: r.kind }));
     const cites = await lintCitations(ctx, layer);
+    // Bodies are parsed only for what the link and citation indexes can't show.
+    const strayBrackets: WikiLint['strayBrackets'] = [];
+    const tagged: WikiLint['tagWarnings'] = [];
+    for (const p of await ctx.db
+      .select({
+        id: pages.id,
+        title: pages.title,
+        kind: pages.kind,
+        bodyMd: pages.bodyMd,
+        sessionId: pages.sessionId,
+      })
+      .from(pages)
+      .where(and(live, inLayer(layer)))
+      .orderBy(asc(pages.kind), asc(pages.title))) {
+      const excerpts = strayLinkBrackets(p.bodyMd);
+      if (excerpts.length)
+        strayBrackets.push({ pageId: p.id, title: p.title, kind: p.kind, excerpts });
+      const blocks = tagWarnings(p.bodyMd, p.sessionId);
+      if (blocks.length) tagged.push({ pageId: p.id, title: p.title, kind: p.kind, blocks });
+    }
     return {
       unresolved,
       orphans,
       badCitations: cites.bad,
+      strayBrackets,
+      tagWarnings: tagged,
       counts: {
         pages: rows.length,
         links: linkCount,
@@ -945,6 +1110,8 @@ defineOp({
         orphans: orphans.length,
         citations: cites.count,
         badCitations: cites.bad.reduce((n, p) => n + p.citations.length, 0),
+        strayBrackets: strayBrackets.reduce((n, p) => n + p.excerpts.length, 0),
+        tagWarnings: tagged.reduce((n, p) => n + p.blocks.length, 0),
       },
     };
   },
@@ -963,9 +1130,17 @@ defineOp({
     const layer = await requireLayer(ctx, { showId, teamId }, 'read');
     const row = await findByTitle(ctx, layer, title, !layer.showId);
     if (!row) throw notFound('Wiki page');
+    // A name only another show of the team uses resolves there, as a [[link]] does.
+    if (row.showId && row.showId !== layer.showId)
+      await requireShow(ctx, row.showId, 'read').catch(() => {
+        throw notFound('Wiki page');
+      });
     return fullPage(ctx, row);
   },
 });
+
+/** wiki.list include "body": a page of bodies stops before passing this many characters. */
+const LIST_BODY_MAX_CHARS = 40_000;
 
 const UPLOAD_TYPE = 'text/markdown';
 /** Bytes a body upload may hold: 100000 characters of UTF-8 at worst. */
@@ -1040,7 +1215,7 @@ async function dropUpload(key: string | undefined) {
 defineOp({
   name: 'wiki.upsert',
   description:
-    'Create or update a wiki page in a show wiki (showId) or in the team\'s shared wiki (teamId, from teams_list; every team member can edit it). Use the team wiki for people, recurring bits and topics that appear in several shows of the team: a [[link]] on any show page reaches a team page by title or alias unless that show has its own page of that name. A team page can also [[link]] a show page (a hub, recap or bit) by its title or alias when exactly one of the team\'s shows has a page of that name. Team pages can\'t be recaps (kind "session") and have no sessionId, so cite with the long or @<sessionId>: forms; they may cite sessions of any show of the team. Creating a show page whose title is a team page\'s fails with conflict (edit the team page instead, or move it with wiki_move). Without pageId, a page with the same title (or alias) in that wiki is updated (keeping its title), otherwise a new one is created; pass pageId to rename. bodyMd is raw Markdown, stored as sent (except the citation clamping below): write real newlines and quotes, not JSON escapes like \\n or \\". For a long body you drafted in a local file, pass bodyUploadId (from wiki_createUpload, after PUTting the file) instead of bodyMd so you do not resend it inline. Link pages with [[Title]] or [[Title|label]]. Kind "session" = a recap tied to sessionId. Kind "question" = an answered question: title = the question as asked (e.g. "When did Dana talk about her dog?"), bodyMd = the answer with a citation for every claim. ' +
+    'Create or update a wiki page in a show wiki (showId) or in the team\'s shared wiki (teamId, from teams_list; every team member can edit it). Use the team wiki for people, recurring bits and topics that appear in several shows of the team: a [[link]] on any show page reaches a team page by title or alias unless that show has its own page of that name. A team page, or a page of another show of the team, can also [[link]] a show page (a hub, recap or bit) by its title or alias when exactly one of the team\'s shows has a page of that name (and, for a show page, neither its own show nor the team wiki has one). Team pages can\'t be recaps (kind "session") and have no sessionId, so cite with the long or @<sessionId>: forms; they may cite sessions of any show of the team. A show page cites only its own show\'s sessions (a citation of another show\'s session is saved but reported as unknown_session: put that fact on a team page, or link the other show\'s recap); a team page cites any show of the team. Either way, a session can also be named by its show\'s code and episode number instead of its id: `[label](@HH-28:3173-3228)` (code from shows_list, episode from sessions_list) is rewritten on save to `@<sessionId>:3173-3228` when exactly one session of the team\'s shows has that code and episode (otherwise it is reported as unknown_session) — so a later wiki_patch `find` must use the stored id. Creating a show page whose title is a team page\'s fails with conflict (edit the team page instead, or move it with wiki_move). Without pageId, a page with the same title (or alias) in that wiki is updated (keeping its title), otherwise a new one is created; pass pageId to rename. bodyMd is raw Markdown, stored as sent (except the citation clamping below): write real newlines and quotes, not JSON escapes like \\n or \\". For a long body you drafted in a local file, pass bodyUploadId (from wiki_createUpload, after PUTting the file) instead of bodyMd so you do not resend it inline. Link pages with [[Title]] or [[Title|label]]. Kind "session" = a recap tied to sessionId. Kind "hub" = the show\'s main page (format, hosts, sponsors, episode guide): show wikis only, at most one per show (a second fails with conflict naming the first). Kind "question" = an answered question: title = the question as asked (e.g. "When did Dana talk about her dog?"), bodyMd = the answer with a citation for every claim. ' +
     "Citations (prefer them to bare timecodes on every page kind) link a range of a session: [label](/sessions/<sessionId>?t=<startSec>&to=<endSec>), seconds from the session start (the @seconds of transcript_text), `to` optional and greater than t, e.g. [Dana on the dog](/sessions/ses_abc?t=754.2&to=811). The range must end within the session's audio (audioSeconds in sessions_get / sessions_list); a `to` up to 5 s past the end is clamped to it on save. The web shows a chip that plays the range. Short forms save tokens and work the same: on a page with a sessionId (every recap) [label](@<startSec>-<endSec>) or [@<startSec>-<endSec>] (no label) cite that session; on any page [label](@<sessionId>:<startSec>-<endSec>) or [@<sessionId>:<startSec>-<endSec>]; -<endSec> is optional. A sessionless short form on a page without a sessionId is a bad_request. " +
     'Every save keeps a revision; to change a few sentences use wiki_patch instead of resending the body. baseRevision (optional; `revision` from wiki_get / wiki_list): when the page has moved on since (another save, or an undo) the call fails with conflict naming the current revision and who changed it, and nothing is saved — re-read, redo the edit, retry. Send it when rewriting a page you read earlier so a concurrent human edit is not overwritten; without it the last write wins. ' +
     'Returns the saved page with body and backlinks, but agents get only { id, title, kind, revision, unresolvedLinks, citationCount, badCitations, clampedCitations, relabeledCitations } by default (compact; pass compact: false for the page), unresolvedLinks = [[link]] targets matching no page title or alias yet (create those pages or fix the links). Both shapes include citationCount (citations in the saved body, repeats counted); badCitations, the citations wiki_lint would flag, in body order: [{ sessionId, startSec, endSec?, label, problem }], problem "unknown_session" | "bad_range" | "past_end" | "label_mismatch" (see wiki_lint; the page is saved anyway, fix with wiki_patch; a `to`-less citation past the audio end is reported as past_end, not clamped); and clampedCitations: [{ sessionId, startSec, endSec (stored), sentEndSec, label }] — when not empty the stored body differs from what you sent, so a later wiki_patch `find` must use the stored `to`; and relabeledCitations: [{ sessionId, startSec, endSec?, label (stored), sentLabel }] — a citation whose label starts with a timecode (HH:MM:SS, or a range) that is more than a second off its range gets that timecode rewritten to the range on save (the rest of the label is kept), so you never need to fix label_mismatch yourself; a later `find` must use the stored label.',
@@ -1058,6 +1233,28 @@ defineOp({
     const bodyMd = upload?.text ?? input.bodyMd ?? '';
     if (input.kind === 'session' && !input.sessionId)
       throw badRequest('Session pages need a sessionId.');
+    if (input.kind === 'hub') {
+      if (!layer.showId)
+        throw badRequest("A hub is a show's main page: create it in the show wiki (showId).");
+      // The page this save updates (by pageId, else by title or alias as below) may be the hub.
+      const self = input.pageId ?? (await findByTitle(ctx, layer, input.title))?.id;
+      const [other] = await ctx.db
+        .select({ id: pages.id, title: pages.title })
+        .from(pages)
+        .where(
+          and(
+            live,
+            eq(pages.showId, layer.showId),
+            eq(pages.kind, 'hub'),
+            self ? ne(pages.id, self) : undefined,
+          ),
+        )
+        .limit(1);
+      if (other)
+        throw conflict(
+          `This show already has a hub, “${other.title}” (pageId ${other.id}); update it instead.`,
+        );
+    }
     if (input.sessionId) {
       const { session } = await requireSession(ctx, input.sessionId, 'read');
       if (session.showId !== layer.showId)
@@ -1164,7 +1361,7 @@ defineOp({
         title: row.title,
         kind: row.kind,
         revision: row.revision,
-        unresolvedLinks: await unresolvedTargets(ctx.db, layer, row.bodyMd),
+        unresolvedLinks: await unresolvedTargets(ctx.db, layer, row.bodyMd, ctx),
         ...cited,
       };
     return { ...(await fullPage(ctx, row)), ...cited };
@@ -1253,7 +1450,7 @@ defineOp({
         title: after.title,
         kind: after.kind,
         revision: after.revision,
-        unresolvedLinks: await unresolvedTargets(ctx.db, layer, after.bodyMd),
+        unresolvedLinks: await unresolvedTargets(ctx.db, layer, after.bodyMd, ctx),
         ...cited,
       };
     const [summary] = await summaries(ctx, [after]);
@@ -1372,6 +1569,8 @@ defineOp({
     if (sameLayer(from, to)) throw badRequest('The page is already in that wiki.');
     if (row.sessionId || row.kind === 'session')
       throw badRequest('A page tied to a session (a recap) stays in its show.');
+    if (row.kind === 'hub' && !to.showId)
+      throw badRequest("A hub is a show's main page and stays in a show wiki.");
     const clash = await findByTitle(ctx, to, row.title);
     if (clash)
       throw conflict(
@@ -1416,7 +1615,7 @@ defineOp({
         title: after.title,
         kind: after.kind,
         revision: after.revision,
-        unresolvedLinks: await unresolvedTargets(ctx.db, to, after.bodyMd),
+        unresolvedLinks: await unresolvedTargets(ctx.db, to, after.bodyMd, ctx),
         ...cited,
       };
     return { ...(await fullPage(ctx, after)), ...cited };

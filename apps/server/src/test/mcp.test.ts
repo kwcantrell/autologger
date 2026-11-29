@@ -171,6 +171,7 @@ describe('transcript_text with no segments', () => {
       numbers: {
         segments: 0,
         chars: 0,
+        nextFromSec: null,
         totalSegments: 0,
         durationSec: 0,
         transcriptStatus: 'done',

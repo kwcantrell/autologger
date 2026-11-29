@@ -24,7 +24,7 @@ import { Spinner } from '@/shared/components/ui/spinner';
 import { Dialog, DialogActions } from '@/shared/ui/Dialog';
 import { useWikiUpsert, WIKI_KIND_LABEL, wikiHref } from './wikiShared';
 
-const KINDS: WikiKind[] = ['person', 'topic', 'bit', 'session', 'question'];
+const KINDS: WikiKind[] = ['person', 'topic', 'bit', 'session', 'question', 'hub'];
 
 interface Props {
   scope: WikiScope;
@@ -45,7 +45,7 @@ function NewPageForm({ scope, initialKind, onOpenChange }: Omit<Props, 'open'>) 
   const ids = useId();
   const [, navigate] = useLocation();
   const showId = scope.showId;
-  const kinds = showId ? KINDS : KINDS.filter((k) => k !== 'session');
+  const kinds = showId ? KINDS : KINDS.filter((k) => k !== 'session' && k !== 'hub');
   const [kind, setKind] = useState<WikiKind>(kinds.includes(initialKind) ? initialKind : 'person');
   const [title, setTitle] = useState('');
   const [sessionId, setSessionId] = useState<string | null>(null);

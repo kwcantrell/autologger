@@ -190,6 +190,13 @@
       "when": 1795951659220,
       "tag": "0026_wide_bloodscream",
       "breakpoints": true
+    },
+    {
+      "idx": 27,
+      "version": "7",
+      "when": 1795965969597,
+      "tag": "0027_solid_big_bertha",
+      "breakpoints": true
     }
   ]
 }
