@@ -720,9 +720,16 @@ defineOp({
     let transcriptCapped = false;
     const collect = async (any: boolean): Promise<Moment[]> => {
       let found: Moment[] = [];
+      // `pages` filters before ranking, so the relaxed fallback below looks at the page's own
+      // moments: another page matching every word must not hide this page's half matches.
+      const onPages = pageIds.length ? new Set(pageIds) : null;
       if (kinds.has('citation'))
         found.push(
-          ...k.citations.filter((m) => !input.sessionId || m.sessionId === input.sessionId),
+          ...k.citations.filter(
+            (m) =>
+              (!input.sessionId || m.sessionId === input.sessionId) &&
+              (!onPages || onPages.has(m.source!.pageId)),
+          ),
         );
       // Independent reads: run them together.
       const [topicRows, eventRows, lines] = await Promise.all([

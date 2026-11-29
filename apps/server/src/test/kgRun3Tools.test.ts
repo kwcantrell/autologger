@@ -307,3 +307,30 @@ describe('run 4 follow-ups: near misses and unheard people', () => {
     expect(lint.unheardLinks[0]!.items[0]!.links).toEqual(['Quince Person']);
   });
 });
+
+describe('page searches relax within the page (run 4 layout test)', () => {
+  it("returns the page's half matches even when another page matches every word", async () => {
+    const { owner, show, session } = await studio();
+    const agent = asAgent(owner);
+    await call(agent, 'wiki.upsert', {
+      showId: show.id,
+      kind: 'bit',
+      title: 'Drug Show',
+      bodyMd: `Tom Segura pitches a show with Dr. Drew [a](@${session.id}:10-20).`,
+    });
+    await call(agent, 'wiki.upsert', {
+      showId: show.id,
+      kind: 'topic',
+      title: 'Other',
+      bodyMd: `The drug show idea with Drew, every word [b](@${session.id}:30-40).`,
+    });
+    const r = await call(agent, 'moments.search', {
+      showId: show.id,
+      query: 'drew drug show idea',
+      pages: ['Drug Show'],
+      compact: false,
+    });
+    expect(r).toMatchObject({ relaxedQuery: true });
+    expect(r.moments.map((m) => m.startSec)).toEqual([10]);
+  });
+});

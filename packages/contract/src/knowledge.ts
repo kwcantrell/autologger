@@ -138,13 +138,26 @@ function blankSpans(markdown: string, spans: { start: number; end: number }[]): 
 }
 
 /**
+ * `text` with the sentence ends inside double quotations blanked (same length), except one that
+ * closes the quotation: a quote of several sentences ("Like, after talking to Drew a bunch. Let's
+ * do some coke") stays part of the sentence that quotes it, so its citation's claim keeps the
+ * speaker's name instead of being only the quote's last sentence.
+ */
+function withoutQuoteStops(text: string): string {
+  return text.replace(/"[^"\n]*"|\u201c[^\u201d\n]*\u201d/g, (q) => {
+    const inner = q.slice(1, -1).replace(/[.!?;](?=.)/g, ',');
+    return q[0] + inner + q[q.length - 1];
+  });
+}
+
+/**
  * Where claims start in a block: offset 0, after a sentence end or semicolon (`.`, `!`, `?`, `;`
  * followed by whitespace, closing marks allowed) and after a table-cell pipe. `masked` is the block
  * with citations blanked and [[links]] filled, so labels like "Ep. 1" and [[A|b]] don't split it.
  */
 function claimStarts(masked: string): number[] {
   const starts = [0];
-  for (const m of masked.matchAll(/[.!?;]["'\u201d\u2019)\]*_]*\s+/g))
+  for (const m of withoutQuoteStops(masked).matchAll(/[.!?;]["'\u201d\u2019)\]*_]*\s+/g))
     starts.push(m.index! + m[0].length);
   for (const m of masked.matchAll(/(?<!\\)\|/g)) starts.push(m.index! + 1);
   return [...new Set(starts)].sort((a, b) => a - b);
