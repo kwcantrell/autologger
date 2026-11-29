@@ -25,12 +25,15 @@ function publishJob(job: JobRow): void {
  * `after`), so it takes its parent's place; the kind tie-break keeps it ahead of sibling imports
  * inserted in the same transaction (identical now() timestamps). id makes the order total.
  *
+ * A youtube_comments job waits while another of its team runs (two workers claiming at the same
+ * instant can still overlap once; it is politeness, not a lock).
+ *
  * `skipKinds`: kinds this worker has no free slot for (per-kind concurrency); the next job of
  * another kind is claimed instead.
  */
 export async function claimJob(skipKinds: readonly JobRow['kind'][] = []): Promise<JobRow | null> {
   const skip = skipKinds.length
-    ? sql`and kind not in (${sql.join(
+    ? sql`and q.kind not in (${sql.join(
         skipKinds.map((k) => sql`${k}`),
         sql`, `,
       )})`
@@ -39,9 +42,15 @@ export async function claimJob(skipKinds: readonly JobRow['kind'][] = []): Promi
     update jobs set status = 'running', locked_at = now(), started_at = now(), updated_at = now(),
       attempts = attempts + 1, progress = 'Starting'
     where id = (
-      select id from jobs
-      where status = 'queued' and run_after <= now() ${skip}
-      order by (kind = 'waveform'), run_after, (kind = 'transcribe') desc, created_at, id
+      select q.id from jobs q
+      where q.status = 'queued' and q.run_after <= now() ${skip}
+        -- Comment fetches: one at a time per team (each makes many requests on its sign-in).
+        and not (q.kind = 'youtube_comments' and exists (
+          select 1 from jobs r
+          join sessions rs on rs.id = r.session_id join shows rsh on rsh.id = rs.show_id
+          join sessions qs on qs.id = q.session_id join shows qsh on qsh.id = qs.show_id
+          where r.kind = 'youtube_comments' and r.status = 'running' and rsh.team_id = qsh.team_id))
+      order by (q.kind = 'waveform'), q.run_after, (q.kind = 'transcribe') desc, q.created_at, q.id
       limit 1
       for update skip locked
     )

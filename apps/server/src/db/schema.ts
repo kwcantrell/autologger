@@ -303,6 +303,66 @@ export const transcriptSegments = pgTable(
   ],
 );
 
+/**
+ * YouTube comments of a session's video (worker `youtube_comments` job): source data for agents
+ * (comments.list, search kind "comment"), like the transcript. A refetch replaces the session's
+ * rows; not in the change log. Commenter ids and avatars are never stored; the display name only
+ * for the uploader's own comments.
+ */
+export const youtubeComments = pgTable(
+  'youtube_comments',
+  {
+    id: text('id').primaryKey(),
+    sessionId: text('session_id')
+      .notNull()
+      .references(() => sessions.id, { onDelete: 'cascade' }),
+    /** YouTube's comment id. */
+    commentId: text('comment_id').notNull(),
+    /** YouTube's id of the comment this one replies to; null for top-level comments. */
+    parentId: text('parent_id'),
+    /** Position in YouTube's "top" order as fetched (replies follow their parent). */
+    ordinal: integer('ordinal').notNull(),
+    text: text('text').notNull(),
+    likeCount: integer('like_count').notNull().default(0),
+    pinned: boolean('pinned').notNull().default(false),
+    /** Hearted by the channel. */
+    hearted: boolean('hearted').notNull().default(false),
+    byUploader: boolean('by_uploader').notNull().default(false),
+    /** Display name, kept only when byUploader. */
+    uploaderName: text('uploader_name'),
+    /** Approximate (YouTube says "3 weeks ago"). */
+    postedAt: ts('posted_at'),
+    fetchedAt: ts('fetched_at').notNull().defaultNow(),
+    search: tsvector('search').generatedAlwaysAs(sql`to_tsvector('english', coalesce(text,''))`),
+  },
+  (t) => [
+    uniqueIndex('youtube_comments_session_comment').on(t.sessionId, t.commentId),
+    index('youtube_comments_session').on(t.sessionId, t.ordinal),
+    index('youtube_comments_search').using('gin', t.search),
+  ],
+);
+
+/** Video timestamps written in a comment ("12:34", "1:02:03", "12:34-13:10"), in session seconds. */
+export const youtubeCommentAnchors = pgTable(
+  'youtube_comment_anchors',
+  {
+    id: text('id').primaryKey(),
+    commentRowId: text('comment_row_id')
+      .notNull()
+      .references(() => youtubeComments.id, { onDelete: 'cascade' }),
+    sessionId: text('session_id')
+      .notNull()
+      .references(() => sessions.id, { onDelete: 'cascade' }),
+    startSec: doublePrecision('start_sec').notNull(),
+    /** Set when the comment wrote a range. */
+    endSec: doublePrecision('end_sec'),
+  },
+  (t) => [
+    index('youtube_comment_anchors_session').on(t.sessionId, t.startSec),
+    index('youtube_comment_anchors_comment').on(t.commentRowId),
+  ],
+);
+
 const viaEnum = ['web', 'mcp', 'companion', 'worker', 'system'] as const;
 
 export const topics = pgTable(
@@ -656,7 +716,9 @@ export const jobs = pgTable(
   'jobs',
   {
     id: text('id').primaryKey(),
-    kind: text('kind', { enum: ['transcribe', 'youtube_import', 'waveform', 'compile'] }).notNull(),
+    kind: text('kind', {
+      enum: ['transcribe', 'youtube_import', 'waveform', 'compile', 'youtube_comments'],
+    }).notNull(),
     status: text('status', { enum: ['queued', 'running', 'done', 'failed'] })
       .notNull()
       .default('queued'),

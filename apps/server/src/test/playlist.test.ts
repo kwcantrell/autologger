@@ -271,4 +271,30 @@ describe('media.importPlaylist', () => {
     );
     expect(await call(owner, 'jobs.list', { showId: show.id })).toHaveLength(0);
   });
+
+  it('comments: true queues a comment fetch once the download is done', async () => {
+    const { owner, show } = await studio();
+    await playlist([entry('aaaaaaaaaaa', 'Talk')]);
+    const { created } = await call(owner, 'media.importPlaylist', {
+      showId: show.id,
+      url: PLAYLIST,
+      comments: true,
+    });
+    const [jobRow] = await db
+      .select()
+      .from(schema.jobs)
+      .where(eq(schema.jobs.id, created[0]!.jobId!));
+    expect(jobRow!.payload).toMatchObject({ comments: 2000 });
+    await handlers.youtube_import.run(jobRow!);
+    const queued = await call(owner, 'jobs.list', {
+      sessionId: created[0]!.sessionId!,
+      kinds: ['youtube_comments'],
+    });
+    expect(queued).toEqual([
+      expect.objectContaining({
+        status: 'queued',
+        sourceUrl: 'https://www.youtube.com/watch?v=aaaaaaaaaaa',
+      }),
+    ]);
+  });
 });

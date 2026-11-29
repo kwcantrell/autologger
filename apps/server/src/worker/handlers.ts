@@ -10,6 +10,7 @@ import { changeMessage, publish } from '../core/bus.ts';
 import { newId } from '../core/ids.ts';
 import { db, schema } from '../db/client.ts';
 import { env, transcriptionConfigured } from '../env.ts';
+import { toCommentRows } from '../media/comments.ts';
 import {
   type ClipSource,
   compilationMessage,
@@ -44,12 +45,21 @@ import {
 } from '../media/s3.ts';
 import { lockSession, nextSegmentSlot, STORED } from '../media/segments.ts';
 import { computePeaks, encodePeaks, ffmpegAvailable } from '../media/waveform.ts';
-import { downloadAudio, downloadSection } from '../media/youtube.ts';
+import { downloadAudio, downloadSection, fetchComments } from '../media/youtube.ts';
 import { youtubeCookiesForShow } from '../media/youtubeCookies.ts';
 import { toAudioSegment } from '../ops/map.ts';
 import { setProgress } from './queue.ts';
 
-const { audioSegments, compilations, jobs, transcriptSegments, sessions, shows } = schema;
+const {
+  audioSegments,
+  compilations,
+  jobs,
+  transcriptSegments,
+  sessions,
+  shows,
+  youtubeComments: commentsTable,
+  youtubeCommentAnchors,
+} = schema;
 type SegmentRow = typeof audioSegments.$inferSelect;
 
 export interface Handler {
@@ -217,7 +227,7 @@ const youtubeImport: Handler = {
       await setProgress(job, 'Storing audio');
       const size = await putObjectFromFile(objectKey, dl.path, dl.mimeType);
 
-      const { seg, transcribeJob, waveformJob } = await db.transaction(async (tx) => {
+      const { seg, transcribeJob, waveformJob, commentsJob } = await db.transaction(async (tx) => {
         await lockSession(tx, sessionId);
         const slot = await nextSegmentSlot(tx, sessionId);
         const [seg] = await tx
@@ -264,17 +274,89 @@ const youtubeImport: Handler = {
           { kind: 'waveform', sessionId, actorId: job.actorId, payload: { segmentId } },
           { after: job },
         );
-        return { seg: seg!, transcribeJob, waveformJob };
+        const maxComments = (job.payload as { comments?: number }).comments;
+        const commentsJob = maxComments
+          ? await enqueueJob(tx, {
+              kind: 'youtube_comments',
+              sessionId,
+              actorId: job.actorId,
+              payload: { url, maxComments },
+            })
+          : null;
+        return { seg: seg!, transcribeJob, waveformJob, commentsJob };
       });
       const topic = `session:${sessionId}` as const;
       publishSegment(seg);
-      for (const j of [transcribeJob, waveformJob])
+      for (const j of [transcribeJob, waveformJob, commentsJob])
         if (j) publish(topic, changeMessage('job', 'upsert', j.id, toJob(j)));
       publish(topic, { type: 'invalidate', entity: 'session' });
       return transcribeJob ? 'Imported; transcription queued' : 'Imported';
     } finally {
       await dl.cleanup();
     }
+  },
+};
+
+/** yt-dlp time allowed per comment fetch: YouTube serves about 20 comments per request. */
+const commentsTimeoutMs = (max: number) => 120_000 + max * 150;
+/** Rows per insert statement (Postgres caps bind parameters at 65535). */
+const INSERT_CHUNK = 500;
+
+const youtubeComments: Handler = {
+  async run(job) {
+    const { url, maxComments } = job.payload as { url?: string; maxComments?: number };
+    if (!url || !job.sessionId || !maxComments)
+      throw new PermanentError('Job payload has no url, maxComments or session.');
+    const sessionId = job.sessionId;
+    const [session] = await db
+      .select({ showId: sessions.showId })
+      .from(sessions)
+      .where(eq(sessions.id, sessionId));
+    if (!session) return 'Session was deleted';
+
+    await setProgress(job, `Fetching up to ${maxComments} comments from YouTube`);
+    const fetched = await fetchComments(env.ytDlpPath, url, {
+      max: maxComments,
+      timeoutMs: commentsTimeoutMs(maxComments),
+      cookies: await youtubeCookiesForShow(session.showId),
+    });
+    // Video time is session time for YouTube imports; drop timestamps past the video's end.
+    let durationSec = fetched.durationSec;
+    if (durationSec === null) {
+      const [seg] = await db
+        .select({ d: sql<number | null>`max(${audioSegments.durationSec})` })
+        .from(audioSegments)
+        .where(eq(audioSegments.sessionId, sessionId));
+      durationSec = seg?.d ?? null;
+    }
+    const rows = toCommentRows(fetched.comments, durationSec);
+
+    await setProgress(job, `Storing ${rows.length} comments`);
+    const fetchedAt = new Date();
+    const stored = await db.transaction(async (tx) => {
+      const [alive] = await tx
+        .select({ id: sessions.id })
+        .from(sessions)
+        .where(eq(sessions.id, sessionId))
+        .for('update');
+      if (!alive) return false;
+      // A refetch replaces the snapshot (anchors cascade).
+      await tx.delete(commentsTable).where(eq(commentsTable.sessionId, sessionId));
+      const anchors: (typeof youtubeCommentAnchors.$inferInsert)[] = [];
+      const values = rows.map(({ anchors: a, ...r }) => {
+        const id = newId('ycm');
+        for (const x of a) anchors.push({ id: newId('yca'), commentRowId: id, sessionId, ...x });
+        return { id, sessionId, fetchedAt, ...r };
+      });
+      for (let i = 0; i < values.length; i += INSERT_CHUNK)
+        await tx.insert(commentsTable).values(values.slice(i, i + INSERT_CHUNK));
+      for (let i = 0; i < anchors.length; i += INSERT_CHUNK)
+        await tx.insert(youtubeCommentAnchors).values(anchors.slice(i, i + INSERT_CHUNK));
+      return anchors.length;
+    });
+    if (stored === false) return 'Session was deleted';
+    const timestamped = rows.filter((r) => r.anchors.length).length;
+    return `Stored ${rows.length} comment${rows.length === 1 ? '' : 's'}; ${timestamped} with timestamps (${stored} timestamp${stored === 1 ? '' : 's'})`;
   },
 };
 
@@ -482,4 +564,5 @@ export const handlers: Record<JobRow['kind'], Handler> = {
   youtube_import: youtubeImport,
   waveform,
   compile,
+  youtube_comments: youtubeComments,
 };

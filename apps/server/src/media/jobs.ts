@@ -27,6 +27,16 @@ export type JobSpec =
       payload: { url: string; durationSec?: number };
     }
   | {
+      /**
+       * Fetch a session's YouTube comments (media/comments.ts); replaces its stored ones. One
+       * runs at a time per team (claimJob), since every request uses the team's sign-in.
+       */
+      kind: 'youtube_comments';
+      sessionId: string;
+      actorId: string | null;
+      payload: { url: string; maxComments: number };
+    }
+  | {
       /** Waveform peaks of one audio segment (media/waveform.ts). */
       kind: 'waveform';
       sessionId: string;
@@ -86,7 +96,8 @@ export function toJob(r: JobRow): Job {
   } | null;
   const segmentId = payload?.segmentId;
   const compilationId = payload?.compilationId;
-  const sourceUrl = r.kind === 'youtube_import' ? payload?.url : undefined;
+  const sourceUrl =
+    r.kind === 'youtube_import' || r.kind === 'youtube_comments' ? payload?.url : undefined;
   return {
     id: r.id,
     kind: r.kind,

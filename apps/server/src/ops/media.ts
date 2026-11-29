@@ -60,6 +60,8 @@ import { insertSession, publishSession, reserveEpisodes } from './sessions.ts';
 const { audioSegments, compilations, jobs, sessions, teamYoutubeCookies } = schema;
 
 const MAX_PLAYLIST_VIDEOS = 200;
+/** Comments a fetch keeps unless the caller says (media.importComments, import `comments`). */
+const DEFAULT_MAX_COMMENTS = 2000;
 const PLAYLIST_TIMEOUT_MS = 60_000;
 type SegmentRow = typeof audioSegments.$inferSelect;
 
@@ -523,7 +525,7 @@ defineOp({
 defineOp({
   name: 'media.importYoutube',
   description:
-    'Import the audio of one YouTube video into an existing session. Runs in the background: the worker downloads the audio, stores it and transcribes it. If the session\'s episodeDate is still its default (the day it was created), it is set to the video\'s upload date. Playlist URLs are rejected: use media.importPlaylist to import a whole playlist into a show. Returns the job; wait for it with jobs.list (waitSec; kinds ["youtube_import","transcribe"] leaves out the cosmetic waveform job queued after the download). transcribe: false (default true) only downloads the audio and draws its waveform, without transcribing it (transcribe later with media_retranscribe). Before queuing it reads the video length from YouTube (a few seconds, no download) so sessions.get transcriptJob.etaSec can include the transcription time; if that read is slow or fails the import is still queued, with a download-only estimate. That read also checks access: if YouTube demands a sign-in (its bot check on this server, or a private, members-only or age-restricted video) the call fails with bad_request explaining it and queues nothing. Retrying will not help: the team needs a (fresh) YouTube sign-in. Check media_youtubeAccess, then ask the user to sign in to YouTube in a browser and, once they agree to send its cookies, set them with media_setYoutubeCookies (team owner/admin) and retry. Only if they decline, tell the user, who can instead import the video from their own computer with the AutoLogger import helper (`autologger-import video <url> --session <sessionId>`, /docs/developers/import-helper), which also reads private videos.',
+    'Import the audio of one YouTube video into an existing session. Runs in the background: the worker downloads the audio, stores it and transcribes it. If the session\'s episodeDate is still its default (the day it was created), it is set to the video\'s upload date. Playlist URLs are rejected: use media.importPlaylist to import a whole playlist into a show. Returns the job; wait for it with jobs.list (waitSec; kinds ["youtube_import","transcribe"] leaves out the cosmetic waveform job queued after the download). transcribe: false (default true) only downloads the audio and draws its waveform, without transcribing it (transcribe later with media_retranscribe). Before queuing it reads the video length from YouTube (a few seconds, no download) so sessions.get transcriptJob.etaSec can include the transcription time; if that read is slow or fails the import is still queued, with a download-only estimate. That read also checks access: if YouTube demands a sign-in (its bot check on this server, or a private, members-only or age-restricted video) the call fails with bad_request explaining it and queues nothing. Retrying will not help: the team needs a (fresh) YouTube sign-in. Check media_youtubeAccess, then ask the user to sign in to YouTube in a browser and, once they agree to send its cookies, set them with media_setYoutubeCookies (team owner/admin) and retry. Only if they decline, tell the user, who can instead import the video from their own computer with the AutoLogger import helper (`autologger-import video <url> --session <sessionId>`, /docs/developers/import-helper), which also reads private videos. comments: true (default false) also queues a youtube_comments job once the download is done, fetching the video\'s top 2000 YouTube comments for comments_list (see media_importComments).',
   kind: 'write',
   surfaces: ['web', 'mcp'],
   // Validate and authorize, then read the video length, before the op's transaction opens.
@@ -540,7 +542,7 @@ defineOp({
     );
     return probeVideo(url, show.id, 'Nothing was queued.');
   },
-  async run(ctx, { sessionId, url, transcribe }, durationSec) {
+  async run(ctx, { sessionId, url, transcribe, comments }, durationSec) {
     await requireSession(ctx, sessionId, 'write');
     const job = await enqueueJob(ctx.db, {
       kind: 'youtube_import',
@@ -551,6 +553,7 @@ defineOp({
         url,
         ...(durationSec ? { durationSec } : {}),
         ...(transcribe ? {} : { transcribe: false }),
+        ...(comments ? { comments: DEFAULT_MAX_COMMENTS } : {}),
       },
     });
     publishJob(ctx, job);
@@ -688,7 +691,7 @@ export function fillTitle(template: string, vars: { title: string; episode: stri
 defineOp({
   name: 'media.importPlaylist',
   description:
-    'Import a whole YouTube playlist into a show in one call: one new session per video, each with a queued youtube_import job (download + transcription run in the background; poll jobs.list with showId, status ["queued","running"] and kinds ["youtube_import","transcribe"] until empty; waveform jobs that follow are cosmetic). showId comes from shows.list (needs write access). url is a YouTube URL with a list= parameter. Videos already in the show (a session whose sourceUrl is the same video, or one with a queued/running import of it) and private/deleted videos are skipped, so calling it again later imports only new videos. Session titles come from titleTemplate (placeholders {title} = video title, {episode} = episode number; default "{title}"); episode numbers are taken from the show counter in import order. order "playlist" (default) keeps the playlist order; "reverse" imports the last video first (use it when the playlist lists newest first, so episode 1 is the oldest). episodeDate is set to each video\'s YouTube upload date when its import job runs. Up to 200 videos per playlist. keyTerms: per-episode transcription key terms (guest names, jargon) as {videoId: [terms]} (videoId as in the dryRun created list; same limits per video as sessions_create keyTerms): each new session is created with them before its job is queued, so its first transcription already uses them — prefer this to sessions_update after the call, which races the transcription (a short video can be transcribed seconds after the call). Videos without an entry get no session terms (the show\'s key terms still apply); entries for skipped videos are ignored (their sessions already exist: use sessions_update, then media_retranscribe); a videoId not in the playlist fails the call with bad_request. transcribe: false (default true) only downloads each video\'s audio and draws its waveform, without transcribing (transcribe later with media_retranscribe per session); it applies to server downloads (url); for videos the import helper uploads, media_completeUpload takes transcribe: false instead (helper option --no-transcribe). Agents cannot delete sessions (deleting is web-only), so for an unfamiliar playlist call it first with dryRun: true (then call it again with the same arguments plus keyTerms, if any): it returns the same created/skipped lists (dryRun true, sessionId and jobId null) without writing anything. A session whose import job fails stays in the show (and is skipped on re-runs): retry it with media.importYoutube on that sessionId. Returns {playlistTitle, dryRun, created [{sessionId, title, episode, videoId, durationSec, jobId}], skipped [{videoId, title, reason, sessionId}], downloadCheck}; durationSec is in seconds (null if YouTube did not say). Fails with unavailable when the server is busy reading other playlists: retry shortly. It also checks that the first video to import can be downloaded (a few seconds, no download) and returns downloadCheck {status, message}: "ok"; "blocked" when YouTube demands a sign-in (its bot check on this server, or a private/members-only/age-restricted video); "skipped" when it could not check (busy, timeout, nothing to import, or a helper import with videos). With a team sign-in the check is recorded on it (media_youtubeAccess lastOkAt / lastFailedAt). A dryRun reports "blocked" in downloadCheck; a real call that is blocked fails with bad_request explaining it and creates no sessions. Retrying will not help: the team needs a (fresh) YouTube sign-in. Check media_youtubeAccess, then ask the user to sign in to YouTube in a browser and, once they agree to send its cookies, set them with media_setYoutubeCookies (team owner/admin) and retry. Only if they decline, tell the user, who can import the playlist from their own computer instead with the AutoLogger import helper (`autologger-import playlist <url> --show <showId>`, /docs/developers/import-helper) — also the only way to import a private playlist. The helper calls this op with videos instead of url: a list it read itself, each {url (YouTube video URL), title, durationSec?, uploadDate? (YYYY-MM-DD)}, in playlist order. Then sessions are created the same way (same skipping, titles, episodes, order, dryRun; episodeDate = uploadDate, else today) but nothing is downloaded or queued (jobId null; playlistTitle null): the client uploads each video\'s audio with media_createUpload origin "youtube" and media_completeUpload.',
+    'Import a whole YouTube playlist into a show in one call: one new session per video, each with a queued youtube_import job (download + transcription run in the background; poll jobs.list with showId, status ["queued","running"] and kinds ["youtube_import","transcribe"] until empty; waveform jobs that follow are cosmetic). showId comes from shows.list (needs write access). url is a YouTube URL with a list= parameter. Videos already in the show (a session whose sourceUrl is the same video, or one with a queued/running import of it) and private/deleted videos are skipped, so calling it again later imports only new videos. Session titles come from titleTemplate (placeholders {title} = video title, {episode} = episode number; default "{title}"); episode numbers are taken from the show counter in import order. order "playlist" (default) keeps the playlist order; "reverse" imports the last video first (use it when the playlist lists newest first, so episode 1 is the oldest). episodeDate is set to each video\'s YouTube upload date when its import job runs. Up to 200 videos per playlist. keyTerms: per-episode transcription key terms (guest names, jargon) as {videoId: [terms]} (videoId as in the dryRun created list; same limits per video as sessions_create keyTerms): each new session is created with them before its job is queued, so its first transcription already uses them — prefer this to sessions_update after the call, which races the transcription (a short video can be transcribed seconds after the call). Videos without an entry get no session terms (the show\'s key terms still apply); entries for skipped videos are ignored (their sessions already exist: use sessions_update, then media_retranscribe); a videoId not in the playlist fails the call with bad_request. transcribe: false (default true) only downloads each video\'s audio and draws its waveform, without transcribing (transcribe later with media_retranscribe per session); it applies to server downloads (url); for videos the import helper uploads, media_completeUpload takes transcribe: false instead (helper option --no-transcribe). Agents cannot delete sessions (deleting is web-only), so for an unfamiliar playlist call it first with dryRun: true (then call it again with the same arguments plus keyTerms, if any): it returns the same created/skipped lists (dryRun true, sessionId and jobId null) without writing anything. A session whose import job fails stays in the show (and is skipped on re-runs): retry it with media.importYoutube on that sessionId. Returns {playlistTitle, dryRun, created [{sessionId, title, episode, videoId, durationSec, jobId}], skipped [{videoId, title, reason, sessionId}], downloadCheck}; durationSec is in seconds (null if YouTube did not say). Fails with unavailable when the server is busy reading other playlists: retry shortly. It also checks that the first video to import can be downloaded (a few seconds, no download) and returns downloadCheck {status, message}: "ok"; "blocked" when YouTube demands a sign-in (its bot check on this server, or a private/members-only/age-restricted video); "skipped" when it could not check (busy, timeout, nothing to import, or a helper import with videos). With a team sign-in the check is recorded on it (media_youtubeAccess lastOkAt / lastFailedAt). A dryRun reports "blocked" in downloadCheck; a real call that is blocked fails with bad_request explaining it and creates no sessions. Retrying will not help: the team needs a (fresh) YouTube sign-in. Check media_youtubeAccess, then ask the user to sign in to YouTube in a browser and, once they agree to send its cookies, set them with media_setYoutubeCookies (team owner/admin) and retry. Only if they decline, tell the user, who can import the playlist from their own computer instead with the AutoLogger import helper (`autologger-import playlist <url> --show <showId>`, /docs/developers/import-helper) — also the only way to import a private playlist. comments: true (default false) also fetches each video\'s top 2000 YouTube comments after its download (a youtube_comments job per session, for comments_list); it applies to server downloads (url) — after a helper import call media_importComments with the new sessionIds. The helper calls this op with videos instead of url: a list it read itself, each {url (YouTube video URL), title, durationSec?, uploadDate? (YYYY-MM-DD)}, in playlist order. Then sessions are created the same way (same skipping, titles, episodes, order, dryRun; episodeDate = uploadDate, else today) but nothing is downloaded or queued (jobId null; playlistTitle null): the client uploads each video\'s audio with media_createUpload origin "youtube" and media_completeUpload.',
   kind: 'write',
   surfaces: ['web', 'mcp'],
   // Authorize, then run yt-dlp, before the op's transaction opens.
@@ -747,7 +750,7 @@ defineOp({
   },
   async run(
     ctx,
-    { showId, order, titleTemplate, dryRun, transcribe, keyTerms },
+    { showId, order, titleTemplate, dryRun, transcribe, keyTerms, comments },
     playlist,
   ): Promise<PlaylistImport> {
     const local = Boolean(playlist.local);
@@ -857,6 +860,7 @@ defineOp({
               // Lets sessions.get estimate the transcription that follows the download.
               ...(e.durationSec ? { durationSec: e.durationSec } : {}),
               ...(transcribe ? {} : { transcribe: false }),
+              ...(comments ? { comments: DEFAULT_MAX_COMMENTS } : {}),
             },
           },
           { at: new Date(base + i) },
@@ -873,6 +877,69 @@ defineOp({
       skipped,
       downloadCheck: playlist.downloadCheck,
     };
+  },
+});
+
+defineOp({
+  name: 'media.importComments',
+  description:
+    'Fetch the YouTube comments of one session\'s video (sessionId), or of several sessions (sessionIds, up to 200), and store them for comments_list and search (kinds ["comment"]). Comments are source data for finding clippable moments and running bits, like the transcript: they are not shown in the web app or the wiki, and not recorded in the change log. Only sessions whose media came from YouTube (sourceKind "youtube", from media_importYoutube, media_importPlaylist or the import helper) qualify, because video time must equal session time; any other session fails the whole call with bad_request and nothing is queued. Runs in the background as one youtube_comments job per session (wait with jobs_list kinds ["youtube_comments"]); a session with a comment fetch already queued or running keeps that job. Fetches YouTube\'s top comments first, up to maxComments (default 2000, max 10000) including replies (at most 5 per thread and half of maxComments in all); YouTube serves about 20 comments per request, so 2000 comments take a minute or two. Only one comment fetch runs at a time per team, because every request uses the team\'s YouTube sign-in. Calling it again later refreshes: the stored comments of that session are replaced by the new fetch. Video timestamps written in comments ("12:34", "1:02:03", ranges "12:34-13:10") are parsed into anchors in session seconds; ones past the video\'s end are dropped. Commenter ids and avatars are not stored, and names only for the uploader\'s own comments. If YouTube demands a sign-in, the job fails with an error explaining it: see media_youtubeAccess and media_setYoutubeCookies. Needs write access to each session.',
+  kind: 'write',
+  surfaces: ['web', 'mcp'],
+  async run(ctx, { sessionId, sessionIds, maxComments }) {
+    if (!env.youtubeEnabled)
+      throw unavailable(
+        'YouTube import is disabled on this server. Set YOUTUBE_IMPORT=1 to enable it.',
+      );
+    const ids = [...new Set(sessionIds ?? [sessionId!])];
+    const todo: { id: string; url: string }[] = [];
+    const ineligible: string[] = [];
+    for (const id of ids) {
+      const { session } = await requireSession(ctx, id, 'write');
+      const videoId = session.sourceKind === 'youtube' ? youtubeVideoId(session.sourceUrl) : null;
+      if (videoId) todo.push({ id, url: watchUrl(videoId) });
+      else ineligible.push(id);
+    }
+    if (ineligible.length)
+      throw badRequest(
+        `Comments can only be imported into sessions whose media came from YouTube (media_importYoutube or media_importPlaylist), where video time is session time. Not YouTube sessions: ${ineligible.slice(0, 20).join(', ')}. Nothing was queued.`,
+      );
+    const active = await ctx.db
+      .select()
+      .from(jobs)
+      .where(
+        and(
+          inArray(
+            jobs.sessionId,
+            todo.map((t) => t.id),
+          ),
+          eq(jobs.kind, 'youtube_comments'),
+          inArray(jobs.status, ['queued', 'running']),
+        ),
+      );
+    const out: JobRow[] = [];
+    // Rows of one transaction share now(): stagger created_at to keep the given order.
+    const base = Date.now();
+    for (const [i, t] of todo.entries()) {
+      const existing = active.find((j) => j.sessionId === t.id);
+      if (existing) {
+        out.push(existing);
+        continue;
+      }
+      const job = await enqueueJob(
+        ctx.db,
+        {
+          kind: 'youtube_comments',
+          sessionId: t.id,
+          actorId: ctx.actor.user.id,
+          payload: { url: t.url, maxComments },
+        },
+        { at: new Date(base + i) },
+      );
+      publishJob(ctx, job);
+      out.push(job);
+    }
+    return out.map(toJob);
   },
 });
 
@@ -1045,7 +1112,7 @@ function watchJobs(ms: number, showId: string | undefined, signal?: AbortSignal)
 defineOp({
   name: 'jobs.list',
   description:
-    'Background jobs (transcription, YouTube import, waveform, video compilation), newest first, with status, progress and errors. waveform jobs only draw the timeline waveform in the web app (cosmetic, run after everything else): when waiting for imports or transcripts, pass kinds ["youtube_import","transcribe"] or ignore them. Pass exactly one of sessionId (one session) or showId (every session of the show — each job then includes sessionId and sessionTitle, so one call answers "is the playlist import finished?"; it also lists the show\'s compile jobs, which have sessionId null and instead compilationId and compilationTitle (absent once the compilation was deleted) — the compilation itself is compilations_get; retry a failed compile job with compilations_retry {compilationId}). Transcribe and waveform jobs include segmentId, the audio segment they are for (media_list); retry a failed transcription of just that segment with media_retranscribe and that segmentId (without segmentId it redoes every segment and loses manual edits). youtube_import jobs include sourceUrl, the video URL being imported: retry a failed import with media_importYoutube with that url and the job sessionId. An import or compile job whose error starts "YouTube is blocking this server\'s downloads (bot check)" or "YouTube requires a signed-in account" failed at once without retries: the team needs a (fresh) YouTube sign-in (media_youtubeAccess shows its state; a team owner/admin sets it with media_setYoutubeCookies) or the video is private/age-restricted for that account, so retrying will not help until that is fixed; tell the user. A compile job failed that way can instead be built on the user\'s computer: compilations_retry {compilationId, buildLocally: true} switches the compilation to a local build with the import helper. Optional kinds filters to the given job kinds; optional status filters to the given states (e.g. ["queued","running"] for unfinished work; an empty result means nothing is pending); limit defaults to 100 (max 500). Queued jobs include queuePosition: how many jobs the worker will start before this one, 0 = next. It counts every runnable queued job on the server (all teams and shows; only the number is exposed); a job waiting to retry after a failure has no queuePosition until its retry time. startedAt is when the current attempt started (null while queued). Queued (with a queuePosition) and running jobs include etaSec: a rough estimate of seconds until the job finishes, from the median duration of the last 20 finished jobs of the same kind (transcriptions scaled by their audio length), the jobs ahead in the queue, the time left on running jobs and the total job slots of the workers currently running (compile jobs scaled by their total clip seconds); 0 on a running job means it is taking longer than usual. It is absent when there is no finished history to estimate from. Use it to choose waitSec, not as a deadline. To wait for jobs, pass waitSec (1–55): if any listed job is queued or running, the call holds until one of them changes status (starts, finishes, fails) or a new job is queued in one of their sessions, then returns the fresh list — or returns after waitSec seconds when nothing changed. Call it again in a loop until the result is empty / all done; no separate sleep is needed. Without waitSec the call returns at once; do not poll it in a tight loop. A failed job that someone acknowledged (jobs.dismiss) has dismissedAt set; hideDismissed: true leaves those failures out (e.g. status ["failed"] with hideDismissed lists the failures nobody has dealt with yet). Deleting an audio segment dismisses its transcribe and waveform jobs automatically.',
+    'Background jobs (transcription, YouTube import, waveform, video compilation, YouTube comment fetch), newest first, with status, progress and errors. waveform jobs only draw the timeline waveform in the web app (cosmetic, run after everything else): when waiting for imports or transcripts, pass kinds ["youtube_import","transcribe"] or ignore them. Pass exactly one of sessionId (one session) or showId (every session of the show — each job then includes sessionId and sessionTitle, so one call answers "is the playlist import finished?"; it also lists the show\'s compile jobs, which have sessionId null and instead compilationId and compilationTitle (absent once the compilation was deleted) — the compilation itself is compilations_get; retry a failed compile job with compilations_retry {compilationId}). Transcribe and waveform jobs include segmentId, the audio segment they are for (media_list); retry a failed transcription of just that segment with media_retranscribe and that segmentId (without segmentId it redoes every segment and loses manual edits). youtube_import jobs include sourceUrl, the video URL being imported: retry a failed import with media_importYoutube with that url and the job sessionId. youtube_comments jobs (media_importComments) also include sourceUrl; retry one with media_importComments on its sessionId; when done, its progress says how many comments and timestamps were stored. An import or compile job whose error starts "YouTube is blocking this server\'s downloads (bot check)" or "YouTube requires a signed-in account" failed at once without retries: the team needs a (fresh) YouTube sign-in (media_youtubeAccess shows its state; a team owner/admin sets it with media_setYoutubeCookies) or the video is private/age-restricted for that account, so retrying will not help until that is fixed; tell the user. A compile job failed that way can instead be built on the user\'s computer: compilations_retry {compilationId, buildLocally: true} switches the compilation to a local build with the import helper. Optional kinds filters to the given job kinds; optional status filters to the given states (e.g. ["queued","running"] for unfinished work; an empty result means nothing is pending); limit defaults to 100 (max 500). Queued jobs include queuePosition: how many jobs the worker will start before this one, 0 = next. It counts every runnable queued job on the server (all teams and shows; only the number is exposed); a job waiting to retry after a failure has no queuePosition until its retry time. startedAt is when the current attempt started (null while queued). Queued (with a queuePosition) and running jobs include etaSec: a rough estimate of seconds until the job finishes, from the median duration of the last 20 finished jobs of the same kind (transcriptions scaled by their audio length), the jobs ahead in the queue, the time left on running jobs and the total job slots of the workers currently running (compile jobs scaled by their total clip seconds); 0 on a running job means it is taking longer than usual. It is absent when there is no finished history to estimate from. Use it to choose waitSec, not as a deadline. To wait for jobs, pass waitSec (1–55): if any listed job is queued or running, the call holds until one of them changes status (starts, finishes, fails) or a new job is queued in one of their sessions, then returns the fresh list — or returns after waitSec seconds when nothing changed. Call it again in a loop until the result is empty / all done; no separate sleep is needed. Without waitSec the call returns at once; do not poll it in a tight loop. A failed job that someone acknowledged (jobs.dismiss) has dismissedAt set; hideDismissed: true leaves those failures out (e.g. status ["failed"] with hideDismissed lists the failures nobody has dealt with yet). Deleting an audio segment dismisses its transcribe and waveform jobs automatically.',
   kind: 'read',
   surfaces: ['web', 'mcp'],
   watch: ({ waitSec, showId }, signal) =>

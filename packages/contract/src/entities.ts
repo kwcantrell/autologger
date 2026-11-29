@@ -619,7 +619,8 @@ export interface AdminUser {
 }
 
 export interface SearchHit {
-  kind: 'event' | 'transcript' | 'topic' | 'wiki' | 'session';
+  /** 'comment' (a YouTube comment) only when asked for in kinds. */
+  kind: 'event' | 'transcript' | 'topic' | 'wiki' | 'session' | 'comment';
   id: string;
   sessionId: string | null;
   /** Null for a team wiki page (showName is then the team's name). */
@@ -635,12 +636,58 @@ export interface SearchHit {
   showName: string;
   title: string;
   snippet: string;
-  /** Session seconds for event/transcript/topic hits. */
+  /** Session seconds for event/transcript/topic hits, and a comment's first timestamp. */
   atSec: number | null;
   /** Where a transcript line or topic ends (session seconds); null for events, wiki pages, sessions and zero-length topics. */
   endSec: number | null;
   rank: number;
 }
+
+/** A video timestamp written in a YouTube comment, in session seconds. */
+export interface CommentAnchor {
+  startSec: number;
+  /** Set when the comment wrote a range ("12:34-13:10"). */
+  endSec: number | null;
+}
+
+/** One stored YouTube comment of a session's video (comments.list). */
+export interface YoutubeComment {
+  /** YouTube's comment id. */
+  id: string;
+  sessionId: string;
+  /** Set when listing a whole show. */
+  sessionTitle?: string;
+  /** YouTube's id of the comment this replies to; null for top-level comments. */
+  parentId: string | null;
+  text: string;
+  likes: number;
+  pinned: boolean;
+  /** Hearted by the channel. */
+  hearted: boolean;
+  byUploader: boolean;
+  /** The uploader's display name (only stored for the uploader's own comments). */
+  uploaderName: string | null;
+  /** Approximate: YouTube only says "3 weeks ago". */
+  postedAt: string | null;
+  anchors: CommentAnchor[];
+}
+
+/** Moments many comments point at (comments.list groupBy "hotspot"). */
+export interface CommentHotspot {
+  sessionId: string;
+  sessionTitle?: string;
+  startSec: number;
+  endSec: number;
+  comments: number;
+  likes: number;
+  score: number;
+  /** The most-liked comments of the hotspot, up to 3 (text cut at 300 characters). */
+  top: { id: string; text: string; likes: number; atSec: number }[];
+}
+
+export type CommentList =
+  | { total: number; comments: YoutubeComment[] }
+  | { total: number; hotspots: CommentHotspot[] };
 
 export interface Capabilities {
   googleAuth: boolean;
