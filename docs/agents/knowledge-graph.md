@@ -61,8 +61,11 @@ then, from that read:
 
 Create a page only for a person, bit or topic that comes up in **two or more** sessions; fix all
 titles before writing so writers can link each other's pages. Split writers so no two edit the
-same page. Each page: what it is, a "By episode" list with one cited item per appearance, notable
-moments, and every alias.
+same page. Each page (the `show-wiki` skill's Shared page layout): what it is, its story told
+with the real lines (a bit's first time and best instances, a topic's story so far, a person's
+best stories), a best-of list, then a complete index — one full sentence per appearance with a
+visible clock label — and every alias. The hub opens with a few sentences for a newcomer, then
+its episode guide.
 
 ### Team wiki — entities that span shows
 
@@ -109,15 +112,14 @@ stop) takes the previous clause.
 - **Always give a tight range** (`to=` / `@start-end`) — the stretch where that item is said,
   usually under ~2 minutes, never a whole segment. Moments without an end are merged into clips
   as a fixed-length point.
-- **Synthesis, then depth, on shared pages**: open with what no single episode shows — format,
-  running threads and predictions across episodes, episodes without the segment, notable lines,
-  a person's themes — each statement cited to the episodes it rests on. Then one list item per
-  story, letter, headline or fact (not one per episode), each fact written once (by episode on
-  segment pages, by theme on person and topic pages; repeated mentions as one item with several
-  citations), each quote in one section (synthesis links to the item, it doesn't repeat it), and
-  no two pages holding the same items. The hub's episode guide cites every row.
-- **Synthesis without overreach**: a thread across episodes is not a cause, repeated jokes are not
-  an arc; say only what the cited ranges show.
+- **Story first, then a complete index**: tell what no single episode shows — how a bit started
+  and escalated, how a story develops, who a person is through their stories — quoting the real
+  lines, each sentence cited. Then the index: every moment once, as a full sentence with its
+  clock label (blind tests preferred this to synthesis bullets plus by-episode lists, and search
+  found as many moments). No two pages hold the same items; the hub's episode guide cites every
+  row.
+- **No overreach**: a thread across episodes is not a cause, repeated jokes are not an arc; say
+  only what the cited ranges show, and in a few words what they don't settle.
 - **Aliases on every page** for every _specific_ name the transcript or a person might use
   (nicknames, misspellings, "We're Wrong" for "You're Wrong"). Aliases also tag topics, events and
   transcript lines that mention them, so **no generic aliases**: no bare first names ("Tom",
@@ -146,8 +148,8 @@ stop) takes the previous clause.
    large share of them has a generic alias — remove it. Names under 3 characters never tag
    (except capitals like "AI"); `wiki_lint` lists them as `untaggableNames`. An entity with 0 moments has no cited block linking it — fix the
    pages, not the search.
-3. Read each shared page once for repeats (the same quote in synthesis, notable lines and the
-   episode list) and for synthesis claims its citations don't support.
+3. Read each shared page once for repeats (a moment told twice beyond its one index line) and for
+   claims its citations don't support.
    To check many entities at once, `moments_search {showId, entities: ["X"], countOnly: true}`
    returns just `total` per call.
 4. Spot-check `moments_search` with the questions users will ask (one entity, two entities, a
