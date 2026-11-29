@@ -1,0 +1,237 @@
+// Tool fixes from the third run of the team knowledge-graph test (#426–#430).
+import { eq } from 'drizzle-orm';
+import { beforeAll, beforeEach, describe, expect, it } from 'vitest';
+import { newId } from '../core/ids.ts';
+import { db, schema } from '../db/client.ts';
+import { asAgent, call, failsWith, resetDb, setupDb, studio } from './harness.ts';
+
+beforeAll(setupDb);
+beforeEach(resetDb);
+
+async function seed(sessionId: string, segs: [number, number, string, string][]) {
+  await db.insert(schema.transcriptSegments).values(
+    segs.map(([startSec, endSec, speaker, text]) => ({
+      id: newId('seg'),
+      sessionId,
+      startSec,
+      endSec,
+      speaker,
+      text,
+      words: [],
+    })),
+  );
+}
+
+describe('transcript.find whole words, regex syntax, lines across a show (#426)', () => {
+  it('matches whole words, refuses regex syntax in plain text and lists lines per session', async () => {
+    const { owner, team, show, session } = await studio();
+    const second = await call(owner, 'sessions.create', { showId: show.id, title: 'Two' });
+    await seed(session.id, [
+      [0, 5, 'Dana', 'Liberty for all, said Bert'],
+      [5, 9, 'Tom', "Bert's back. AI is here"],
+    ]);
+    await seed(second.id, [[0, 5, 'Dana', 'Bert again, and the ratio']]);
+    const agent = asAgent(owner);
+    const find = (input: object) => call(agent, 'transcript.find', input as never);
+
+    expect(await find({ sessionId: session.id, pattern: 'bert', countOnly: true })).toMatchObject({
+      total: 2,
+    });
+    const whole = await find({ sessionId: session.id, patterns: ['ber', 'ai'], wholeWord: true });
+    expect(whole).toMatchObject({ total: 1, lines: [{ matches: ['AI'], patternIndexes: [1] }] });
+    // Literal text: regex characters in it are not special.
+    expect(
+      await find({ sessionId: session.id, pattern: "Bert's", wholeWord: true, countOnly: true }),
+    ).toMatchObject({ total: 1 });
+    expect(
+      await find({ sessionId: session.id, pattern: 'b.rt', regex: true, wholeWord: true }),
+    ).toMatchObject({ total: 2 });
+    await failsWith(find({ sessionId: session.id, pattern: '\\mAI\\M' }), 'bad_request');
+    await failsWith(find({ sessionId: session.id, pattern: 'Bert|Tom' }), 'bad_request');
+
+    const across = await find({ teamId: team.id, pattern: 'bert', wholeWord: true, limit: 2 });
+    expect(across).toMatchObject({ total: 3, sessionsTotal: 2, returned: 2 });
+    if (!('sessions' in across) || !across.sessions || 'counts' in across)
+      throw new Error('expected sessions');
+    expect(across.sessions.map((s) => [s.sessionId, s.total, s.lines.length])).toEqual([
+      [session.id, 2, 2],
+      [second.id, 1, 0],
+    ]);
+    expect(across.sessions[0]!.lines[1]).toMatchObject({ startSec: 5, matches: ['Bert'] });
+    await failsWith(find({ showId: show.id, pattern: 'x', limit: 201 }), 'bad_request');
+  });
+});
+
+describe('wiki_lint unheard links and reviewed blocks (#427)', () => {
+  it('flags a link whose name is not heard in the cited range, unless the block is reviewed', async () => {
+    const { owner, show, session } = await studio();
+    await seed(session.id, [
+      [0, 30, 'Dana', 'This episode is brought to you by Helix sleep'],
+      [200, 230, 'Dana', 'Quince has the best linen'],
+    ]);
+    const agent = asAgent(owner);
+    for (const title of ['Quince', 'Helix'])
+      await call(agent, 'wiki.upsert', {
+        showId: show.id,
+        kind: 'topic',
+        title,
+        bodyMd: 'Sponsor.',
+      });
+    const recap = await call(agent, 'wiki.upsert', {
+      showId: show.id,
+      kind: 'session',
+      sessionId: session.id,
+      title: 'Ep 1',
+      bodyMd: [
+        '- A read for [[Quince]] [00:00:00](@0-30)',
+        '- [[Quince]] linen [00:03:20](@200-230)',
+        '- Helix again [[Helix]] [00:00:00](@0-30)',
+      ].join('\n'),
+    });
+    const lint = await call(agent, 'wiki.lint', { showId: show.id });
+    expect(lint.counts.unheardLinks).toBe(1);
+    expect(lint.unheardLinks).toEqual([
+      expect.objectContaining({
+        pageId: recap.id,
+        items: [
+          expect.objectContaining({
+            startSec: 0,
+            endSec: 30,
+            links: ['Quince'],
+            markdown: '- A read for [[Quince]] [00:00:00](@0-30)',
+          }),
+        ],
+      }),
+    ]);
+    await call(agent, 'wiki.patch', {
+      pageId: recap.id,
+      edits: [{ find: '(@0-30)\n', replace: '(@0-30) <!-- reviewed -->\n' }],
+    });
+    expect((await call(agent, 'wiki.lint', { showId: show.id })).counts.unheardLinks).toBe(0);
+  });
+});
+
+describe('wiki_patch outside links and raw lines from wiki_list (#428)', () => {
+  it('leaves names inside links alone and lists raw lines holding a text', async () => {
+    const { owner, show } = await studio();
+    const agent = asAgent(owner);
+    const page = await call(agent, 'wiki.upsert', {
+      showId: show.id,
+      kind: 'person',
+      title: 'Ari',
+      bodyMd:
+        "Ari Shaffir hosts [[You Be Trippin' w/ Ari Shaffir]]. [[Ari Shaffir]] again.\n\nAri Shaffir [Ari Shaffir at 1:00](@x:60-70) said so.",
+    });
+    await call(agent, 'wiki.patch', {
+      pageId: page.id,
+      edits: [{ find: 'Ari Shaffir', replace: '[[Ari Shaffir]]', all: true }],
+    });
+    expect((await call(agent, 'wiki.get', { pageId: page.id })).bodyMd).toBe(
+      "[[Ari Shaffir]] hosts [[You Be Trippin' w/ Ari Shaffir]]. [[Ari Shaffir]] again.\n\n[[Ari Shaffir]] [Ari Shaffir at 1:00](@x:60-70) said so.",
+    );
+    await failsWith(
+      call(agent, 'wiki.patch', {
+        pageId: page.id,
+        edits: [{ find: 'Trippin', replace: 'Tripping', all: true }],
+      }),
+      'bad_request',
+    );
+    // As read, the second line says "Ari Shaffir Ari Shaffir at 1:00 said so".
+    const found = await call(agent, 'wiki.list', { showId: show.id, find: 'shaffir at 1:00 said' });
+    expect(found.total).toBe(1);
+    expect(found.pages[0]!.lines).toEqual([
+      { line: 3, markdown: '[[Ari Shaffir]] [Ari Shaffir at 1:00](@x:60-70) said so.' },
+    ]);
+    expect((await call(agent, 'wiki.list', { showId: show.id, find: 'nowhere' })).total).toBe(0);
+  });
+});
+
+describe('double-bracket citations and a second recap (#429)', () => {
+  it('reports [[…]](@…) on save and in lint, and refuses a second recap of a session', async () => {
+    const { owner, show, session } = await studio();
+    const agent = asAgent(owner);
+    const recap = await call(agent, 'wiki.upsert', {
+      showId: show.id,
+      kind: 'session',
+      sessionId: session.id,
+      title: 'Ep 1',
+      bodyMd: `Opening [[00:00:11]](@${session.id}:11-20).`,
+    });
+    expect(recap).toMatchObject({
+      citationCount: 0,
+      brokenCitations: [`[[00:00:11]](@${session.id}:11-20)`],
+    });
+    const lint = await call(agent, 'wiki.lint', { showId: show.id });
+    expect(lint.strayBrackets[0]!.excerpts[0]).toContain('single brackets');
+    await expect(
+      call(agent, 'wiki.upsert', {
+        showId: show.id,
+        kind: 'session',
+        sessionId: session.id,
+        title: 'Another recap',
+        bodyMd: 'x',
+      }),
+    ).rejects.toMatchObject({ code: 'conflict', message: expect.stringContaining(recap.id) });
+    // Updating or renaming the recap itself is fine.
+    await call(agent, 'wiki.upsert', {
+      showId: show.id,
+      pageId: recap.id,
+      kind: 'session',
+      sessionId: session.id,
+      title: 'Ep 1: renamed',
+      bodyMd: 'y',
+    });
+  });
+});
+
+describe('small gaps (#430)', () => {
+  it('renames by printed stamps, filters changes by item with text diffs, skips metadata in summaries and lists case near-misses', async () => {
+    const { owner, show, session } = await studio();
+    await seed(session.id, [
+      [7.76, 9, 'Speaker 1', 'Hello there'],
+      [46.96, 50, 'Speaker 1', 'no CD and No CD'],
+    ]);
+    const agent = asAgent(owner);
+    const renamed = await call(agent, 'transcript.renameSpeaker', {
+      sessionId: session.id,
+      fromSec: 7.8,
+      toSec: 47,
+      to: 'Dana',
+    });
+    expect(renamed.updated).toBe(1);
+
+    const [seg] = await db
+      .select()
+      .from(schema.transcriptSegments)
+      .where(eq(schema.transcriptSegments.startSec, 46.96));
+    await call(agent, 'transcript.updateSegments', {
+      sessionId: session.id,
+      updates: [{ segmentId: seg!.id, find: 'and', replace: 'or' }],
+    });
+    const log = await call(agent, 'changes.list', { sessionId: session.id, entityId: seg!.id });
+    expect(log).toHaveLength(1);
+    expect(log[0]).toMatchObject({
+      text: { before: 'no CD and No CD', after: 'no CD or No CD' },
+    });
+    expect(log[0]!.speaker).toBeUndefined();
+
+    const dry = await call(agent, 'transcript.replace', {
+      sessionId: session.id,
+      rules: [{ find: 'No CD', replace: 'NOCD', caseSensitive: true }],
+      dryRun: true,
+    });
+    expect(dry).toMatchObject({
+      changed: 1,
+      caseNearMisses: [{ find: 'No CD', count: 1, samples: [{ id: seg!.id }] }],
+    });
+
+    await call(agent, 'wiki.upsert', {
+      showId: show.id,
+      kind: 'person',
+      title: 'Dana',
+      bodyMd: '**Show:** Ours · **Host:** Dana\n\nDana hosts the show.',
+    });
+    const list = await call(agent, 'wiki.list', { showId: show.id, include: 'summary' });
+    expect(list.pages[0]!.summary).toBe('Dana hosts the show.');
+  });
+});

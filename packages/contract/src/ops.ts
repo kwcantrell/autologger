@@ -171,6 +171,9 @@ const segmentRef = z.union([
   id,
 ]);
 
+/** transcript.find over a show or team: lines returned at most (default 50). */
+export const FIND_ACROSS_LIMIT_MAX = 200;
+
 export const opInputs = {
   // ── me / auth ─────────────────────────────────────────────
   'me.get': z.object({}),
@@ -372,9 +375,12 @@ export const opInputs = {
       pattern: z.string().min(1).max(500).optional(),
       patterns: z.array(z.string().min(1).max(500)).min(1).max(20).optional(),
       regex: z.boolean().default(false),
+      /** Matches only whole words: not "Bert" inside "liberty" (#426). */
+      wholeWord: z.boolean().default(false),
       fromSec: sec.optional(),
       toSec: sec.optional(),
-      limit: z.number().int().min(1).max(2000).default(500),
+      /** Default 500 in one session; 50 (at most 200) over a show or team. */
+      limit: z.number().int().min(1).max(2000).optional(),
       context: z.number().int().min(0).max(3).default(0),
       countOnly: z.boolean().default(false),
       idsOnly: z.boolean().default(false),
@@ -401,8 +407,11 @@ export const opInputs = {
     .refine((v) => [v.sessionId, v.showId, v.teamId].filter((x) => x !== undefined).length === 1, {
       message: 'Pass exactly one of sessionId, showId or teamId',
     })
-    .refine((v) => v.sessionId !== undefined || v.countOnly, {
-      message: 'showId / teamId search many sessions and need countOnly: true (per-session counts)',
+    .refine((v) => v.sessionId !== undefined || !v.idsOnly, {
+      message: 'idsOnly needs sessionId (edits are per session)',
+    })
+    .refine((v) => v.sessionId !== undefined || (v.limit ?? 0) <= FIND_ACROSS_LIMIT_MAX, {
+      message: `Over a show or team, limit is at most ${FIND_ACROSS_LIMIT_MAX} lines`,
     }),
   'transcript.updateSegments': z.object({
     sessionId: id,
@@ -539,6 +548,8 @@ export const opInputs = {
       citesSession: id.optional(),
       /** With citesSession: per-page `citationCount` instead of the `citations` ranges. */
       countOnly: z.boolean().optional(),
+      /** Only pages with a line containing this text (raw or as read); adds their raw `lines`. */
+      find: z.string().trim().min(2).max(500).optional(),
       limit: z.number().int().min(1).max(200).optional(),
       offset: z.number().int().min(0).optional(),
     })
@@ -986,6 +997,8 @@ export const opInputs = {
         ])
         .optional(),
       groupId: id.optional(),
+      /** Only changes to this item (an event, topic, segment or page id). */
+      entityId: id.optional(),
       grouped: z.boolean().default(false),
       limit: z.number().int().min(1).max(500).default(100),
     })
@@ -1162,17 +1175,14 @@ export interface UploadTarget {
 /** wiki.createUpload: where to PUT a page body, and the id that wiki.upsert / wiki.patch take. */
 export interface WikiUpload {
   uploadId: string;
+  /** A short AutoLogger URL (`<PUBLIC_URL>/api/wiki-uploads/<uploadId>`): PUT the file, no headers. */
   uploadUrl: string;
-  headers: Record<string, string>;
   /** When uploadUrl stops working (ISO time). */
   expiresAt: string;
   /** A ready command to PUT a file: replace FILE with its path. */
   curl: string;
-  /**
-   * Only with `count`: every upload created (the first being uploadId above), each with its ready
-   * curl command.
-   */
-  uploads?: Pick<WikiUpload, 'uploadId' | 'curl'>[];
+  /** Only with `count`: every upload created (the first being uploadId above). */
+  uploads?: Pick<WikiUpload, 'uploadId' | 'uploadUrl'>[];
 }
 
 /** compilations.createUpload: what the local import helper downloads, and where it PUTs the MP4. */
@@ -1301,7 +1311,22 @@ export interface OpOutputs {
         /** With showId / teamId: sessions that matched (sessions lists at most 100). */
         sessionsTotal?: number;
       }
-    | { total: number; lines: TranscriptFindId[] };
+    | { total: number; lines: TranscriptFindId[] }
+    | {
+        /** showId / teamId without countOnly: matching lines over every session. */
+        total: number;
+        /** Sessions with a match, most first (at most 100), each with up to `limit` lines in all. */
+        sessions: {
+          sessionId: string;
+          title: string;
+          show: string;
+          total: number;
+          lines: TranscriptFindLine[];
+        }[];
+        sessionsTotal: number;
+        /** Lines returned over all sessions (less than total: narrow with sessionId). */
+        returned: number;
+      };
   'transcript.updateSegments': { updated: number; segments: TranscriptLine[] };
   'transcript.renameSpeaker': {
     updated: number;

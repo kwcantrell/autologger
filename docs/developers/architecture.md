@@ -89,7 +89,8 @@ export const createEvent = defineOp({
   HTTP maps them to 400/401/403/404/409/503.
 
 There are no other REST routes for features. The only non-op routes are sign-in, OAuth, the MCP
-transport, file exports, the import helper download and the WebSockets.
+transport, file transfers (exports, wiki body uploads at `PUT /api/wiki-uploads/<uploadId>`), the
+import helper download and the WebSockets.
 
 ## Change log, attribution and undo
 

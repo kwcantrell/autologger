@@ -17,6 +17,7 @@ import {
 import { actorFromBearer } from '../mcp/tokens.ts';
 import { actorFromSessionToken, authRoutes, SESSION_COOKIE } from './auth.ts';
 import { exportRoutes } from './exports.ts';
+import { uploadRoutes } from './uploads.ts';
 
 type Env = { Variables: { actor: Actor | null } };
 
@@ -100,6 +101,7 @@ export function createApp(): Hono<Env> {
   });
 
   app.route('/', exportRoutes);
+  app.route('/', uploadRoutes);
 
   // The local import helper (apps/importer) as one dependency-free file: `node
   // autologger-import.mjs …` on the user's computer. A file download, not an op; no sign-in needed.

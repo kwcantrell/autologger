@@ -313,7 +313,7 @@ describe('search stop words and team-wide transcript counts (#422)', () => {
     });
     expect(counted).toMatchObject({ total: 3, counts: [2, 1] });
     expect(
-      'sessions' in counted && counted.sessions?.map((s) => [s.sessionId, s.total, s.counts]),
+      'counts' in counted && counted.sessions?.map((s) => [s.sessionId, s.total, s.counts]),
     ).toEqual([
       [session.id, 2, [1, 1]],
       [second.id, 1, [1, 0]],
@@ -330,7 +330,7 @@ describe('search stop words and team-wide transcript counts (#422)', () => {
       Nobody: 0,
     });
     await failsWith(
-      call(agent, 'transcript.find', { showId: show.id, pattern: 'x' }),
+      call(agent, 'transcript.find', { showId: show.id, pattern: 'x', idsOnly: true }),
       'bad_request',
     );
     expect(

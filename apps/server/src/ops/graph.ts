@@ -6,6 +6,7 @@
 import {
   blockKind,
   type CompactMoment,
+  claimTargets,
   framesToAtSec,
   type GraphEntity,
   MAX_CLIP_SEC,
@@ -15,7 +16,6 @@ import {
   type MomentEntity,
   normTitle,
   plainText,
-  STORY_CITATIONS,
   shortCapsName,
   taggableName,
   type WikiKind,
@@ -271,19 +271,15 @@ async function loadKnowledge(
       // paragraph only its own sentence's links.
       const shape = blockKind(block.markdown);
       const several = block.claims.length > 1 || shape === 'row';
-      for (const { citation: c, text, links } of block.claims) {
+      const targets = claimTargets(block);
+      for (const [i, { citation: c, text }] of block.claims.entries()) {
         ord++;
         const s = sessionMap.get(c.sessionId);
         // In a show graph a team page counts only for the show's own sessions.
         if (!s || (show && !page.showId && s.showId !== show.id)) continue;
-        // The claim's own sentence and links; a block with one citation is one claim.
-        const linked = (
-          several && !(shape === 'list' && block.claims.length <= STORY_CITATIONS)
-            ? links
-            : block.links
-        )
-          .map((t) => resolve(page, t))
-          .filter((id): id is string => Boolean(id) && id !== page.id);
+        const linked = targets[i]!.map((t) => resolve(page, t)).filter(
+          (id): id is string => Boolean(id) && id !== page.id,
+        );
         citations.push({
           kind: 'citation',
           id: `${page.id}#${ord}`,

@@ -728,6 +728,22 @@ export const compilations = pgTable(
   (t) => [index('compilations_show').on(t.showId, t.createdAt)],
 );
 
+/**
+ * Upload slots of wiki.createUpload: the short `PUT /api/wiki-uploads/<id>` route (http/uploads.ts)
+ * writes the body to objectKey until expiresAt. The id is the secret; no sign-in is needed, as for
+ * a presigned URL. Expired rows are removed by the media sweep.
+ */
+export const wikiUploads = pgTable(
+  'wiki_uploads',
+  {
+    id: text('id').primaryKey(),
+    objectKey: text('object_key').notNull(),
+    expiresAt: ts('expires_at').notNull(),
+    createdAt: created(),
+  },
+  (t) => [index('wiki_uploads_expires').on(t.expiresAt)],
+);
+
 // ── background jobs ─────────────────────────────────────────
 
 export const jobs = pgTable(

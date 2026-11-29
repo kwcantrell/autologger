@@ -154,6 +154,7 @@ describe('wiki lint and bulk read', () => {
     expect(lint.counts).toEqual({
       strayBrackets: 0,
       tagWarnings: 0,
+      unheardLinks: 0,
       untaggableNames: 0,
       pages: 5,
       links: 7,

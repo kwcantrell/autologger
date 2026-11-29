@@ -15,7 +15,7 @@
 //   process checked (in id order, wrapping around).
 //
 // - Wiki body uploads (wiki.createUpload) no save used within the upload age, under a show or
-//   under `teams/<id>/` (team wiki); a deleted team's whole prefix.
+//   under `teams/<id>/` (team wiki); a deleted team's whole prefix; expired upload slots.
 //
 // Under an existing session, only objects no segment row points at; under an existing show, only
 // compilation MP4s whose compilation row is gone and unused wiki uploads. Orphans are removed only when the newest object under them is
@@ -35,7 +35,7 @@ import {
   listObjects,
 } from '../media/s3.ts';
 
-const { audioSegments, compilations, sessions, shows, teams } = schema;
+const { audioSegments, compilations, sessions, shows, teams, wikiUploads } = schema;
 
 const HOUR_MS = 3600_000;
 /** Floor for both ages: a PUT URL lasts at most 2 hours (counted from the PUT for wiki uploads, which the age is measured from), imports and compiles well under an hour. */
@@ -333,6 +333,9 @@ export async function sweepMedia(opts: SweepOptions = {}): Promise<SweepResult> 
         console.warn(`media sweep: could not list multipart uploads: ${(e as Error).message}`);
       }
     }
+
+    // 5. Expired wiki upload slots (wiki.createUpload's short PUT URLs); their files go in step 3.
+    if (!dryRun) await tx.delete(wikiUploads).where(lt(wikiUploads.expiresAt, now));
   });
 
   if (result.ran) lastLiveCursor = result.liveCursor;

@@ -51,9 +51,10 @@ then, from that read:
    topic summaries are matched against entity names, so name people and bits in them.
 3. **Logs events** (`events_createMany`) with the show's buttons; put names in the message.
 4. **Writes the recap** (`wiki_upsert` kind `session`) following the moment rules below. A recap
-   drafted in a local file goes up as a file (`wiki_createUpload`, PUT, then `bodyUploadId`)
-   instead of being pasted into the call. Upload URLs last 2 hours; `wiki_createUpload {count}`
-   returns up to 50 at once for a batch of pages.
+   drafted in a local file goes up as a file (`wiki_createUpload`, then
+   `curl -sfT recap.md <uploadUrl>`, then `bodyUploadId`) instead of being pasted into the call.
+   Upload URLs are short and last 2 hours; `wiki_createUpload {count}` returns up to 50 at once
+   for a batch of pages. A session has one recap: a second one for the same session is refused.
 5. **Writes notes** for stage 4: facts about recurring people and bits, with long-form citations.
 
 ## 4. Shared pages
@@ -130,8 +131,13 @@ stop) takes the previous clause.
 ## 5. Verify
 
 1. `wiki_lint` — no unresolved links, bad citations, orphans or stray `[[`/`]]` (a nested link),
-   and review its `tagWarnings`: list items and table rows whose links tag citations they are not
-   about.
+   and review its `tagWarnings` (list items and table rows whose links tag citations they are not
+   about) and `unheardLinks` (citations tagging a person, bit or topic whose name is not heard in
+   the cited range ±20 s — often a link that belongs to another citation, or a summary sentence
+   citing the opening). Both carry the block's raw `markdown` for a `wiki_patch` find. A block
+   checked and right as it is gets `<!-- reviewed -->` (hidden on the page), and lint stops
+   listing it. Saves report `brokenCitations` (`[[00:00:11]](@…)`: a citation needs single
+   brackets) — fix them at once.
 2. For each recurring entity, `graph_entity`: `momentCount` > 0, the `sessions` list matches the
    notes, `related` makes sense. Then count how many topic and event moments each entity tags
    (`moments_search {entities: [X], kinds: ["topic", "event"], countOnly: true}`) against the

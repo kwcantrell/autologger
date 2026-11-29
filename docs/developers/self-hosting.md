@@ -191,7 +191,9 @@ In production: `node src/worker/main.ts` with the same environment as the app (c
   presigned PUT plus the headers to send. A file over 32 MiB (`sizeBytes`) gets an S3 multipart
   upload instead: one presigned PUT per 32 MiB part, valid 12 hours, so no request comes near the
   100 MB body limit of a proxy such as Cloudflare in front of storage (`src/media/s3.ts`). Wiki
-  body uploads (`wiki.createUpload`) are valid 2 hours. A presigned URL never outlives the key that
+  body uploads (`wiki.createUpload`) are not presigned: agents PUT the file to a short AutoLogger
+  URL, `<PUBLIC_URL>/api/wiki-uploads/<uploadId>` (valid 2 hours, at most 400 KB; the random
+  upload id is the credential), and the API stores it — so `PUBLIC_URL` must reach the API. A presigned URL never outlives the key that
   signed it: with temporary (STS) credentials, URLs stop working when those credentials expire,
   even before their stated `expiresAt`, so use long-lived access keys. After the
   PUT(s), `media.completeUpload` lists the stored parts and assembles them (or reports the missing
