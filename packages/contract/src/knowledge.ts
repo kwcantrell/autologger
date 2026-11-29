@@ -453,6 +453,32 @@ export function strayLinkBrackets(bodyMd: string, max = 5): string[] {
   return out;
 }
 
+const PROSE_SECONDS =
+  /(?:\bat|\baround|\bnear|\bfrom|@)\s+~?(\d{3,5})(?:(?:\s*(?:,|and|or|to|–|-)\s*)\d{3,5})*(?![\d:,.]*\d)(?!\s*(?:,|and|or|to|–|-)?\s*\d)(?!\s*(?:%|percent|dollars?|bucks|people|pounds|lbs|years?|days?|hours?|minutes?|seconds?|feet|miles|[ap]\.?m\b|k\b|degrees|calories|subscribers|views|likes|episodes?|°))/gi;
+
+/**
+ * Raw seconds written in prose ("comes back to it at 5577 and 6182"), with a little context:
+ * session times belong in citations, whose labels show the clock. Citations, links and code
+ * are ignored, as are years and numbers with a unit. Heuristic: review, not an error.
+ */
+export function proseSeconds(bodyMd: string, max = 5): string[] {
+  const blank = (m: string) => ' '.repeat(m.length);
+  const masked = blankSpans(bodyMd, allCitationSpans(bodyMd))
+    .replace(/^ {0,3}(`{3,}|~{3,})[^\n]*\n[\s\S]*?(^ {0,3}\1[^\n]*$|(?![\s\S]))/gm, blank)
+    .replace(/`[^`\n]*`/g, blank)
+    .replace(/\[\[[^\]\n]*\]\]/g, blank)
+    .replace(/\]\([^)\n]*\)/g, blank);
+  const out: string[] = [];
+  for (const m of masked.matchAll(PROSE_SECONDS)) {
+    if (out.length >= max) break;
+    const n = Number(m[1]);
+    // A year, or money ("from $1200" never matches; "at 1999" would).
+    if (m[1]!.length === 4 && n >= 1000 && n <= 2100) continue;
+    out.push(around(bodyMd, m.index));
+  }
+  return out;
+}
+
 /**
  * The [[link]] targets that tag each claim of a block in the graph (graph.ts moments), in claim
  * order. In a short list item (one story, at most STORY_CITATIONS citations) every link of the

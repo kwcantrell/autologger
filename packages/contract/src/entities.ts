@@ -420,6 +420,11 @@ export interface WikiLint {
   /** Pages with `[[` / `]]` that form no link (e.g. a nested link): they show as plain brackets. */
   strayBrackets: { pageId: string; title: string; kind: WikiKind; excerpts: string[] }[];
   /**
+   * Review, not errors: raw seconds written in prose ("comes back to it at 5577"), which mean
+   * nothing to a reader — cite the moment instead. Heuristic (see proseSeconds).
+   */
+  proseSeconds: { pageId: string; title: string; kind: WikiKind; excerpts: string[] }[];
+  /**
    * Review, not errors: blocks whose links likely tag citations they are not about, so
    * moments_search and graph_entity list those moments under the wrong pages (see TagWarning).
    */
@@ -455,6 +460,7 @@ export interface WikiLint {
     citations: number;
     badCitations: number;
     strayBrackets: number;
+    proseSeconds: number;
     tagWarnings: number;
     untaggableNames: number;
     unheardLinks: number;
@@ -473,6 +479,8 @@ export type WikiCitationProblem = 'unknown_session' | 'bad_range' | 'past_end' |
  * plus the first 5, without the block Markdown (the writer has the body). Review, not errors.
  */
 export interface WikiSavedReview {
+  /** Raw seconds written in prose (see WikiLint.proseSeconds): excerpts, at most 5. */
+  proseSeconds?: string[];
   tagWarnings?: { count: number; blocks: Omit<TagWarning, 'markdown'>[] };
   unheardLinks?: {
     count: number;

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { plainText, wikiBlocks, wikiSections } from './knowledge.ts';
+import { plainText, proseSeconds, wikiBlocks, wikiSections } from './knowledge.ts';
 
 const page = `Opening paragraph about [[Joe DeRosa]] [00:01:00](@60-90).
 
@@ -96,6 +96,16 @@ describe('claims', () => {
       'ses_a',
     );
     expect(split!.claims.map((c) => c.text)).toEqual(['Tom Segura laughs', 'Then more']);
+  });
+});
+
+describe('proseSeconds', () => {
+  it('finds raw seconds in prose, not years, units, addresses or citations', () => {
+    expect(
+      proseSeconds(
+        'Invited at 987 and back to it at 5577 and 6182 [a](@987-1004). From 1525 on; at 160 to 180 pounds; at 151 1st Avenue; at 4000 dollars; see [b](@ses_x:5577-5600).',
+      ),
+    ).toEqual([expect.stringContaining('at 987'), expect.stringContaining('at 5577 and 6182')]);
   });
 });
 

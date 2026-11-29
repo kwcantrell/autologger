@@ -133,6 +133,8 @@ about a moose [VAH_0006 00:20:00](/sessions/…?t=1200&to=1260)`. An unlinked na
 ## 5. Verify
 
 1. `wiki_lint` — no unresolved links, bad citations, orphans or stray `[[`/`]]` (a nested link),
+   no `proseSeconds` (raw seconds written in prose, e.g. "comes back to it at 5577": cite the
+   moment instead),
    and review its `tagWarnings` (list items and table rows whose links tag citations they are not
    about) and `unheardLinks` (citations tagging a person who is neither named nor speaking in
    the cited range ±20 s — often a link that belongs to another citation, or a summary sentence

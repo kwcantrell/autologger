@@ -82,6 +82,14 @@ describe('wiki saves return review items; aliases without the body (#433)', () =
       pageId: saved.id,
       edits: [{ find: ' with [[Bert Kreischer]]', replace: '' }],
     });
+    expect(clean.proseSeconds).toBeUndefined();
+    // Raw seconds in prose come back on the save, and in lint.
+    const leak = await call(agent, 'wiki.patch', {
+      pageId: saved.id,
+      append: '- They come back to it at 5577 [00:15:00](@900-930)',
+    });
+    expect(leak.proseSeconds).toEqual([expect.stringContaining('at 5577')]);
+    expect((await call(agent, 'wiki.lint', { showId: show.id })).counts.proseSeconds).toBe(1);
     expect(clean.tagWarnings).toBeUndefined();
     expect(clean.unheardLinks).toBeUndefined();
     await failsWith(call(agent, 'wiki.patch', { pageId: saved.id }), 'bad_request');
