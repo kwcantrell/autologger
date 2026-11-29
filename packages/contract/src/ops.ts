@@ -640,12 +640,7 @@ export const opInputs = {
   'wiki.revisions': z.object({ pageId: id }),
   'wiki.restore': z.object({ pageId: id, revision: z.number().int().min(1) }),
   'wiki.lint': z
-    .object({
-      showId: id.optional(),
-      teamId: id.optional(),
-      /** Also list tagWarnings / unheardLinks of blocks marked `<!-- reviewed -->`. */
-      includeReviewed: z.boolean().default(false),
-    })
+    .object({ showId: id.optional(), teamId: id.optional() })
     .refine((v) => (v.showId === undefined) !== (v.teamId === undefined), {
       message: 'Pass exactly one of showId or teamId',
     }),

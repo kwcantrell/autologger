@@ -74,8 +74,8 @@ describe('transcript.find whole words, regex syntax, lines across a show (#426)'
   });
 });
 
-describe('wiki_lint unheard links and reviewed blocks (#427)', () => {
-  it('flags a link whose name is not heard in the cited range, unless the block is reviewed', async () => {
+describe('wiki_lint unheard links (#427)', () => {
+  it('flags a link whose name is not heard in the cited range', async () => {
     const { owner, show, session } = await studio();
     // Another team's session, whose transcript must never be read for this wiki.
     const other = await studio();
@@ -119,18 +119,12 @@ describe('wiki_lint unheard links and reviewed blocks (#427)', () => {
         ],
       }),
     ]);
+    // Moving the link to the citation it belongs to clears it.
     await call(agent, 'wiki.patch', {
       pageId: recap.id,
-      edits: [
-        {
-          find: 'Quince]] [00:00:00](@0-30)\n',
-          replace: 'Quince]] [00:00:00](@0-30) <!-- reviewed -->\n',
-        },
-      ],
+      edits: [{ find: '- A read for [[Quince]]', replace: '- A read for Helix' }],
     });
     expect((await call(agent, 'wiki.lint', { showId: show.id })).counts.unheardLinks).toBe(0);
-    const again = await call(agent, 'wiki.lint', { showId: show.id, includeReviewed: true });
-    expect(again.unheardLinks[0]!.items[0]).toMatchObject({ links: ['Quince'], reviewed: true });
   });
 });
 
