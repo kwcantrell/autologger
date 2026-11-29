@@ -170,6 +170,18 @@ describe('search', () => {
     const last = await call(agent, 'search', { ...input, offset: 1, compact: true });
     expect(last.hits).toHaveLength(1);
     expect(last.nextOffset).toBeNull();
+
+    // A recap hit's session is listed too.
+    await call(owner, 'wiki.upsert', {
+      showId: show.id,
+      kind: 'session',
+      sessionId: session.id,
+      title: 'Recap',
+      bodyMd: 'The heckle.',
+    });
+    const recap = await call(agent, 'search', { ...input, kinds: ['wiki'], compact: true });
+    expect(recap.hits[0]).toMatchObject({ kind: 'wiki', sessionId: session.id, showId: show.id });
+    expect(recap.sessions[session.id]).toMatchObject({ title: session.title, show: show.name });
   });
 
   it('stops a compact page at the size cap', async () => {

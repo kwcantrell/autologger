@@ -170,7 +170,8 @@ defineOp({
       .select({ id: ts.id, startSec: ts.startSec, speaker: ts.speaker, text: ts.text })
       .from(ts)
       .where(startWhere(sessionId, fromSec, toSec))
-      .orderBy(asc(ts.startSec));
+      // The same order as transcript.splitSegment's paragraph lookup.
+      .orderBy(asc(ts.startSec), asc(ts.id));
     const [whole] = await ctx.db
       .select({
         totalSegments: sql<number>`count(*)::int`,

@@ -49,7 +49,9 @@ defineOp({
         from topics p join sessions s on s.id = p.session_id join shows sh on sh.id = s.show_id
         where p.search @@ ${q} and ${scope(sql`s.show_id`, sql`p.session_id`)}`);
     if (want.has('wiki'))
-      parts.push(sql`select 'wiki', w.id, w.session_id, w.show_id, null, null, sh.name,
+      // A compact result lists a recap's session in `sessions`, so it needs its title.
+      parts.push(sql`select 'wiki', w.id, w.session_id, w.show_id,
+        ${compact ? sql`(select title from sessions where id = w.session_id)` : sql`null`}, null, sh.name,
         w.title, ${hl(sql`w.body_md`)}, null::float, null::float, ts_rank(w.search, ${q}) * 1.5, null::text
         from wiki_pages w join shows sh on sh.id = w.show_id
         where w.deleted_at is null and w.search @@ ${q} and ${scope(sql`w.show_id`, sql`w.session_id`)}`);

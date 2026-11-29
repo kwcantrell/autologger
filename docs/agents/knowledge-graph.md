@@ -52,7 +52,8 @@ then, from that read:
 3. **Logs events** (`events_createMany`) with the show's buttons; put names in the message.
 4. **Writes the recap** (`wiki_upsert` kind `session`) following the moment rules below. A recap
    drafted in a local file goes up as a file (`wiki_createUpload`, PUT, then `bodyUploadId`)
-   instead of being pasted into the call.
+   instead of being pasted into the call. Upload URLs last 2 hours; `wiki_createUpload {count}`
+   returns up to 50 at once for a batch of pages.
 5. **Writes notes** for stage 4: facts about recurring people and bits, with long-form citations.
 
 ## 4. Shared pages
@@ -129,6 +130,8 @@ stop) takes the previous clause.
    pages, not the search.
 3. Read each shared page once for repeats (the same quote in synthesis, notable lines and the
    episode list) and for synthesis claims its citations don't support.
+   To check many entities at once, `moments_search {showId, entities: ["X"], countOnly: true}`
+   returns just `total` per call.
 4. Spot-check `moments_search` with the questions users will ask (one entity, two entities, a
    phrase) and open a few `startSec`s in the transcript.
 
@@ -151,7 +154,9 @@ Whole-graph consumers (graph databases, vector stores) download
 bearer token, or page through `graph_export` over MCP.
 
 `moments_search` returns compact moments to agents by default (text trimmed to 160 characters,
-entities as titles); pass `compact: false` for the full block, headings and entity ids. A query
+entities as titles), and a page stops early at about 24,000 characters (continue from
+`nextOffset`); pass `compact: false` for the full block, headings and entity ids. `search` is
+compact for agents too: lean hits, each session's title and date listed once in `sessions`. A query
 that matches no moment on every word falls back to moments matching at least half of its words
 (`relaxedQuery: true`); page titles and headings weigh more than text, so headings that say what a
 section is ("Age", "Pig Talk letters") make items findable.
