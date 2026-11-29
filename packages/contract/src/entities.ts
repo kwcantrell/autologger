@@ -657,9 +657,13 @@ export interface YoutubeComment {
   sessionId: string;
   /** Set when listing a whole show. */
   sessionTitle?: string;
+  episode?: string;
+  episodeDate?: string | null;
   /** YouTube's id of the comment this replies to; null for top-level comments. */
   parentId: string | null;
   text: string;
+  /** Set when text was cut (comments.list fullText: false). */
+  truncated?: true;
   likes: number;
   pinned: boolean;
   /** Hearted by the channel. */
@@ -676,6 +680,8 @@ export interface YoutubeComment {
 export interface CommentHotspot {
   sessionId: string;
   sessionTitle?: string;
+  episode?: string;
+  episodeDate?: string | null;
   startSec: number;
   endSec: number;
   comments: number;
@@ -685,9 +691,20 @@ export interface CommentHotspot {
   top: { id: string; text: string; likes: number; atSec: number }[];
 }
 
+/** Matching comments per session (comments.list groupBy "session"). */
+export interface CommentSessionCount {
+  sessionId: string;
+  sessionTitle: string;
+  episode: string;
+  episodeDate: string | null;
+  comments: number;
+  likes: number;
+}
+
 export type CommentList =
   | { total: number; comments: YoutubeComment[] }
-  | { total: number; hotspots: CommentHotspot[] };
+  | { total: number; hotspots: CommentHotspot[] }
+  | { total: number; sessions: CommentSessionCount[] };
 
 export interface Capabilities {
   googleAuth: boolean;

@@ -759,6 +759,10 @@ export const jobs = pgTable(
     index('jobs_show').on(t.showId, t.createdAt),
     // Recent finished jobs per kind (duration estimates in jobs.list).
     index('jobs_finished').on(t.kind, t.status, t.updatedAt),
+    // One comment fetch queued or running per session (enqueueCommentsJob).
+    uniqueIndex('jobs_one_active_comment_fetch')
+      .on(t.sessionId)
+      .where(sql`kind = 'youtube_comments' and status in ('queued', 'running')`),
   ],
 );
 

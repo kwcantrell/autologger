@@ -30,7 +30,7 @@ import {
   type TranscriptionOptions,
   transcribeAudio,
 } from '../media/deepgram.ts';
-import { enqueueJob, type JobRow, toJob } from '../media/jobs.ts';
+import { enqueueCommentsJob, enqueueJob, type JobRow, toJob } from '../media/jobs.ts';
 import { applyShowRules, describeRuleCounts } from '../media/rules.ts';
 import {
   compilationKeyFor,
@@ -283,13 +283,16 @@ const youtubeImport: Handler = {
           { after: job },
         );
         const maxComments = (job.payload as { comments?: number }).comments;
+        // Reuses a fetch already queued for the session (media.importComments meanwhile).
         const commentsJob = maxComments
-          ? await enqueueJob(tx, {
-              kind: 'youtube_comments',
-              sessionId,
-              actorId: job.actorId,
-              payload: { url, maxComments },
-            })
+          ? (
+              await enqueueCommentsJob(tx, {
+                kind: 'youtube_comments',
+                sessionId,
+                actorId: job.actorId,
+                payload: { url, maxComments },
+              })
+            ).job
           : null;
         return { seg: seg!, transcribeJob, waveformJob, commentsJob };
       });

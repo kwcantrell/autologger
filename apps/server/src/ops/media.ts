@@ -23,7 +23,14 @@ import { type Actor, type Ctx, defineOp, type OpWatch } from '../core/op.ts';
 import { db, schema } from '../db/client.ts';
 import { env, storageConfigured, transcriptionConfigured } from '../env.ts';
 import { PermanentError } from '../media/deepgram.ts';
-import { enqueueJob, type JobRow, jobTopic, toJob, withJobEstimates } from '../media/jobs.ts';
+import {
+  enqueueCommentsJob,
+  enqueueJob,
+  type JobRow,
+  jobTopic,
+  toJob,
+  withJobEstimates,
+} from '../media/jobs.ts';
 import {
   abortUploads,
   deleteObject,
@@ -904,29 +911,11 @@ defineOp({
       throw badRequest(
         `Comments can only be imported into sessions whose media came from YouTube (media_importYoutube or media_importPlaylist), where video time is session time. Not YouTube sessions: ${ineligible.slice(0, 20).join(', ')}. Nothing was queued.`,
       );
-    const active = await ctx.db
-      .select()
-      .from(jobs)
-      .where(
-        and(
-          inArray(
-            jobs.sessionId,
-            todo.map((t) => t.id),
-          ),
-          eq(jobs.kind, 'youtube_comments'),
-          inArray(jobs.status, ['queued', 'running']),
-        ),
-      );
     const out: JobRow[] = [];
     // Rows of one transaction share now(): stagger created_at to keep the given order.
     const base = Date.now();
     for (const [i, t] of todo.entries()) {
-      const existing = active.find((j) => j.sessionId === t.id);
-      if (existing) {
-        out.push(existing);
-        continue;
-      }
-      const job = await enqueueJob(
+      const { job, created } = await enqueueCommentsJob(
         ctx.db,
         {
           kind: 'youtube_comments',
@@ -936,7 +925,7 @@ defineOp({
         },
         { at: new Date(base + i) },
       );
-      publishJob(ctx, job);
+      if (created) publishJob(ctx, job);
       out.push(job);
     }
     return out.map(toJob);
