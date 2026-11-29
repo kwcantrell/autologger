@@ -474,6 +474,9 @@ export function proseSeconds(bodyMd: string, max = 5): string[] {
     const n = Number(m[1]);
     // A year, or money ("from $1200" never matches; "at 1999" would).
     if (m[1]!.length === 4 && n >= 1000 && n <= 2100) continue;
+    // After "around", "near" or "from" a 3-digit number is usually an age or an amount
+    // ("lived to around 100"); only "at 987" / "@987" reads as a time that short.
+    if (m[1]!.length === 3 && !/^(?:at|@)/i.test(m[0])) continue;
     out.push(around(bodyMd, m.index));
   }
   return out;
