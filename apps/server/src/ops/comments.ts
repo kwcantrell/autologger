@@ -5,7 +5,7 @@
 import type { CommentHotspot, CommentSessionCount, YoutubeComment } from '@autologger/contract';
 import { type SQL, sql } from 'drizzle-orm';
 import { requireSession, requireShow } from '../core/authz.ts';
-import { defineOp } from '../core/op.ts';
+import { type Ctx, defineOp } from '../core/op.ts';
 import {
   HOTSPOT_COMMENT_WEIGHT,
   HOTSPOT_MAX_STAMPS,
@@ -22,9 +22,53 @@ const COVER_BEFORE_SEC = 10;
 /** …to this long after its last timestamp (a timestamp marks where the moment begins). */
 const COVER_AFTER_SEC = 30;
 
+/**
+ * Hotspots of the comments matching `where` (alias c for youtube_comments, s for sessions),
+ * from their anchors passing `anchorFilter` (alias a): texts cut in SQL and the read capped, so
+ * a big show costs a bounded amount of memory. Also used by moments.highlights.
+ */
+export async function readHotspots(ctx: Ctx, where: SQL, anchorFilter: SQL) {
+  const rows = await ctx.db.execute<{
+    session_id: string;
+    session_title: string;
+    episode: string;
+    episode_date: string | null;
+    comment_id: string;
+    text: string;
+    like_count: number;
+    start_sec: number;
+    end_sec: number | null;
+    stamps: number;
+    source: 'timestamp' | 'meaning';
+  }>(sql`select c.session_id, s.title as session_title, s.episode,
+      s.episode_date::text as episode_date, c.comment_id, left(c.text, 300) as text,
+      c.like_count, a.start_sec, a.end_sec, n.stamps, a.source
+    from youtube_comments c
+    join sessions s on s.id = c.session_id
+    cross join lateral (select count(*)::int as stamps from youtube_comment_anchors x
+      where x.comment_row_id = c.id) n
+    join youtube_comment_anchors a on a.comment_row_id = c.id ${anchorFilter}
+    where ${where} and n.stamps <= ${HOTSPOT_MAX_STAMPS}
+    order by c.like_count desc, c.id
+    limit ${MAX_HOTSPOT_STAMPS}`);
+  const all = hotspots(
+    rows.map((r) => ({
+      sessionId: r.session_id,
+      commentId: r.comment_id,
+      text: r.text,
+      likeCount: r.like_count,
+      startSec: r.start_sec,
+      endSec: r.end_sec,
+      stamps: r.stamps,
+      ...(r.source === 'meaning' ? { byMeaning: true } : {}),
+    })),
+  );
+  return { rows, all };
+}
+
 defineOp({
   name: 'comments.list',
-  description: `YouTube comments of a session's video (sessionId) or of every session of a show (showId), fetched by media_importComments (empty until then; check jobs_list kinds ["youtube_comments"]). Use them as audience signal to find clippable moments and running bits; they are not transcript text, so confirm a moment against transcript_text before citing it. Each comment: id (YouTube's; unique within a session), sessionId (and sessionTitle, episode and episodeDate with showId), parentId (null for top-level; replies follow YouTube's top replies, at most 5 per thread), text (cut at ${TEXT_CUT} characters with truncated: true; fullText: true for all of it), likes, pinned, hearted (by the channel), byUploader (and uploaderName, the only commenter name stored), postedAt (approximate) and anchors: the video timestamps written in the text as [{startSec, endSec}] in session seconds (video time is session time; endSec is set for a written range like "12:34-13:10"). Filters: query (full-text, websearch syntax, e.g. "fish segment" or "\\"bring back\\""), timestamped (only comments with anchors), minLikes, fromChannel (pinned, hearted or by the uploader), replies: false (top-level only), fromSec/toSec (only comments with an anchor in [fromSec, toSec)). Order: with sessionId YouTube's top order; with showId most likes first. groupBy "hotspot" returns {total, hotspots} instead of comments: moments many comments point at, from the anchors of the matching comments — each hotspot starts at a timestamp and takes every timestamp up to ${HOTSPOT_WINDOW_SEC} s later, with startSec/endSec (session seconds), comments (distinct comments), likes, score and top (up to 3 most-liked comments {id, text, likes, atSec}), best score first; per session, also with showId (then with sessionTitle, episode, episodeDate). Each comment adds its likes + ${HOTSPOT_COMMENT_WEIGHT} to the score, split evenly between its timestamps (a comment naming two moments counts half for each; likes is that split sum). Comments with more than ${HOTSPOT_MAX_STAMPS} timestamps are timestamp lists (chapter outlines), not votes, and are left out of hotspots (they are still listed without groupBy); a call reads at most the ${MAX_HOTSPOT_STAMPS} timestamps of the most-liked matching comments. With groupBy "hotspot", covered: true adds to each hotspot citations (how many wiki citations of the show wiki and the team wiki overlap it, from ${COVER_BEFORE_SEC} s before its start to ${COVER_AFTER_SEC} s after its end) and coveredBy (up to 3: those whose range holds the hotspot's start first, then those starting closest to it: {pageId, title, startSec, endSec}; a page citing one range twice counts once) — citations: 0 means the wiki has nothing at a moment the audience points at, so one call checks audience coverage for a show. groupBy "session" returns {total, sessions} instead: per session with matching comments {sessionId, sessionTitle, episode, episodeDate, comments, likes}, most comments first — one call tells how many episodes a name or phrase comes up in (total is the number of sessions). For running bits, count the sessions a name or phrase comes up in with query and groupBy "session" (or search with kinds ["comment"]). limit defaults to 100 (max 1000); total is the number of matching comments (or hotspots), so page with offset. A query of only common words (e.g. "what it is") matches nothing in full-text search: the result then carries a note saying so (it does not mean no viewer wrote it).`,
+  description: `YouTube comments of a session's video (sessionId) or of every session of a show (showId), fetched by media_importComments (empty until then; check jobs_list kinds ["youtube_comments"]). Use them as audience signal to find clippable moments and running bits; they are not transcript text, so confirm a moment against transcript_text before citing it. Each comment: id (YouTube's; unique within a session), sessionId (and sessionTitle, episode and episodeDate with showId), parentId (null for top-level; replies follow YouTube's top replies, at most 5 per thread), text (cut at ${TEXT_CUT} characters with truncated: true; fullText: true for all of it), likes, pinned, hearted (by the channel), byUploader (and uploaderName, the only commenter name stored), postedAt (approximate), reaction (enjoyed, complaint or other, once media_embed has classified it: every comment with a timestamp and the top-level comments it indexes; a hotspot counts complaints too, moments_highlights does not) and anchors: the video timestamps written in the text as [{startSec, endSec}] in session seconds (video time is session time; endSec is set for a written range like "12:34-13:10"). Filters: query (full-text, websearch syntax, e.g. "fish segment" or "\\"bring back\\""), timestamped (only comments with anchors), minLikes, fromChannel (pinned, hearted or by the uploader), reaction (only that reaction, e.g. "complaint" to see what viewers disliked), replies: false (top-level only), fromSec/toSec (only comments with an anchor in [fromSec, toSec)). Order: with sessionId YouTube's top order; with showId most likes first. groupBy "hotspot" returns {total, hotspots} instead of comments: moments many comments point at, from the anchors of the matching comments — each hotspot starts at a timestamp and takes every timestamp up to ${HOTSPOT_WINDOW_SEC} s later, with startSec/endSec (session seconds), comments (distinct comments), likes, score and top (up to 3 most-liked comments {id, text, likes, atSec}), best score first; per session, also with showId (then with sessionTitle, episode, episodeDate). Each comment adds its likes + ${HOTSPOT_COMMENT_WEIGHT} to the score, split evenly between its timestamps (a comment naming two moments counts half for each; likes is that split sum). Comments with more than ${HOTSPOT_MAX_STAMPS} timestamps are timestamp lists (chapter outlines), not votes, and are left out of hotspots (they are still listed without groupBy); a call reads at most the ${MAX_HOTSPOT_STAMPS} timestamps of the most-liked matching comments. With groupBy "hotspot", covered: true adds to each hotspot citations (how many wiki citations of the show wiki and the team wiki overlap it, from ${COVER_BEFORE_SEC} s before its start to ${COVER_AFTER_SEC} s after its end) and coveredBy (up to 3: those whose range holds the hotspot's start first, then those starting closest to it: {pageId, title, startSec, endSec}; a page citing one range twice counts once) — citations: 0 means the wiki has nothing at a moment the audience points at, so one call checks audience coverage for a show. groupBy "session" returns {total, sessions} instead: per session with matching comments {sessionId, sessionTitle, episode, episodeDate, comments, likes}, most comments first — one call tells how many episodes a name or phrase comes up in (total is the number of sessions). For running bits, count the sessions a name or phrase comes up in with query and groupBy "session" (or search with kinds ["comment"]). limit defaults to 100 (max 1000); total is the number of matching comments (or hotspots), so page with offset. A query of only common words (e.g. "what it is") matches nothing in full-text search: the result then carries a note saying so (it does not mean no viewer wrote it).`,
   kind: 'read',
   surfaces: ['web', 'mcp'],
   async run(
@@ -36,10 +80,12 @@ defineOp({
       timestamped,
       minLikes,
       fromChannel,
+      reaction,
       replies,
       fromSec,
       toSec,
       groupBy,
+      meaning,
       covered,
       fullText,
       limit,
@@ -63,7 +109,8 @@ defineOp({
 
     const anchorRange = (a: string): SQL => {
       const t = sql.raw(a);
-      return sql`${fromSec !== undefined ? sql`and ${t}.start_sec >= ${fromSec}` : sql``}
+      return sql`${meaning ? sql`` : sql`and ${t}.source = 'timestamp'`}
+        ${fromSec !== undefined ? sql`and ${t}.start_sec >= ${fromSec}` : sql``}
         ${toSec !== undefined ? sql`and ${t}.start_sec < ${toSec}` : sql``}`;
     };
     const ranged = fromSec !== undefined || toSec !== undefined;
@@ -73,11 +120,15 @@ defineOp({
         query ? sql`c.search @@ websearch_to_tsquery('english', ${query})` : null,
         minLikes !== undefined ? sql`c.like_count >= ${minLikes}` : null,
         fromChannel ? sql`(c.pinned or c.hearted or c.by_uploader)` : null,
+        reaction ? sql`c.reaction = ${reaction}` : null,
         replies ? null : sql`c.parent_id is null`,
-        timestamped || ranged
+        timestamped
           ? sql`exists (select 1 from youtube_comment_anchors a
+              where a.comment_row_id = c.id and a.source = 'timestamp' ${anchorRange('a')})`
+          : ranged
+            ? sql`exists (select 1 from youtube_comment_anchors a
               where a.comment_row_id = c.id ${anchorRange('a')})`
-          : null,
+            : null,
       ].filter((x): x is SQL => x !== null),
       sql` and `,
     );
@@ -119,40 +170,8 @@ defineOp({
     }
 
     if (groupBy === 'hotspot') {
-      // Texts are cut in SQL (hotspots show 300 characters) and the read is capped, so a big
-      // show costs a bounded amount of memory.
-      const rows = await ctx.db.execute<
-        SessionCols & {
-          session_id: string;
-          comment_id: string;
-          text: string;
-          like_count: number;
-          start_sec: number;
-          end_sec: number | null;
-          stamps: number;
-        }
-      >(sql`select c.session_id, ${sessionCols}, c.comment_id, left(c.text, 300) as text,
-          c.like_count, a.start_sec, a.end_sec, n.stamps
-        from youtube_comments c
-        join sessions s on s.id = c.session_id
-        cross join lateral (select count(*)::int as stamps from youtube_comment_anchors x
-          where x.comment_row_id = c.id) n
-        join youtube_comment_anchors a on a.comment_row_id = c.id ${anchorRange('a')}
-        where ${where} and n.stamps <= ${HOTSPOT_MAX_STAMPS}
-        order by c.like_count desc, c.id
-        limit ${MAX_HOTSPOT_STAMPS}`);
-      const meta = new Map(rows.map((r) => [r.session_id, sessionOf(r)]));
-      const all = hotspots(
-        rows.map((r) => ({
-          sessionId: r.session_id,
-          commentId: r.comment_id,
-          text: r.text,
-          likeCount: r.like_count,
-          startSec: r.start_sec,
-          endSec: r.end_sec,
-          stamps: r.stamps,
-        })),
-      );
+      const { rows, all } = await readHotspots(ctx, where, anchorRange('a'));
+      const meta = new Map(rows.map((r) => [r.session_id, sessionOf(r as SessionCols)]));
       const list: CommentHotspot[] = all
         .slice(offset, offset + limit)
         .map((h) => ({ ...h, ...meta.get(h.sessionId) }));
@@ -225,15 +244,20 @@ defineOp({
         by_uploader: boolean;
         uploader_name: string | null;
         posted_at: string | null;
+        reaction: YoutubeComment['reaction'] | null;
         total: number;
         anchors: { startSec: number; endSec: number | null }[];
       }
     >(sql`select c.id, c.session_id, ${sessionCols}, c.comment_id, c.parent_id, c.text,
         c.like_count, c.pinned, c.hearted, c.by_uploader, c.uploader_name, c.posted_at,
-        count(*) over ()::int as total,
-        coalesce((select json_agg(json_build_object('startSec', a.start_sec, 'endSec', a.end_sec)
+        c.reaction, count(*) over ()::int as total,
+        coalesce((select json_agg(case when a.source = 'meaning'
+              then json_build_object('startSec', a.start_sec, 'endSec', a.end_sec,
+                'source', a.source, 'score', round(a.score::numeric, 3))
+              else json_build_object('startSec', a.start_sec, 'endSec', a.end_sec) end
             order by a.start_sec)
-          from youtube_comment_anchors a where a.comment_row_id = c.id), '[]'::json) as anchors
+          from youtube_comment_anchors a where a.comment_row_id = c.id
+            ${meaning ? sql`` : sql`and a.source = 'timestamp'`}), '[]'::json) as anchors
       from youtube_comments c
       join sessions s on s.id = c.session_id
       where ${where}
@@ -259,6 +283,7 @@ defineOp({
       byUploader: r.by_uploader,
       uploaderName: r.uploader_name,
       postedAt: r.posted_at ? new Date(r.posted_at).toISOString() : null,
+      ...(r.reaction ? { reaction: r.reaction } : {}),
       anchors: r.anchors,
     }));
     return { total, comments };

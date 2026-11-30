@@ -7,11 +7,13 @@ import {
   customType,
   date,
   doublePrecision,
+  halfvec,
   index,
   integer,
   jsonb,
   pgTable,
   primaryKey,
+  real,
   text,
   timestamp,
   uniqueIndex,
@@ -332,6 +334,13 @@ export const youtubeComments = pgTable(
     uploaderName: text('uploader_name'),
     /** Approximate (YouTube says "3 weeks ago"). */
     postedAt: ts('posted_at'),
+    /**
+     * The comment's reaction, classified by the embed job (media/embeddings.ts) with timestamps
+     * left out of the text: enjoyed (a laugh, praise), complaint (boring, skip, bad) or other.
+     * Null until classified; only top-level comments the job embeds and comments with a
+     * timestamp are classified.
+     */
+    reaction: text('reaction', { enum: ['enjoyed', 'complaint', 'other'] }),
     fetchedAt: ts('fetched_at').notNull().defaultNow(),
     search: tsvector('search').generatedAlwaysAs(sql`to_tsvector('english', coalesce(text,''))`),
   },
@@ -368,14 +377,103 @@ export const youtubeCommentAnchors = pgTable(
       .notNull()
       .references(() => sessions.id, { onDelete: 'cascade' }),
     startSec: doublePrecision('start_sec').notNull(),
-    /** Set when the comment wrote a range. */
+    /** Set when the comment wrote a range, and for every `meaning` anchor (its window's end). */
     endSec: doublePrecision('end_sec'),
+    /**
+     * `timestamp`: a time written in the comment (import). `meaning`: no time written; the embed
+     * job matched the comment's text to the transcript window it describes (`score` = cosine
+     * similarity).
+     */
+    source: text('source', { enum: ['timestamp', 'meaning'] })
+      .notNull()
+      .default('timestamp'),
+    score: real('score'),
   },
   (t) => [
     index('youtube_comment_anchors_session').on(t.sessionId, t.startSec),
     index('youtube_comment_anchors_comment').on(t.commentRowId),
   ],
 );
+
+/** Length of the embedding vectors (Qwen3-Embedding-4B; see media/embeddings.ts). */
+export const EMBED_DIMS = 2560;
+
+/**
+ * Overlapping stretches of a session's transcript (~90 s, every 30 s, cut at segment
+ * boundaries) with their embedding: what moments.search ranks by meaning and what comments
+ * without a timestamp are matched to. Rebuilt by the `embed` job when the transcript changes.
+ */
+export const transcriptWindows = pgTable(
+  'transcript_windows',
+  {
+    id: text('id').primaryKey(),
+    sessionId: text('session_id')
+      .notNull()
+      .references(() => sessions.id, { onDelete: 'cascade' }),
+    startSec: doublePrecision('start_sec').notNull(),
+    endSec: doublePrecision('end_sec').notNull(),
+    /** The window's lines as embedded ("Speaker: text", one per segment). */
+    text: text('text').notNull(),
+    /** md5 of model + text: an unchanged window keeps its vector. */
+    hash: text('hash').notNull(),
+    model: text('model').notNull(),
+    embedding: halfvec('embedding', { dimensions: EMBED_DIMS }).notNull(),
+    createdAt: created(),
+  },
+  (t) => [
+    index('transcript_windows_session').on(t.sessionId, t.startSec),
+    index('transcript_windows_embedding').using('hnsw', t.embedding.op('halfvec_cosine_ops')),
+  ],
+);
+
+/**
+ * A session's embedding state (embed job): what the windows and comment matches were built
+ * from. The worker re-embeds a session whose transcript or comments changed after this (only
+ * sessions embedded before; media.embed starts one).
+ */
+export const sessionEmbeddings = pgTable('session_embeddings', {
+  sessionId: text('session_id')
+    .primaryKey()
+    .references(() => sessions.id, { onDelete: 'cascade' }),
+  model: text('model').notNull(),
+  /** Newest transcript segment update the windows include. */
+  transcriptAt: ts('transcript_at'),
+  /** The comment fetch the comment vectors and matches come from. */
+  commentsAt: ts('comments_at'),
+  windows: integer('windows').notNull().default(0),
+  comments: integer('comments').notNull().default(0),
+  /** Comments without a timestamp matched to a window (`meaning` anchors). */
+  matched: integer('matched').notNull().default(0),
+  updatedAt: ts('updated_at').notNull().defaultNow(),
+});
+
+/** A YouTube comment's embedding (top-level comments; for matching them to transcript windows). */
+export const youtubeCommentVectors = pgTable(
+  'youtube_comment_vectors',
+  {
+    commentRowId: text('comment_row_id')
+      .primaryKey()
+      .references(() => youtubeComments.id, { onDelete: 'cascade' }),
+    sessionId: text('session_id')
+      .notNull()
+      .references(() => sessions.id, { onDelete: 'cascade' }),
+    model: text('model').notNull(),
+    embedding: halfvec('embedding', { dimensions: EMBED_DIMS }).notNull(),
+  },
+  (t) => [index('youtube_comment_vectors_session').on(t.sessionId)],
+);
+
+/**
+ * Vectors of short moment texts (wiki citation sentences, chapter titles, event notes), by md5
+ * of model + text: moments.search scores a moment on its own words as well as its window's.
+ * Filled as searches need them; a text that changes gets a new row.
+ */
+export const textVectors = pgTable('text_vectors', {
+  hash: text('hash').primaryKey(),
+  model: text('model').notNull(),
+  embedding: halfvec('embedding', { dimensions: EMBED_DIMS }).notNull(),
+  createdAt: created(),
+});
 
 const viaEnum = ['web', 'mcp', 'companion', 'worker', 'system'] as const;
 
@@ -753,7 +851,7 @@ export const jobs = pgTable(
   {
     id: text('id').primaryKey(),
     kind: text('kind', {
-      enum: ['transcribe', 'youtube_import', 'waveform', 'compile', 'youtube_comments'],
+      enum: ['transcribe', 'youtube_import', 'waveform', 'compile', 'youtube_comments', 'embed'],
     }).notNull(),
     status: text('status', { enum: ['queued', 'running', 'done', 'failed'] })
       .notNull()

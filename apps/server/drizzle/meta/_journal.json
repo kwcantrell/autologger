@@ -211,6 +211,34 @@
       "when": 1795975303773,
       "tag": "0029_flowery_patch",
       "breakpoints": true
+    },
+    {
+      "idx": 30,
+      "version": "7",
+      "when": 1796017472209,
+      "tag": "0030_pgvector",
+      "breakpoints": true
+    },
+    {
+      "idx": 31,
+      "version": "7",
+      "when": 1796017472697,
+      "tag": "0031_embeddings",
+      "breakpoints": true
+    },
+    {
+      "idx": 32,
+      "version": "7",
+      "when": 1796017520807,
+      "tag": "0032_embedding_state",
+      "breakpoints": true
+    },
+    {
+      "idx": 33,
+      "version": "7",
+      "when": 1796021194261,
+      "tag": "0033_comment_reactions",
+      "breakpoints": true
     }
   ]
 }

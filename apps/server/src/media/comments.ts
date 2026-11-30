@@ -125,6 +125,8 @@ export interface AnchoredComment {
   endSec: number | null;
   /** How many timestamps the comment has in all: its weight is split between them. */
   stamps?: number;
+  /** Placed by meaning (no time written; worker/embed.ts). */
+  byMeaning?: boolean;
 }
 
 export interface Hotspot {
@@ -136,7 +138,8 @@ export interface Hotspot {
   /** Their likes, each comment's split evenly between its timestamps (rounded). */
   likes: number;
   score: number;
-  top: { id: string; text: string; likes: number; atSec: number }[];
+  byMeaning?: number;
+  top: { id: string; text: string; likes: number; atSec: number; byMeaning?: true }[];
 }
 
 /**
@@ -167,6 +170,7 @@ export function hotspots(anchors: AnchoredComment[], topN = 3): Hotspot[] {
       const share = (c: AnchoredComment) => 1 / Math.max(1, c.stamps ?? 1);
       const likes = comments.reduce((n, c) => n + c.likeCount * share(c), 0);
       const weight = comments.reduce((n, c) => n + HOTSPOT_COMMENT_WEIGHT * share(c), 0);
+      const placed = comments.filter((c) => c.byMeaning).length;
       out.push({
         sessionId,
         startSec,
@@ -174,6 +178,7 @@ export function hotspots(anchors: AnchoredComment[], topN = 3): Hotspot[] {
         comments: comments.length,
         likes: Math.round(likes),
         score: Math.round(likes + weight),
+        ...(placed ? { byMeaning: placed } : {}),
         top: comments
           .sort((a, b) => b.likeCount - a.likeCount)
           .slice(0, topN)
@@ -182,6 +187,7 @@ export function hotspots(anchors: AnchoredComment[], topN = 3): Hotspot[] {
             text: c.text.slice(0, 300),
             likes: c.likeCount,
             atSec: c.startSec,
+            ...(c.byMeaning ? { byMeaning: true as const } : {}),
           })),
       });
     }

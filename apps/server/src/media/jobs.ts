@@ -37,6 +37,16 @@ export type JobSpec =
       payload: { url: string; maxComments: number; force?: boolean };
     }
   | {
+      /**
+       * Embed a session's transcript windows and comments, and match comments without a
+       * timestamp to the transcript (worker/embed.ts). Needs EMBED_URL.
+       */
+      kind: 'embed';
+      sessionId: string;
+      actorId: string | null;
+      payload: Record<string, never>;
+    }
+  | {
       /** Waveform peaks of one audio segment (media/waveform.ts). */
       kind: 'waveform';
       sessionId: string;
@@ -128,6 +138,30 @@ export async function enqueueCommentsJob(
   if (!existing)
     throw new Error('A comment fetch was queued and finished at the same moment; retry.');
   return { job: existing, created: false };
+}
+
+/**
+ * Queue an embed job for a session unless one is already queued there (a running one may have
+ * read the transcript before the latest edit, so it does not count). Returns the new job, or
+ * null when one was already waiting.
+ */
+export async function enqueueEmbedJob(
+  tx: DbOrTx,
+  sessionId: string,
+  actorId: string | null,
+): Promise<JobRow | null> {
+  const [waiting] = await tx
+    .select({ id: schema.jobs.id })
+    .from(schema.jobs)
+    .where(
+      and(
+        sql`${schema.jobs.sessionId} = ${sessionId}`,
+        sql`${schema.jobs.kind} = 'embed'`,
+        sql`${schema.jobs.status} = 'queued'`,
+      ),
+    );
+  if (waiting) return null;
+  return enqueueJob(tx, { kind: 'embed', sessionId, actorId, payload: {} });
 }
 
 export function toJob(r: JobRow): Job {

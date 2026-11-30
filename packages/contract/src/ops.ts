@@ -21,6 +21,7 @@ import type {
   GraphExportRows,
   Job,
   Me,
+  MomentHighlights,
   MomentSearch,
   SearchHit,
   SegmentWaveform,
@@ -732,6 +733,11 @@ export const opInputs = {
     .refine((v) => (v.sessionId === undefined) !== (v.sessionIds === undefined), {
       message: 'Pass exactly one of sessionId or sessionIds.',
     }),
+  'media.embed': z
+    .object({ sessionId: id.optional(), showId: id.optional() })
+    .refine((v) => (v.sessionId === undefined) !== (v.showId === undefined), {
+      message: 'Pass exactly one of sessionId or showId.',
+    }),
   'comments.list': z
     .object({
       sessionId: id.optional(),
@@ -743,12 +749,23 @@ export const opInputs = {
       minLikes: z.number().int().min(0).optional(),
       /** Only comments the channel pinned or hearted, or wrote itself. */
       fromChannel: z.boolean().default(false),
+      /**
+       * Only comments of this reaction, as media.embed classified them: enjoyed (a laugh, praise),
+       * complaint (boring, skip, bad) or other. Unclassified comments never match.
+       */
+      reaction: z.enum(['enjoyed', 'complaint', 'other']).optional(),
       /** false: top-level comments only. */
       replies: z.boolean().default(true),
       /** Only comments with a timestamp in [fromSec, toSec) (session seconds). */
       fromSec: sec.optional(),
       toSec: sec.optional(),
       groupBy: z.enum(['hotspot', 'session']).optional(),
+      /**
+       * Also place comments that wrote no time where their text matches the transcript by meaning
+       * (anchors with source "meaning", from media.embed): in hotspots and fromSec/toSec. false:
+       * written timestamps only.
+       */
+      meaning: z.boolean().default(true),
       /** With groupBy "hotspot": add the wiki citations covering each hotspot (coveredBy). */
       covered: z.boolean().default(false),
       /** Whole comment texts (default: cut at 1000 characters). */
@@ -812,7 +829,16 @@ export const opInputs = {
         .max(4)
         .optional(),
       kinds: z
-        .array(z.enum(['transcribe', 'youtube_import', 'waveform', 'compile', 'youtube_comments']))
+        .array(
+          z.enum([
+            'transcribe',
+            'youtube_import',
+            'waveform',
+            'compile',
+            'youtube_comments',
+            'embed',
+          ]),
+        )
         .min(1)
         .max(5)
         .optional(),
@@ -910,9 +936,11 @@ export const opInputs = {
       /** Moment ids to leave out (e.g. a transcript line known to name an entity wrongly). */
       exclude: z.array(z.string().min(1).max(200)).max(200).optional(),
       kinds: z
-        .array(z.enum(['citation', 'topic', 'event', 'transcript']))
+        .array(z.enum(['citation', 'topic', 'event', 'transcript', 'passage']))
         .min(1)
         .optional(),
+      /** false: words only (no search by meaning, even where sessions are indexed). */
+      meaning: z.boolean().default(true),
       limit: z.number().int().min(1).max(500).default(30),
       offset: z.number().int().min(0).max(100000).default(0),
       /** > 0: also merge this page's moments per session into clip ranges when gaps are at most this many seconds. */
@@ -955,6 +983,22 @@ export const opInputs = {
     })
     .refine((v) => (v.showId === undefined) !== (v.teamId === undefined), {
       message: 'Pass exactly one of showId or teamId',
+    }),
+  'moments.highlights': z
+    .object({
+      sessionId: id.optional(),
+      showId: id.optional(),
+      /** Clip candidates per episode, best first. */
+      limit: z.number().int().min(1).max(50).default(10),
+      /** A hotspot needs at least this many distinct comments to count. */
+      minComments: z.number().int().min(1).max(100).default(2),
+      /** false: only comments with a written timestamp (no placement by meaning). */
+      meaning: z.boolean().default(true),
+      /** false: comments only, no wiki best moments to fill up. */
+      wiki: z.boolean().default(true),
+    })
+    .refine((v) => (v.sessionId === undefined) !== (v.showId === undefined), {
+      message: 'Pass exactly one of sessionId or showId.',
     }),
   'graph.entity': z
     .object({
@@ -1427,6 +1471,7 @@ export interface OpOutputs {
   'media.importYoutube': Job;
   'media.importPlaylist': PlaylistImport;
   'media.importComments': Job[];
+  'media.embed': Job[];
   'comments.list': CommentList;
   'media.retranscribe': Job[];
   'media.rewaveform': Job[];
@@ -1441,6 +1486,7 @@ export interface OpOutputs {
   'compilations.createUpload': CompilationUpload;
   'compilations.completeUpload': Compilation;
   search: SearchHit[];
+  'moments.highlights': MomentHighlights;
   'moments.search': MomentSearch;
   'graph.entity': GraphEntity;
   'graph.entities': GraphEntityCounts;

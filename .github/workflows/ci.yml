@@ -15,7 +15,8 @@ jobs:
     timeout-minutes: 15
     services:
       postgres:
-        image: postgres:17-alpine
+        # pgvector for the embedding tables (deploy/postgres builds the same extension into Alpine).
+        image: pgvector/pgvector:pg17
         env:
           POSTGRES_USER: autologger
           POSTGRES_PASSWORD: autologger

@@ -1,16 +1,17 @@
 // Worker entrypoint: `node src/worker/main.ts`. Runs background jobs from the `jobs` table
-// (transcribe, youtube_import, waveform, compile, youtube_comments). Several workers may run side by side; claiming uses
+// (transcribe, youtube_import, waveform, compile, youtube_comments, embed). Several workers may run side by side; claiming uses
 // FOR UPDATE SKIP LOCKED.
 
 import { eq } from 'drizzle-orm';
 import { newId } from '../core/ids.ts';
 import { db, schema, sqlClient } from '../db/client.ts';
 import { waitForMigrations } from '../db/migrate.ts';
-import { env, storageConfigured, transcriptionConfigured } from '../env.ts';
+import { embeddingsConfigured, env, storageConfigured, transcriptionConfigured } from '../env.ts';
 import { PermanentError } from '../media/deepgram.ts';
-import { JOBS_CHANNEL, type JobRow, WORKER_HEARTBEAT_SEC } from '../media/jobs.ts';
+import { enqueueEmbedJob, JOBS_CHANNEL, type JobRow, WORKER_HEARTBEAT_SEC } from '../media/jobs.ts';
 import { ensureBucket } from '../media/s3.ts';
 import { ffmpegAvailable } from '../media/waveform.ts';
+import { staleEmbeddedSessions } from './embed.ts';
 import { backfillWaveforms, handlers } from './handlers.ts';
 import {
   beatWorker,
@@ -28,6 +29,8 @@ const POLL_MS = 5000;
 const RECOVER_MS = 60_000;
 const HEARTBEAT_MS = 60_000;
 const SWEEP_FIRST_MS = 5 * 60_000;
+/** How often embedded sessions are checked for edits to re-embed. */
+const EMBED_CHECK_MS = 60_000;
 
 const KIND_CONCURRENCY = env.workerKindConcurrency;
 // Without ffmpeg this worker leaves waveform and compile jobs to workers that have it.
@@ -158,6 +161,7 @@ console.log(
   `autologger worker starting (concurrency ${CONCURRENCY}, per kind ${JSON.stringify(KIND_CONCURRENCY)}; storage ${storageConfigured ? 'on' : 'off'}, ` +
     `transcription ${transcriptionConfigured ? 'on' : 'off'}, youtube ${env.youtubeEnabled ? `on via ${env.ytDlpPath}${env.ytDlpCookiesFile ? ' with cookies' : ''}${env.ytDlpProxy ? ' via proxy' : ''}` : 'off'}, ` +
     `waveforms ${hasFfmpeg ? `on via ${env.ffmpegPath}` : `off: ffmpeg not found (FFMPEG_PATH=${env.ffmpegPath}), this worker does not claim waveform or compile jobs`}, ` +
+    `embeddings ${embeddingsConfigured ? `on via ${env.embed.url} (${env.embed.model})` : 'off'}, ` +
     `media sweep ${storageConfigured && env.mediaSweep.intervalMin > 0 ? `every ${env.mediaSweep.intervalMin} min${env.mediaSweep.dryRun ? ' (dry run)' : ''}` : 'off'})`,
 );
 await ensureBucket();
@@ -177,6 +181,16 @@ if (storageConfigured && env.mediaSweep.intervalMin > 0) {
     sweep();
     setInterval(() => !stopping && sweep(), env.mediaSweep.intervalMin * 60_000).unref();
   }, SWEEP_FIRST_MS).unref();
+}
+// Embedded sessions whose transcript or comments changed since: re-embed (worker/embed.ts).
+if (embeddingsConfigured) {
+  const restale = async () => {
+    for (const id of await staleEmbeddedSessions()) await enqueueEmbedJob(db, id, null);
+  };
+  setInterval(
+    () => !stopping && void restale().catch((e) => console.error('embed check failed', e)),
+    EMBED_CHECK_MS,
+  ).unref();
 }
 await sqlClient.listen(JOBS_CHANNEL, () => wake?.());
 await loop();
