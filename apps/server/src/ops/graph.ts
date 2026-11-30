@@ -987,6 +987,8 @@ defineOp({
         const names = [page.title, ...page.aliases].map(normPhrase);
         return phrases.every((p) => names.some((n) => n === p));
       });
+      // Only when no moment says the phrase: where some do, those are what was asked for.
+      if (literal.some(Boolean)) namesPage.fill(false);
       // Only stop words in the query: the phrases alone decide.
       const { ranks, hits, bodyHits, words } = stopWordsOnly
         ? {
