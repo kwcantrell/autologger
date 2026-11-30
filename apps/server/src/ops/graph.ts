@@ -1160,6 +1160,8 @@ const HIGHLIGHT_TIGHTEN_FROM_SEC = 60;
 const HIGHLIGHT_BEAT_MIN_SEC = 8;
 const HIGHLIGHT_BEAT_MAX_SEC = 75;
 const HIGHLIGHT_BEAT_SLACK_SEC = 10;
+/** A clip shorter than this is widened to it (mostly earlier: the setup), so it plays on its own. */
+const HIGHLIGHT_CONTEXT_SEC = 45;
 /** Citations longer than this don't describe a highlight (a whole story or chapter). */
 const HIGHLIGHT_CITE_MAX_SEC = 180;
 /** Transcript excerpt of a highlight, characters. */
@@ -1191,7 +1193,7 @@ const BEST_SECTIONS = new Set([
 defineOp({
   name: 'moments.highlights',
   description:
-    'Clip candidates per episode: the moments of each session (sessionId) or of every session of a show (showId) that viewers reacted to most, best first, as clip ranges ready for compilations_create or a clip editor. Built from comment hotspots (comments_list groupBy "hotspot"): comments with a written timestamp, and — unless meaning: false — comments without one that media_embed placed on the stretch they describe by meaning; a hotspot needs at least minComments distinct comments (default 2). Left out: complaints (comments media_embed classified as complaining, e.g. "so boring", "skip this" — they point at a stretch, but not one to clip), hotspots in the first minute (comments about the video, like "clicked for the comments 0:01") and ad reads and plugs (inside chapters titled "Ad read…", "Ads…", "Sponsors…" or "Plug…", near events of an "Ad read" button, or around two or more lines that sound like a sponsor read: promo codes, "brought to you by", "% off"; a highlight running into an ad read is cut where it starts). Each highlight: startSec/endSec (seconds from the session start, starting a few seconds before the first timestamp and snapped to whole transcript lines, 20 s to 2 min; a highlight over 1 min shrinks to the wiki citation of the beat inside it, 8 to 75 s, when there is one — best-moment sections first), score (likes plus a weight per comment), comments, byMeaning (how many of them were placed by meaning), likes, chapter (the topic it starts in), description and page (the wiki sentence citing it most closely, when the wiki has one), transcript (its lines, cut at ~500 characters) and topComments (up to 3, most liked). Overlapping hotspots are merged. When an episode has fewer than `limit` (default 10, max 50) audience highlights and wiki is not false, it is filled with the citations of the wiki\'s best-moment sections (Iconic moments, Best moments, Best lines; signals ["wiki"], score 0), in page order. A quote in description is the wiki\'s wording: take the words said from transcript. Read-only.',
+    'Clip candidates per episode: the moments of each session (sessionId) or of every session of a show (showId) that viewers reacted to most, best first, as clip ranges ready for compilations_create or a clip editor. Built from comment hotspots (comments_list groupBy "hotspot"): comments with a written timestamp, and — unless meaning: false — comments without one that media_embed placed on the stretch they describe by meaning; a hotspot needs at least minComments distinct comments (default 2). Left out: complaints (comments media_embed classified as complaining, e.g. "so boring", "skip this" — they point at a stretch, but not one to clip), hotspots in the first minute (comments about the video, like "clicked for the comments 0:01") and ad reads and plugs (inside chapters titled "Ad read…", "Ads…", "Sponsors…" or "Plug…", near events of an "Ad read" button, or around two or more lines that sound like a sponsor read: promo codes, "brought to you by", "% off"; a highlight running into an ad read is cut where it starts). Each highlight: startSec/endSec (seconds from the session start, starting a few seconds before the first timestamp and snapped to whole transcript lines, 20 s to 2 min; a highlight over 1 min shrinks to the wiki citation of the beat inside it, 8 to 75 s, when there is one — best-moment sections first; one under 45 s is then widened to 45 s, two thirds of it before, for the setup), score (likes plus a weight per comment), comments, byMeaning (how many of them were placed by meaning), likes, chapter (the topic it starts in), description and page (the wiki sentence citing it most closely, when the wiki has one), transcript (its lines, cut at ~500 characters) and topComments (up to 3, most liked). Overlapping hotspots are merged. When an episode has fewer than `limit` (default 10, max 50) audience highlights and wiki is not false, it is filled with the citations of the wiki\'s best-moment sections (Iconic moments, Best moments, Best lines; signals ["wiki"], score 0), in page order. A quote in description is the wiki\'s wording: take the words said from transcript. Read-only.',
   kind: 'read',
   surfaces: ['web', 'mcp'],
   async run(ctx, input) {
@@ -1379,6 +1381,15 @@ defineOp({
               p,
               snap(beat.startSec, Math.max(beat.endSec!, beat.startSec + HIGHLIGHT_MIN_SEC)),
             );
+        }
+        // A short clip gets its setup: widened to HIGHLIGHT_CONTEXT_SEC, two thirds of it before.
+        if (p.endSec - p.startSec < HIGHLIGHT_CONTEXT_SEC) {
+          const extra = HIGHLIGHT_CONTEXT_SEC - (p.endSec - p.startSec);
+          const wider = clear(
+            snap(Math.max(0, p.startSec - (extra * 2) / 3), p.endSec + extra / 3),
+            p.startSec,
+          );
+          if (wider) Object.assign(p, wider);
         }
         // The citation covering most of the clip, the tighter the better; a recap's first.
         const overlap = (c: Moment) =>
