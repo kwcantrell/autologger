@@ -425,6 +425,16 @@ export interface WikiLint {
    */
   proseSeconds: { pageId: string; title: string; kind: WikiKind; excerpts: string[] }[];
   /**
+   * Review, not errors: citations spanning more than WIDE_MOMENT_SEC outside tables, headings
+   * included — a stretch of the show rather than a moment (see wideCitations).
+   */
+  wideCitations: { pageId: string; title: string; kind: WikiKind; excerpts: string[] }[];
+  /**
+   * Review, not errors: words about how the page was made ("transcript", "labelled as",
+   * "heard as") in prose, which readers can't act on (see toolWords).
+   */
+  toolWords: { pageId: string; title: string; kind: WikiKind; excerpts: string[] }[];
+  /**
    * Review, not errors: blocks whose links likely tag citations they are not about, so
    * moments_search and graph_entity list those moments under the wrong pages (see TagWarning).
    */
@@ -466,6 +476,8 @@ export interface WikiLint {
     badCitations: number;
     strayBrackets: number;
     proseSeconds: number;
+    wideCitations: number;
+    toolWords: number;
     tagWarnings: number;
     untaggableNames: number;
     unheardLinks: number;
@@ -489,6 +501,10 @@ export interface WikiSavedReview {
   reviewItems: number;
   /** Raw seconds written in prose (see WikiLint.proseSeconds): excerpts, at most 5. */
   proseSeconds?: string[];
+  /** Citations wider than a moment (see WikiLint.wideCitations): excerpts, at most 5. */
+  wideCitations?: string[];
+  /** Words about how the page was made (see WikiLint.toolWords): excerpts, at most 5. */
+  toolWords?: string[];
   /** Layout issues (see WikiLint.layout), at most 10. */
   layout?: string[];
   tagWarnings?: { count: number; blocks: Omit<TagWarning, 'markdown'>[] };
@@ -1051,6 +1067,11 @@ export interface GraphEntityCounts {
     events: number;
     /** Per session with any of them, in episode order. */
     sessions: { sessionId: string; moments: number; topics: number; events: number }[];
+    /**
+     * Its names (title or alias) that each match a large share of the graph's topics and events:
+     * likely a generic alias. Absent when none.
+     */
+    broadNames?: { name: string; alias: boolean; matches: number; share: number }[];
   }[];
   /** Names given that match no page. Absent when all matched. */
   unknownEntities?: string[];

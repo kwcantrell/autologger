@@ -140,23 +140,21 @@ about a moose [VAH_0006 00:20:00](/sessions/…?t=1200&to=1260)`. An unlinked na
 
 ## 5. Verify
 
-1. `wiki_lint` — no unresolved links, bad citations, orphans or stray `[[`/`]]` (a nested link),
-   no `proseSeconds` (raw seconds written in prose, e.g. "comes back to it at 5577": cite the
-   moment instead),
-   and review its `tagWarnings` (list items and table rows whose links tag citations they are not
-   about) and `unheardLinks` (citations tagging a person who is neither named nor speaking in
-   the cited range ±20 s — often a link that belongs to another citation, or a summary sentence
-   citing the opening; at most 40 listed, `counts.unheardLinks` has the total). Both carry the
-   block's raw `markdown` for a `wiki_patch` find. An item checked and right as it is stays; say
-   which in the report. Saves report `brokenCitations` (`[[00:00:11]](@…)`: a citation needs single
-   brackets) — fix them at once. `layout` lists pages missing their kind's fixed sections or
-   with Iconic moments lines not in the one-line form. Every save also returns the saved page's
-   own `layout`, `tagWarnings` and `unheardLinks` (counts and the first 5), so writers fix a page right after saving it.
+1. `wiki_lint` — fix its errors (`unresolved` links, `orphans`, `badCitations`,
+   `strayBrackets`) and work through its review lists: `proseSeconds` (raw seconds in prose —
+   cite the moment instead), `wideCitations` (citations over 180 s outside tables, headings
+   included: a stretch, not a moment), `toolWords` ("transcript", "labelled as", "heard as" on a
+   page — say the uncertainty in a reader's words), `untaggableNames`, `layout` (a kind's fixed
+   sections, Iconic moments lines, uncited episode guide rows), `tagWarnings` (links that tag
+   citations they are not about) and `unheardLinks` (a person linked to a citation whose range
+   neither names them nor has them speaking; at most 40 listed, `counts.unheardLinks` has the
+   total). `tagWarnings` and `unheardLinks` carry the block's raw `markdown` for a `wiki_patch`
+   find. An item checked and right as it is stays; say which in the report. Every save returns
+   the saved page's own review items, so writers fix a page right after saving it.
 2. `graph_entities {showId}` (or `teamId`) lists every person, bit and topic with its `moments`,
    `topics` and `events` counts and the sessions they fall in, in one call: `moments` > 0, the
-   sessions match the notes. Compare `topics` + `events` with the total
-   (`moments_search {kinds: ["topic", "event"], countOnly: true}`): an entity tagging a large
-   share of them has a generic alias — remove it. Use `graph_entity` for one entity in depth
+   sessions match the notes. `broadNames` lists a title or alias that matches 20% or more of the
+   graph's topics and events — usually a generic alias: remove it. Use `graph_entity` for one entity in depth
    (`related`, first moments). Names under 3 characters never tag
    (except capitals like "AI"); `wiki_lint` lists them as `untaggableNames`. An entity with 0 moments has no cited block linking it — fix the
    pages, not the search.

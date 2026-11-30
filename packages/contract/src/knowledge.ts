@@ -491,6 +491,52 @@ export function proseSeconds(bodyMd: string, max = 5): string[] {
   return out;
 }
 
+/** A citation longer than this is a stretch of the show, not a moment (wiki.lint wideCitations). */
+export const WIDE_MOMENT_SEC = 180;
+
+/**
+ * Citations spanning more than WIDE_MOMENT_SEC outside tables (an episode guide row may cite a
+ * whole segment), headings included: a story heading should cite the story's first beat. Each as
+ * "<span> s: <excerpt of its block>", at most `max`. Review, not errors.
+ */
+export function wideCitations(bodyMd: string, pageSessionId?: string | null, max = 5): string[] {
+  const out: string[] = [];
+  for (const b of wikiBlocks(bodyMd, pageSessionId)) {
+    if (blockKind(b.markdown) === 'row') continue;
+    for (const c of b.citations) {
+      if (out.length >= max) return out;
+      if (c.endSec == null || c.endSec - c.startSec <= WIDE_MOMENT_SEC) continue;
+      const excerpt = b.text.length > 80 ? `${b.text.slice(0, 79)}…` : b.text;
+      out.push(`${Math.round(c.endSec - c.startSec)} s: ${excerpt}`);
+    }
+  }
+  return out;
+}
+
+/**
+ * Words about how the page was made rather than about the show ("the transcript has", "labelled
+ * as", "heard as", "diarization", "speaker label"): a reader never sees a transcript or its labels,
+ * so uncertainty is said in a reader's words ("one of the hosts", "spelled here as heard").
+ */
+const TOOL_WORDS =
+  /\b(?:transcri(?:pt|pts|bed|ption|ber)|diari[sz]\w*|speaker labels?|(?:labell?ed|heard) as|as labell?ed)\b/gi;
+
+/** Excerpts of TOOL_WORDS in a body's prose (citations, links and code ignored), at most `max`. */
+export function toolWords(bodyMd: string, max = 5): string[] {
+  const blank = (m: string) => ' '.repeat(m.length);
+  const masked = blankSpans(bodyMd, allCitationSpans(bodyMd))
+    .replace(/^ {0,3}(`{3,}|~{3,})[^\n]*\n[\s\S]*?(^ {0,3}\1[^\n]*$|(?![\s\S]))/gm, blank)
+    .replace(/`[^`\n]*`/g, blank)
+    .replace(/\[\[[^\]\n]*\]\]/g, blank)
+    .replace(/\]\([^)\n]*\)/g, blank);
+  const out: string[] = [];
+  for (const m of masked.matchAll(TOOL_WORDS)) {
+    if (out.length >= max) break;
+    out.push(around(bodyMd, m.index));
+  }
+  return out;
+}
+
 /**
  * The [[link]] targets that tag each claim of a block in the graph (graph.ts moments), in claim
  * order. In a short list item (one story, at most STORY_CITATIONS citations) every link of the
@@ -647,6 +693,13 @@ export function layoutIssues(
     out.push(
       `"## Summary" cites ${summaryCites} moments: cite at most one (tell the story under its own section)`,
     );
+  // Episode guide rows that link a recap but cite nothing (the header row links nothing).
+  for (const b of blocks) {
+    if (out.length >= LAYOUT_MAX) break;
+    if (!b.headings[0] || headingKey(b.headings[0]) !== 'episode guide') continue;
+    if (blockKind(b.markdown) === 'row' && b.links.length && !b.citations.length)
+      out.push(`Episode guide row without a citation: ${b.text.slice(0, 80)}`);
+  }
   const iconic = blocks.filter(
     (b) => b.headings[0] && headingKey(b.headings[0]) === 'iconic moments',
   );

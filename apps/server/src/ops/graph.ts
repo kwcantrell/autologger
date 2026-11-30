@@ -369,13 +369,23 @@ const words = (text: string) =>
  * linear in the text, whatever the number of names.
  */
 function nameMatcher(k: Knowledge): (text: string) => MomentEntity[] {
-  const byWords = new Map<string, string>();
+  const hits = nameHits(k);
+  return (text) => [...hits(text).keys()].map((id) => entityOf(k.pages.get(id)!));
+}
+
+/** As nameMatcher, with the names (title or alias, as written) that matched each page. */
+function nameHits(k: Knowledge): (text: string) => Map<string, Set<string>> {
+  const byWords = new Map<string, { id: string; name: string }>();
   let longest = 0;
-  for (const [name, id] of k.names) {
-    const w = words(name);
-    if (name.length < 3 || !w.length) continue;
+  // Each name as written on its page, to report which one matched.
+  const written = new Map<string, string>();
+  for (const p of k.pages.values())
+    for (const n of [p.title, ...p.aliases]) written.set(normTitle(n), n.trim());
+  for (const [norm, id] of k.names) {
+    const w = words(norm);
+    if (norm.length < 3 || !w.length) continue;
     const key = w.join(' ');
-    if (!byWords.has(key)) byWords.set(key, id);
+    if (!byWords.has(key)) byWords.set(key, { id, name: written.get(norm) ?? norm });
     longest = Math.max(longest, w.length);
   }
   // Short capitalised names, as written, to the page that wins that name.
@@ -385,26 +395,31 @@ function nameMatcher(k: Knowledge): (text: string) => MomentEntity[] {
       const id = k.names.get(normTitle(n));
       if (shortCapsName(n) && id && !caps.has(n.trim())) caps.set(n.trim(), id);
     }
-  if (!byWords.size && !caps.size) return () => [];
+  if (!byWords.size && !caps.size) return () => new Map();
   return (text) => {
     const w = words(text);
-    const found = new Set<string>();
+    const found = new Map<string, Set<string>>();
+    const add = (id: string, name: string) => {
+      const set = found.get(id) ?? new Set();
+      set.add(name);
+      found.set(id, set);
+    };
     if (caps.size)
       for (const t of text.match(/[\p{L}\p{N}]+/gu) ?? []) {
         const id = caps.get(t);
-        if (id) found.add(id);
+        if (id) add(id, t);
       }
     for (let i = 0; i < w.length; i++) {
       let key = '';
       for (let n = 0; n < longest && i + n < w.length; n++) {
         key = n ? `${key} ${w[i + n]}` : w[i]!;
         // A possessive names its owner too: "Trump's funeral" is about Trump.
-        const id =
+        const hit =
           byWords.get(key) ?? (key.endsWith("'s") ? byWords.get(key.slice(0, -2)) : undefined);
-        if (id) found.add(id);
+        if (hit) add(hit.id, hit.name);
       }
     }
-    return [...found].map((id) => entityOf(k.pages.get(id)!));
+    return found;
   };
 }
 
@@ -1891,10 +1906,14 @@ defineOp({
   },
 });
 
+/** A name matching at least this share of a graph's topics and events (and this many) is broad. */
+const BROAD_NAME_SHARE = 0.2;
+const BROAD_NAME_MIN = 10;
+
 defineOp({
   name: 'graph.entities',
   description:
-    'Counts for many knowledge-graph entities in one call (a verification pass needs no graph_entity / moments_search countOnly call per entity): in a show graph (showId) or the team graph (teamId), as in graph_entity. `entities` are page titles, aliases or page ids (up to 200); without it, every person, bit and topic page of the graph. Per entity, in the order asked (else by title): pageId, title, kind, moments (citation moments about it, the momentCount of graph_entity; citations of the same range count once, so it is not a page\'s citationCount), topics and events (chapters and logged events whose text names its title or an alias as whole words — names under 3 characters never match, see wiki_lint untaggableNames; "Note" events never count), and sessions: [{ sessionId, moments, topics, events }] for each session with any, in episode order (titles are in sessions_list). An entity with moments 0 has no citing page yet; one cited but with topics 0 and events 0 is never named in chapters or the log. unknownEntities lists names matching no page. Paged: total, limit (default 100, max 200), offset / nextOffset. Read-only. Use graph_entity for one entity in depth (related pages, first moments).',
+    "Counts for many knowledge-graph entities in one call (a verification pass needs no graph_entity / moments_search countOnly call per entity): in a show graph (showId) or the team graph (teamId), as in graph_entity. `entities` are page titles, aliases or page ids (up to 200); without it, every person, bit and topic page of the graph. Per entity, in the order asked (else by title): pageId, title, kind, moments (citation moments about it, the momentCount of graph_entity; citations of the same range count once, so it is not a page's citationCount), topics and events (chapters and logged events whose text names its title or an alias as whole words — names under 3 characters never match, see wiki_lint untaggableNames; \"Note\" events never count), and sessions: [{ sessionId, moments, topics, events }] for each session with any, in episode order (titles are in sessions_list). An entity with moments 0 has no citing page yet; one cited but with topics 0 and events 0 is never named in chapters or the log. broadNames (only when there are some): the entity's names — title or alias (alias: true) — that each match 20% or more of the graph's topics and events (and at least 10): a generic alias (a word every episode says, a crew role, the show's name on a person) files most chapters and the log under this page — remove it with wiki_patch {pageId, aliases}; a host's own name can rightly be that common, so a title is usually fine. unknownEntities lists names matching no page. Paged: total, limit (default 100, max 200), offset / nextOffset. Read-only. Use graph_entity for one entity in depth (related pages, first moments).",
   kind: 'read',
   surfaces: ['web', 'mcp'],
   async run(ctx, input): Promise<GraphEntityCounts> {
@@ -1925,15 +1944,34 @@ defineOp({
         k.citations.filter((c) => c.entities.some((e) => e.pageId === id)),
       ))
         add(id, m.sessionId, 'moments');
-    const matchNames = nameMatcher(k);
+    const hits = nameHits(k);
     const [topicRows, eventRows] = await Promise.all([
       topicMoments(ctx, k, k.ownSessionIds),
       eventMoments(ctx, k, k.ownSessionIds),
     ]);
-    for (const m of topicRows)
-      for (const e of matchNames(m.text)) add(e.pageId, m.sessionId, 'topics');
-    for (const m of eventRows)
-      if (!isNote(m)) for (const e of matchNames(m.text)) add(e.pageId, m.sessionId, 'events');
+    // Per page asked, how many topics and events each of its names matched.
+    const byName = new Map<string, Map<string, number>>(pageIds.map((id) => [id, new Map()]));
+    const tag = (text: string, sessionId: string, key: 'topics' | 'events') => {
+      for (const [id, names] of hits(text)) {
+        add(id, sessionId, key);
+        const per = byName.get(id);
+        if (per) for (const n of names) per.set(n, (per.get(n) ?? 0) + 1);
+      }
+    };
+    for (const m of topicRows) tag(m.text, m.sessionId, 'topics');
+    const tagged = eventRows.filter((m) => !isNote(m));
+    for (const m of tagged) tag(m.text, m.sessionId, 'events');
+    const texts = topicRows.length + tagged.length;
+    const broad = (id: string) =>
+      [...byName.get(id)!.entries()]
+        .filter(([, n]) => n >= BROAD_NAME_MIN && n / texts >= BROAD_NAME_SHARE)
+        .sort((a, b) => b[1] - a[1])
+        .map(([name, matches]) => ({
+          name,
+          alias: normTitle(name) !== normTitle(k.pages.get(id)!.title),
+          matches,
+          share: Math.round((matches / texts) * 100) / 100,
+        }));
     const order = (sid: string) => k.sessions.get(sid)?.order ?? 0;
     return {
       total,
@@ -1942,6 +1980,7 @@ defineOp({
         const p = k.pages.get(id)!;
         const per = [...counts.get(id)!.entries()].sort((a, b) => order(a[0]) - order(b[0]));
         const sum = (key: keyof Row) => per.reduce((n, [, r]) => n + r[key], 0);
+        const wide = broad(id);
         return {
           pageId: id,
           title: p.title,
@@ -1950,6 +1989,7 @@ defineOp({
           topics: sum('topics'),
           events: sum('events'),
           sessions: per.map(([sessionId, r]) => ({ sessionId, ...r })),
+          ...(wide.length ? { broadNames: wide } : {}),
         };
       }),
       ...(unknown.length ? { unknownEntities: unknown } : {}),
