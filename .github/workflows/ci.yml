@@ -21,6 +21,9 @@ jobs:
           POSTGRES_USER: autologger
           POSTGRES_PASSWORD: autologger
           POSTGRES_DB: autologger_test
+          # The pgvector image is Debian (glibc): sort text in byte order like the Alpine
+          # (musl) image that compose and production run.
+          POSTGRES_INITDB_ARGS: --lc-collate=C --lc-ctype=C
         ports: ["5432:5432"]
         options: >-
           --health-cmd "pg_isready -U autologger"
