@@ -163,6 +163,7 @@ describe('wiki lint and bulk read', () => {
       orphans: 1,
       citations: 0,
       badCitations: 0,
+      layout: 16,
     });
 
     const stranger = await makeUser('stranger@example.com');

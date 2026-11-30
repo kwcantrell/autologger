@@ -125,6 +125,14 @@ about a moose [VAH_0006 00:20:00](/sessions/…?t=1200&to=1260)`. An unlinked na
   transcript lines that mention them, so **no generic aliases**: no bare first names ("Tom",
   "Shane"), no common words or phrases ("the show", "the special", "Producer", "morons"). A topic
   page may keep topical keywords ("Airlines", "Smoking") — tagging those mentions is its job.
+- **Fixed sections per page kind**, so a site can pull a page apart by heading (`graph_export`
+  chunks carry each section's heading path): recaps `## Summary`, `## Main stories` (a `###` per
+  story), `## Iconic moments`, `## Also in this episode`; people, bits and topics `## Summary`,
+  `## Iconic moments`, `## Appearances`; hubs `## Summary`, `## Iconic moments`,
+  `## Episode guide`. Other sections may sit between them. Each Iconic moments item is one line
+  as said, quote last: `- **Title** — [[Speaker]]: "the line" [cite]` (at most 400 characters,
+  citing at most 90 s), ready to become a clip or a site moment. Saves and `wiki_lint` list
+  departures as `layout`.
 - **Headings say what a section is** ("Pig Talk letters", not "Part 2"): they travel with the
   moment and with RAG chunks.
 - **Blocks stand alone**: start with the subject's name, not "he" or "this segment"; dates absolute.
@@ -141,8 +149,9 @@ about a moose [VAH_0006 00:20:00](/sessions/…?t=1200&to=1260)`. An unlinked na
    citing the opening; at most 40 listed, `counts.unheardLinks` has the total). Both carry the
    block's raw `markdown` for a `wiki_patch` find. An item checked and right as it is stays; say
    which in the report. Saves report `brokenCitations` (`[[00:00:11]](@…)`: a citation needs single
-   brackets) — fix them at once. Every save also returns the saved page's own `tagWarnings` and
-   `unheardLinks` (counts and the first 5), so writers fix a page right after saving it.
+   brackets) — fix them at once. `layout` lists pages missing their kind's fixed sections or
+   with Iconic moments lines not in the one-line form. Every save also returns the saved page's
+   own `layout`, `tagWarnings` and `unheardLinks` (counts and the first 5), so writers fix a page right after saving it.
 2. `graph_entities {showId}` (or `teamId`) lists every person, bit and topic with its `moments`,
    `topics` and `events` counts and the sessions they fall in, in one call: `moments` > 0, the
    sessions match the notes. Compare `topics` + `events` with the total
