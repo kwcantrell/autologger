@@ -450,6 +450,13 @@ describe('moments.search ranks on what a moment says; near-duplicates; aliases (
     });
     const common = await call(agent, 'moments.search', { showId: show.id, query: '"what it is"' });
     expect(common.total).toBe(1);
+    // With `or`, a quoted phrase is an alternative, not a requirement.
+    const either = await call(agent, 'moments.search', {
+      showId: show.id,
+      query: '"no such phrase" or lunch',
+      kinds: ['citation'],
+    });
+    expect(either.total).toBe(1);
     // The same moment cited on another page folds into one result that names both pages.
     await call(agent, 'wiki.upsert', {
       showId: show.id,
