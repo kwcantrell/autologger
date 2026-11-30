@@ -208,6 +208,7 @@ describe('compact responses for bulk writes', () => {
       badCitations: [],
       clampedCitations: [],
       relabeledCitations: [],
+      reviewItems: 0,
     });
     const updated = await call(agent, 'wiki.upsert', {
       showId: show.id,
@@ -258,6 +259,7 @@ describe('compact responses for bulk writes', () => {
       badCitations: [],
       clampedCitations: [],
       relabeledCitations: [],
+      reviewItems: 0,
     });
   });
 

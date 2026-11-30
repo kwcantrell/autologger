@@ -479,6 +479,8 @@ export type WikiCitationProblem = 'unknown_session' | 'bad_range' | 'past_end' |
  * plus the first 5, without the block Markdown (the writer has the body). Review, not errors.
  */
 export interface WikiSavedReview {
+  /** How many review items the saved page has in all (0: checked, nothing to review). */
+  reviewItems: number;
   /** Raw seconds written in prose (see WikiLint.proseSeconds): excerpts, at most 5. */
   proseSeconds?: string[];
   tagWarnings?: { count: number; blocks: Omit<TagWarning, 'markdown'>[] };

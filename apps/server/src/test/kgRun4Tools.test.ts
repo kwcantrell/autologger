@@ -318,7 +318,6 @@ describe('moment search: excluded words and stop words', () => {
       compact: false,
     });
     expect(r.moments.map((m) => m.startSec)).toEqual([10]);
-    // Partial matches are decided on merged results and on limit alone: every page agrees.
     await call(agent, 'wiki.upsert', {
       showId: show.id,
       kind: 'topic',
@@ -327,16 +326,11 @@ describe('moment search: excluded words and stop words', () => {
     });
     const paged = (limit: number, offset = 0) =>
       call(agent, 'moments.search', { showId: show.id, query: 'tom horse story', limit, offset });
-    // The two copies of 10–20 merge into one full match: a page of 1 needs no partial matches,
-    // on its first page or its second.
-    const [one, two] = [await paged(1), await paged(1, 1)];
-    expect([one.total, two.total, one.relaxedQuery, two.relaxedQuery]).toEqual([
-      1,
-      1,
-      undefined,
-      undefined,
-    ]);
-    expect((await paged(5)).relaxedQuery).toBe(true);
+    // The two copies of 10–20 merge into one full match. Partial matches are added whenever few
+    // moments match every word, whatever the page size: every page and limit agrees on total.
+    const [one, two, five] = [await paged(1), await paged(1, 1), await paged(5)];
+    expect([one.total, two.total, five.total]).toEqual([five.total, five.total, five.total]);
+    expect([one.relaxedQuery, two.relaxedQuery, five.relaxedQuery]).toEqual([true, true, true]);
     expect(await call(agent, 'moments.search', { showId: show.id, query: '-bert' })).toMatchObject({
       total: 0,
       note: expect.stringContaining('only excludes'),
@@ -380,5 +374,135 @@ describe('moment search: excluded words and stop words', () => {
     expect(
       await call(agent, 'moments.search', { showId: show.id, query: 'what it is' }),
     ).toMatchObject({ total: 0, note: expect.stringContaining('common words') });
+  });
+});
+
+describe('moments.search ranks on what a moment says; near-duplicates; aliases (#440, #442)', () => {
+  it('puts the sentence with the words above lines that only share the page title', async () => {
+    const { owner, show, session } = await studio();
+    const agent = asAgent(owner);
+    await call(agent, 'wiki.upsert', {
+      showId: show.id,
+      kind: 'bit',
+      title: 'Mirror stories',
+      aliases: ['looking glass bit'],
+      bodyMd: [
+        `## The first one [00:00:00](@${session.id}:0-400)`,
+        `Dana talks about lunch for a while. [00:00:10](@${session.id}:10-30)`,
+        `Dana says a mirror shows you what you bring to it. [00:01:00](@${session.id}:60-80)`,
+        '',
+        `- Same thought, told again: a mirror shows what you bring. [00:01:01](@${session.id}:61-81)`,
+      ].join('\n'),
+    });
+    const found = await call(agent, 'moments.search', {
+      showId: show.id,
+      query: 'mirror shows',
+      kinds: ['citation'],
+      compact: false,
+    });
+    // The sentence that says it first; the 61–81 copy of the same moment is folded into it.
+    expect(found.moments[0]).toMatchObject({ startSec: 60, endSec: 80 });
+    expect(found.moments.filter((m) => m.startSec === 61)).toHaveLength(0);
+    // The lunch line matches only through the title: it stays, below the real match, and the
+    // heading (whose range is the whole story) does not come first either.
+    const lunch = found.moments.findIndex((m) => m.startSec === 10);
+    expect(lunch).toBeGreaterThan(0);
+    // A sentence inside the story's long range is its own moment; the copy on the other page is
+    // named on the one that stays.
+    expect(found.moments.some((m) => m.startSec === 0 && m.endSec === 400)).toBe(true);
+    expect(found.moments[0]!.startSec).not.toBe(0);
+    // Without a query, or when checking a page, every citation is listed.
+    const all = await call(agent, 'moments.search', {
+      showId: show.id,
+      pages: ['Mirror stories'],
+      countOnly: true,
+    });
+    expect(all.total).toBe(4);
+    const onPage = await call(agent, 'moments.search', {
+      showId: show.id,
+      pages: ['Mirror stories'],
+      query: 'mirror shows',
+      compact: false,
+    });
+    expect(onPage.moments.filter((m) => m.startSec === 60 || m.startSec === 61)).toHaveLength(2);
+    // countOnly agrees with the listing.
+    const counted = await call(agent, 'moments.search', {
+      showId: show.id,
+      query: 'mirror shows',
+      kinds: ['citation'],
+      countOnly: true,
+    });
+    expect(counted.total).toBe(found.total);
+    // A quoted alias lists the page's moments, also when it is made of common words only.
+    const alias = await call(agent, 'moments.search', {
+      showId: show.id,
+      query: '"looking glass bit"',
+      pages: ['Mirror stories'],
+      compact: false,
+    });
+    expect(alias.total).toBe(4);
+    expect(alias.moments.every((m) => m.source?.pageTitle === 'Mirror stories')).toBe(true);
+    await call(agent, 'wiki.upsert', {
+      showId: show.id,
+      kind: 'bit',
+      title: 'What it is',
+      bodyMd: `- Dana shrugs. [00:02:00](@${session.id}:120-130)`,
+    });
+    const common = await call(agent, 'moments.search', { showId: show.id, query: '"what it is"' });
+    expect(common.total).toBe(1);
+    // With `or`, a quoted phrase is an alternative, not a requirement.
+    const either = await call(agent, 'moments.search', {
+      showId: show.id,
+      query: '"no such phrase" or lunch',
+      kinds: ['citation'],
+    });
+    expect(either.total).toBe(1);
+    // The same moment cited on another page folds into one result that names both pages.
+    await call(agent, 'wiki.upsert', {
+      showId: show.id,
+      kind: 'person',
+      title: 'Dana Lee',
+      bodyMd: `- Dana Lee on what a mirror shows. [00:01:00](@${session.id}:60.5-80.5)`,
+    });
+    const both = await call(agent, 'moments.search', {
+      showId: show.id,
+      query: 'mirror shows',
+      kinds: ['citation'],
+      compact: false,
+    });
+    const near = both.moments.filter((m) => m.startSec >= 60 && m.startSec <= 61);
+    expect(near).toHaveLength(1);
+    expect(
+      [near[0]!.source?.pageTitle, ...(near[0]!.alsoCitedBy ?? []).map((p) => p.pageTitle)].sort(),
+    ).toEqual(['Dana Lee', 'Mirror stories']);
+  });
+});
+
+describe('transcript.renameSpeaker ranges follow the printed stamps (#442)', () => {
+  it('renames a segment whose stamp rounds down at the range end, and counts each segment once', async () => {
+    const { owner, session } = await studio();
+    await seed(session.id, [
+      [2360.85, 2362, 'Speaker 2', 'one'],
+      [9.76, 12, 'Speaker 2', 'two'],
+      [40, 42, 'Speaker 2', 'three'],
+    ]);
+    const agent = asAgent(owner);
+    const printed = (2360.85).toFixed(1);
+    const input = {
+      sessionId: session.id,
+      ranges: [
+        { fromSec: Number(printed), toSec: Number(printed) + 0.1, from: 'Speaker 2', to: 'Bert' },
+        { fromSec: 9.8, toSec: 9.9, to: 'Tom' },
+        // A range ending at a printed stamp leaves that segment out.
+        { fromSec: 9.7, toSec: 9.8, to: 'Nobody' },
+        { fromSec: 0, toSec: 100, to: 'Crew' },
+        { fromSec: 0, toSec: 100, to: 'Tom' },
+      ],
+    };
+    const dry = await call(agent, 'transcript.renameSpeaker', { ...input, dryRun: true });
+    const r = await call(agent, 'transcript.renameSpeaker', input);
+    expect([dry.updated, dry.perRange]).toEqual([r.updated, r.perRange]);
+    expect(r.perRange).toEqual([1, 1, 0, 2, 2]);
+    expect(r.updated).toBe(3);
   });
 });

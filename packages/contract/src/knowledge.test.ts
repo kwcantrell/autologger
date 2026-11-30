@@ -103,7 +103,7 @@ describe('proseSeconds', () => {
   it('finds raw seconds in prose, not years, units, addresses or citations', () => {
     expect(
       proseSeconds(
-        'Invited at 987 and back to it at 5577 and 6182 [a](@987-1004). From 1525 on; at 160 to 180 pounds; at 151 1st Avenue; at 4000 dollars; lived to around 100; see [b](@ses_x:5577-5600).',
+        'Invited at 987 and back to it at 5577 and 6182 [a](@987-1004). From 1525 on; at 160 to 180 pounds; at 151 1st Avenue; at 4000 dollars; lived to around 100; stared at 160 students; see [b](@ses_x:5577-5600).',
       ),
     ).toEqual([expect.stringContaining('at 987'), expect.stringContaining('at 5577 and 6182')]);
   });

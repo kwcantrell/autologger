@@ -180,7 +180,13 @@ bearer token, or page through `graph_export` over MCP.
 `moments_search` returns compact moments to agents by default (text trimmed to 160 characters,
 entities as titles), and a page stops early at about 24,000 characters (continue from
 `nextOffset`); pass `compact: false` for the full block, headings and entity ids. `search` is
-compact for agents too: lean hits, each session's title and date listed once in `sessions`. A query
-that matches no moment on every word falls back to moments matching at least half of its words
-(`relaxedQuery: true`); page titles and headings weigh more than text, so headings that say what a
-section is ("Age", "Pig Talk letters") make items findable.
+compact for agents too: lean hits, each session's title and date listed once in `sessions`. When
+fewer than 30 moments match every word of a query, moments matching at least half of its words
+follow them (`relaxedQuery: true`), whatever the page size, so `total` is the same on every page.
+A moment is ranked on its own words first: the page title and the headings above it
+also match and lift it ("Age", "Pig Talk letters" make their items findable), but a sentence that
+holds none of the words ranks far below one that says them. A citing heading is a moment whose
+only text is the heading: it ranks just under a sentence with the same words, and lower the
+longer its range. With a query, citations of nearly the same range (one moment cited on a recap,
+a person page and a bit page a second apart) come back once, with the other pages in
+`alsoCitedBy`. A quoted phrase that is exactly a page's title or alias lists that page's moments.

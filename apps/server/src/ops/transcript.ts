@@ -821,27 +821,18 @@ defineOp({
   name: 'transcript.renameSpeaker',
   description:
     'Rename a speaker label in a session transcript (e.g. "Speaker 1" → "Dana"): every segment labelled `from` gets the label `to`. ' +
-    'Optional fromSec/toSec (seconds from session start, as in transcript_text `@seconds`) limit it to segments that START in [fromSec, toSec) — read as printed stamps, so fromSec 7.8 includes a segment starting at 7.76 (printed @7.8) and toSec 47 excludes one at 46.96 (printed @47.0) — e.g. `{ fromSec: 0, toSec: 47, to: "Promo" }` for an intro. With a range, `from` may be omitted to relabel every segment in it whatever its speaker; without a range `from` is required and the whole session is renamed. ' +
+    'Optional fromSec/toSec (seconds from session start, as in transcript_text `@seconds`) limit it to segments that START in [fromSec, toSec) — read as the stamps transcript_text prints, so fromSec 7.8 includes a segment starting at 7.76 (printed @7.8), toSec 47 excludes one at 46.96 (printed @47.0), and a range from one printed stamp to the next takes exactly that segment — e.g. `{ fromSec: 0, toSec: 47, to: "Promo" }` for an intro. With a range, `from` may be omitted to relabel every segment in it whatever its speaker; without a range `from` is required and the whole session is renamed. ' +
     'A segment that starts inside the range but runs past it is renamed whole: split it first with transcript.splitSegment (atSec or atText). ' +
     'Undo: each renamed segment is its own change-log entry (op transcript.renameSpeaker) and all entries of one call share a groupId: changes_revertGroup(groupId) undoes the whole rename in one call (groupId from changes_list, e.g. with grouped: true; the Agents tab offers "Undo all"). Do not rename back instead: that also relabels segments that already had the new label before. Prefer a narrow fromSec/toSec when only part of the session is wrong. ' +
-    'When diarization merged voices, relabel many stretches in one call with `ranges: [{ fromSec, toSec, to, from? }]` (up to 200, applied in order, so where ranges overlap the later one wins and a segment counts once per range that renamed it; instead of the top-level from/to/fromSec/toSec): e.g. `[{ fromSec: 0, toSec: 1004, to: "Chris" }, { fromSec: 1004, toSec: 1430, to: "Yannis" }]`. All renames of one call share a groupId. ' +
+    'When diarization merged voices, relabel many stretches in one call with `ranges: [{ fromSec, toSec, to, from? }]` (up to 200, applied in order, so where ranges overlap the later one wins; instead of the top-level from/to/fromSec/toSec): e.g. `[{ fromSec: 0, toSec: 1004, to: "Chris" }, { fromSec: 1004, toSec: 1430, to: "Yannis" }]`. All renames of one call share a groupId. ' +
     '`dryRun: true` changes nothing and returns what the call would do: `{ dryRun: true, updated, perRange?, segments }`, segments = [{ id, startSec, speaker (now), to (the label it would end with), text (first 80 characters) }] for the first 200 segments it would rename, in transcript order — check a wide range rename with it first. ' +
-    'Returns `{ updated }`, the number of segments renamed, plus `perRange` (renamed per range, in order) with ranges.',
+    'Returns `{ updated }`, the number of distinct segments renamed, plus `perRange` (renamed per range, in order; a segment two ranges rename counts in both, and a range whose segments an earlier range already gave that label shows 0) with ranges.',
   kind: 'write',
   surfaces: ['web', 'mcp'],
   async run(ctx, input) {
     const { sessionId, from, to, dryRun } = input;
     const { session } = await requireSession(ctx, sessionId, 'write');
-    // Bounds are read as printed stamps (#430): `@7.8` is any start rounding to 7.8 (7.75–7.85).
-    const stamp = (sec: number | undefined) =>
-      sec === undefined ? undefined : Math.max(0, sec - STAMP_ROUNDING_SEC);
-    const fromSec = stamp(input.fromSec);
-    const toSec = stamp(input.toSec);
-    const ranges = input.ranges?.map((r) => ({
-      ...r,
-      fromSec: stamp(r.fromSec),
-      toSec: stamp(r.toSec),
-    }));
+    const { fromSec, toSec, ranges } = input;
     if (dryRun)
       return renamePreview(
         ctx,
@@ -850,10 +841,17 @@ defineOp({
         Boolean(ranges),
       );
     if (!ranges)
-      return { updated: await renameSpeaker(ctx, session, { from, to: to!, fromSec, toSec }) };
+      return {
+        updated: (await renameSpeaker(ctx, session, { from, to: to!, fromSec, toSec })).length,
+      };
     const perRange: number[] = [];
-    for (const r of ranges) perRange.push(await renameSpeaker(ctx, session, r));
-    return { updated: perRange.reduce((a, b) => a + b, 0), perRange };
+    const renamed = new Set<string>();
+    for (const r of ranges) {
+      const ids = await renameSpeaker(ctx, session, r);
+      perRange.push(ids.length);
+      for (const id of ids) renamed.add(id);
+    }
+    return { updated: renamed.size, perRange };
   },
 });
 
@@ -864,6 +862,17 @@ const FIND_ACROSS_LIMIT_DEFAULT = 50;
 
 /** Half the 0.1 s step of the @seconds stamps transcript.text prints. */
 const STAMP_ROUNDING_SEC = 0.05;
+
+/**
+ * Whether a segment starting at `startSec` is in [fromSec, toSec), reading its start as the stamp
+ * transcript.text prints for it (#430): `@7.8` for a start of 7.76, so fromSec 7.8 takes it and
+ * toSec 7.8 leaves it out. The stamp is taken as printed (toFixed), not by arithmetic on the
+ * bounds: 2360.85 prints as @2360.8 and belongs to 2360.8–2360.9.
+ */
+function inStampRange(startSec: number, fromSec?: number, toSec?: number): boolean {
+  const stamp = Number(startSec.toFixed(1));
+  return (fromSec === undefined || stamp >= fromSec) && (toSec === undefined || stamp < toSec);
+}
 
 /** Most segments a renameSpeaker dry run lists. */
 const RENAME_PREVIEW_MAX = 200;
@@ -888,8 +897,7 @@ async function renamePreview(
     for (const s of rows) {
       const now = label.get(s.id)!;
       if (r.from !== undefined && now !== r.from) continue;
-      if (r.fromSec !== undefined && s.startSec < r.fromSec) continue;
-      if (r.toSec !== undefined && s.startSec >= r.toSec) continue;
+      if (!inStampRange(s.startSec, r.fromSec, r.toSec)) continue;
       if (now === r.to) continue;
       label.set(s.id, r.to);
       touched.add(s.id);
@@ -909,7 +917,7 @@ async function renamePreview(
     }));
   return {
     dryRun: true as const,
-    updated: perRange.reduce((a, b) => a + b, 0),
+    updated: touched.size,
     ...(several ? { perRange } : {}),
     segments,
   };
@@ -920,17 +928,20 @@ async function renameSpeaker(
   ctx: Ctx,
   session: SessionRow,
   { from, to, fromSec, toSec }: { from?: string; to: string; fromSec?: number; toSec?: number },
-): Promise<number> {
+): Promise<string[]> {
   const sessionId = session.id;
+  // A little wider in SQL, then exactly as stamps are printed.
   const where = and(
     eq(ts.sessionId, sessionId),
     from !== undefined ? eq(ts.speaker, from) : undefined,
-    fromSec !== undefined ? gte(ts.startSec, fromSec) : undefined,
-    toSec !== undefined ? lt(ts.startSec, toSec) : undefined,
+    fromSec !== undefined ? gte(ts.startSec, fromSec - 2 * STAMP_ROUNDING_SEC) : undefined,
+    toSec !== undefined ? lt(ts.startSec, toSec + 2 * STAMP_ROUNDING_SEC) : undefined,
     sql`${ts.speaker} <> ${to}`,
   );
-  const before = await ctx.db.select().from(ts).where(where).orderBy(asc(ts.startSec));
-  if (before.length === 0) return 0;
+  const before = (await ctx.db.select().from(ts).where(where).orderBy(asc(ts.startSec))).filter(
+    (r) => inStampRange(r.startSec, fromSec, toSec),
+  );
+  if (before.length === 0) return [];
   const rows = await ctx.db
     .update(ts)
     .set({ speaker: to, updatedAt: new Date() })
@@ -955,7 +966,7 @@ async function renameSpeaker(
     });
   }
   ctx.publish(`session:${sessionId}`, { type: 'invalidate', entity: 'transcript_segment' });
-  return rows.length;
+  return rows.map((r) => r.id);
 }
 
 // ── Segment structure: merge and split ───────────────────────────────────────
