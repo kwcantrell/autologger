@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { plainText, proseSeconds, wikiBlocks, wikiSections } from './knowledge.ts';
+import { layoutIssues, plainText, proseSeconds, wikiBlocks, wikiSections } from './knowledge.ts';
 
 const page = `Opening paragraph about [[Joe DeRosa]] [00:01:00](@60-90).
 
@@ -188,5 +188,56 @@ describe('plainText', () => {
     expect(plainText('**Bold** _it_ `code` [[A\\|b]] [label](https://x.y) > q')).toBe(
       'Bold it code b label > q',
     );
+  });
+});
+
+describe('layoutIssues', () => {
+  const recap = `**Show:** [[YMH]] · **Episode:** 884
+
+## Summary
+Sam Tripoli is back, and it is a loose one.
+
+## Main stories
+### Robbed twice in one day [00:10:00](@600-640)
+[[Sam Tripoli]] tells it [00:10:05](@605-650).
+
+## Iconic moments
+- **Same hooker** — [[Sam Tripoli]]: "She robbed me twice. Same day!" [00:11:00](@660-668)
+
+## Also in this episode
+- [00:20:00](@1200-1230) **Ads.** [[Tom Segura]] reads one.
+`;
+  it('passes a page in the layout and ignores question pages', () => {
+    expect(layoutIssues(recap, 'session', 'ses_x')).toEqual([]);
+    expect(layoutIssues('Just an answer.', 'question')).toEqual([]);
+  });
+  it('names missing sections, loose text and a cited summary', () => {
+    const issues = layoutIssues(
+      `Opening line.\n\n## Summary\nA [0:01](@1-2) and B [0:03](@3-4).\n\n## Appearances\n- x [0:05](@5-6)\n`,
+      'person',
+      'ses_x',
+    );
+    expect(issues).toContain('missing section "## Iconic moments"');
+    expect(issues.some((i) => i.startsWith('text above "## Summary"'))).toBe(true);
+    expect(issues.some((i) => i.startsWith('"## Summary" cites 2'))).toBe(true);
+  });
+  it('checks each iconic moment line', () => {
+    const bad = recap.replace(
+      '- **Same hooker**',
+      '- "She robbed me twice." Sam says [0:09](@540-560)\n- **Too long** — Sam: "x" [0:20](@1200-1400)\n- **Same hooker**',
+    );
+    const issues = layoutIssues(bad, 'session', 'ses_x');
+    expect(issues[0]).toMatch(/^Iconic moments item not in the form/);
+    expect(issues[1]).toMatch(/^Iconic moments citation spans 200 s/);
+    expect(issues).toHaveLength(2);
+  });
+  it('wants the sections in order', () => {
+    const swapped = recap
+      .replace('## Main stories', '## Tmp')
+      .replace('## Iconic moments', '## Main stories')
+      .replace('## Tmp', '## Iconic moments');
+    expect(
+      layoutIssues(swapped, 'session', 'ses_x').some((i) => i.startsWith('sections out of order')),
+    ).toBe(true);
   });
 });

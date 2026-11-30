@@ -576,3 +576,100 @@ export function tagWarnings(bodyMd: string, pageSessionId?: string | null): TagW
   }
   return out;
 }
+
+/**
+ * The fixed `##` sections of each page kind, in order: what the autologger skills write and
+ * what a site extracts by heading (graph.export chunks) — a page's summary, its iconic moments
+ * (one verbatim line each, ready to be a clip) and its index. Question pages have none.
+ */
+export const WIKI_LAYOUT: Readonly<Record<string, readonly string[]>> = {
+  session: ['Summary', 'Main stories', 'Iconic moments', 'Also in this episode'],
+  person: ['Summary', 'Iconic moments', 'Appearances'],
+  topic: ['Summary', 'Iconic moments', 'Appearances'],
+  bit: ['Summary', 'Iconic moments', 'Appearances'],
+  hub: ['Summary', 'Iconic moments', 'Episode guide'],
+};
+
+/** An iconic moment line: `- **Title** — Speaker: "the line" [label](@…)`. */
+const ICONIC_LINE =
+  /^\s*[-*+]\s+\*\*[^*\n]+\*\*\s+—\s+[^\n]+?:\s+["“][^\n]+["”]\s*\[[^\]\n]*\]\(@[^)\n]+\)\s*$/;
+/** An iconic moment's quote, at most (the site shows it over a clip: one to three sentences). */
+const ICONIC_QUOTE_MAX = 400;
+/** An iconic moment's citation spans the line, at most (a clip, not the story around it). */
+const ICONIC_SPAN_SEC = 90;
+/** Layout issues listed per page at most. */
+const LAYOUT_MAX = 10;
+
+const headingKey = (h: string) => plainText(h, { citations: false }).trim().toLowerCase();
+
+/**
+ * Where a page departs from its kind's layout (WIKI_LAYOUT), as readable sentences: a missing or
+ * misplaced section, text above Summary that is not a `**Label:**` metadata line, a Summary that
+ * cites more than one moment, and Iconic moments items that are not one verbatim line in the form
+ * `- **Title** — Speaker: "quote" [cite]` (quote last, so the moment's text is the whole line),
+ * or whose quote or cited range is too long for a clip. Review, not errors.
+ */
+export function layoutIssues(
+  bodyMd: string,
+  kind: string,
+  pageSessionId?: string | null,
+): string[] {
+  const want = WIKI_LAYOUT[kind];
+  if (!want) return [];
+  const out: string[] = [];
+  const top: string[] = [];
+  let fence: string | null = null;
+  for (const line of bodyMd.split('\n')) {
+    const f = FENCE.exec(line);
+    if (f) fence = fence ? (line.trimStart().startsWith(fence) ? null : fence) : f[1]!;
+    if (fence) continue;
+    const h = HEADING.exec(line);
+    if (h && h[1] === '##') top.push(headingKey(h[2]!));
+  }
+  const keys = want.map((w) => w.toLowerCase());
+  for (const w of want) if (!top.includes(w.toLowerCase())) out.push(`missing section "## ${w}"`);
+  const order = top.filter((t) => keys.includes(t));
+  const expected = keys.filter((k) => order.includes(k));
+  if (order.join('|') !== expected.join('|'))
+    out.push(`sections out of order: ${want.map((w) => `## ${w}`).join(', ')}`);
+  if (top.length && top[0] !== 'summary' && top.includes('summary'))
+    out.push('"## Summary" must be the first ## section');
+  const blocks = wikiBlocks(bodyMd, pageSessionId);
+  const loose = blocks.filter(
+    (b) => b.headings.length === 0 && !/^\s*\*\*[^*\n]+:\*\*/.test(b.markdown),
+  );
+  if (loose.length && top.includes('summary'))
+    out.push(`text above "## Summary": ${loose[0]!.text.slice(0, 80)} — move it under Summary`);
+  const summaryCites = blocks
+    .filter((b) => b.headings[0] && headingKey(b.headings[0]) === 'summary')
+    .reduce((n, b) => n + b.citations.length, 0);
+  if (summaryCites > 1)
+    out.push(
+      `"## Summary" cites ${summaryCites} moments: cite at most one (tell the story under its own section)`,
+    );
+  const iconic = blocks.filter(
+    (b) => b.headings[0] && headingKey(b.headings[0]) === 'iconic moments',
+  );
+  const items = iconic.filter((b) => blockKind(b.markdown) === 'list');
+  if (top.includes('iconic moments') && items.length === 0)
+    out.push('"## Iconic moments" has no list items');
+  for (const b of items) {
+    if (out.length >= LAYOUT_MAX) break;
+    const excerpt = b.text.length > 80 ? `${b.text.slice(0, 79)}…` : b.text;
+    if (b.citations.length !== 1 || !ICONIC_LINE.test(b.markdown.trim())) {
+      out.push(
+        `Iconic moments item not in the form - **Title** — Speaker: "quote" [cite]: ${excerpt}`,
+      );
+      continue;
+    }
+    const quote = /["“]([^\n]+)["”]/.exec(b.markdown)?.[1] ?? '';
+    if (quote.length > ICONIC_QUOTE_MAX)
+      out.push(`Iconic moments quote over ${ICONIC_QUOTE_MAX} characters: ${excerpt}`);
+    const c = b.citations[0]!;
+    if (c.endSec != null && c.endSec - c.startSec > ICONIC_SPAN_SEC)
+      out.push(
+        `Iconic moments citation spans ${Math.round(c.endSec - c.startSec)} s (at most ${ICONIC_SPAN_SEC}: cite the line): ${excerpt}`,
+      );
+  }
+  return out.slice(0, LAYOUT_MAX);
+}
