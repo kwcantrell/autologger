@@ -477,6 +477,15 @@ export function proseSeconds(bodyMd: string, max = 5): string[] {
     // After "around", "near" or "from" a 3-digit number is usually an age or an amount
     // ("lived to around 100"); only "at 987" / "@987" reads as a time that short.
     if (m[1]!.length === 3 && !/^(?:at|@)/i.test(m[0])) continue;
+    // "stared at 160 students": a number followed by a plural noun is a count.
+    // Three digits only: a longer number before a word in -s is more often a time and a verb
+    // ("at 5577 comes back to it").
+    if (
+      m[1]!.length === 3 &&
+      !m[0].startsWith('@') &&
+      /^\s+[a-z]{3,}s\b/.test(masked.slice(m.index + m[0].length))
+    )
+      continue;
     out.push(around(bodyMd, m.index));
   }
   return out;
