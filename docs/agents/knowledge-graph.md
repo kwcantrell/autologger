@@ -183,7 +183,7 @@ entities as titles), and a page stops early at about 24,000 characters (continue
 compact for agents too: lean hits, each session's title and date listed once in `sessions`. When
 fewer than 30 moments match every word of a query, moments matching at least half of its words
 follow them (`relaxedQuery: true`), whatever the page size, so `total` is the same on every page.
-A moment is ranked on its own words first: the page title, its aliases and the headings above it
+A moment is ranked on its own words first: the page title and the headings above it
 also match and lift it ("Age", "Pig Talk letters" make their items findable), but a sentence that
 holds none of the words ranks far below one that says them. A citing heading is a moment whose
 only text is the heading: it ranks just under a sentence with the same words, and lower the
