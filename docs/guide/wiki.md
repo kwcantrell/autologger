@@ -77,8 +77,8 @@ Agents write most of the wiki:
 
 - The [show-wiki skill](/docs/agents/plugins#autologger) writes a session recap and updates the
   people, bit and topic pages it mentions.
-- The [detailed-wiki skill](/docs/agents/plugins#autologger) builds a detailed, cited wiki for a
-  whole show.
+- The [knowledge-graph skill](/docs/agents/plugins#autologger) builds a detailed, cited wiki for a
+  whole show (`detailed-wiki` runs it without transcript cleanup, topics and events).
 - The [ask skill](/docs/agents/plugins#autologger-ask) saves each answered question as a Question
   page; see [Ask and compilations](/docs/guide/ask-and-compilations).
 
