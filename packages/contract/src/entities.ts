@@ -432,6 +432,11 @@ export interface WikiLint {
   /** Titles and aliases too short to tag free text in the graph (see taggableName). */
   untaggableNames: { pageId: string; title: string; kind: WikiKind; names: string[] }[];
   /**
+   * Review, not errors: pages that depart from their kind's fixed sections (WIKI_LAYOUT:
+   * Summary, Iconic moments, …) or whose Iconic moments lines are not one verbatim, cited line.
+   */
+  layout: { pageId: string; title: string; kind: WikiKind; issues: string[] }[];
+  /**
    * Review, not errors (#427): citations tagging a linked person page whose name words are neither
    * said nor a speaker label in the cited transcript range (±20 s) — often a link that belongs to
    * another citation. At most UNHEARD_LIST_MAX items in all; counts.unheardLinks has the full
@@ -464,6 +469,7 @@ export interface WikiLint {
     tagWarnings: number;
     untaggableNames: number;
     unheardLinks: number;
+    layout: number;
   };
 }
 
@@ -483,6 +489,8 @@ export interface WikiSavedReview {
   reviewItems: number;
   /** Raw seconds written in prose (see WikiLint.proseSeconds): excerpts, at most 5. */
   proseSeconds?: string[];
+  /** Layout issues (see WikiLint.layout), at most 10. */
+  layout?: string[];
   tagWarnings?: { count: number; blocks: Omit<TagWarning, 'markdown'>[] };
   unheardLinks?: {
     count: number;
