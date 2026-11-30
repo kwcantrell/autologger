@@ -15,6 +15,8 @@ import {
   type Moment,
   type MomentClip,
   type MomentEntity,
+  type MomentHighlight,
+  type MomentHighlights,
   normTitle,
   plainText,
   shortCapsName,
@@ -25,11 +27,18 @@ import {
   wikiSections,
 } from '@autologger/contract';
 import { and, asc, eq, inArray, isNull, or, sql } from 'drizzle-orm';
-import { readableShowCondition, requireShow, requireTeamRole } from '../core/authz.ts';
+import {
+  readableShowCondition,
+  requireSession,
+  requireShow,
+  requireTeamRole,
+} from '../core/authz.ts';
 import { notFound } from '../core/errors.ts';
 import { type Ctx, defineOp, fitCompact } from '../core/op.ts';
-import { schema } from '../db/client.ts';
-import { env } from '../env.ts';
+import { db, schema } from '../db/client.ts';
+import { embeddingsConfigured, env } from '../env.ts';
+import { embedTexts, textHash, vectorLiteral } from '../media/embeddings.ts';
+import { readHotspots } from './comments.ts';
 import { firstParagraph, teamShowNames } from './wiki.ts';
 
 const {
@@ -636,6 +645,267 @@ async function transcriptMoments(
   return { moments, capped: rows.length === TRANSCRIPT_CAP };
 }
 
+/** Transcript windows that bring in moments the words missed (or passages), best first. */
+const MEANING_TOP = 40;
+/** A window brings moments in when its cosine similarity is at least this… */
+const MEANING_FLOOR = 0.35;
+/** …and at most this far below the best window (a query with no good answer keeps few). */
+const MEANING_SPREAD = 0.12;
+/** Windows scored per search at most (every window of a show; a team search scores the best). */
+const MEANING_SCORED = 20000;
+/** Moments longer than this (whole chapters, episode summaries) are scored by their best window minus WIDE_PENALTY. */
+const MEANING_MAX_SPAN_SEC = 180;
+const MEANING_WIDE_PENALTY = 0.08;
+/** A moment takes a window's score when at least this share of it lies inside the window. */
+const MEANING_INSIDE = 0.5;
+/**
+ * Fusion: a moment's score is its meaning score (cosine of its best window) plus a bonus when
+ * the query's words match it — WORDS_FULL × (share of the query's words it holds)², all of them
+ * for a full match — plus a little for its place in the words ranking. Tuned on paraphrased and
+ * keyword questions (run 7, YMH).
+ */
+const WORDS_FULL = 0.15;
+const WORDS_ORDER = 0.02;
+/** Rank lost by each further moment scored by the same window (see the fusion in moments.search). */
+const MEANING_SAME_WINDOW = 0.03;
+/** On equal scores: the tightest, most descriptive kind first. */
+const MEANING_KIND_ORDER: Record<Moment['kind'], number> = {
+  citation: 0,
+  event: 1,
+  transcript: 2,
+  passage: 3,
+  topic: 4,
+};
+
+interface MeaningWindow {
+  id: string;
+  sessionId: string;
+  startSec: number;
+  endSec: number;
+  score: number;
+}
+
+/**
+ * Every transcript window of `sessionIds` scored against `query` (worker/embed.ts builds them),
+ * best first, and the ones good enough to bring in moments the words missed: at most
+ * MEANING_TOP, within MEANING_SPREAD of the best and above MEANING_FLOOR, overlapping windows
+ * folded into the best of them. Null when none of the sessions is indexed.
+ */
+async function meaningWindows(
+  ctx: Ctx,
+  sessionIds: string[],
+  query: string,
+): Promise<{ scored: MeaningWindow[]; strong: MeaningWindow[]; vector: number[] } | null> {
+  if (!sessionIds.length) return null;
+  const inSessions = sql`(${sql.join(
+    sessionIds.map((id) => sql`${id}`),
+    sql`, `,
+  )})`;
+  const [indexed] = await ctx.db.execute<{ n: number }>(sql`select count(*)::int as n
+    from transcript_windows where session_id in ${inSessions} and model = ${env.embed.model}`);
+  if (!Number(indexed?.n)) return null;
+  const [vec] = await embedTexts('query', [query]);
+  const q = vectorLiteral(vec!);
+  const rows = await ctx.db.execute<{
+    id: string;
+    session_id: string;
+    start_sec: number;
+    end_sec: number;
+    score: number;
+  }>(sql`select id, session_id, start_sec, end_sec, 1 - (embedding <=> ${q}::halfvec) as score
+    from transcript_windows
+    where session_id in ${inSessions} and model = ${env.embed.model}
+    order by embedding <=> ${q}::halfvec
+    limit ${MEANING_SCORED}`);
+  const scored = rows.map((r) => ({
+    id: r.id,
+    sessionId: r.session_id,
+    startSec: Number(r.start_sec),
+    endSec: Number(r.end_sec),
+    score: Number(r.score),
+  }));
+  const top = scored[0]?.score ?? 0;
+  const strong: MeaningWindow[] = [];
+  for (const w of scored.slice(0, MEANING_TOP)) {
+    if (w.score < MEANING_FLOOR || w.score < top - MEANING_SPREAD) break;
+    // Windows overlap by two thirds: one story fills several. Keep the best of each stretch.
+    const near = strong.some(
+      (o) =>
+        o.sessionId === w.sessionId &&
+        Math.min(o.endSec, w.endSec) - Math.max(o.startSec, w.startSec) >
+          0.5 * Math.min(o.endSec - o.startSec, w.endSec - w.startSec),
+    );
+    if (!near) strong.push(w);
+  }
+  return { scored, strong, vector: vec! };
+}
+
+/**
+ * A window's score is shared by everything said in it, so the best OWN_SCORED moments are also
+ * scored on their own text: their meaning score moves OWN_WEIGHT of the way from the window's
+ * cosine to their own text's. Tuned on run 7 (held-out paraphrases 20 → 23 of 24 at rank 1,
+ * keyword and vague questions unchanged; team-wide themes lose lines that only sat next to the
+ * answer, like an album quote under "parents being weird about money").
+ */
+const OWN_SCORED = 200;
+const OWN_WEIGHT = 0.5;
+/** Texts embedded per search at most (the rest keep their window's score until a later search). */
+const OWN_EMBED_MAX = 256;
+
+/**
+ * Cosine of each text with `query` (unit vectors), from text_vectors; texts without a vector are
+ * embedded (at most OWN_EMBED_MAX per call) and kept for the next search. Null for a text left
+ * for later.
+ */
+async function ownScores(query: number[], texts: string[]): Promise<(number | null)[]> {
+  const model = env.embed.model;
+  const hashes = texts.map((t) => textHash(model, t));
+  const unique = [...new Set(hashes)];
+  const have = new Map<string, number>();
+  const q = vectorLiteral(query);
+  for (let i = 0; i < unique.length; i += 500) {
+    const rows = await db.execute<{ hash: string; score: number }>(
+      sql`select hash, 1 - (embedding <=> ${q}::halfvec) as score from text_vectors
+        where model = ${model} and hash in (${sql.join(
+          unique.slice(i, i + 500).map((h) => sql`${h}`),
+          sql`, `,
+        )})`,
+    );
+    for (const r of rows) have.set(r.hash, Number(r.score));
+  }
+  const missing = unique.filter((h) => !have.has(h)).slice(0, OWN_EMBED_MAX);
+  if (missing.length) {
+    const textOf = new Map(hashes.map((h, i) => [h, texts[i]!]));
+    const vectors = await embedTexts(
+      'passage',
+      missing.map((h) => textOf.get(h)!),
+    );
+    await db
+      .insert(schema.textVectors)
+      .values(missing.map((hash, i) => ({ hash, model, embedding: vectors[i]! })))
+      .onConflictDoNothing();
+    missing.forEach((h, i) => {
+      have.set(
+        h,
+        vectors[i]!.reduce((s, x, j) => s + x * query[j]!, 0),
+      );
+    });
+  }
+  return hashes.map((h) => have.get(h) ?? null);
+}
+
+/** For each text, the share of the query's words (English lexemes, stop words left out) in it. */
+async function wordShares(ctx: Ctx, query: string, texts: string[]): Promise<number[]> {
+  if (!texts.length) return [];
+  const rows = await ctx.db.execute<{ i: number; share: number }>(sql`
+    with q as (select array(select lexeme from unnest(to_tsvector('english', ${query}))) as lx)
+    select t.i, case when cardinality(q.lx) = 0 then 0 else (
+        select count(*) from unnest(q.lx) l
+        where to_tsvector('english', t.text) @@ to_tsquery('english', quote_literal(l))
+      )::float8 / cardinality(q.lx) end as share
+    from q, jsonb_to_recordset(${JSON.stringify(texts.map((text, i) => ({ i, text })))}::jsonb)
+      as t(i int, text text)`);
+  const out = texts.map(() => 0);
+  for (const r of rows) out[Number(r.i)] = Number(r.share);
+  return out;
+}
+
+/** Does a window hold most of a moment (MEANING_INSIDE of it)? */
+function holds(w: MeaningWindow, m: Moment): boolean {
+  if (m.sessionId !== w.sessionId) return false;
+  const end = m.endSec ?? m.startSec + 1;
+  const span = Math.max(end - m.startSec, 1);
+  const inside = Math.min(end, w.endSec) - Math.max(m.startSec, w.startSec);
+  return inside > 0 && inside >= MEANING_INSIDE * span;
+}
+
+/**
+ * A moment's meaning score: the best window holding most of it; for a moment longer than
+ * MEANING_MAX_SPAN_SEC, the best window inside it minus MEANING_WIDE_PENALTY; 0 when no
+ * window is near it.
+ */
+function meaningScorer(
+  scored: MeaningWindow[],
+): (m: Moment) => { score: number; window: string | null } {
+  const bySession = new Map<string, MeaningWindow[]>();
+  for (const w of scored) {
+    const list = bySession.get(w.sessionId) ?? [];
+    list.push(w);
+    bySession.set(w.sessionId, list);
+  }
+  return (m) => {
+    const list = bySession.get(m.sessionId);
+    if (!list) return { score: 0, window: null };
+    const end = m.endSec ?? m.startSec + 1;
+    if (end - m.startSec > MEANING_MAX_SPAN_SEC) {
+      // Best first: the first window overlapping the moment is its best.
+      const w = list.find((x) => x.startSec < end && x.endSec > m.startSec);
+      return w
+        ? { score: w.score - MEANING_WIDE_PENALTY, window: w.id }
+        : { score: 0, window: null };
+    }
+    const w = list.find((x) => holds(x, m));
+    return w ? { score: w.score, window: w.id } : { score: 0, window: null };
+  };
+}
+
+/**
+ * Moments the strong windows bring in: the moments of `pool` (what the words search looked
+ * at, entity filters applied) at most MEANING_MAX_SPAN_SEC long that a strong window holds; a
+ * strong window holding none of them comes back itself, as a `passage` (its transcript lines).
+ */
+async function meaningMoments(
+  ctx: Ctx,
+  k: Knowledge,
+  strong: MeaningWindow[],
+  pool: Moment[],
+  keep: (m: Moment) => boolean,
+): Promise<Moment[]> {
+  const out = new Map<string, Moment>();
+  const bare: MeaningWindow[] = [];
+  for (const w of strong) {
+    let covered = false;
+    for (const m of pool) {
+      const end = m.endSec ?? m.startSec + 1;
+      if (end - m.startSec > MEANING_MAX_SPAN_SEC || !holds(w, m)) continue;
+      covered = true;
+      out.set(m.id, m);
+    }
+    if (!covered) bare.push(w);
+  }
+  if (bare.length) {
+    const texts = await ctx.db
+      .select({ id: schema.transcriptWindows.id, text: schema.transcriptWindows.text })
+      .from(schema.transcriptWindows)
+      .where(
+        inArray(
+          schema.transcriptWindows.id,
+          bare.map((w) => w.id),
+        ),
+      );
+    const textOf = new Map(texts.map((t) => [t.id, t.text]));
+    for (const w of bare) {
+      const s = k.sessions.get(w.sessionId);
+      if (!s) continue;
+      const passage: Moment = {
+        kind: 'passage',
+        id: `passage:${w.sessionId}:${Math.round(w.startSec * 10) / 10}`,
+        sessionId: w.sessionId,
+        sessionTitle: s.title,
+        sessionDate: s.date,
+        startSec: w.startSec,
+        endSec: w.endSec,
+        title: 'Transcript',
+        text: textOf.get(w.id) ?? '',
+        entities: [],
+        rank: 0,
+      };
+      if (keep(passage)) out.set(passage.id, passage);
+    }
+  }
+  return [...out.values()];
+}
+
 /**
  * Citations of the same range (session, start, end) from several pages — a recap, a bit page and
  * a person page citing one story — become one moment: the best-ranked one, with every entity and
@@ -680,6 +950,7 @@ function mergeSameRange(moments: Moment[]): Moment[] {
 }
 
 const KIND_WEIGHT: Record<Moment['kind'], number> = {
+  passage: 1,
   citation: 1.3,
   // Just under a citation: on equal words the sentence that cites 20 seconds comes before the
   // chapter that holds it.
@@ -871,8 +1142,299 @@ function compactMoment(m: Moment): CompactMoment {
     text,
     ...(m.source ? { page: m.source.pageTitle } : {}),
     entities: m.entities.map((e) => e.title),
+    ...(m.matchedBy ? { matchedBy: m.matchedBy } : {}),
   };
 }
+
+/** A highlight starts this long before the first comment's timestamp (they mark a beat late)… */
+const HIGHLIGHT_LEAD_SEC = 5;
+/** …lasts at least this long… */
+const HIGHLIGHT_MIN_SEC = 20;
+/** …and at most this long (a clip, not a segment). */
+const HIGHLIGHT_MAX_SEC = 120;
+/**
+ * A highlight longer than this shrinks to a wiki citation inside it (give or take SLACK) that
+ * is BEAT_MIN to BEAT_MAX long: the line or exchange fans reacted to, ready to post.
+ */
+const HIGHLIGHT_TIGHTEN_FROM_SEC = 60;
+const HIGHLIGHT_BEAT_MIN_SEC = 8;
+const HIGHLIGHT_BEAT_MAX_SEC = 75;
+const HIGHLIGHT_BEAT_SLACK_SEC = 10;
+/** A clip shorter than this is widened to it (mostly earlier: the setup), so it plays on its own. */
+const HIGHLIGHT_CONTEXT_SEC = 45;
+/** Citations longer than this don't describe a highlight (a whole story or chapter). */
+const HIGHLIGHT_CITE_MAX_SEC = 180;
+/** Transcript excerpt of a highlight, characters. */
+const HIGHLIGHT_TEXT = 500;
+/** Comment hotspots starting this early are about the video, not a moment ("clicked for the comments 0:01"). */
+const HIGHLIGHT_SKIP_START_SEC = 60;
+/** Chapters that are ad reads or plugs ("Ad read: Helix Sleep", "Ads: …", "Sponsors", "Plug break-in: …"). */
+const AD_TOPIC =
+  /^\s*(ads?|ad reads?|ad break|sponsors?|sponsor reads?|sponsored|plugs?|plug break-in)\b/i;
+/** Event buttons that log ad reads; an ad read event covers this long after it. */
+const AD_EVENT = /^\s*(ads?|ad reads?|sponsors?|sponsor reads?)\s*$/i;
+const AD_EVENT_SEC = 60;
+/** What a sponsor read says: AD_CUES_MIN lines like these, AD_CUE_GAP_SEC apart at most, are an ad read. */
+const AD_CUE =
+  /\b(promo code|use code|offer code|code [a-z]+ ?\d*\b.{0,20}(off|save|checkout)|brought to you by|sponsored by|(\d+|\w+) percent off|\d+% off|free shipping|first month free|free trial|(dot )?com slash|\.com\/)/i;
+const AD_CUES_MIN = 2;
+const AD_CUE_GAP_SEC = 60;
+const AD_CUE_BEFORE_SEC = 30;
+const AD_CUE_AFTER_SEC = 5;
+/** Wiki sections whose citations are best moments, to fill episodes with few comments. */
+const BEST_SECTIONS = new Set([
+  'iconic moments',
+  'best moments',
+  'best lines',
+  'best of',
+  'highlights by episode',
+]);
+
+defineOp({
+  name: 'moments.highlights',
+  description:
+    'Clip candidates per episode: the moments of each session (sessionId) or of every session of a show (showId) that viewers reacted to most, best first, as clip ranges ready for compilations_create or a clip editor. Built from comment hotspots (comments_list groupBy "hotspot"): comments with a written timestamp, and — unless meaning: false — comments without one that media_embed placed on the stretch they describe by meaning; a hotspot needs at least minComments distinct comments (default 2). Left out: complaints (comments media_embed classified as complaining, e.g. "so boring", "skip this" — they point at a stretch, but not one to clip), hotspots in the first minute (comments about the video, like "clicked for the comments 0:01") and ad reads and plugs (inside chapters titled "Ad read…", "Ads…", "Sponsors…" or "Plug…", near events of an "Ad read" button, or around two or more lines that sound like a sponsor read: promo codes, "brought to you by", "% off"; a highlight running into an ad read is cut where it starts). Each highlight: startSec/endSec (seconds from the session start, starting a few seconds before the first timestamp and snapped to whole transcript lines, 20 s to 2 min; a highlight over 1 min shrinks to the wiki citation of the beat inside it, 8 to 75 s, when there is one — best-moment sections first; one under 45 s is then widened to 45 s, two thirds of it before, for the setup), score (likes plus a weight per comment), comments, byMeaning (how many of them were placed by meaning), likes, chapter (the topic it starts in), description and page (the wiki sentence citing it most closely, when the wiki has one), transcript (its lines, cut at ~500 characters) and topComments (up to 3, most liked). Overlapping hotspots are merged. When an episode has fewer than `limit` (default 10, max 50) audience highlights and wiki is not false, it is filled with the citations of the wiki\'s best-moment sections (Iconic moments, Best moments, Best lines; signals ["wiki"], score 0), in page order. A quote in description is the wiki\'s wording: take the words said from transcript. Read-only.',
+  kind: 'read',
+  surfaces: ['web', 'mcp'],
+  async run(ctx, input) {
+    let showId = input.showId;
+    if (input.sessionId) {
+      const { session } = await requireSession(ctx, input.sessionId, 'read');
+      showId = session.showId;
+    } else await requireShow(ctx, showId!, 'read');
+    const k = await loadKnowledge(ctx, { showId: showId! });
+    const sessionIds = input.sessionId ? [input.sessionId] : k.ownSessionIds;
+    if (!sessionIds.length) return { sessions: [] };
+    const inSessions = sql`(${sql.join(
+      sessionIds.map((id) => sql`${id}`),
+      sql`, `,
+    )})`;
+    // Complaints ("so boring", "skip this") point at a stretch too, but not as one to clip.
+    const { all } = await readHotspots(
+      ctx,
+      sql`c.session_id in ${inSessions} and c.reaction is distinct from 'complaint'`,
+      input.meaning ? sql`` : sql`and a.source = 'timestamp'`,
+    );
+    const chapters = await topicMoments(ctx, k, sessionIds);
+    const adEvents = (await eventMoments(ctx, k, sessionIds)).filter((e) => AD_EVENT.test(e.title));
+    const out: MomentHighlights['sessions'] = [];
+    for (const sessionId of [...sessionIds].sort(
+      (a, b) => k.sessions.get(a)!.order - k.sessions.get(b)!.order,
+    )) {
+      const s = k.sessions.get(sessionId)!;
+      const segs = await ctx.db
+        .select({
+          startSec: segments.startSec,
+          endSec: segments.endSec,
+          speaker: segments.speaker,
+          text: segments.text,
+        })
+        .from(segments)
+        .where(eq(segments.sessionId, sessionId))
+        .orderBy(asc(segments.startSec));
+      // Snap a range to whole lines: out to the lines its ends fall in, or in to the nearest
+      // line when an end falls in silence.
+      const snap = (from: number, to: number) => {
+        const inside = segs.filter((g) => g.endSec > from && g.startSec < to);
+        if (!inside.length) return { startSec: from, endSec: Math.max(to, from + 1) };
+        return {
+          startSec: inside[0]!.startSec,
+          endSec: Math.max(...inside.map((g) => g.endSec)),
+        };
+      };
+      // Ad reads and plugs: chapters titled so, ad read events, and stretches that sound like one.
+      const ads = [
+        ...chapters
+          .filter((t) => t.sessionId === sessionId && t.endSec !== null && AD_TOPIC.test(t.title))
+          .map((t) => ({ startSec: t.startSec, endSec: t.endSec! })),
+        ...adEvents
+          .filter((e) => e.sessionId === sessionId)
+          .map((e) => ({ startSec: e.startSec, endSec: e.startSec + AD_EVENT_SEC })),
+      ];
+      // Lines that sound like a sponsor read, AD_CUES_MIN or more at most AD_CUE_GAP_SEC apart:
+      // an ad read from a little before the first to a little after the last.
+      const cues = segs.filter((g) => AD_CUE.test(g.text));
+      for (let i = 0; i < cues.length; ) {
+        let j = i;
+        while (j + 1 < cues.length && cues[j + 1]!.startSec - cues[j]!.endSec <= AD_CUE_GAP_SEC)
+          j++;
+        if (j - i + 1 >= AD_CUES_MIN)
+          ads.push({
+            startSec: cues[i]!.startSec - AD_CUE_BEFORE_SEC,
+            endSec: cues[j]!.endSec + AD_CUE_AFTER_SEC,
+          });
+        i = j + 1;
+      }
+      // A highlight overlapping an ad keeps the side of it where its comments start; too little
+      // left, and it is dropped.
+      const clear = (r: { startSec: number; endSec: number }, at: number) => {
+        let { startSec, endSec } = r;
+        for (const a of ads) {
+          if (a.endSec <= startSec || a.startSec >= endSec) continue;
+          if (at < a.startSec) endSec = a.startSec;
+          else if (at >= a.endSec) startSec = a.endSec;
+          else return null;
+        }
+        if (endSec - startSec < HIGHLIGHT_MIN_SEC / 2) return null;
+        return snap(startSec, endSec);
+      };
+      const picks: (MomentHighlight & { ids: Set<string> })[] = [];
+      for (const h of all) {
+        if (h.sessionId !== sessionId || h.comments < input.minComments) continue;
+        if (h.startSec < HIGHLIGHT_SKIP_START_SEC) continue;
+        const from = Math.max(0, h.startSec - HIGHLIGHT_LEAD_SEC);
+        const to = Math.min(Math.max(h.endSec, from + HIGHLIGHT_MIN_SEC), from + HIGHLIGHT_MAX_SEC);
+        const range = clear(snap(from, to), h.startSec);
+        if (!range) continue;
+        const same = picks.find((p) => p.startSec < range.endSec && p.endSec > range.startSec);
+        const top = h.top.map((t) => ({
+          text: t.text,
+          likes: t.likes,
+          ...(t.byMeaning ? { byMeaning: true as const } : {}),
+        }));
+        if (same) {
+          // Two hotspots on one moment: one highlight, with both audiences.
+          same.startSec = Math.min(same.startSec, range.startSec);
+          same.endSec = Math.min(
+            Math.max(same.endSec, range.endSec),
+            same.startSec + HIGHLIGHT_MAX_SEC,
+          );
+          Object.assign(same, clear(same, same.startSec) ?? {});
+          same.score += h.score;
+          same.comments += h.comments;
+          same.byMeaning += h.byMeaning ?? 0;
+          same.likes += h.likes;
+          same.topComments = [...same.topComments, ...top]
+            .sort((a, b) => b.likes - a.likes)
+            .slice(0, 3);
+          continue;
+        }
+        picks.push({
+          ...range,
+          score: h.score,
+          signals: ['comments'],
+          comments: h.comments,
+          byMeaning: h.byMeaning ?? 0,
+          likes: h.likes,
+          transcript: '',
+          topComments: top,
+          ids: new Set(),
+        });
+      }
+      picks.sort((a, b) => b.score - a.score || a.startSec - b.startSec);
+      const chosen = picks.slice(0, input.limit);
+      const own = k.citations.filter(
+        (c) =>
+          c.sessionId === sessionId &&
+          (c.endSec ?? c.startSec) - c.startSec <= HIGHLIGHT_CITE_MAX_SEC,
+      );
+      if (input.wiki && chosen.length < input.limit) {
+        for (const c of own) {
+          if (chosen.length >= input.limit) break;
+          const heading = c.source?.headings[0]?.toLowerCase().trim() ?? '';
+          if (!BEST_SECTIONS.has(heading)) continue;
+          const range = clear(
+            snap(c.startSec, Math.max(c.endSec ?? c.startSec, c.startSec + HIGHLIGHT_MIN_SEC)),
+            c.startSec,
+          );
+          if (!range) continue;
+          if (chosen.some((p) => p.startSec < range.endSec && p.endSec > range.startSec)) continue;
+          chosen.push({
+            ...range,
+            score: 0,
+            signals: ['wiki'],
+            comments: 0,
+            byMeaning: 0,
+            likes: 0,
+            transcript: '',
+            topComments: [],
+            ids: new Set(),
+          });
+        }
+      }
+      const highlights: MomentHighlight[] = chosen.map(({ ids: _, ...p }) => {
+        // A long highlight shrinks to the wiki's citation of the beat inside it: comments placed
+        // by meaning point at a 90 s window, the wiki at the line itself. Best-moment sections
+        // first, then a recap's, then the fullest.
+        if (p.endSec - p.startSec > HIGHLIGHT_TIGHTEN_FROM_SEC) {
+          const span = (c: Moment) => (c.endSec ?? c.startSec) - c.startSec;
+          const isBest = (c: Moment) =>
+            BEST_SECTIONS.has(c.source?.headings[0]?.toLowerCase().trim() ?? '');
+          const beat = own
+            .filter(
+              (c) =>
+                span(c) >= HIGHLIGHT_BEAT_MIN_SEC &&
+                span(c) <= HIGHLIGHT_BEAT_MAX_SEC &&
+                c.startSec >= p.startSec - HIGHLIGHT_BEAT_SLACK_SEC &&
+                c.endSec! <= p.endSec + HIGHLIGHT_BEAT_SLACK_SEC,
+            )
+            .sort(
+              (a, b) =>
+                Number(isBest(b)) - Number(isBest(a)) ||
+                Number(b.source?.pageKind === 'session') -
+                  Number(a.source?.pageKind === 'session') ||
+                span(b) - span(a) ||
+                a.startSec - b.startSec,
+            )[0];
+          if (beat)
+            Object.assign(
+              p,
+              snap(beat.startSec, Math.max(beat.endSec!, beat.startSec + HIGHLIGHT_MIN_SEC)),
+            );
+        }
+        // A short clip gets its setup: widened to HIGHLIGHT_CONTEXT_SEC, two thirds of it before.
+        if (p.endSec - p.startSec < HIGHLIGHT_CONTEXT_SEC) {
+          const extra = HIGHLIGHT_CONTEXT_SEC - (p.endSec - p.startSec);
+          const wider = clear(
+            snap(Math.max(0, p.startSec - (extra * 2) / 3), p.endSec + extra / 3),
+            p.startSec,
+          );
+          if (wider) Object.assign(p, wider);
+        }
+        // The citation covering most of the clip, the tighter the better; a recap's first.
+        const overlap = (c: Moment) =>
+          Math.min(c.endSec ?? c.startSec + 1, p.endSec) - Math.max(c.startSec, p.startSec);
+        const best = own
+          .filter((c) => overlap(c) > 0)
+          .sort(
+            (a, b) =>
+              overlap(b) - overlap(a) ||
+              Number(b.source?.pageKind === 'session') - Number(a.source?.pageKind === 'session') ||
+              (a.endSec ?? a.startSec) - a.startSec - ((b.endSec ?? b.startSec) - b.startSec),
+          )[0];
+        const chapter = chapters
+          .filter((t) => t.sessionId === sessionId && t.startSec <= p.startSec)
+          .sort((a, b) => b.startSec - a.startSec)[0];
+        const lines = segs
+          .filter((g) => g.startSec < p.endSec && g.endSec > p.startSec)
+          .map((g) => `${g.speaker || 'Speaker'}: ${g.text.trim()}`)
+          .join('\n');
+        const signals: MomentHighlight['signals'] = [...p.signals];
+        if (
+          best &&
+          !signals.includes('wiki') &&
+          BEST_SECTIONS.has(best.source?.headings[0]?.toLowerCase().trim() ?? '')
+        )
+          signals.push('wiki');
+        return {
+          ...p,
+          signals,
+          ...(chapter ? { chapter: chapter.title } : {}),
+          ...(best ? { description: best.text, page: best.source?.pageTitle } : {}),
+          transcript:
+            lines.length > HIGHLIGHT_TEXT ? `${lines.slice(0, HIGHLIGHT_TEXT).trimEnd()}…` : lines,
+        };
+      });
+      out.push({
+        sessionId,
+        sessionTitle: s.title,
+        episode: s.episode || null,
+        highlights,
+      });
+    }
+    return { sessions: out };
+  },
+});
 
 defineOp({
   name: 'moments.search',
@@ -922,7 +1484,9 @@ defineOp({
     if (input.pages?.length && !pageIds.length) return empty;
     // Only citations are written on pages.
     const kinds = new Set(
-      pageIds.length ? ['citation'] : (input.kinds ?? ['citation', 'topic', 'event', 'transcript']),
+      pageIds.length
+        ? ['citation']
+        : (input.kinds ?? ['citation', 'topic', 'event', 'transcript', 'passage']),
     );
     // Topics, events and lines only of the scope's own sessions (cited other-show sessions: citations only).
     const sessionIds = input.sessionId
@@ -936,6 +1500,7 @@ defineOp({
     });
 
     let transcriptCapped = false;
+    let pool: Moment[] = [];
     const collect = async (any: boolean): Promise<Moment[]> => {
       let found: Moment[] = [];
       // `pages` filters before ranking, so the relaxed fallback below looks at the page's own
@@ -965,6 +1530,8 @@ defineOp({
         found = found.filter((m) =>
           entityIds.every((id) => m.entities.some((e) => e.pageId === id)),
         );
+      // What a meaning search can credit: every moment looked at, before the words decide.
+      if (!any) pool = found;
       if (!input.query) return found;
       const docs = found.map((m) => ({
         head: [m.source?.pageTitle, ...(m.source?.headings ?? []), m.kind === 'topic' && m.title]
@@ -1041,6 +1608,11 @@ defineOp({
             m.alsoCitedBy?.some((p) => want.has(p.pageId)),
         );
       }
+      return filters(list);
+    };
+    // The filters that apply to every result, whichever search found it.
+    const filters = (found: Moment[]): Moment[] => {
+      let list = found;
       if (input.minDurationSec !== undefined) {
         const min = input.minDurationSec;
         list = list.filter((m) => m.endSec !== null && m.endSec - m.startSec >= min);
@@ -1093,10 +1665,106 @@ defineOp({
     // Near-duplicates fold only in a search: a page check (`pages`) lists every citation of the
     // page, and without a query there is no best copy to keep.
     if (input.query && !pageIds.length) candidates = collapseNear(candidates);
+    // Search by meaning (media.embed): transcript windows closest to the query score the moments
+    // inside them, and bring in moments (or passages) the words missed; a moment's score is its
+    // meaning score plus a bonus for the query's words it holds. Not for quoted phrases (literal
+    // by design), page checks, or a query of only stop words.
+    let byMeaning = false;
+    if (
+      input.query &&
+      input.meaning &&
+      embeddingsConfigured &&
+      !pageIds.length &&
+      !phrases.length &&
+      !stopWordsOnly
+    ) {
+      const { positive, excluded } = splitExcluded(input.query);
+      const meaning = await meaningWindows(ctx, sessionIds, positive.trim());
+      if (meaning) {
+        byMeaning = true;
+        const banned = excluded.map((t) => normPhrase(t.replaceAll(' <-> ', ' ')));
+        const keep = (m: Moment) => {
+          if (!kinds.has(m.kind)) return false;
+          if (m.kind === 'passage') m.entities = matchNames(m.text);
+          if (!entityIds.every((id) => m.entities.some((e) => e.pageId === id))) return false;
+          const text = normPhrase(`${m.title} ${m.text}`);
+          return !banned.some((b) => b && text.includes(b));
+        };
+        const wordRank = new Map(candidates.map((m, i) => [m.id, i]));
+        const extra = filters(
+          (await meaningMoments(ctx, k, meaning.strong, pool, keep)).filter(
+            (m) => !wordRank.has(m.id) && keep(m),
+          ),
+        );
+        const scoreOf = meaningScorer(meaning.scored);
+        // A partial words match counts by the share of the query's words its own text holds
+        // (a name and two of three words are worth more than one common word).
+        const partials = candidates.filter((m) => partial.has(m.id));
+        const shares = await wordShares(
+          ctx,
+          positive,
+          partials.map((m) => `${m.title} ${m.text}`),
+        );
+        const shareOf = new Map(partials.map((m, i) => [m.id, shares[i] ?? 0]));
+        const windowOf = new Map<string, string>();
+        const fused = [...candidates, ...extra].map((m) => {
+          const w = wordRank.get(m.id);
+          const { score: sem, window } = scoreOf(m);
+          const share = shareOf.get(m.id) ?? 1;
+          const words = w === undefined ? 0 : WORDS_FULL * share ** 2 + WORDS_ORDER / (1 + w);
+          if (window) windowOf.set(m.id, window);
+          return {
+            ...m,
+            rank: sem + words,
+            matchedBy: (w === undefined
+              ? 'meaning'
+              : sem >= MEANING_FLOOR
+                ? 'both'
+                : 'words') as Moment['matchedBy'],
+          };
+        });
+        const byRank = (a: Moment, b: Moment) =>
+          b.rank - a.rank ||
+          MEANING_KIND_ORDER[a.kind] - MEANING_KIND_ORDER[b.kind] ||
+          order(a) - order(b) ||
+          a.startSec - b.startSec ||
+          a.id.localeCompare(b.id);
+        fused.sort(byRank);
+        // A window's score is shared by everything said in it: score the best moments on their
+        // own text too, so a line that only sits next to the answer drops below it.
+        {
+          const own = fused.filter((m) => m.kind !== 'passage').slice(0, OWN_SCORED);
+          const scores = await ownScores(
+            meaning.vector,
+            own.map((m) => (m.kind === 'citation' ? m.text : `${m.title}: ${m.text}`)),
+          );
+          own.forEach((m, i) => {
+            const o = scores[i];
+            if (o === null || o === undefined) return;
+            const { score: sem } = scoreOf(m);
+            m.rank += OWN_WEIGHT * (o - sem);
+          });
+          fused.sort(byRank);
+        }
+        // One window scores every moment inside it the same: keep its best moment in place and
+        // move the others down a step each, so the top results are different stretches.
+        const seen = new Map<string, number>();
+        for (const m of fused) {
+          const win = windowOf.get(m.id);
+          if (!win) continue;
+          const n = seen.get(win) ?? 0;
+          m.rank -= MEANING_SAME_WINDOW * n;
+          seen.set(win, n + 1);
+        }
+        fused.sort(byRank);
+        candidates = collapseNear(fused);
+      }
+    }
     // Decided on what is returned: partial matches that folded into full ones don't count.
     const relaxed = candidates.some((m) => partial.has(m.id));
     const flags = {
       ...(relaxed ? { relaxedQuery: true } : {}),
+      ...(byMeaning ? { byMeaning: true } : {}),
       ...(transcriptCapped ? { transcriptCapped: true } : {}),
       ...(unknown.length ? { unknownEntities: unknown } : {}),
     };

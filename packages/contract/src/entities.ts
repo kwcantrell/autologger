@@ -748,8 +748,14 @@ export interface SearchHit {
 /** A video timestamp written in a YouTube comment, in session seconds. */
 export interface CommentAnchor {
   startSec: number;
-  /** Set when the comment wrote a range ("12:34-13:10"). */
+  /** Set when the comment wrote a range ("12:34-13:10"), and on `meaning` anchors. */
   endSec: number | null;
+  /**
+   * Only on anchors found by meaning: the comment wrote no time, and its text was matched to the
+   * transcript window it describes (media.embed); score = cosine similarity (0.5 and up).
+   */
+  source?: 'meaning';
+  score?: number;
 }
 
 /** One stored YouTube comment of a session's video (comments.list). */
@@ -775,6 +781,11 @@ export interface YoutubeComment {
   uploaderName: string | null;
   /** Approximate: YouTube only says "3 weeks ago". */
   postedAt: string | null;
+  /**
+   * How the comment reacts, classified by media.embed (top-level comments it embeds and every
+   * comment with a timestamp): enjoyed, complaint or other. Absent until classified.
+   */
+  reaction?: 'enjoyed' | 'complaint' | 'other';
   anchors: CommentAnchor[];
 }
 
@@ -789,8 +800,10 @@ export interface CommentHotspot {
   comments: number;
   likes: number;
   score: number;
+  /** Of `comments`, how many wrote no time and were placed by meaning (absent when none). */
+  byMeaning?: number;
   /** The most-liked comments of the hotspot, up to 3 (text cut at 300 characters). */
-  top: { id: string; text: string; likes: number; atSec: number }[];
+  top: { id: string; text: string; likes: number; atSec: number; byMeaning?: true }[];
   /**
    * With `covered: true`: how many wiki citations (show wiki and team wiki) overlap the hotspot,
    * and the 3 starting closest to it. citations 0 = the wiki has nothing there yet.
@@ -849,7 +862,8 @@ export interface MomentEntity {
  * cites it), a topic (chapter), an event, or a transcript line.
  */
 export interface Moment {
-  kind: 'citation' | 'topic' | 'event' | 'transcript';
+  /** `passage`: a ~90 s stretch of transcript found by meaning (its lines as text). */
+  kind: 'citation' | 'topic' | 'event' | 'transcript' | 'passage';
   /** Citation: `<pageId>#<ord>` (ord = position among the page's citations); else the topic, event or segment id. */
   id: string;
   sessionId: string;
@@ -874,6 +888,44 @@ export interface Moment {
   entities: MomentEntity[];
   /** Relevance to `query` (higher is better); 0 without a query. */
   rank: number;
+  /**
+   * Only when the search ran by meaning (MomentSearch.byMeaning): found by the query's words, by
+   * its meaning (a paraphrase: check the moment says what was asked), or both.
+   */
+  matchedBy?: 'words' | 'meaning' | 'both';
+}
+
+/** One clip candidate of an episode (moments.highlights). */
+export interface MomentHighlight {
+  /** The clip, snapped to whole transcript lines (seconds from the session start). */
+  startSec: number;
+  endSec: number;
+  /** Audience score (the hotspot's: likes plus a weight per comment); 0 for wiki-only picks. */
+  score: number;
+  /** Why it is here: viewers pointed at it (`comments`), the wiki calls it a best moment (`wiki`). */
+  signals: ('comments' | 'wiki')[];
+  /** Distinct comments pointing into it, how many of them by meaning (no time written), their likes. */
+  comments: number;
+  byMeaning: number;
+  likes: number;
+  /** The chapter (topic) it starts in. */
+  chapter?: string;
+  /** What happens: the wiki sentence citing it most closely, and its page. */
+  description?: string;
+  page?: string;
+  /** The transcript lines of the clip ("Speaker: text"), cut at ~500 characters. */
+  transcript: string;
+  /** Most-liked comments pointing into it (up to 3). */
+  topComments: { text: string; likes: number; byMeaning?: true }[];
+}
+
+export interface MomentHighlights {
+  sessions: {
+    sessionId: string;
+    sessionTitle: string;
+    episode: string | null;
+    highlights: MomentHighlight[];
+  }[];
 }
 
 /** Moments of one session merged into one range (`moments.search` with `mergeGapSec`). */
@@ -903,6 +955,8 @@ export interface MomentSearch {
    * words, ranked after every full match): fewer than a page matched every word.
    */
   relaxedQuery?: boolean;
+  /** True when the query was also matched by meaning (transcript windows, media.embed). */
+  byMeaning?: boolean;
   /** True when more transcript lines matched than one search considers (5000, best first): narrow by session or query. */
   transcriptCapped?: boolean;
   /** Why nothing matched when the query itself can match nothing (only stop words). */
@@ -923,6 +977,7 @@ export interface CompactMoment {
   /** Citations only: the citing page's title. */
   page?: string;
   entities: string[];
+  matchedBy?: Moment['matchedBy'];
 }
 
 /** A clip in `moments.search` with `compact: true`. */

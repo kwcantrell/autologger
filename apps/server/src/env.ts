@@ -70,6 +70,18 @@ export const env = {
     forcePathStyle: str('S3_FORCE_PATH_STYLE', '1') === '1',
   },
   deepgramApiKey: str('DEEPGRAM_API_KEY'),
+  /**
+   * Embeddings (transcript windows and comments, for moments.search by meaning and comment
+   * matching): an OpenAI-compatible embeddings endpoint's base URL, e.g. Ollama's
+   * http://localhost:11434/v1. Unset: the feature is off. Not an LLM: it only turns text into
+   * vectors (ARCHITECTURE.md).
+   */
+  embed: {
+    url: str('EMBED_URL')?.replace(/\/$/, ''),
+    /** Must return EMBED_DIMS (2560) numbers: Qwen3-Embedding-4B (Ollama: qwen3-embedding:4b). */
+    model: str('EMBED_MODEL', 'qwen3-embedding:4b')!,
+    apiKey: str('EMBED_API_KEY'),
+  },
   ytDlpPath: str('YTDLP_PATH', 'yt-dlp')!,
   /**
    * Netscape cookies.txt from a signed-in YouTube session, for when YouTube asks the server to
@@ -121,6 +133,8 @@ export const env = {
     // YouTube comment fetches: many small requests, one after another (network-bound); claimJob
     // also limits teams with a stored sign-in (youtubeCommentsPerTeam).
     youtube_comments: kindConcurrency('WORKER_CONCURRENCY_YOUTUBE_COMMENTS', 3),
+    // Embeddings: one at a time by default (one GPU behind EMBED_URL).
+    embed: kindConcurrency('WORKER_CONCURRENCY_EMBED', 1),
   },
   /**
    * Media sweep (worker, src/worker/sweep.ts): removes uploads stuck in `uploading` and stored
@@ -147,4 +161,5 @@ export const googleConfigured = Boolean(env.google.clientId && env.google.client
 export const storageConfigured = Boolean(
   env.s3.bucket && env.s3.accessKeyId && env.s3.secretAccessKey,
 );
+export const embeddingsConfigured = Boolean(env.embed.url);
 export const transcriptionConfigured = Boolean(env.deepgramApiKey) && storageConfigured;

@@ -6,7 +6,8 @@ A clean rebuild of AutoLogger. Same product and look, new internals, agent-nativ
 
 Operators log events against running timecode during a live session (hotkeys 1–9, transport,
 Bitfocus Companion hardware). Audio is recorded or imported (local file, YouTube) and transcribed
-by Deepgram. **The app itself never calls an LLM.** External agents (Claude Code, claude.ai,
+by Deepgram. **The app itself never calls an LLM.** (It may call an embedding model, which only
+turns text into vectors for search by meaning: see the table and _Search by meaning_ below.) External agents (Claude Code, claude.ai,
 Claude Desktop, any MCP client) connect over MCP and create topics, events, dashboards and wiki
 pages, acting as the user who authorised them. Every agent write applies immediately, is recorded
 in the change log, and can be undone from the session's **Agents** tab.
@@ -25,6 +26,7 @@ in the change log, and can be undone from the session's **Agents** tab.
 | Tenancy            | Teams → Shows → Sessions. Team roles `owner` / `admin` / `member`; members reach shows only via grants; owner/admin see all team shows   |
 | Media              | S3-compatible object storage (SeaweedFS in compose) via presigned URLs                                                                   |
 | Transcription      | Deepgram pre-recorded (batch), run by the worker                                                                                         |
+| Search by meaning  | Optional: an OpenAI-compatible embeddings endpoint (`EMBED_URL`, Ollama with Qwen3-Embedding-4B locally); vectors in pgvector            |
 | Jobs               | Postgres `jobs` table, `FOR UPDATE SKIP LOCKED`                                                                                          |
 | Realtime           | In-process bus + Postgres `LISTEN/NOTIFY` so worker writes reach WebSocket clients                                                       |
 | Dashboards         | Declarative JSON spec (validated by Zod). No agent code ever runs; markdown rendered without HTML                                        |
@@ -128,6 +130,20 @@ while stopped), `take`, `frame_rate`, `start_offset_frames`. Current timecode =
    transcription gets `run_after` = the import's `created_at`, so it runs before later imports.
 
 Without `DEEPGRAM_API_KEY` / S3 config the ops return `unavailable` and the UI says so.
+
+## Search by meaning
+
+Optional (`EMBED_URL`). The worker's `embed` job cuts each transcript into ~90 s windows every
+30 s and embeds them, embeds the YouTube comments, and places comments that wrote no timestamp on
+the window they describe (`youtube_comment_anchors.source = 'meaning'`, only when the match is
+clearly better than anywhere else in the episode). It also classifies each comment's reaction
+(enjoyed, complaint, other) against example comments, so `moments.highlights` leaves complaints
+out. `moments.search` scores every moment by the best window holding it, moved halfway towards
+its own text's score (cached in `text_vectors`), plus a bonus for the query's words, so
+paraphrases and vague descriptions find moments full-text search misses; quoted phrases stay
+literal. A session is
+indexed by `media.embed` or after transcription, and re-indexed by itself after edits. The model
+runs outside the app (Ollama on a GPU locally); it only produces vectors, never text.
 
 ## MCP
 

@@ -9,7 +9,7 @@ import { and, eq, inArray, isNull, sql } from 'drizzle-orm';
 import { changeMessage, publish } from '../core/bus.ts';
 import { newId } from '../core/ids.ts';
 import { db, schema } from '../db/client.ts';
-import { env, transcriptionConfigured } from '../env.ts';
+import { embeddingsConfigured, env, transcriptionConfigured } from '../env.ts';
 import { commentsUnchanged, toCommentRows } from '../media/comments.ts';
 import {
   type ClipSource,
@@ -32,7 +32,13 @@ import {
   type TranscriptionOptions,
   transcribeAudio,
 } from '../media/deepgram.ts';
-import { enqueueCommentsJob, enqueueJob, type JobRow, toJob } from '../media/jobs.ts';
+import {
+  enqueueCommentsJob,
+  enqueueEmbedJob,
+  enqueueJob,
+  type JobRow,
+  toJob,
+} from '../media/jobs.ts';
 import { applyShowRules, describeRuleCounts } from '../media/rules.ts';
 import {
   compilationKeyFor,
@@ -57,6 +63,7 @@ import {
 } from '../media/youtube.ts';
 import { youtubeCookiesForShow } from '../media/youtubeCookies.ts';
 import { toAudioSegment } from '../ops/map.ts';
+import { runEmbed } from './embed.ts';
 import { setProgress } from './queue.ts';
 
 const {
@@ -188,6 +195,8 @@ const transcribe: Handler = {
       return row ?? null;
     });
     if (!updated) return 'Audio segment was deleted';
+    // New words to search by meaning (and comments to match against them).
+    if (embeddingsConfigured) await enqueueEmbedJob(db, seg.sessionId, job.actorId);
     const topic = `session:${seg.sessionId}` as const;
     publishSegment(updated);
     publish(topic, { type: 'invalidate', entity: 'transcript_segment' });
@@ -620,4 +629,5 @@ export const handlers: Record<JobRow['kind'], Handler> = {
   waveform,
   compile,
   youtube_comments: youtubeComments,
+  embed: { run: runEmbed },
 };

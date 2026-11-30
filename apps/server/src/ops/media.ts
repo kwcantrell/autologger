@@ -21,10 +21,11 @@ import { badRequest, conflict, notFound, unavailable } from '../core/errors.ts';
 import { newId } from '../core/ids.ts';
 import { type Actor, type Ctx, defineOp, type OpWatch } from '../core/op.ts';
 import { db, schema } from '../db/client.ts';
-import { env, storageConfigured, transcriptionConfigured } from '../env.ts';
+import { embeddingsConfigured, env, storageConfigured, transcriptionConfigured } from '../env.ts';
 import { PermanentError } from '../media/deepgram.ts';
 import {
   enqueueCommentsJob,
+  enqueueEmbedJob,
   enqueueJob,
   type JobRow,
   jobTopic,
@@ -927,6 +928,51 @@ defineOp({
       );
       if (created) publishJob(ctx, job);
       out.push(job);
+    }
+    return out.map(toJob);
+  },
+});
+
+defineOp({
+  name: 'media.embed',
+  description:
+    'Index sessions for search by meaning: embed their transcript in overlapping ~90 s windows and their YouTube comments, and match comments that carry no timestamp to the window they describe. After this, moments_search also finds moments described in other words than were said ("robbed by a sex worker" finds a story told with "hooker"), and comments_list hotspots also count those matched comments (anchors with source "meaning"). Pass sessionId, or showId for every session of the show that has a transcript. Runs in the background as one embed job per session on the server\'s embedding model (wait with jobs_list kinds ["embed"]; about a minute per hour of audio); a session with an embed job already waiting keeps it. Once indexed, a session is re-indexed by itself a couple of minutes after its transcript or comments change (only changed windows are embedded again), and new transcriptions are indexed automatically. Not a content change (nothing to undo). unavailable when the server has no embedding model (EMBED_URL). Needs write access.',
+  kind: 'write',
+  surfaces: ['web', 'mcp'],
+  async run(ctx, { sessionId, showId }) {
+    if (!embeddingsConfigured)
+      throw unavailable('Search by meaning is not configured on this server. Set EMBED_URL.');
+    let ids: string[];
+    if (sessionId) {
+      await requireSession(ctx, sessionId, 'write');
+      ids = [sessionId];
+    } else {
+      await requireShow(ctx, showId!, 'write');
+      const rows = await ctx.db.execute<{ id: string }>(sql`select s.id from sessions s
+        where s.show_id = ${showId!}
+          and exists (select 1 from transcript_segments t where t.session_id = s.id)
+        order by s.created_at, s.id`);
+      ids = rows.map((r) => r.id);
+    }
+    const out: JobRow[] = [];
+    for (const id of ids) {
+      const job = await enqueueEmbedJob(ctx.db, id, ctx.actor.user.id);
+      if (job) {
+        publishJob(ctx, job);
+        out.push(job);
+      } else {
+        const [waiting] = await ctx.db
+          .select()
+          .from(schema.jobs)
+          .where(
+            and(
+              eq(schema.jobs.sessionId, id),
+              eq(schema.jobs.kind, 'embed'),
+              eq(schema.jobs.status, 'queued'),
+            ),
+          );
+        if (waiting) out.push(waiting);
+      }
     }
     return out.map(toJob);
   },

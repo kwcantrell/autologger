@@ -55,7 +55,9 @@ services:
       app: { condition: service_healthy }
 
   postgres:
-    image: postgres:17-alpine
+    # postgres:17-alpine plus pgvector (deploy/postgres/Dockerfile).
+    build: deploy/postgres
+    image: autologger-postgres:17-pgvector
     restart: unless-stopped
     environment:
       POSTGRES_USER: autologger
