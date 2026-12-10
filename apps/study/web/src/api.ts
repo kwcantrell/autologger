@@ -121,11 +121,19 @@ export function useWrite<N extends StudyOpName>(
 
 type WikiListItem = OpOutput<'wiki.list'>['pages'][number];
 
-/** Every page of a space's wiki (or a team's, `{ teamId }`), 200 at a time. */
+/**
+ * Every page of a space's wiki (or a team's, `{ teamId }`), 200 at a time, with each page's
+ * summary (its first paragraph, at most 400 characters) for the index and the topic cards.
+ */
 async function listAllPages(scope: { showId: string } | { teamId: string }) {
   const pages: WikiListItem[] = [];
   for (let offset: number | null = 0; offset !== null; ) {
-    const r: OpOutput<'wiki.list'> = await rpc('wiki.list', { ...scope, limit: 200, offset });
+    const r: OpOutput<'wiki.list'> = await rpc('wiki.list', {
+      ...scope,
+      include: 'summary',
+      limit: 200,
+      offset,
+    });
     pages.push(...r.pages);
     offset = r.nextOffset;
   }
@@ -135,6 +143,18 @@ async function listAllPages(scope: { showId: string } | { teamId: string }) {
 /** A space's wiki pages: the one cached list the home, wiki, resolver and skills screens share. */
 export const useWikiPages = (spaceId: string) =>
   useQuery({ queryKey: qk.wikiList(spaceId), queryFn: () => listAllPages({ showId: spaceId }) });
+
+/** The space's wiki checks (`study.skills` holds each skill page's gates and approval). */
+export const useLint = (spaceId: string) =>
+  useOp(qk.lint(spaceId), 'wiki.lint', { showId: spaceId });
+
+/** How many documents wait for a decision (one row fetched; `total` is the count). */
+export const useProposedCount = (spaceId: string) =>
+  useOp([...qk.documents(spaceId, 'proposed'), 'count'], 'documents.list', {
+    spaceId,
+    status: 'proposed',
+    limit: 1,
+  });
 
 /** The team wiki's pages (the layer `[[links]]` fall back to). */
 export const useTeamWikiPages = (teamId: string) =>

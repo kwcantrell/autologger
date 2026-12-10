@@ -11,6 +11,7 @@
     "test": "vitest run --passWithNoTests"
   },
   "dependencies": {
+    "@autologger/knowledge": "*",
     "@autologger/study-server": "*",
     "@autologger/transcripts": "*",
     "@autologger/ui": "*",

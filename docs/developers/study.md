@@ -43,9 +43,9 @@ Study shares the dev stack's services by URL only; nothing in it talks to AutoLo
 
 ## Recordings (talks and lectures)
 
-A space's **Recordings** tab imports YouTube videos and playlists; the worker downloads the
-audio with yt-dlp and transcribes it with `apps/stt` (the only transcriber Study uses). What it
-needs:
+A space's **Recordings** page (under Collect in the sidebar) imports YouTube videos and
+playlists; the worker downloads the audio with yt-dlp and transcribes it with `apps/stt` (the only
+transcriber Study uses). What it needs:
 
 - **Storage** (`S3_*`): the audio and the transcription runs live in the bucket under
   `spaces/<spaceId>/recordings/<recordingId>/`. Without it imports answer `unavailable`.
