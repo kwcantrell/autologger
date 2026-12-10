@@ -4,7 +4,7 @@ import type { ShowServerMessage } from '@autologger/contract';
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { WebSocket } from 'ws';
 import { changeMessage, publish } from '../core/bus.ts';
-import { createAuthSession, SESSION_COOKIE } from '../http/auth.ts';
+import { createAuthSession, sessionCookie } from '../http/auth.ts';
 import { EVENT_HINT_MS } from '../ws/show.ts';
 import { attachWebSockets } from '../ws/upgrade.ts';
 import { call, makeUser, resetDb, setupDb, studio } from './harness.ts';
@@ -24,7 +24,7 @@ beforeEach(resetDb);
 
 /** Opens /ws/show/:id as the user; resolves once the socket answers (hello or HTTP status). */
 async function connect(userId: string, showId: string) {
-  const cookie = `${SESSION_COOKIE}=${await createAuthSession(userId)}`;
+  const cookie = `${sessionCookie()}=${await createAuthSession(userId)}`;
   const ws = new WebSocket(`${base}/ws/show/${showId}`, { headers: { cookie } });
   const got: ShowServerMessage[] = [];
   const waiters: (() => void)[] = [];

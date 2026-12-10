@@ -1,11 +1,10 @@
 import { existsSync, readFileSync } from 'node:fs';
 import { readFile } from 'node:fs/promises';
 import { join } from 'node:path';
-import type { Capabilities, OpName } from '@autologger/contract';
-import { type Actor, executeOp, HTTP_STATUS, toRpcError } from '@autologger/kernel';
+import type { Capabilities } from '@autologger/contract';
+import { type HostEnv, mountRpc, resolveActor } from '@autologger/host';
 import { serveStatic } from '@hono/node-server/serve-static';
 import { Hono } from 'hono';
-import { getCookie } from 'hono/cookie';
 import {
   env,
   googleConfigured,
@@ -14,12 +13,11 @@ import {
   sttConfigured,
   transcriptionConfigured,
 } from '../env.ts';
-import { actorFromBearer } from '../mcp/tokens.ts';
-import { actorFromSessionToken, authRoutes, SESSION_COOKIE } from './auth.ts';
+import { authRoutes } from './auth.ts';
 import { exportRoutes } from './exports.ts';
 import { uploadRoutes } from './uploads.ts';
 
-type Env = { Variables: { actor: Actor | null } };
+type Env = HostEnv;
 
 /** Where the import helper is downloaded from (docs/developers/import-helper.md). */
 export const IMPORTER_ROUTE = '/api/importer/autologger-import.mjs';
@@ -30,10 +28,7 @@ export function registerRoutes(routes: Hono): void {
   extraRoutes.push(routes);
 }
 
-export function bearerFrom(header: string | undefined): string | undefined {
-  const m = /^Bearer\s+(.+)$/i.exec(header ?? '');
-  return m?.[1]?.trim();
-}
+export { bearerFrom } from '@autologger/host';
 
 export function createApp(): Hono<Env> {
   const app = new Hono<Env>();
@@ -45,13 +40,7 @@ export function createApp(): Hono<Env> {
   });
 
   // Resolve the caller once per request: browser cookie, else agent bearer token.
-  app.use('/api/*', async (c, next) => {
-    let actor = await actorFromSessionToken(getCookie(c, SESSION_COOKIE));
-    const bearer = bearerFrom(c.req.header('authorization'));
-    if (!actor && bearer) actor = await actorFromBearer(bearer);
-    c.set('actor', actor);
-    await next();
-  });
+  app.use('/api/*', resolveActor);
 
   app.route('/', authRoutes);
   for (const r of extraRoutes) app.route('/', r);
@@ -75,31 +64,8 @@ export function createApp(): Hono<Env> {
     }),
   );
 
-  app.post('/api/rpc/:op', async (c) => {
-    const actor = c.get('actor');
-    if (!actor) {
-      return c.json(
-        { ok: false, error: { code: 'unauthenticated', message: 'Sign in first.' } },
-        401,
-      );
-    }
-    const input = await c.req.json().catch(() => ({}));
-    // Bearer callers (agents using plain HTTP) get the MCP surface; browsers get the web surface.
-    const surface = actor.via === 'mcp' ? 'mcp' : 'web';
-    try {
-      const data = await executeOp(
-        c.req.param('op') as OpName,
-        input,
-        actor,
-        surface,
-        c.req.raw.signal,
-      );
-      return c.json({ ok: true, data });
-    } catch (e) {
-      const error = toRpcError(e);
-      return c.json({ ok: false, error }, HTTP_STATUS[error.code]);
-    }
-  });
+  // Bearer callers (agents using plain HTTP) get the MCP surface; browsers get the web surface.
+  mountRpc(app);
 
   app.route('/', exportRoutes);
   app.route('/', uploadRoutes);

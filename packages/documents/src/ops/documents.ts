@@ -12,7 +12,10 @@ import {
   snapshot,
 } from '@autologger/kernel';
 import { and, asc, count, desc, eq, ilike, inArray, or, sql } from 'drizzle-orm';
+import { reanchor } from '../anchors.ts';
+import { DOCUMENT_DECISION_FIELDS, fieldsSnapshot, SOURCE_FIELDS } from '../changes.ts';
 import { documentsHost } from '../config.ts';
+import { MAX_SOURCES_PER_SPACE } from '../contract/ops.ts';
 import type { DocumentStatus, SectionDiff, SectionText } from '../contract/types.ts';
 import {
   bestDomainSource,
@@ -87,8 +90,8 @@ async function decide(
     summary: `${status === 'approved' ? 'Approved' : 'Rejected'} ${doc.title ?? doc.url}`,
     showId: doc.spaceId,
     teamId: doc.teamId,
-    before: snapshot(doc),
-    after: snapshot(row),
+    before: fieldsSnapshot(doc, DOCUMENT_DECISION_FIELDS),
+    after: fieldsSnapshot(row, DOCUMENT_DECISION_FIELDS),
   });
   if (status === 'approved' && doc.status !== 'approved')
     await host().enqueue(ctx.db, {
@@ -283,6 +286,40 @@ defineOp({
 });
 
 defineOp({
+  name: 'documents.locate',
+  description:
+    "Find a cited quote in a document's latest snapshot (the same check wiki_lint runs on @doc citations, for one quote). Pass the quote as `exact` (as written in the citation), optionally `prefix` / `suffix` (a few words around it, to tell repeated phrases apart) and the `sectionPath` it was cited from. " +
+    'Returns status "same" (found word for word, in that section when given), "moved" (word for word in another section), "changed" (only a close match: the source\'s wording changed — re-check the claim) or "gone" (not found, or the document has no extracted text yet: snapshotId null), with the snapshotId searched and, unless gone, the sectionPath and character range [start, end) of the match in that snapshot\'s text. ' +
+    'Read-only; same access as documents.read (rejected documents: space owners/admins only).',
+  kind: 'read',
+  surfaces: WRITE_SURFACES,
+  async run(ctx, input) {
+    const doc = await loadReadable(ctx, input.documentId);
+    const none = { sectionPath: null, start: null, end: null };
+    if (!doc.latestSnapshotId) return { status: 'gone' as const, snapshotId: null, ...none };
+    const { status, match } = await reanchor(
+      ctx.db,
+      {
+        exact: input.exact,
+        prefix: input.prefix,
+        suffix: input.suffix,
+        sectionPath: input.sectionPath,
+      },
+      doc.latestSnapshotId,
+    );
+    return match
+      ? {
+          status,
+          snapshotId: match.snapshotId,
+          sectionPath: match.sectionPath,
+          start: match.start,
+          end: match.end,
+        }
+      : { status, snapshotId: doc.latestSnapshotId, ...none };
+  },
+});
+
+defineOp({
   name: 'documents.find',
   description:
     'Full-text search (English stemming; words ANDed, "quoted phrases" and OR allowed, as web search syntax) over the latest snapshot of every approved document in a space, or one document (documentId). Returns sections ranked by relevance: documentId, title, url, trust tier, snapshotId, sectionPath, heading and a snippet with matches marked «…». Read the whole section with documents.read fromSection.',
@@ -430,17 +467,46 @@ defineOp({
 defineOp({
   name: 'sources.save',
   description:
-    "Replace a space's allowlist (space owner/admin, web app only): entries with an id are updated, entries without one added, and existing entries left out are removed. Domains are stored bare (no scheme or www.).",
+    "Change a space's allowlist (space owner/admin, web app only), in one of two forms. Replace: `sources` is the whole list — entries with an id are updated, entries without one added, and existing entries left out are removed. Add/remove: `add` adds entries (no id) or updates them (with id) and `remove` lists ids to remove; every other entry stays as it is. Domains are stored bare (no scheme or www.). Each added, changed or removed entry is one change in the log. Returns the whole allowlist.",
   kind: 'write',
   surfaces: HUMAN_ONLY,
   async run(ctx, input) {
     const { teamId } = await host().requireSpace(ctx, input.spaceId, 'manage');
     const existing = await spaceSources(ctx.db, input.spaceId);
     const byId = new Map(existing.map((s) => [s.id, s]));
+    let list = input.sources;
+    if (!list) {
+      // Add/remove: the current list with the removals dropped and the additions merged in.
+      for (const rid of input.remove ?? []) if (!byId.has(rid)) throw notFound('Source');
+      const gone = new Set(input.remove ?? []);
+      const add = input.add ?? [];
+      const updated = new Map(add.filter((a) => a.id).map((a) => [a.id!, a]));
+      if ([...updated.keys()].some((k) => gone.has(k)))
+        throw badRequest('An entry cannot be both updated and removed.');
+      list = [
+        ...existing
+          .filter((s) => !gone.has(s.id))
+          .map(
+            (s) =>
+              updated.get(s.id) ?? {
+                id: s.id,
+                kind: s.kind,
+                value: s.value,
+                trust: s.trust,
+                label: s.label ?? undefined,
+                notes: s.notes ?? undefined,
+                pollIntervalMin: s.pollIntervalMin,
+              },
+          ),
+        ...add.filter((a) => !a.id || !byId.has(a.id)),
+      ];
+      if (list.length > MAX_SOURCES_PER_SPACE)
+        throw badRequest(`An allowlist holds at most ${MAX_SOURCES_PER_SPACE} entries.`);
+    }
     const keep = new Set<string>();
     const seen = new Set<string>();
     const now = new Date();
-    for (const s of input.sources) {
+    for (const s of list) {
       let value: string;
       try {
         value = normalizeSourceValue(s.kind, s.value);
@@ -463,15 +529,19 @@ defineOp({
       if (s.id && !old) throw notFound('Source');
       if (old) {
         keep.add(old.id);
+        const before = fieldsSnapshot(old, SOURCE_FIELDS);
+        if (
+          JSON.stringify(before) ===
+          JSON.stringify(fieldsSnapshot({ ...old, ...fields }, SOURCE_FIELDS))
+        )
+          continue;
         const [row] = await ctx.db
           .update(docSources)
           .set(fields)
           .where(eq(docSources.id, old.id))
           .returning();
-        if (
-          JSON.stringify(snapshot(old)) !==
-          JSON.stringify(snapshot({ ...row!, updatedAt: old.updatedAt }))
-        )
+        const after = fieldsSnapshot(row, SOURCE_FIELDS);
+        if (JSON.stringify(before) !== JSON.stringify(after))
           await ctx.record({
             entity: 'doc_source',
             entityId: old.id,
@@ -479,8 +549,8 @@ defineOp({
             summary: `Changed source ${value}`,
             showId: input.spaceId,
             teamId,
-            before: snapshot(old),
-            after: snapshot(row),
+            before,
+            after,
           });
       } else {
         const [row] = await ctx.db

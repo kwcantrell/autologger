@@ -470,8 +470,27 @@ export async function studyLint(
         { id: b.id, kind: b.kind, bodyMd: b.bodyMd, revision: row?.revision ?? 1 },
         byName,
       );
-      if (report.issues.length) {
-        out.skills.push({ ...head, issues: report.issues });
+      // Every skill page is listed (approval state included); counts add only its issues.
+      {
+        // Approving clears approval and versions issues; everything else blocks it.
+        const blockers = report.issues.filter(
+          (i) => i.gate !== 'approval' && i.gate !== 'versions',
+        );
+        out.skills.push({
+          ...head,
+          issues: report.issues,
+          revision: row?.revision ?? 1,
+          approvedRevision: report.approvedRevision,
+          approvable: blockers.length === 0,
+          blockers,
+          gates: report.gates.map((g) => ({
+            gate: g.gate,
+            result: g.result,
+            runId: g.runId,
+            at: g.createdAt ? g.createdAt.toISOString() : null,
+            current: g.current,
+          })),
+        });
         out.counts.skillIssues += report.issues.length;
       }
     } else {

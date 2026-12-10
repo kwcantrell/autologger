@@ -406,3 +406,30 @@ citation code), and screenshots of eight screens at 1440 and 390 px match main p
 - **Boundary.** A Biome rule lets `packages/ui` import only its own files, module `/contract`
   subpaths and UI libraries: no `@autologger/contract` (AutoLogger's aggregate contract), `@/`,
   `apps/` or server entries.
+
+## Deployment settings and access (apps/study)
+
+Study refuses to start without the settings it cannot guess, and defaults to the closed choice
+where a wrong guess would expose the server:
+
+| Setting                  | Default                     | What                                                                                                                                                                                                                           |
+| ------------------------ | --------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `STUDY_DATABASE_URL`     | required                    | Study's own Postgres. `DATABASE_URL` is never read: on a shared machine it is AutoLogger's.                                                                                                                                    |
+| `STUDY_PUBLIC_URL`       | `http://localhost:5183` dev | Required when `NODE_ENV=production`: the OAuth issuer, the sign-in redirects and the MCP resource are built from it.                                                                                                           |
+| `STUDY_REQUIRE_APPROVAL` | on                          | **Approved sign-up** (default): a new account is `pending` until a superadmin approves it. `STUDY_REQUIRE_APPROVAL=0` is **open sign-up**: anyone who can sign in (Google) gets an active account and a personal team at once. |
+| `STUDY_EXPORT_OWNERS`    | empty                       | Comma-separated GitHub accounts (users or orgs) a space may export to. Empty: every export stays in the local bare repository whatever a space says. A space's installation id must belong to its repository's owner.          |
+| `SUPERADMIN_EMAILS`      | empty                       | Accounts that approve sign-ups. **A superadmin acts as an admin of every team, so they can read and manage every space, personal spaces included** (documents, snapshots, the wiki). Keep the list short.                      |
+| `DEV_LOGIN=1`            | off                         | Password-less dev sign-in. The server refuses to start with it unless the public URL's host is `localhost` or `127.0.0.1` (and it is never offered when `NODE_ENV=production`).                                                |
+
+### Ops for the web app
+
+- **`documents.locate`** (read; web and MCP; access as `documents.read`): `{documentId, exact,
+  prefix?, suffix?, sectionPath?}` → `{status: same|moved|changed|gone, snapshotId, sectionPath,
+  start, end}` in the document's latest snapshot, through `reanchor`. A separate op rather than a
+  `quote` input on `documents.read`: the reader asks for one quote's range without paging the
+  text, and `documents.read`'s output keeps one shape. `moved` is reported against the
+  `sectionPath` passed; `gone` has null range fields (and a null snapshotId when nothing is
+  extracted yet).
+- **`sources.save` add/remove form**: `{spaceId, add?: SourceInput[], remove?: id[]}` instead of
+  `{spaceId, sources}` (exactly one form). `add` entries without an id are added, with an id
+  updated; every other entry is left alone and records no change.

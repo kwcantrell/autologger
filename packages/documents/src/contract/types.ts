@@ -74,6 +74,21 @@ export interface DocumentReadResult {
   nextSection: string | null;
 }
 
+/** documents.locate: where a cited quote is in a document's latest snapshot. */
+export interface DocumentLocateResult {
+  /**
+   * `same`: found word for word (in the cited section, when one was given); `moved`: word for word
+   * in another section; `changed`: only a close match (the wording changed); `gone`: not found, or
+   * the document has no extracted text yet (snapshotId null).
+   */
+  status: 'same' | 'moved' | 'changed' | 'gone';
+  snapshotId: string | null;
+  sectionPath: string | null;
+  /** Character range [start, end) in the snapshot's text; null when gone. */
+  start: number | null;
+  end: number | null;
+}
+
 export interface DocumentFindHit {
   documentId: string;
   title: string | null;
