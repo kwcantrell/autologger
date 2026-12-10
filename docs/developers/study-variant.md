@@ -407,6 +407,71 @@ citation code), and screenshots of eight screens at 1440 and 390 px match main p
   subpaths and UI libraries: no `@autologger/contract` (AutoLogger's aggregate contract), `@/`,
   `apps/` or server entries.
 
+## Recordings as built (apps/study, 2026-12-10)
+
+Study mounts the media and transcripts modules; AutoLogger is unchanged (its `listOps` for
+mcp/web/companion — names, order, kinds, surfaces, descriptions, input JSON Schemas — hashes the
+same as before, and its suite passes).
+
+- **The recording is the source.** `study.recordings` (`rec_…`: space, title, kind `youtube` |
+  `file`, video id and URL, channel id/handle/name, length, publication date, status, trust,
+  key terms) is what both modules hang off: media's `audio_segments.session_id`, the transcripts
+  module's `session_id` columns and `jobs.session_id` hold its id, and knowledge cites it
+  (`[label](@rec_…:start-end)`). A session-equivalent row per recording would only have copied
+  it: the modules' hosts need a source with a space, a team and a clock, and a recording is all
+  three. Its audio file is one `audio_segments` row at offset 0. The `recording` scope kind
+  takes its space's access.
+- **Shared code moved into modules** (own commits, AutoLogger rewired onto them):
+  `packages/transcripts` gained the apps/stt client (`createSttClient`, `SttServiceError`, retry
+  rules, poll backoff), the transcribe pipeline (`runSttJob`: profile sync, submit or resume,
+  poll, read and validate the run; `storeTranscribedRun`: insert, activate, re-anchor edits,
+  rules as worker edits), `mergeTerms` / `profileHash`, and the `transcript.*` op definitions
+  without registration (`@autologger/transcripts/ops/definitions`; `ops/transcript` registers
+  them for AutoLogger in the same order). `packages/media` gained `videoInfo` (title, length,
+  upload date, channel; no download) and channels on playlist entries. `packages/documents`
+  gained the `youtube_channel` allowlist kind (never fetched or polled).
+- **Ops** (`recordings.*`, web and MCP unless noted): `list`, `get`, `importYoutube`,
+  `importPlaylist` (`dryRun`), `createUpload` / `completeUpload`, `retranscribe`, `transcript`
+  (wraps `transcript.text`), `findInTranscript` (`recordingId` or `spaceId`),
+  `editTranscript`, `reviewTranscript`; web only: `transcriptTurns` (word timings),
+  `playbackUrl`, and the human decisions `approve`, `reject`, `delete`. `jobs.list` takes
+  `recordingId` and the `youtube_import` / `transcribe` kinds. The transcript ops are the
+  module's definitions run with the recording as `sessionId`; their descriptions are the
+  module's in Study's words, while output field names stay the module's (`sessionId`, `show`).
+  `transcript.import`, `replace`, `runs`, `setActiveRun` and `promote` are not mounted.
+- **Trust rule for imports.** A person's import (web) is their decision: approved. An agent's
+  (MCP) is approved only when the video's channel matches a `youtube_channel` allowlist entry at
+  primary or reputable trust (channel id, or handle case-insensitively); playlist videos are
+  judged by their own channel when yt-dlp lists it, else the playlist owner's. Anything else —
+  other channels, community-tier channels, uploaded files — is created `proposed`: metadata
+  only, nothing downloaded or transcribed, until a space manager approves it in the web app
+  (`recordings.approve` queues the download). The same shape as `documents.propose`.
+  Recording changes are logged for audit but cannot be undone (undo would orphan audio and
+  transcripts); a person rejects or deletes instead.
+- **Transcription** goes only through `apps/stt` (`STT_URL`, `STT_TOKEN`), `fast` unless an
+  import or retranscribe asks for `accurate`; there is no Deepgram path and no space-wide
+  transcript rules yet. The profile is one per space (profile id = space id, stored hash in
+  `study.stt_profiles`): wiki page titles and aliases of up to four words (weight 2), names
+  (capitalized runs) in claims and approved documents' titles (weight 1). Per job: the
+  recording's key terms (or a one-off list) and the names in its title.
+- **Worker.** `youtube_import` downloads with the media module's yt-dlp (the team's YouTube
+  sign-in when set, else `YTDLP_COOKIES_FILE`), stores the audio under
+  `spaces/<space>/recordings/<rec>/`, fills length and date, and queues `transcribe`; runs
+  land at `…/runs/<runId>.json.gz`. A transcription that fails for good marks the audio
+  `failed` with the error. One job at a time per worker.
+- **Citations and lint.** The knowledge host resolves recordings for `readableSources`,
+  `sourceEnds` (the audio's end) and `sourceText` (the transcripts module's `rangeTexts`), so
+  `wiki.lint` reports `past_end`, `unknown_session` (a deleted recording) and unheard links on
+  recording citations. Recordings have no episode numbers, so there are no `@CODE-12:` refs.
+- **Web.** A Recordings tab (import a video, preview and import a playlist, the list with
+  trust and transcription status, approve/reject) and a recording page (audio player from a
+  presigned URL, the shared `SegmentRow` transcript with seek, line edit and speaker rename),
+  opened at `?t=…&to=…`. The space adapter's `sessionHref` / `sourceCitationHref` link
+  recording citations there; wiki pages name the recording in the chip.
+- **Not done:** setting a team's YouTube cookies from Study (media's table and rotation are
+  there; Study has no op for it), comments, waveforms, compilations, search by meaning over
+  transcripts.
+
 ## Deployment settings and access (apps/study)
 
 Study refuses to start without the settings it cannot guess, and defaults to the closed choice

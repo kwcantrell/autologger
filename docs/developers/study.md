@@ -17,7 +17,10 @@ STUDY_EXPORT_DIR=data/study-exports
 # optional: STUDY_REQUIRE_APPROVAL=0 (open sign-up), SUPERADMIN_EMAILS=you@example.com,
 # GOOGLE_CLIENT_ID / GOOGLE_CLIENT_SECRET, GITHUB_APP_ID / GITHUB_APP_PRIVATE_KEY_PATH,
 # S3_ENDPOINT=http://localhost:9010 S3_BUCKET=study S3_ACCESS_KEY_ID=study
-# S3_SECRET_ACCESS_KEY=study-secret S3_FORCE_PATH_STYLE=1 (raw document bytes; optional)
+# S3_SECRET_ACCESS_KEY=study-secret S3_FORCE_PATH_STYLE=1 (raw document bytes; optional,
+# required for recordings),
+# STT_URL=http://localhost:8090 STT_TOKEN=… (transcribing recordings with apps/stt),
+# YTDLP_PATH / YTDLP_COOKIES_FILE / YOUTUBE_IMPORT=0 (YouTube downloads)
 ```
 
 ```sh
@@ -34,6 +37,35 @@ and `claude.com` on the allowlist as primary, and the other seed sources (the MC
 queries, OWASP, NIST, peer labs) under **Sources → Proposed sources** for you to confirm.
 
 Study shares the dev stack's services by URL only; nothing in it talks to AutoLogger's database.
+
+## Recordings (talks and lectures)
+
+A space's **Recordings** tab imports YouTube videos and playlists; the worker downloads the
+audio with yt-dlp and transcribes it with `apps/stt` (the only transcriber Study uses). What it
+needs:
+
+- **Storage** (`S3_*`): the audio and the transcription runs live in the bucket under
+  `spaces/<spaceId>/recordings/<recordingId>/`. Without it imports answer `unavailable`.
+- **`STT_URL`** (and `STT_TOKEN` when the service has one): an `apps/stt` the worker can reach,
+  and which can reach the bucket's presigned URLs (`S3_PUBLIC_ENDPOINT` if it differs). Run it
+  from its venv (`apps/stt/README.md`; it listens on :8090) or the dev stack's
+  `compose.dev.yaml --profile stt`. Without it, recordings download but are not transcribed.
+  Jobs ask for `fast` quality unless an import or `recordings.retranscribe` says `accurate`.
+- **yt-dlp** on the worker (`YTDLP_PATH`, default `yt-dlp`). YouTube may refuse a server
+  without a sign-in: the media module passes the team's YouTube sign-in
+  (`media.team_youtube_cookies`; Study has no op to set it yet) or a server-wide
+  `YTDLP_COOKIES_FILE` to yt-dlp.
+- **Trust.** What a person imports is approved. An agent's import is approved only when the
+  video's channel is on the space's allowlist as a `youtube_channel` source (channel id `UC…`,
+  `@handle` or its youtube.com URL) at primary or reputable trust; anything else waits under
+  **Recordings → Waiting for a decision** for a space manager. Add a conference's or lab's
+  channel under **Sources** to let agents import its talks.
+- **Citations.** Pages cite a moment as `[label](@rec_…:start-end)` (seconds); in the web app
+  the chip opens the recording page at that moment, and `wiki.lint` checks the range against
+  the recording's length and transcript.
+
+The stt profile (one per space, id = the space id) is built from the space's wiki titles and
+aliases and from names in its claims and document titles; it is sent only to `STT_URL`.
 
 ## Migrations
 
