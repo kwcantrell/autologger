@@ -14,8 +14,8 @@ vi.mock('../env.ts', async (importOriginal) => ({
   ...(await importOriginal<typeof import('../env.ts')>()),
   transcriptionConfigured: true,
 }));
-vi.mock('../media/s3.ts', async (importOriginal) => ({
-  ...(await importOriginal<typeof import('../media/s3.ts')>()),
+vi.mock('@autologger/kernel/storage', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('@autologger/kernel/storage')>()),
   presignUploadTarget: async (_key: string, contentType: string) => ({
     uploadUrl: 'http://upload.invalid/put',
     headers: { 'Content-Type': contentType },

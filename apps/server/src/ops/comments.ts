@@ -4,14 +4,14 @@
 
 import type { CommentHotspot, CommentSessionCount, YoutubeComment } from '@autologger/contract';
 import { type Ctx, defineOp } from '@autologger/kernel';
-import { type SQL, sql } from 'drizzle-orm';
-import { requireSession, requireShow } from '../core/authz.ts';
 import {
   HOTSPOT_COMMENT_WEIGHT,
   HOTSPOT_MAX_STAMPS,
   HOTSPOT_WINDOW_SEC,
   hotspots,
-} from '../media/comments.ts';
+} from '@autologger/media';
+import { type SQL, sql } from 'drizzle-orm';
+import { requireSession, requireShow } from '../core/authz.ts';
 
 /** Comment text is cut here unless fullText: true (one comment can be 10,000 characters). */
 const TEXT_CUT = 1000;

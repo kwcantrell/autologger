@@ -14,11 +14,12 @@ import {
   useClaimPolicy,
   useJobAnnouncer,
 } from '@autologger/kernel';
+import { configureStorage } from '@autologger/kernel/storage';
 import { sql } from 'drizzle-orm';
 import type { Sql } from 'postgres';
 import { type BusMessage, changeMessage, publish, slimMessage } from './core/bus.ts';
 import type { Db } from './db/client.ts';
-import { env } from './env.ts';
+import { env, storageConfigured } from './env.ts';
 import { jobTopic, toJob } from './media/jobMessages.ts';
 
 /** Background job kinds (handlers in worker/handlers.ts). */
@@ -72,6 +73,20 @@ export function setupKernel(db: Db, sqlClient: Sql): void {
   configureEmbeddings(() =>
     env.embed.url
       ? { url: env.embed.url, apiKey: env.embed.apiKey ?? null, model: env.embed.model }
+      : null,
+  );
+  // Object storage (recordings, transcript runs, wiki uploads): off until S3 is configured.
+  configureStorage(() =>
+    storageConfigured
+      ? {
+          endpoint: env.s3.endpoint,
+          publicEndpoint: env.s3.publicEndpoint,
+          region: env.s3.region,
+          bucket: env.s3.bucket!,
+          accessKeyId: env.s3.accessKeyId ?? '',
+          secretAccessKey: env.s3.secretAccessKey ?? '',
+          forcePathStyle: env.s3.forcePathStyle,
+        }
       : null,
   );
   useClaimPolicy({

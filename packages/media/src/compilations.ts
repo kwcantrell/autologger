@@ -8,22 +8,25 @@
 
 import { spawn } from 'node:child_process';
 import { writeFile } from 'node:fs/promises';
-import type { CompilationStatus } from '@autologger/contract';
-import { PermanentError } from '@autologger/kernel';
+import { type DbOrTx, PermanentError } from '@autologger/kernel';
 import { and, desc, eq, inArray } from 'drizzle-orm';
-import type { BusMessage } from '../core/bus.ts';
-import { type DbOrTx, schema } from '../db/client.ts';
-import { STORED } from './segments.ts';
+import { mediaHost } from './config.ts';
+import type { CompilationStatus } from './contract/index.ts';
+import { STORED } from './recordings.ts';
+import { audioSegments } from './schema.ts';
 import { youtubeVideoId } from './youtube.ts';
-
-const { audioSegments, sessions } = schema;
 
 /** The realtime hint for one compilation (show socket → the web list; compilations.get waits). */
 export function compilationMessage(
   showId: string,
   id: string,
   status: CompilationStatus | 'deleted',
-): BusMessage {
+): {
+  type: 'compilation_changed';
+  showId: string;
+  id: string;
+  status: CompilationStatus | 'deleted';
+} {
   return { type: 'compilation_changed', showId, id, status };
 }
 
@@ -58,19 +61,13 @@ export async function resolveClipSources(
   opts: { allowPrivate?: boolean } = {},
 ): Promise<(ClipSource | { error: string })[]> {
   const ids = [...new Set(clips.map((c) => c.sessionId))];
-  const sessionRows = ids.length
-    ? await db
-        .select({
-          id: sessions.id,
-          showId: sessions.showId,
-          title: sessions.title,
-          sourceKind: sessions.sourceKind,
-          sourceUrl: sessions.sourceUrl,
-        })
-        .from(sessions)
-        .where(inArray(sessions.id, ids))
-    : [];
-  const byId = new Map(sessionRows.map((s) => [s.id, s]));
+  const sessionRows = ids.length ? await mediaHost().sourceVideos(db, ids) : [];
+  const byId = new Map(
+    sessionRows.map((s) => [
+      s.id,
+      { id: s.id, showId: s.spaceId, title: s.title, sourceKind: s.kind, sourceUrl: s.url },
+    ]),
+  );
   const segRows = ids.length
     ? await db
         .select({

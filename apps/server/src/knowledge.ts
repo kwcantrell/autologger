@@ -5,6 +5,12 @@
 
 import { framesToAtSec, type Moment } from '@autologger/contract';
 import type { Ctx, DbOrTx, ScopeCtx } from '@autologger/kernel';
+import {
+  deleteObject,
+  getObjectBytes,
+  headObject,
+  requireStorage,
+} from '@autologger/kernel/storage';
 import { configureKnowledge, type KnowledgeHost, type SourceInfo } from '@autologger/knowledge';
 import { rangeTexts } from '@autologger/transcripts';
 import { and, eq, inArray, sql } from 'drizzle-orm';
@@ -12,15 +18,11 @@ import { readableShowCondition } from './core/authz.ts';
 import { schema } from './db/client.ts';
 import { env } from './env.ts';
 import {
-  deleteObject,
-  getObjectBytes,
-  headObject,
-  requireStorage,
   WIKI_UPLOAD_MAX_BYTES,
   WIKI_UPLOAD_ROUTE,
   WIKI_UPLOAD_URL_TTL_SEC,
   wikiUploadKeyFor,
-} from './media/s3.ts';
+} from './storageKeys.ts';
 
 const { sessions, shows, topics, events } = schema;
 

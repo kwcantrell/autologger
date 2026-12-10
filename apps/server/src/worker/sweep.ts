@@ -23,11 +23,6 @@
 // older than the grace period, so an in-flight import or compile is not hit. Workers run it on an
 // interval (src/worker/main.ts); a transaction-level advisory lock lets only one at a time sweep.
 
-import { deleteRecordingTranscripts, runBlobKeys } from '@autologger/transcripts';
-import { and, eq, inArray, lt, sql } from 'drizzle-orm';
-import { changeMessage, publish } from '../core/bus.ts';
-import { db, schema } from '../db/client.ts';
-import { env } from '../env.ts';
 import {
   abortStaleUploads,
   abortUploads,
@@ -35,7 +30,13 @@ import {
   deletePrefix,
   listChildPrefixes,
   listObjects,
-} from '../media/s3.ts';
+} from '@autologger/kernel/storage';
+import { deleteRecordings } from '@autologger/media';
+import { runBlobKeys } from '@autologger/transcripts';
+import { and, eq, inArray, lt, sql } from 'drizzle-orm';
+import { changeMessage, publish } from '../core/bus.ts';
+import { db, schema } from '../db/client.ts';
+import { env } from '../env.ts';
 
 const { audioSegments, compilations, sessions, shows, teams, wikiUploads } = schema;
 
@@ -149,8 +150,7 @@ export async function sweepMedia(opts: SweepOptions = {}): Promise<SweepResult> 
           console.warn(`media sweep: could not delete ${seg.objectKey}: ${(e as Error).message}`);
           continue; // keep the row so the next sweep retries
         }
-        await tx.delete(audioSegments).where(eq(audioSegments.id, seg.id));
-        await deleteRecordingTranscripts(tx, [seg.id]);
+        await deleteRecordings(tx, [seg.id]);
         removed.push(seg);
       }
       result.uploads.push(seg.id);

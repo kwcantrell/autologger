@@ -13,8 +13,8 @@ vi.hoisted(() => {
   process.env.S3_ENDPOINT = 'http://127.0.0.1:9';
 });
 const stored = vi.hoisted(() => ({ puts: [] as string[], deletes: [] as string[] }));
-vi.mock('../media/s3.ts', async (importOriginal) => ({
-  ...(await importOriginal<typeof import('../media/s3.ts')>()),
+vi.mock('@autologger/kernel/storage', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('@autologger/kernel/storage')>()),
   putObjectFromFile: async (key: string) => {
     stored.puts.push(key);
     return 4321;
@@ -28,7 +28,7 @@ const { db, schema } = await import('../db/client.ts');
 const { env } = await import('../env.ts');
 const { newId } = await import('@autologger/kernel');
 const { publish } = await import('../core/bus.ts');
-const { compilationMessage } = await import('../media/compilations.ts');
+const { compilationMessage } = await import('@autologger/media');
 const { claimJob, failJob } = await import('@autologger/kernel');
 const { handlers } = await import('../worker/handlers.ts');
 const { asAgent, call, failsWith, makeUser, resetDb, setupDb, studio } = await import(

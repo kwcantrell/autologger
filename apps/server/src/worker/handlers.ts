@@ -8,6 +8,39 @@ import { gzipSync } from 'node:zlib';
 import type { TranscriptRule } from '@autologger/contract';
 import { newId, PermanentError, setProgress } from '@autologger/kernel';
 import {
+  deleteObject,
+  getObjectStream,
+  presignServerGet,
+  putObjectBody,
+  putObjectFromFile,
+  requireStorage,
+} from '@autologger/kernel/storage';
+import {
+  type ClipSource,
+  commentsUnchanged,
+  compilationKeyFor,
+  compilationMessage,
+  computePeaks,
+  concatClips,
+  downloadAudio,
+  downloadSection,
+  encodePeaks,
+  fetchComments,
+  ffmpegAvailable,
+  HELPER_HINT,
+  nextSegmentSlot,
+  normalizeClip,
+  peaksKeyFor,
+  probeDuration,
+  recordingKeyFor,
+  resolveClipSources,
+  STORED,
+  toCommentRows,
+  videoCommentCount,
+  YoutubeAuthError,
+  youtubeCookiesForShow,
+} from '@autologger/media';
+import {
   activateRun,
   describeRuleCounts,
   EditWriter,
@@ -27,15 +60,6 @@ import { and, eq, inArray, isNull, sql } from 'drizzle-orm';
 import { changeMessage, publish } from '../core/bus.ts';
 import { db, schema } from '../db/client.ts';
 import { embeddingsConfigured, env, storageConfigured, transcriptionConfigured } from '../env.ts';
-import { commentsUnchanged, toCommentRows } from '../media/comments.ts';
-import {
-  type ClipSource,
-  compilationMessage,
-  concatClips,
-  normalizeClip,
-  probeDuration,
-  resolveClipSources,
-} from '../media/compilations.ts';
 import {
   countKeyTerms,
   DEFAULT_TRANSCRIPTION_OPTIONS,
@@ -55,28 +79,7 @@ import {
   type JobRow,
   toJob,
 } from '../media/jobs.ts';
-import {
-  compilationKeyFor,
-  deleteObject,
-  getObjectStream,
-  objectKeyFor,
-  peaksKeyFor,
-  presignServerGet,
-  putObjectBody,
-  putObjectFromFile,
-  requireStorage,
-} from '../media/s3.ts';
-import { lockSession, nextSegmentSlot, STORED } from '../media/segments.ts';
-import { computePeaks, encodePeaks, ffmpegAvailable } from '../media/waveform.ts';
-import {
-  downloadAudio,
-  downloadSection,
-  fetchComments,
-  HELPER_HINT,
-  videoCommentCount,
-  YoutubeAuthError,
-} from '../media/youtube.ts';
-import { youtubeCookiesForShow } from '../media/youtubeCookies.ts';
+import { lockSession } from '../media.ts';
 import { toAudioSegment } from '../ops/map.ts';
 import { runEmbed } from './embed.ts';
 
@@ -308,7 +311,7 @@ const youtubeImport: Handler = {
     const dl = await downloadAudio(env.ytDlpPath, url, await youtubeCookiesForShow(session.showId));
     try {
       const segmentId = newId('aud');
-      const objectKey = objectKeyFor(sessionId, segmentId, dl.ext);
+      const objectKey = recordingKeyFor(sessionId, segmentId, dl.ext);
       await setProgress(job, 'Storing audio');
       const size = await putObjectFromFile(objectKey, dl.path, dl.mimeType);
 

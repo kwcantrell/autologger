@@ -18,8 +18,8 @@ const stored = vi.hoisted(() => ({
   heads: new Map<string, number>(),
   deletes: [] as string[],
 }));
-vi.mock('../media/s3.ts', async (importOriginal) => ({
-  ...(await importOriginal<typeof import('../media/s3.ts')>()),
+vi.mock('@autologger/kernel/storage', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('@autologger/kernel/storage')>()),
   presignUploadTarget: async (key: string, contentType: string) => ({
     uploadUrl: `http://upload.invalid/${key}`,
     headers: { 'Content-Type': contentType },

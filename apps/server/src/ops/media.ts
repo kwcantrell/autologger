@@ -27,11 +27,37 @@ import {
   unavailable,
 } from '@autologger/kernel';
 import {
-  deleteRecordingTranscripts,
-  ensureMigrated,
-  lockTranscript,
-  reanchorSession,
-} from '@autologger/transcripts';
+  abortUploads,
+  deleteObject,
+  finishUpload,
+  PLAYBACK_URL_TTL_SEC,
+  presignPlayback,
+  presignUploadTarget,
+  requireStorage,
+} from '@autologger/kernel/storage';
+import {
+  activeTranscribeJob,
+  deleteRecordings,
+  extForMime,
+  isYoutubeUrl,
+  listPlaylist,
+  nextSegmentSlot,
+  type ParsedCookies,
+  type Playlist,
+  type PlaylistEntry,
+  parseYoutubeCookies,
+  recordingKeyFor,
+  rotatedCookies,
+  SIGNED_OUT_MESSAGE,
+  STORED,
+  videoDuration,
+  watchUrl,
+  YoutubeAuthError,
+  youtubeCookiesForShow,
+  youtubePlaylistId,
+  youtubeVideoId,
+} from '@autologger/media';
+import { ensureMigrated, lockTranscript, reanchorSession } from '@autologger/transcripts';
 import { and, asc, desc, eq, inArray, isNotNull, isNull, sql } from 'drizzle-orm';
 import { requireSession, requireShow, requireTeamRole } from '../core/authz.ts';
 import { type BusMessage, changeMessage, subscribeAll, type Topic } from '../core/bus.ts';
@@ -46,36 +72,7 @@ import {
   toJob,
   withJobEstimates,
 } from '../media/jobs.ts';
-import {
-  abortUploads,
-  deleteObject,
-  extForMime,
-  finishUpload,
-  objectKeyFor,
-  PLAYBACK_URL_TTL_SEC,
-  presignPlayback,
-  presignUploadTarget,
-  requireStorage,
-} from '../media/s3.ts';
-import { activeTranscribeJob, lockSession, nextSegmentSlot, STORED } from '../media/segments.ts';
-import {
-  isYoutubeUrl,
-  listPlaylist,
-  type Playlist,
-  type PlaylistEntry,
-  videoDuration,
-  watchUrl,
-  YoutubeAuthError,
-  youtubePlaylistId,
-  youtubeVideoId,
-} from '../media/youtube.ts';
-import {
-  type ParsedCookies,
-  parseYoutubeCookies,
-  rotatedCookies,
-  SIGNED_OUT_MESSAGE,
-  youtubeCookiesForShow,
-} from '../media/youtubeCookies.ts';
+import { lockSession } from '../media.ts';
 import { toAudioSegment } from './map.ts';
 import { insertSession, publishSession, reserveEpisodes } from './sessions.ts';
 
@@ -201,7 +198,7 @@ defineOp({
     }
     const slot = await nextSegmentSlot(ctx.db, sessionId);
     const id = newId('aud');
-    const objectKey = objectKeyFor(sessionId, id, extForMime(mimeType, fileName));
+    const objectKey = recordingKeyFor(sessionId, id, extForMime(mimeType, fileName));
     const [row] = await ctx.db
       .insert(audioSegments)
       .values({
@@ -232,19 +229,19 @@ defineOp({
  * start over after an interrupted upload instead of leaving a dead segment behind.
  */
 async function dropUnfinishedYoutubeUploads(ctx: Ctx, sessionId: string): Promise<void> {
-  const stale = await ctx.db
-    .delete(audioSegments)
+  const unfinished = await ctx.db
+    .select({ id: audioSegments.id })
+    .from(audioSegments)
     .where(
       and(
         eq(audioSegments.sessionId, sessionId),
         eq(audioSegments.origin, 'youtube'),
         eq(audioSegments.status, 'uploading'),
       ),
-    )
-    .returning();
-  await deleteRecordingTranscripts(
+    );
+  const stale = await deleteRecordings(
     ctx.db,
-    stale.map((r) => r.id),
+    unfinished.map((r) => r.id),
   );
   for (const r of stale)
     ctx.publish(`scope:session:${sessionId}`, changeMessage('audio_segment', 'delete', r.id));
@@ -467,7 +464,7 @@ defineOp({
         title: title.slice(0, 200),
       });
       const id = newId('aud');
-      const objectKey = objectKeyFor(sessionId, id, extForMime(mimeType, fileName));
+      const objectKey = recordingKeyFor(sessionId, id, extForMime(mimeType, fileName));
       const [row] = await ctx.db
         .insert(audioSegments)
         .values({
@@ -1076,8 +1073,7 @@ defineOp({
     // and are re-anchored onto what is left (those over its words become conflicts).
     await ensureMigrated(ctx.db, session.id);
     await lockTranscript(ctx.db, session.id);
-    await ctx.db.delete(audioSegments).where(eq(audioSegments.id, segmentId));
-    await deleteRecordingTranscripts(ctx.db, [segmentId]);
+    await deleteRecordings(ctx.db, [segmentId]);
     await reanchorSession(ctx.db, session.id);
     // The segment's jobs can't run or be retried any more: cancel the queued ones and dismiss
     // them and earlier failures, so they aren't reported as open failures (hideDismissed).

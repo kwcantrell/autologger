@@ -1,0 +1,20 @@
+{
+  "name": "@autologger/media",
+  "version": "3.0.0",
+  "private": true,
+  "type": "module",
+  "exports": {
+    ".": "./src/index.ts",
+    "./contract": "./src/contract/index.ts",
+    "./schema": "./src/schema.ts"
+  },
+  "scripts": {
+    "typecheck": "tsc -p .",
+    "test": "vitest run --passWithNoTests"
+  },
+  "dependencies": {
+    "@autologger/kernel": "*",
+    "drizzle-orm": "^0.45.0",
+    "zod": "^4.1.0"
+  }
+}
