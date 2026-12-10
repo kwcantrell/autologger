@@ -22,6 +22,7 @@ import {
   revertChange,
   snapshot,
 } from '@autologger/kernel';
+import { wikiPageChangeEntity } from '@autologger/knowledge';
 import {
   and,
   desc,
@@ -51,7 +52,6 @@ import { resolveTranscript } from '../transcript/resolve.ts';
 import { activateRun, deactivateRun } from '../transcript/runs.ts';
 import { iso, userRefs } from './map.ts';
 import { type Clock, clockOf, publishSession, rescaleElapsed } from './sessions.ts';
-import { indexWikiLinks } from './wiki.ts';
 
 const { changes } = schema;
 
@@ -83,13 +83,8 @@ const TABLES: Record<
     fields: ['keyTerms', 'transcriptRules'],
   },
   dashboard: { table: schema.dashboards, live: 'dashboard' },
-  wiki_page: {
-    table: schema.wikiPages,
-    live: null,
-    softDelete: true,
-    reindex: (db, row) =>
-      indexWikiLinks(db, row.id as string, row.bodyMd as string, row.sessionId as string | null),
-  },
+  // The knowledge module says how a wiki page is restored (soft delete, link reindex).
+  wiki_page: { ...wikiPageChangeEntity, live: null },
   category: { table: schema.categories, live: null },
   // Here only for typing and `live`: clock changes snapshot just the clock fields and are undone
   // by undoClockChange, never through the generic path below.

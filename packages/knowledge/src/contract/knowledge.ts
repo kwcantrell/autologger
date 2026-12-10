@@ -659,8 +659,10 @@ export function layoutIssues(
   bodyMd: string,
   kind: string,
   pageSessionId?: string | null,
+  /** The variant's page kinds and their sections (default: AutoLogger's WIKI_LAYOUT). */
+  layout: Readonly<Record<string, readonly string[]>> = WIKI_LAYOUT,
 ): string[] {
-  const want = WIKI_LAYOUT[kind];
+  const want = layout[kind];
   if (!want) return [];
   const out: string[] = [];
   const top: string[] = [];

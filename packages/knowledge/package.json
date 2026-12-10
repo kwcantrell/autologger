@@ -5,7 +5,10 @@
   "type": "module",
   "exports": {
     ".": "./src/index.ts",
-    "./contract": "./src/contract/index.ts"
+    "./contract": "./src/contract/index.ts",
+    "./schema": "./src/schema.ts",
+    "./ops/wiki": "./src/ops/wiki.ts",
+    "./ops/graph": "./src/ops/graph.ts"
   },
   "scripts": {
     "typecheck": "tsc -p .",

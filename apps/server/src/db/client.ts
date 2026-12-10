@@ -1,4 +1,5 @@
 import { KERNEL_SCHEMA } from '@autologger/kernel';
+import { KNOWLEDGE_SCHEMA } from '@autologger/knowledge/schema';
 import { drizzle } from 'drizzle-orm/postgres-js';
 import postgres from 'postgres';
 import { env } from '../env.ts';
@@ -8,8 +9,8 @@ import * as schema from './schema.ts';
 export const sqlClient = postgres(env.databaseUrl, {
   max: 10,
   onnotice: () => {},
-  // Kernel tables live in their own schema; raw SQL names them unqualified.
-  connection: { search_path: `public, ${KERNEL_SCHEMA}` },
+  // Kernel and module tables live in their own schemas; raw SQL names them unqualified.
+  connection: { search_path: `public, ${KERNEL_SCHEMA}, ${KNOWLEDGE_SCHEMA}` },
 });
 
 export const db = drizzle(sqlClient, { schema, casing: 'snake_case' });

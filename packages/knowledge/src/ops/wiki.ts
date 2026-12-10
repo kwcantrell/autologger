@@ -1,32 +1,6 @@
-import {
-  claimTargets,
-  doubleBracketCitations,
-  layoutIssues,
-  normTitle,
-  plainText,
-  proseSeconds,
-  setCitationEnds,
-  setCitationLabels,
-  strayLinkBrackets,
-  taggableName,
-  tagWarnings,
-  toolWords,
-  unresolvedShortCitations,
-  type WikiCitation,
-  type WikiCitationProblem,
-  type WikiLint,
-  type WikiList,
-  type WikiListItem,
-  type WikiPage,
-  type WikiPageSummary,
-  type WikiSavedCitations,
-  type WikiSavedReview,
-  wideCitations,
-  wikiBlocks,
-  wikiCitationSpans,
-  wikiCitations,
-  wikiLinkTargets,
-} from '@autologger/contract';
+// The wiki.* ops. Registered when the variant imports `@autologger/knowledge/ops/wiki`;
+// page helpers are in ../wiki.ts, everything outside the module goes through the host.
+
 import {
   badRequest,
   type Ctx,
@@ -36,605 +10,68 @@ import {
   notFound,
   snapshot,
 } from '@autologger/kernel';
-import { and, asc, desc, eq, ilike, inArray, isNull, ne, or, type SQL, sql } from 'drizzle-orm';
+import { and, asc, desc, eq, ilike, inArray, isNull, ne, type SQL, sql } from 'drizzle-orm';
+import { knowledgeConfig, knowledgeHost } from '../config.ts';
 import {
-  readableShowCondition,
-  requireSession,
-  requireShow,
-  requireTeamRole,
-} from '../core/authz.ts';
-import { type Db, schema } from '../db/client.ts';
-import { env } from '../env.ts';
+  claimTargets,
+  doubleBracketCitations,
+  layoutIssues,
+  plainText,
+  proseSeconds,
+  setCitationEnds,
+  setCitationLabels,
+  strayLinkBrackets,
+  taggableName,
+  tagWarnings,
+  toolWords,
+  type WikiCitation,
+  type WikiCitationProblem,
+  type WikiLint,
+  type WikiList,
+  type WikiListItem,
+  type WikiSavedCitations,
+  type WikiSavedReview,
+  wideCitations,
+  wikiBlocks,
+  wikiCitations,
+} from '../contract/index.ts';
 import {
-  deleteObject,
-  getObjectBytes,
-  headObject,
-  requireStorage,
-  WIKI_UPLOAD_MAX_BYTES,
-  WIKI_UPLOAD_ROUTE,
-  WIKI_UPLOAD_URL_TTL_SEC,
-  wikiUploadKeyFor,
-} from '../media/s3.ts';
-import { iso, userRefs } from './map.ts';
-
-const {
-  wikiPages: pages,
-  wikiRevisions: revisions,
-  wikiLinks: links,
-  wikiCitations: citations,
-  sessions,
-  shows,
+  wikiCitations as citations,
+  wikiLinks as links,
+  wikiPages as pages,
+  wikiRevisions as revisions,
   wikiUploads,
-} = schema;
-type PageRow = typeof pages.$inferSelect;
-
-/** Deleted pages are kept (with their revisions) for undo, but are invisible everywhere else. */
-const live = isNull(pages.deletedAt);
-
-export { normTitle };
-
-/**
- * Which wiki a page lives in: a show's (showId set; teamId is the show's team) or the team's shared
- * wiki (showId null). A show page's [[links]] resolve to its show's pages first, then the team's;
- * a team page's to team pages, then to pages of the team's shows for names only one show uses.
- */
-export interface Layer {
-  showId: string | null;
-  teamId: string;
-}
-
-const sameLayer = (a: Layer, b: Layer) => a.showId === b.showId && a.teamId === b.teamId;
-
-/** Live pages of exactly this layer (a show's own pages, or the team's). */
-const inLayer = (layer: Layer) =>
-  layer.showId
-    ? eq(pages.showId, layer.showId)
-    : and(isNull(pages.showId), eq(pages.teamId, layer.teamId));
-
-/** The layer of a stored page. */
-async function layerOf(db: Ctx['db'], row: Pick<PageRow, 'showId' | 'teamId'>): Promise<Layer> {
-  if (row.teamId) return { showId: null, teamId: row.teamId };
-  const [show] = await db
-    .select({ teamId: shows.teamId })
-    .from(shows)
-    .where(eq(shows.id, row.showId!));
-  if (!show) throw notFound('Show');
-  return { showId: row.showId, teamId: show.teamId };
-}
-
-/**
- * Check access to a wiki given as { showId } or { teamId } and return its layer. A show wiki
- * needs show access; the team wiki is read and written by every team member.
- */
-async function requireLayer(
-  ctx: Ctx,
-  scope: { showId?: string | null; teamId?: string | null },
-  need: 'read' | 'write',
-): Promise<Layer> {
-  if (scope.showId) {
-    const { show } = await requireShow(ctx, scope.showId, need);
-    return { showId: show.id, teamId: show.teamId };
-  }
-  if (!scope.teamId) throw badRequest('Give showId or teamId.');
-  await requireTeamRole(ctx, scope.teamId, 'member');
-  return { showId: null, teamId: scope.teamId };
-}
-
-/** Normalised title or alias → page id over the given pages (titles win over aliases). */
-function namesOf(rows: { id: string; title: string; aliases: string[] }[]): Map<string, string> {
-  const byName = new Map<string, string>();
-  for (const r of rows) byName.set(normTitle(r.title), r.id);
-  for (const r of rows)
-    for (const a of r.aliases) if (!byName.has(normTitle(a))) byName.set(normTitle(a), r.id);
-  return byName;
-}
-
-async function summaries(ctx: Ctx, rows: PageRow[]): Promise<WikiPageSummary[]> {
-  const users = await userRefs(
-    ctx.db,
-    rows.map((r) => r.updatedBy),
-  );
-  return rows.map((r) => ({
-    id: r.id,
-    showId: r.showId,
-    teamId: r.teamId,
-    kind: r.kind,
-    title: r.title,
-    aliases: r.aliases,
-    sessionId: r.sessionId,
-    revision: r.revision,
-    updatedAt: r.updatedAt.toISOString(),
-    updatedBy: r.updatedBy ? (users.get(r.updatedBy) ?? null) : null,
-  }));
-}
-
-/**
- * Every title and alias a [[link]] on a page of this layer can name (normalised like the web's
- * link resolver) → the page id it resolves to. In a show: the show's pages, then the team's for
- * names the show doesn't use. On a team page: the team's pages, then pages of the team's shows for
- * names exactly one show uses (a show hub, a recap, a bit), so the team wiki can link down; a name
- * two shows use is ambiguous and stays unresolved. Titles win over aliases within each wiki. With
- * `own`, only the layer's own pages (for title lookups and clashes).
- */
-export async function wikiNames(
-  db: Ctx['db'],
-  layer: Layer,
-  own = false,
-  /** When given, other shows' pages resolve only for shows this actor can read. */
-  reader?: Ctx,
-): Promise<Map<string, string>> {
-  const teamLayer: Layer = { showId: null, teamId: layer.teamId };
-  const select = (l: Layer) =>
-    db
-      .select({ id: pages.id, title: pages.title, aliases: pages.aliases })
-      .from(pages)
-      .where(and(live, inLayer(l)));
-  const mine = namesOf(await select(layer));
-  if (own) return mine;
-  // Below the layer's own names: the team wiki's (for a show), then names exactly one show of the
-  // team uses — a team page links down to a show page, a show page across to another show's.
-  const across = await teamShowNames(db, layer.teamId, reader);
-  if (!layer.showId) return new Map([...across, ...mine]);
-  return new Map([...across, ...namesOf(await select(teamLayer)), ...mine]);
-}
-
-/**
- * The names of the team's show pages that a team page's [[links]] reach (and a show page's, across
- * to another show): per show its titles and aliases (titles first), keeping only names that
- * resolve in exactly one show. Uniqueness counts every show; with `reader`, names of shows that
- * actor cannot read are then left out, so a link never reveals a page they can't see.
- */
-export async function teamShowNames(
-  db: Ctx['db'],
-  teamId: string,
-  reader?: Ctx,
-): Promise<Map<string, string>> {
-  const rows = await db
-    .select({ id: pages.id, showId: pages.showId, title: pages.title, aliases: pages.aliases })
-    .from(pages)
-    .innerJoin(shows, eq(shows.id, pages.showId))
-    .where(and(live, eq(shows.teamId, teamId)));
-  const byShow = new Map<string, typeof rows>();
-  for (const r of rows) byShow.set(r.showId!, [...(byShow.get(r.showId!) ?? []), r]);
-  const found = new Map<string, string | null>();
-  for (const list of byShow.values())
-    for (const [n, id] of namesOf(list)) found.set(n, found.has(n) ? null : id);
-  let readable: Set<string> | undefined;
-  if (reader)
-    readable = new Set(
-      (
-        await db
-          .select({ id: shows.id })
-          .from(shows)
-          .where(and(eq(shows.teamId, teamId), readableShowCondition(reader, shows.id)))
-      ).map((r) => r.id),
-    );
-  const showOf = new Map(rows.map((r) => [r.id, r.showId!]));
-  return new Map(
-    [...found].filter(
-      (e): e is [string, string] => e[1] !== null && (!readable || readable.has(showOf.get(e[1])!)),
-    ),
-  );
-}
-
-/**
- * The names under which pages of OTHER shows of the team reach show page `pageId` of `layer`:
- * names only its show uses that the team wiki doesn't take (team pages win a name).
- */
-async function crossShowNames(db: Ctx['db'], layer: Layer, pageId: string): Promise<string[]> {
-  const across = await teamShowNames(db, layer.teamId);
-  const team = await wikiNames(db, { showId: null, teamId: layer.teamId }, true);
-  return [...across].filter(([n, id]) => id === pageId && !team.has(n)).map(([n]) => n);
-}
-
-/**
- * Re-index a page's [[links]] and session citations from its body. Every write of `bodyMd` calls
- * this (upsert, patch, restore, undo); a soft delete keeps the rows, which readers skip by joining
- * live pages. `sessionId` is the page's own session, which short citations (`[label](@1664-1760)`)
- * resolve to.
- */
-export async function indexWikiLinks(
-  db: Ctx['db'],
-  pageId: string,
-  bodyMd: string,
-  sessionId?: string | null,
-) {
-  await db.delete(links).where(eq(links.fromPageId, pageId));
-  const targets = wikiLinkTargets(bodyMd);
-  if (targets.length)
-    await db.insert(links).values(
-      targets.map((target, i) => ({
-        fromPageId: pageId,
-        targetNorm: normTitle(target),
-        target,
-        ord: i + 1,
-      })),
-    );
-  await db.delete(citations).where(eq(citations.fromPageId, pageId));
-  const cites = wikiCitations(bodyMd, sessionId);
-  if (cites.length)
-    await db.insert(citations).values(
-      cites.map((c, i) => ({
-        fromPageId: pageId,
-        ord: i + 1,
-        sessionId: c.sessionId,
-        startSec: c.startSec,
-        endSec: c.endSec ?? null,
-        label: c.label,
-      })),
-    );
-}
-
-/** Reject short citations without a session (`[label](@1664-1760)`) on a page that has none. */
-function checkShortCitations(bodyMd: string, sessionId: string | null) {
-  const bad = unresolvedShortCitations(bodyMd, sessionId);
-  if (bad.length)
-    throw badRequest(
-      `${bad.slice(0, 3).join(', ')}${bad.length > 3 ? ` and ${bad.length - 3} more` : ''}: short citations without a session id only work on a page with a sessionId; write [label](@<sessionId>:<startSec>-<endSec>) here.`,
-    );
-}
-
-/** `<show code>-<episode>`, e.g. `HH-28`: a session named by its show's code and episode number. */
-const EPISODE_REF = /^([A-Za-z0-9]{1,16})-([0-9]{1,6})$/;
-
-/**
- * The body with short citations that name a session by show code and episode
- * (`[label](@HH-28:3173-3228)`) rewritten to its session id (`@ses_…:3173-3228`), when exactly one
- * session of the team's shows has that code and episode number; other refs are left as written
- * (and reported as unknown_session).
- */
-async function resolveEpisodeRefs(
-  ctx: Ctx,
-  layer: Layer,
-  bodyMd: string,
-  pageSessionId: string | null,
-): Promise<{ bodyMd: string; refs: NonNullable<WikiSavedCitations['episodeRefs']> }> {
-  const spans = wikiCitationSpans(bodyMd, pageSessionId).filter((c) =>
-    EPISODE_REF.test(c.sessionId),
-  );
-  if (!spans.length) return { bodyMd, refs: [] };
-  const byRef = await episodeRefIds(ctx, layer.teamId);
-  const resolved = new Map<string, string>();
-  let out = bodyMd;
-  for (const c of [...spans].reverse()) {
-    const [, code, ep] = EPISODE_REF.exec(c.sessionId)!;
-    const id = byRef.get(`${code!.toUpperCase()}-${Number(ep)}`);
-    if (!id) continue;
-    resolved.set(c.sessionId, id);
-    // The ref is the link target, after any label text that might repeat it.
-    const span = out.slice(c.start, c.end);
-    const at = span.lastIndexOf(`@${c.sessionId}:`);
-    const written = span.slice(0, at) + `@${id}:` + span.slice(at + c.sessionId.length + 2);
-    out = out.slice(0, c.start) + written + out.slice(c.end);
-  }
-  return {
-    bodyMd: out,
-    refs: [...resolved].reverse().map(([ref, sessionId]) => ({ ref, sessionId })),
-  };
-}
-
-/**
- * `CODE-EPISODE` (code upper-cased, episode without leading zeros) → session id, over the sessions
- * of the team's shows the actor can read; null when two sessions share it.
- */
-async function episodeRefIds(ctx: Ctx, teamId: string): Promise<Map<string, string | null>> {
-  const byRef = new Map<string, string | null>();
-  for (const r of await ctx.db
-    .select({ id: sessions.id, code: shows.code, episode: sessions.episode })
-    .from(sessions)
-    .innerJoin(shows, eq(shows.id, sessions.showId))
-    .where(and(eq(shows.teamId, teamId), readableShowCondition(ctx, shows.id)))) {
-    const ep = /^0*(\d+)$/.exec(r.episode ?? '')?.[1];
-    if (!r.code || !ep) continue;
-    const key = `${r.code.toUpperCase()}-${ep}`;
-    byRef.set(key, byRef.has(key) ? null : r.id);
-  }
-  return byRef;
-}
-
-/**
- * Index the links and citations of pages written before those indexes existed: pages (live or
- * deleted) whose body contains `[[` but that have no wiki_links rows, or contains `/sessions/` but
- * have no wiki_citations rows. Runs at API startup; idempotent, and one query when nothing is
- * pending. Uses the shared JS parsers so the index matches what the ops write (a SQL regex port
- * would differ on Unicode whitespace and case). Pages whose markers yield nothing (e.g. only
- * inside code) stay without rows and are re-read on each run, which is harmless.
- * Returns how many pages got rows.
- */
-export async function backfillWikiLinks(db: Db, batchSize = 200): Promise<number> {
-  let after = '';
-  let indexed = 0;
-  for (;;) {
-    const batch = await db.transaction(async (tx) => {
-      // Re-checked inside the transaction (and locked), so a page an op indexes meanwhile is skipped.
-      const rows = await tx
-        .select({ id: pages.id, bodyMd: pages.bodyMd, sessionId: pages.sessionId })
-        .from(pages)
-        .where(
-          and(
-            sql`${pages.id} > ${after}`,
-            or(
-              sql`${pages.bodyMd} like '%[[%' and not exists (select 1 from ${links} where ${links.fromPageId} = ${pages.id})`,
-              sql`${pages.bodyMd} like '%/sessions/%' and not exists (select 1 from ${citations} where ${citations.fromPageId} = ${pages.id})`,
-            ),
-          ),
-        )
-        .orderBy(asc(pages.id))
-        .limit(batchSize)
-        .for('update');
-      for (const r of rows) {
-        await indexWikiLinks(tx, r.id, r.bodyMd, r.sessionId);
-        if (wikiLinkTargets(r.bodyMd).length || wikiCitations(r.bodyMd, r.sessionId).length)
-          indexed++;
-      }
-      return rows;
-    });
-    if (batch.length < batchSize) return indexed;
-    after = batch[batch.length - 1]!.id;
-  }
-}
-
-/** The [[link]] targets of a body that name no live page it can link (as written). */
-export async function unresolvedTargets(
-  db: Ctx['db'],
-  layer: Layer,
-  bodyMd: string,
-  reader?: Ctx,
-): Promise<string[]> {
-  const targets = wikiLinkTargets(bodyMd);
-  if (!targets.length) return [];
-  const byName = await wikiNames(db, layer, false, reader);
-  return targets.filter((t) => !byName.has(normTitle(t)));
-}
-
-/** First paragraph of a body, skipping headings, capped at 400 characters. */
-/**
- * A metadata line, which a summary skips like a heading (#430): it starts with a bold label,
- * e.g. `**Show:** Your Mom's House · **Host:** …` or `- **Date:** 2024-03-01`.
- */
-const METADATA_LINE = /^\s*(?:[-*+]\s+)?(\*\*|__)[^*_\n]{1,40}?(?::\1|\1\s*:)/;
-
-export function firstParagraph(bodyMd: string): string {
-  for (const block of bodyMd.split(/\n\s*\n/)) {
-    const text = block
-      .split('\n')
-      .filter(
-        (l) => !/^\s*#/.test(l) && !METADATA_LINE.test(l) && !/^\s*(?:-{3,}|\*{3,})\s*$/.test(l),
-      )
-      .join(' ')
-      .replace(/<!--[\s\S]*?-->/g, '')
-      .trim();
-    if (text) return text.length > 400 ? `${text.slice(0, 399)}…` : text;
-  }
-  return '';
-}
-
-/** At most this many backlinks are listed on a page; backlinkCount has the full number. */
-const BACKLINK_LIMIT = 50;
-
-async function fullPage(ctx: Ctx, row: PageRow): Promise<WikiPage> {
-  const [summary] = await summaries(ctx, [row]);
-  const linking = await linkingTo(ctx, row);
-  if (!linking) return { ...summary!, bodyMd: row.bodyMd, backlinks: [], backlinkCount: 0 };
-  const where = and(live, linking);
-  const backlinks = await ctx.db
-    .select({ id: pages.id, title: pages.title, kind: pages.kind, showId: pages.showId })
-    .from(pages)
-    .where(where)
-    .orderBy(asc(pages.title), asc(pages.id))
-    .limit(BACKLINK_LIMIT);
-  const [{ count } = { count: 0 }] = await ctx.db
-    .select({ count: sql<number>`count(*)::int` })
-    .from(pages)
-    .where(where);
-  return { ...summary!, bodyMd: row.bodyMd, backlinks, backlinkCount: count };
-}
-
-/**
- * Condition on `pages` for the live pages whose [[links]] resolve to `row` (itself excluded), from
- * the link index; undefined when nothing links it. Links resolve as in the renderer and
- * wiki.lint: by normTitle, titles winning over aliases — resolved here, at read time, so renames
- * and alias changes need no reindex. A show page is linked from its show, from team pages, and
- * from pages of the team's other shows the actor can read by a name only its show uses. A team page is
- * linked from team pages and from pages of the team's shows (those the actor can read) whose show
- * has no page of that name itself.
- */
-async function linkingTo(ctx: Ctx, row: PageRow): Promise<SQL | undefined> {
-  const layer = await layerOf(ctx.db, row);
-  const byName = await wikiNames(ctx.db, layer);
-  const names = [...byName].filter(([, id]) => id === row.id).map(([n]) => n);
-  if (!names.length) return undefined;
-  const linkers = ctx.db
-    .select({ id: links.fromPageId })
-    .from(links)
-    .where(inArray(links.targetNorm, names));
-  if (layer.showId) {
-    // Team pages link down to a show page by a name the team wiki doesn't take and no other show uses.
-    const fromTeam = [...(await wikiNames(ctx.db, { showId: null, teamId: layer.teamId }))]
-      .filter(([, id]) => id === row.id)
-      .map(([n]) => n);
-    const across = await crossShowNames(ctx.db, layer, row.id);
-    return and(
-      ne(pages.id, row.id),
-      or(
-        and(eq(pages.showId, layer.showId), inArray(pages.id, linkers)),
-        across.length
-          ? and(
-              ne(pages.showId, layer.showId),
-              inArray(
-                pages.showId,
-                ctx.db.select({ id: shows.id }).from(shows).where(eq(shows.teamId, layer.teamId)),
-              ),
-              readableShowCondition(ctx, pages.showId as never),
-              inArray(
-                pages.id,
-                ctx.db
-                  .select({ id: links.fromPageId })
-                  .from(links)
-                  .where(inArray(links.targetNorm, across)),
-              ),
-            )
-          : undefined,
-        fromTeam.length
-          ? and(
-              isNull(pages.showId),
-              eq(pages.teamId, layer.teamId),
-              inArray(
-                pages.id,
-                ctx.db
-                  .select({ id: links.fromPageId })
-                  .from(links)
-                  .where(inArray(links.targetNorm, fromTeam)),
-              ),
-            )
-          : undefined,
-      ),
-    );
-  }
-  const fromShows = await ctx.db
-    .select({ id: pages.id, showId: pages.showId, norm: links.targetNorm })
-    .from(links)
-    .innerJoin(pages, eq(pages.id, links.fromPageId))
-    .innerJoin(shows, eq(shows.id, pages.showId))
-    .where(
-      and(
-        live,
-        eq(shows.teamId, layer.teamId),
-        inArray(links.targetNorm, names),
-        readableShowCondition(ctx, pages.showId as never),
-      ),
-    );
-  const shadowed = await shadowedNames(ctx.db, [...new Set(fromShows.map((r) => r.showId!))]);
-  const ids = [
-    ...new Set(fromShows.filter((r) => !shadowed.get(r.showId!)?.has(r.norm)).map((r) => r.id)),
-  ];
-  return and(
-    ne(pages.id, row.id),
-    or(
-      and(isNull(pages.showId), eq(pages.teamId, layer.teamId), inArray(pages.id, linkers)),
-      ids.length ? inArray(pages.id, ids) : undefined,
-    ),
-  );
-}
-
-/** Per show: the names its own pages take, which hide team pages of those names in its links. */
-async function shadowedNames(db: Ctx['db'], showIds: string[]): Promise<Map<string, Set<string>>> {
-  const out = new Map<string, Set<string>>();
-  if (!showIds.length) return out;
-  for (const p of await db
-    .select({ showId: pages.showId, title: pages.title, aliases: pages.aliases })
-    .from(pages)
-    .where(and(live, inArray(pages.showId, showIds)))) {
-    const set = out.get(p.showId!) ?? new Set<string>();
-    set.add(normTitle(p.title));
-    for (const a of p.aliases) set.add(normTitle(a));
-    out.set(p.showId!, set);
-  }
-  return out;
-}
-
-async function loadPage(ctx: Ctx, pageId: string, need: 'read' | 'write') {
-  const [row] = await ctx.db
-    .select()
-    .from(pages)
-    .where(and(eq(pages.id, pageId), live));
-  if (!row) throw notFound('Wiki page');
-  if (row.showId) await requireShow(ctx, row.showId, need);
-  else await requireTeamRole(ctx, row.teamId!, 'member');
-  return row;
-}
-
-async function addRevision(ctx: Ctx, row: PageRow) {
-  await ctx.db.insert(revisions).values({
-    pageId: row.id,
-    revision: row.revision,
-    title: row.title,
-    kind: row.kind,
-    bodyMd: row.bodyMd,
-    aliases: row.aliases,
-    authorId: ctx.actor.user.id,
-    via: ctx.actor.via,
-  });
-}
-
-/**
- * Next revision number for a page. Undo restores `pages.revision` to an older value but keeps the
- * revision rows, so the next one follows the highest stored revision, not the page's counter.
- */
-async function nextRevision(ctx: Ctx, row: PageRow): Promise<number> {
-  const [r] = await ctx.db
-    .select({ max: sql<number | null>`max(${revisions.revision})` })
-    .from(revisions)
-    .where(eq(revisions.pageId, row.id));
-  return Math.max(row.revision, r?.max ?? 0) + 1;
-}
-
-/**
- * With `baseRevision` (the revision an edit started from), lock the page row for the rest of the
- * transaction and fail with conflict — naming the current revision and its last change — when the
- * page has moved on since. Returns the locked, current row to save over.
- */
-async function lockAtRevision(
-  ctx: Ctx,
-  row: PageRow,
-  baseRevision: number | undefined,
-): Promise<PageRow> {
-  if (baseRevision === undefined) return row;
-  const [current] = await ctx.db
-    .select()
-    .from(pages)
-    .where(and(eq(pages.id, row.id), live))
-    .for('update');
-  if (!current) throw notFound('Wiki page');
-  if (current.revision === baseRevision) return current;
-  const [last] = await ctx.db
-    .select({
-      actorId: schema.changes.actorId,
-      via: schema.changes.via,
-      clientName: schema.changes.clientName,
-      at: schema.changes.at,
-    })
-    .from(schema.changes)
-    .where(and(eq(schema.changes.entity, 'wiki_page'), eq(schema.changes.entityId, row.id)))
-    .orderBy(desc(schema.changes.at), desc(schema.changes.id))
-    .limit(1);
-  const actorId = last?.actorId ?? current.updatedBy;
-  const name = actorId ? (await userRefs(ctx.db, [actorId])).get(actorId)?.name : undefined;
-  const by =
-    last?.via === 'mcp'
-      ? ` by ${last.clientName ?? 'an agent'}${name ? ` (acting for ${name})` : ''}`
-      : name
-        ? ` by ${name}`
-        : '';
-  // Agents get the time and what to do next; the web editor shows its own options.
-  const at = (last?.at ?? current.updatedAt)?.toISOString();
-  const agent = ctx.actor.via === 'mcp';
-  throw conflict(
-    `The page “${current.title}” changed since revision ${baseRevision}: it is now revision ${current.revision}, last changed${by}${agent && at ? ` at ${at}` : ''}. Nothing was saved.` +
-      (agent
-        ? ` Read it again (wiki_get), redo your edit on the current text and send baseRevision ${current.revision}.`
-        : ''),
-  );
-}
-
-/**
- * Find a live page by title or alias (normTitle): with `own`, among the layer's own pages; else
- * resolved like a [[link]] on a page of the layer (a show's pages, then the team's).
- */
-async function findByTitle(
-  ctx: Ctx,
-  layer: Layer,
-  title: string,
-  own = true,
-): Promise<PageRow | undefined> {
-  const id = (await wikiNames(ctx.db, layer, own, ctx)).get(normTitle(title));
-  if (!id) return undefined;
-  const [row] = await ctx.db
-    .select()
-    .from(pages)
-    .where(and(live, eq(pages.id, id)));
-  return row;
-}
+} from '../schema.ts';
+import {
+  addRevision,
+  checkShortCitations,
+  episodeRefIds,
+  findByTitle,
+  firstParagraph,
+  fullPage,
+  indexWikiLinks,
+  inLayer,
+  type Layer,
+  layerOf,
+  linkingTo,
+  live,
+  loadPage,
+  lockAtRevision,
+  nextRevision,
+  normTitle,
+  type PageRow,
+  requireLayer,
+  requireSource,
+  requireSpace,
+  resolveEpisodeRefs,
+  sameLayer,
+  shadowedNames,
+  summaries,
+  teamShowNames,
+  unresolvedTargets,
+  userRefs,
+  wikiNames,
+} from '../wiki.ts';
 
 defineOp({
   name: 'wiki.list',
@@ -677,8 +114,8 @@ defineOp({
     }
     if (countOnly && !citesSession) throw badRequest('countOnly needs citesSession.');
     if (citesSession) {
-      const { show } = await requireSession(ctx, citesSession, 'read');
-      if (show.teamId !== layer.teamId)
+      const source = await requireSource(ctx, citesSession, 'read');
+      if (source.teamId !== layer.teamId)
         throw badRequest('citesSession is a session of another team.');
     }
     const where = and(
@@ -811,32 +248,8 @@ async function sessionAudioEnds(
   layer: Layer,
   ids: string[],
 ): Promise<Map<string, number | null>> {
-  const audioEnd = new Map<string, number | null>();
-  if (ids.length)
-    for (const s of await ctx.db
-      .select({
-        id: sessions.id,
-        // Raw SQL: drizzle leaves columns unqualified in a single-table select, so ${sessions.id}
-        // would bind to the subquery's own id.
-        end: sql<
-          number | null
-        >`(select max(a.start_sec + a.duration_sec)::float from audio_segments a where a.session_id = sessions.id and a.status <> 'failed')`,
-      })
-      .from(sessions)
-      .where(
-        and(
-          inArray(
-            sessions.showId,
-            ctx.db
-              .select({ id: shows.id })
-              .from(shows)
-              .where(and(eq(shows.teamId, layer.teamId), readableShowCondition(ctx, shows.id))),
-          ),
-          inArray(sessions.id, ids),
-        ),
-      ))
-      audioEnd.set(s.id, s.end);
-  return audioEnd;
+  if (!ids.length) return new Map();
+  return knowledgeHost().sourceEnds(ctx, layer.teamId, ids);
 }
 
 /** A citation `to` at most this far past its session's audio end is clamped to the end on save. */
@@ -1137,11 +550,10 @@ async function unheardLinks(
   // heard even unnamed), in one query (sessions of the team you can read).
   const ranges = checks.map((c, i) => ({
     i,
-    sid: c.cite.sessionId,
-    s: c.cite.startSec - HEARD_PAD_SEC,
-    e: (c.cite.endSec ?? c.cite.startSec + HEARD_OPEN_SEC) + HEARD_PAD_SEC,
+    sourceId: c.cite.sessionId,
+    startSec: c.cite.startSec - HEARD_PAD_SEC,
+    endSec: (c.cite.endSec ?? c.cite.startSec + HEARD_OPEN_SEC) + HEARD_PAD_SEC,
   }));
-  const heardText = new Map<number, string>();
   // In a savepoint with a timeout: if the transcripts take too long, lint goes on without this list.
   const heard = await ctx.db
     .transaction(async (tx) => {
@@ -1151,22 +563,19 @@ async function unheardLinks(
         sql`select current_setting('statement_timeout') as prev`,
       );
       await tx.execute(sql`set local statement_timeout = '5s'`);
-      const rows = await tx.execute<{ i: number; text: string }>(sql`
-    select c.i, lower(string_agg(t.speaker || ' ' || t.text, ' ')) as text
-    from jsonb_to_recordset(${JSON.stringify(ranges)}::jsonb) as c(i int, sid text, s float8, e float8)
-    join ${sessions} se on se.id = c.sid
-    join ${shows} sh on sh.id = se.show_id and sh.team_id = ${layer.teamId}
-    join transcript_turns t on t.session_id = c.sid and t.start_sec < c.e and t.end_sec > c.s
-    where ${readableShowCondition(ctx, sql`sh.id`)}
-    group by c.i`);
+      const text = await knowledgeHost().sourceText(
+        { actor: ctx.actor, db: tx },
+        layer.teamId,
+        ranges,
+      );
       await tx.execute(sql`select set_config('statement_timeout', ${prev}, true)`);
-      return rows;
+      return text;
     })
     .catch((e) => {
       console.warn(`wiki.lint unheardLinks skipped: ${(e as Error).message}`);
-      return [];
+      return new Map<number, string>();
     });
-  for (const r of heard) heardText.set(Number(r.i), r.text);
+  const heardText = heard;
   const out = new Map<number, WikiLint['unheardLinks'][number]>();
   const raw = (t: string) => (t.length > 300 ? `${t.slice(0, 299)}…` : t.trim());
   let total = 0;
@@ -1215,7 +624,7 @@ async function pageReview(ctx: Ctx, layer: Layer, row: PageRow): Promise<WikiSav
   const seconds = proseSeconds(row.bodyMd);
   const wide = wideCitations(row.bodyMd, row.sessionId);
   const tool = toolWords(row.bodyMd);
-  const layout = layoutIssues(row.bodyMd, row.kind, row.sessionId);
+  const layout = layoutIssues(row.bodyMd, row.kind, row.sessionId, knowledgeConfig().layout);
   const unheard = await unheardLinks(
     ctx,
     layer,
@@ -1310,13 +719,11 @@ defineOp({
         .select({ norm: links.targetNorm })
         .from(links)
         .innerJoin(pages, eq(pages.id, links.fromPageId))
-        .innerJoin(shows, eq(shows.id, pages.showId))
         .where(
           and(
             live,
-            eq(shows.teamId, layer.teamId),
+            inArray(pages.showId, await knowledgeHost().readableSpaces(ctx, layer.teamId)),
             ne(pages.showId, layer.showId),
-            readableShowCondition(ctx, pages.showId as never),
           ),
         )) {
         const target = across.get(l.norm);
@@ -1329,8 +736,9 @@ defineOp({
         .select({ showId: pages.showId, norm: links.targetNorm })
         .from(links)
         .innerJoin(pages, eq(pages.id, links.fromPageId))
-        .innerJoin(shows, eq(shows.id, pages.showId))
-        .where(and(live, eq(shows.teamId, layer.teamId)));
+        .where(
+          and(live, inArray(pages.showId, await knowledgeHost().teamSpaces(ctx.db, layer.teamId))),
+        );
       const shadowed = await shadowedNames(ctx.db, [...new Set(fromShows.map((r) => r.showId!))]);
       for (const l of fromShows) {
         const target = byName.get(l.norm);
@@ -1383,7 +791,7 @@ defineOp({
       if (words.length) tool.push({ pageId: p.id, title: p.title, kind: p.kind, excerpts: words });
       const blocks = tagWarnings(p.bodyMd, p.sessionId);
       if (blocks.length) tagged.push({ pageId: p.id, title: p.title, kind: p.kind, blocks });
-      const issues = layoutIssues(p.bodyMd, p.kind, p.sessionId);
+      const issues = layoutIssues(p.bodyMd, p.kind, p.sessionId, knowledgeConfig().layout);
       if (issues.length) layouts.push({ pageId: p.id, title: p.title, kind: p.kind, issues });
       const short = [p.title, ...p.aliases].filter((n) => !taggableName(n));
       if (short.length)
@@ -1438,7 +846,7 @@ defineOp({
     if (!row) throw notFound('Wiki page');
     // A name only another show of the team uses resolves there, as a [[link]] does.
     if (row.showId && row.showId !== layer.showId)
-      await requireShow(ctx, row.showId, 'read').catch(() => {
+      await requireSpace(ctx, row.showId, 'read').catch(() => {
         throw notFound('Wiki page');
       });
     return fullPage(ctx, row);
@@ -1506,8 +914,9 @@ defineOp({
   surfaces: ['mcp'],
   async run(ctx, { showId, teamId, count }) {
     const layer = await requireLayer(ctx, { showId, teamId }, 'write');
-    requireStorage();
-    const expires = new Date(Date.now() + WIKI_UPLOAD_URL_TTL_SEC * 1000);
+    const storage = knowledgeHost().storage;
+    storage.require();
+    const expires = new Date(Date.now() + storage.urlTtlSec * 1000);
     // 26 random base32 characters (130 bits): the id is the upload's only credential.
     const slots = Array.from({ length: count ?? 1 }, () => {
       const id = newId('wup', 26);
@@ -1516,7 +925,7 @@ defineOp({
     await ctx.db.insert(wikiUploads).values(slots);
     const uploads = slots.map((u) => ({
       uploadId: u.id,
-      uploadUrl: `${env.publicUrl}${WIKI_UPLOAD_ROUTE}/${u.id}`,
+      uploadUrl: storage.uploadUrl(u.id),
     }));
     return {
       ...uploads[0]!,
@@ -1528,7 +937,10 @@ defineOp({
 });
 
 const uploadKey = (layer: Layer, uploadId: string) =>
-  wikiUploadKeyFor(layer.showId ? { showId: layer.showId } : { teamId: layer.teamId }, uploadId);
+  knowledgeHost().storage.uploadKey(
+    layer.showId ? { showId: layer.showId } : { teamId: layer.teamId },
+    uploadId,
+  );
 
 /** The text of a wiki.createUpload file for this wiki, and its key (delete it once saved). */
 async function readUpload(
@@ -1536,18 +948,19 @@ async function readUpload(
   uploadId: string,
   field: string,
 ): Promise<{ text: string; key: string }> {
-  requireStorage();
+  const storage = knowledgeHost().storage;
+  storage.require();
   const missing = () =>
     conflict(
       `Nothing was uploaded for ${field} ${uploadId} in this wiki: PUT the file to the uploadUrl of wiki_createUpload first (curl -sfT FILE <uploadUrl>; it works for 2 hours), or it was already used by a save — create a new upload.`,
     );
   if (!/^wup_[0-9a-z]+$/.test(uploadId)) throw missing();
   const key = uploadKey(layer, uploadId);
-  const head = await headObject(key);
+  const head = await storage.head(key);
   if (!head) throw missing();
-  if (head.size > WIKI_UPLOAD_MAX_BYTES)
-    throw badRequest(`The ${field} file is larger than ${WIKI_UPLOAD_MAX_BYTES} bytes.`);
-  const bytes = await getObjectBytes(key);
+  if (head.size > storage.maxBytes)
+    throw badRequest(`The ${field} file is larger than ${storage.maxBytes} bytes.`);
+  const bytes = await storage.getBytes(key);
   if (!bytes) throw missing();
   let text: string;
   try {
@@ -1565,9 +978,9 @@ async function dropUpload(ctx: Ctx, key: string | undefined) {
   if (!key) return;
   // The slot goes too, so the short URL no longer accepts a PUT for a used upload.
   await ctx.db.delete(wikiUploads).where(eq(wikiUploads.objectKey, key));
-  await deleteObject(key).catch((e) =>
-    console.warn(`could not delete wiki upload ${key}: ${(e as Error).message}`),
-  );
+  await knowledgeHost()
+    .storage.delete(key)
+    .catch((e) => console.warn(`could not delete wiki upload ${key}: ${(e as Error).message}`));
 }
 
 defineOp({
@@ -1614,9 +1027,8 @@ defineOp({
         );
     }
     if (input.sessionId) {
-      const { session } = await requireSession(ctx, input.sessionId, 'read');
-      if (session.showId !== layer.showId)
-        throw badRequest('That session belongs to another show.');
+      const source = await requireSource(ctx, input.sessionId, 'read');
+      if (source.showId !== layer.showId) throw badRequest('That session belongs to another show.');
     }
     const found = input.pageId
       ? await loadPage(ctx, input.pageId, 'write')
@@ -1958,7 +1370,7 @@ defineOp({
       bodyMd: r.bodyMd,
       author: r.authorId ? (users.get(r.authorId) ?? null) : null,
       via: r.via,
-      at: iso(r.at)!,
+      at: r.at.toISOString(),
     }));
   },
 });
