@@ -17,6 +17,8 @@ server/   @autologger/study-server — API, worker, migrations, seed (Node type 
   src/contract.ts  op inputs/outputs (web-safe; the web app imports it)
   drizzle/         Study's own migration set (kernel + knowledge + study tables)
 web/      @autologger/study-web — Vite + React on @autologger/ui with Study's adapter
+scripts/rpc.mjs   call one op over HTTP with a bearer token (headless agent runs)
+.claude/  skills (run-study-locally, research-wiki) and the research-wiki agents
 ```
 
 ## Rules

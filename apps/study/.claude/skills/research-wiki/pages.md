@@ -1,0 +1,125 @@
+# Page conventions for a Study research wiki
+
+Shared by the orchestrator and every agent. Refer to sections by name. `showId` in the `wiki_*`
+tools is the space id.
+
+## Page kinds
+
+| Kind                            | One per                                         | Fixed `##` sections                                                                 | Writer                                        |
+| ------------------------------- | ----------------------------------------------- | ----------------------------------------------------------------------------------- | --------------------------------------------- |
+| `hub`                           | space (only one; the main page)                 | `## Topics` (list of topic pages)                                                   | orchestrator                                  |
+| `concept` as a **topic hub**    | topic-map entry, titled exactly as the entry    | free; see Topic hub                                                                 | synthesizer of that hub                       |
+| `source`                        | document or recording read                      | see Source page                                                                     | source-reader                                 |
+| `practice`, `pattern`, `risk`   | piece of advice, design pattern, failure mode   | `## Summary`, `## Claims` (in that order, nothing else)                             | readers append claims; synthesizer owns them  |
+| `decision`                      | trade-off                                       | free: context, options, when to pick each, each option linked to claims             | synthesizer                                   |
+| `concept`, `question`           | term worth a page / question answered           | free                                                                                | synthesizer                                   |
+| `skill`, `agent`                | shipped skill or agent                          | `Instructions`, `Evals`, `Security review`, `Versions`, `Notes`                    | skill-builder (see skills.md)                 |
+
+Every page except the `hub` and `skill`/`agent` pages (whose body is the shipped file) starts
+with a metadata line naming its topic hub: `**Hub:** [[<topic title>]]`.
+Link pages with `[[Title]]`, claims with `[[Title#claim-N]]`.
+
+## Topic hub
+
+A `concept` page per topic-map entry: one paragraph of scope, then `### Practices`,
+`### Patterns`, `### Risks`, `### Decisions`, `### Sources` — each a list of `[[links]]` with a
+one-line gloss. Use `###`, not `##`, under a short intro so it reads as an index. The main `hub`
+page lists every topic hub under `## Topics`.
+
+## Source page
+
+Title: the document's title (or the talk's title and speaker). Body:
+
+```
+**Hub:** [[<topic>]] · **Document:** [<title>](<url>) · **Trust:** primary|reputable|community · **Snapshot:** <snapshotId> (<fetched date>) · **Read:** YYYY-MM-DD
+
+## Summary
+What it argues, in 3–6 sentences of paraphrase.
+
+## Credibility
+Who wrote it, for what audience, when; trust tier and why; what it is not evidence for.
+
+## Covers
+Sections worth citing, as `§<path> <heading>` — what each says, one line.
+
+## Supports
+- [[Page#claim-N]] — one line on how (or "→ [[Page]]: <new claim>" before anchors exist)
+
+## Contradicts
+- [[Page#claim-N]] — one line on how
+```
+
+For a recording use `**Recording:** [<title>](<YouTube URL>) · **Speaker:** … · **Transcript:**
+<date>` in place of Document/Snapshot, and `Covers` as time ranges with citations.
+
+## Claim line
+
+In `## Claims` of practice, pattern and risk pages, one list item per claim, on one line:
+
+```
+- <claim, one or two sentences of paraphrase> {#claim-N} — status: consensus|contested|superseded; applies: <models / SDK / API versions, or "any">; checked: YYYY-MM-DD; tags: cost, latency; [<label>](@doc:<documentId>#"<exact quote>") [<label>](@doc:…)
+```
+
+- `tags` only when the claim affects cost or latency (skills citing it must mention it in
+  Notes). Omit the field otherwise.
+- **Evidence:** at least one `primary` or `reputable` citation, or two `community` ones.
+  Recording citations count as community.
+- `checked` = the date you verified the citations against the current snapshot.
+- Claims stay under 50 words and 2 sentences (they are quoted in the export's SOURCES.md).
+- A superseded claim keeps its line and anchor and says what replaced it:
+  `superseded by [[Page#claim-M]]` at the end of the claim text.
+
+## Claim anchors
+
+A claim without `{#claim-N}` is anchored by its position, which shifts when lines move. Skills
+cite anchors, so: the synthesizer gives every claim an explicit `{#claim-N}` (keeping the
+number its position gave it when that number is free), never renumbers or reuses an anchor,
+and on a merge keeps the anchor that skills cite (`wiki_list {linksTo: pageId, kind: "skill"}`)
+and marks the other line superseded by it.
+
+## Appending claims (readers, in parallel)
+
+Readers never rewrite a claim page. They:
+
+- add a claim with `wiki_patch {pageId, append: "<claim line>"}` (Claims is the last section, so
+  it lands there), with `status: consensus` and no anchor — the synthesizer sets both;
+- add a citation to an existing claim with `wiki_patch {edits: [{find: <the end of that
+  line>, replace: <it + " [label](@doc:…)">}]}` (get the exact line with `wiki_list {find}`);
+- note disagreement in their notes (and the source page's Contradicts), never by changing a
+  status;
+- create a claim page only when it is on the page list they were given, as
+  `## Summary\n(pending)\n\n## Claims\n<claim line>`. On `conflict` (someone created it first),
+  append instead.
+
+## Citations
+
+- **Document:** `[label](@doc:<documentId>#"<exact quote>")`, optionally `before="…"
+  after="…"` (a few words around the quote) when the phrase occurs more than once. Copy the
+  quote character for character from `documents_read`; check doubtful ones with
+  `documents_locate {documentId, exact, sectionPath}` (want `same`).
+- **Recording:** `[label](@<recordingId>:<startSec>-<endSec>)`, seconds from the start of the
+  recording, the range tight to the passage (≤ 60 s). [recordings]
+- Labels are short and human: `Anthropic, Building effective agents §2`, `Talk title 12:40`.
+
+## Copyright
+
+Quotes: at most 2 sentences and about 50 words, exact, the shortest span that carries the
+point. Everything else is paraphrase. No block quotes of source text, no pasted tables or code
+from sources longer than a line. Snapshot text never goes into notes meant to leave the
+machine, skills or reports.
+
+## Recordings
+
+[recordings] Talks (YouTube) with speech-to-text transcripts, built on branch
+`study-recordings`. Capabilities a run uses, and the expected tools:
+
+| Capability                                              | Tool                                                  |
+| ------------------------------------------------------- | ----------------------------------------------------- |
+| list a space's recordings and their transcript status   | TODO(recordings): name (AutoLogger: `sessions_list`)  |
+| import a YouTube video or playlist as recordings        | TODO(recordings): name (AutoLogger: `media_importYoutube`, `media_importPlaylist`) |
+| wait for download and transcription                     | `jobs_list` (TODO(recordings): job kinds)             |
+| read a transcript by time range                         | TODO(recordings): name (AutoLogger: `transcript_text` with `fromSec`/`toSec`/`ranges`) |
+| search transcripts                                      | TODO(recordings): name (AutoLogger: `transcript_find` / `search`) |
+
+Until the names are final, find them in the MCP tool list (`recording`, `media`, `transcript`)
+and say in the report which you used.
