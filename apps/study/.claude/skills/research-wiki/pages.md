@@ -130,11 +130,12 @@ machine, skills or reports.
 
 | Capability                                              | Tool                                                  |
 | ------------------------------------------------------- | ----------------------------------------------------- |
-| list a space's recordings and their transcript status   | TODO(recordings): name (AutoLogger: `sessions_list`)  |
-| import a YouTube video or playlist as recordings        | TODO(recordings): name (AutoLogger: `media_importYoutube`, `media_importPlaylist`) |
-| wait for download and transcription                     | `jobs_list` (TODO(recordings): job kinds)             |
-| read a transcript by time range                         | TODO(recordings): name (AutoLogger: `transcript_text` with `fromSec`/`toSec`/`ranges`) |
-| search transcripts                                      | TODO(recordings): name (AutoLogger: `transcript_find` / `search`) |
+| list a space's recordings and their transcript status   | `recordings_list {spaceId}`, `recordings_get {recordingId}` |
+| import a YouTube video or playlist as recordings        | `recordings_importYoutube`, `recordings_importPlaylist` (`dryRun: true` first) |
+| wait for download and transcription                     | `jobs_list {spaceId, recordingId?, kinds: ["youtube_import","transcribe"], status: ["queued","running"]}` until empty |
+| read a transcript by time range                         | `recordings_transcript` with `fromSec`/`toSec`/`ranges` |
+| search transcripts                                      | `recordings_findInTranscript {recordingId \| spaceId, pattern}` |
 
-Until the names are final, find them in the MCP tool list (`recording`, `media`, `transcript`)
-and say in the report which you used.
+Cite a moment as `[label](@<recordingId>:<start>-<end>)` (seconds from the recording's start).
+An agent's import is approved only from a primary or reputable `youtube_channel` allowlist
+source; other videos wait as `proposed` (no transcript) for a person: list them in the report.

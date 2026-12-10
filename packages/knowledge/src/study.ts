@@ -29,6 +29,7 @@ import {
 import type { DocAnchor } from './host.ts';
 import {
   wikiApprovals as approvals,
+  wikiCitations as citations,
   wikiClaims as claims,
   wikiDocCitations as docCites,
   wikiGateResults as gates,
@@ -337,7 +338,7 @@ export async function skillReport(
 /** What wiki.lint's description adds when extensions are on ('' otherwise: AutoLogger). */
 export function studyLintNote(): string {
   if (!knowledgeExtensions()) return '';
-  return ' study (this wiki\'s research extensions): docCitations — document citations ([label](@doc:<docId>#"exact quote"), optionally before="…" after="…") whose quote moved (another section), changed (only a fuzzy match: the wording changed — re-read it), is gone, sits on an older snapshot (stale_snapshot: save the page again), names an unknown document / one with no text yet, or is on a team page (team_page: document citations work only on the pages of a space — move the passage to a space page and link it); claims — ## Claims items with problems: written as `- <claim> — status: consensus|contested|superseded; applies: <versions>; checked: YYYY-MM-DD; tags: cost, latency; [cite](@doc:…)` with an optional {#claim-N} anchor ([[Page#claim-N]] links it), each needing a primary or reputable source or two community ones, flagged when checked long ago or a cited document changed since; skills — skill and agent pages with what stops them shipping: traceability (every exported line outside ## Evals, ## Security review, ## Versions and ## Notes — instructions, text before the first heading, other headings — must end in a [[Page#claim-N]] link to a live, not superseded claim, and a code block there needs one on the line right after it; no other ## sections), versions (no ## Versions, or a cited claim or source changed since approval), privilege (no explicit allowed-tools / tools, comma- or space-separated; Write, Edit, unrestricted Bash, Bash(*) or a wildcard, or a frontmatter key beyond name, description, tools, model and the like — hooks, mcpServers, permissionMode… — not justified under ## Security review with a claim link), copyright (a quote over 50 words or 2 sentences), cost (a cited claim tagged cost or latency with no ## Notes about it), the agent-side gates (evals, trigger, security, validation: missing, failed, or stale — run again and record with wiki_recordGate) and approval (a person approves each revision in the web app); longQuotes — other pages\' quotes over the export limit.';
+  return ' study (this wiki\'s research extensions): docCitations — document citations ([label](@doc:<docId>#"exact quote"), optionally before="…" after="…") whose quote moved (another section), changed (only a fuzzy match: the wording changed — re-read it), is gone, sits on an older snapshot (stale_snapshot: save the page again), names an unknown document / one with no text yet, or is on a team page (team_page: document citations work only on the pages of a space — move the passage to a space page and link it); claims — ## Claims items with problems: written as `- <claim> — status: consensus|contested|superseded; applies: <versions>; checked: YYYY-MM-DD; tags: cost, latency; [cite](@doc:…)` with an optional {#claim-N} anchor ([[Page#claim-N]] links it), each needing a primary or reputable source or two community ones, flagged when checked long ago or a cited document changed since; skills — skill and agent pages with what stops them shipping: traceability (every exported line outside ## Evals, ## Security review, ## Versions and ## Notes — instructions, text before the first heading, other headings — must end in a [[Page#claim-N]] link to a live, not superseded claim, and a code block there needs one on the line right after it; no other ## sections), versions (no ## Versions, or a cited claim or source changed since approval), privilege (no explicit allowed-tools / tools, comma- or space-separated; Write, Edit, unrestricted Bash, Bash(*) or a wildcard, or a frontmatter key beyond name, description, tools, model and the like — hooks, mcpServers, permissionMode… — not justified under ## Security review with a claim link), copyright (a quote over 50 words or 2 sentences), cost (a cited claim tagged cost or latency with no ## Notes about it), the agent-side gates (evals, trigger, security, validation: missing, failed, or stale — run again and record with wiki_recordGate) and approval (a person approves each revision in the web app); longQuotes — other pages\' quotes over the export limit; untranscribedCitations — citations of sources with no transcript to cite, each with a reason such as "no transcript (recording not approved)": a proposed or rejected recording is never transcribed until a person approves it, so cite another source or remove the citation.';
 }
 
 const TRUSTED = new Set(['primary', 'reputable']);
@@ -357,6 +358,7 @@ export async function studyLint(
     claims: [],
     skills: [],
     longQuotes: [],
+    untranscribedCitations: [],
     counts: {
       docCitations: 0,
       docCitationIssues: 0,
@@ -364,6 +366,7 @@ export async function studyLint(
       claimIssues: 0,
       skillIssues: 0,
       longQuotes: 0,
+      untranscribedCitations: 0,
     },
   };
   const ids = bodies.map((b) => b.id);
@@ -416,6 +419,41 @@ export async function studyLint(
     });
     byPage.set(r.fromPageId, list);
   });
+  // Source citations of sources with no transcript to cite (a recording not approved).
+  const cited = ids.length
+    ? await db
+        .select({
+          fromPageId: citations.fromPageId,
+          sessionId: citations.sessionId,
+          startSec: citations.startSec,
+          endSec: citations.endSec,
+          label: citations.label,
+        })
+        .from(citations)
+        .where(inArray(citations.fromPageId, ids))
+        .orderBy(asc(citations.fromPageId), asc(citations.ord))
+    : [];
+  const untranscribed =
+    spaceId && host.untranscribedSources && cited.length
+      ? await host.untranscribedSources(db, spaceId, [...new Set(cited.map((c) => c.sessionId))])
+      : new Map<string, string>();
+  const untranscribedByPage = new Map<
+    string,
+    StudyLint['untranscribedCitations'][number]['items']
+  >();
+  for (const c of cited) {
+    const reason = untranscribed.get(c.sessionId);
+    if (!reason) continue;
+    const list = untranscribedByPage.get(c.fromPageId) ?? [];
+    list.push({
+      sessionId: c.sessionId,
+      startSec: c.startSec,
+      ...(c.endSec != null ? { endSec: c.endSec } : {}),
+      label: c.label,
+      reason,
+    });
+    untranscribedByPage.set(c.fromPageId, list);
+  }
   // Claims: as written (parse problems) and as indexed (sources, staleness).
   const staleMs = (ext.claimStaleDays ?? 180) * DAY_MS;
   const indexed = await claimsOf(db, ids);
@@ -428,6 +466,11 @@ export async function studyLint(
     if (items?.length) {
       out.docCitations.push({ ...head, items });
       out.counts.docCitationIssues += items.length;
+    }
+    const untranscribedItems = untranscribedByPage.get(b.id);
+    if (untranscribedItems?.length) {
+      out.untranscribedCitations.push({ ...head, items: untranscribedItems });
+      out.counts.untranscribedCitations += untranscribedItems.length;
     }
     if (ext.claimKinds?.includes(b.kind)) {
       const issues: string[] = [];

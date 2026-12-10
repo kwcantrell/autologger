@@ -14,7 +14,7 @@ import {
   teams,
 } from '@autologger/kernel';
 import { and, eq } from 'drizzle-orm';
-import { spaces } from './schema.ts';
+import { recordings, spaces } from './schema.ts';
 
 export type TeamRole = 'owner' | 'admin' | 'member';
 export type SpaceRow = typeof spaces.$inferSelect;
@@ -60,16 +60,50 @@ registerScopeKind<SpaceRow>('space', {
     need === 'manage' ? 'Only the space’s team owners and admins can do this.' : 'No access.',
 });
 
+export type RecordingRow = typeof recordings.$inferSelect;
+
 /**
- * Recordings (talks, lectures) are the citation sources of the knowledge module (its `source`
- * scope). Study has none yet: the media and transcripts modules are mounted in a follow-up, so
- * every recording id is unknown.
+ * Recordings (talks, lectures) are the sources of the media and transcripts modules and the
+ * knowledge module's citation sources (its `source` scope). Access is the space's.
  */
-registerScopeKind<{ id: string }>('recording', {
+registerScopeKind<RecordingRow & { teamId: string }>('recording', {
   label: 'Recording',
-  resolve: async () => null,
-  access: async () => null,
+  async resolve(ctx, id) {
+    const [row] = await ctx.db
+      .select({ recording: recordings, teamId: spaces.teamId })
+      .from(recordings)
+      .innerJoin(spaces, eq(spaces.id, recordings.spaceId))
+      .where(eq(recordings.id, id));
+    return row
+      ? {
+          teamId: row.teamId,
+          parent: { kind: 'space', id: row.recording.spaceId },
+          row: { ...row.recording, teamId: row.teamId },
+        }
+      : null;
+  },
+  async access(ctx, { row }) {
+    if (ctx.actor.device) return null;
+    return accessOf(await teamRole(ctx, row.teamId));
+  },
+  denied: (need) =>
+    need === 'manage' ? 'Only the space’s team owners and admins can do this.' : 'No access.',
 });
+
+/** A recording the actor may access (missing access answers not_found), with its team. */
+export async function requireRecording(
+  ctx: ScopeCtx,
+  recordingId: string,
+  need: AccessLevel,
+): Promise<{ recording: RecordingRow; teamId: string; access: AccessLevel }> {
+  const { info, access } = await requireScope<RecordingRow & { teamId: string }>(
+    ctx as Ctx,
+    { kind: 'recording', id: recordingId },
+    need,
+  );
+  const { teamId, ...recording } = info.row;
+  return { recording, teamId, access };
+}
 
 export async function requireSpace(
   ctx: ScopeCtx,

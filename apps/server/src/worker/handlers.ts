@@ -4,15 +4,13 @@
 import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { gunzipSync, gzipSync } from 'node:zlib';
+import { gzipSync } from 'node:zlib';
 import type { TranscriptRule } from '@autologger/contract';
 import { newId, PermanentError, setProgress } from '@autologger/kernel';
 import {
   deleteObject,
-  getObjectBytes,
   getObjectStream,
   presignServerGet,
-  presignServerPut,
   putObjectBody,
   putObjectFromFile,
   requireStorage,
@@ -43,22 +41,15 @@ import {
   youtubeCookiesForShow,
 } from '@autologger/media';
 import {
-  activateRun,
   describeRuleCounts,
-  EditWriter,
-  ensureMigrated,
-  insertRun,
-  JOB_RULES_BUDGET_MS,
-  lockTranscript,
-  recordingTurns,
-  recordWorkerEdits,
-  resolvedWords,
-  resolveTranscript,
-  ruleCounts,
+  isUniqueViolation,
+  RecordingGone,
   runBlobKey,
-  runRules,
+  runSttJob,
+  type SttClient,
+  storeTranscribedRun,
 } from '@autologger/transcripts';
-import { SttJobRequest, type SttJobStatus, TranscriptRun } from '@autologger/transcripts/contract';
+import type { TranscriptRun } from '@autologger/transcripts/contract';
 import { and, eq, inArray, isNull, sql } from 'drizzle-orm';
 import { changeMessage, publish } from '../core/bus.ts';
 import { db, schema } from '../db/client.ts';
@@ -90,10 +81,10 @@ import {
 } from '../media/jobs.ts';
 import {
   cancelSttJob,
+  deleteSttProfile,
   getSttJob,
-  SttError,
+  putSttProfile,
   sttPollDelayMs,
-  sttRetryable,
   submitSttJob,
 } from '../media/stt.ts';
 import { lockSession } from '../media.ts';
@@ -235,23 +226,11 @@ async function savePayload(job: JobRow, patch: Partial<TranscribePayload>): Prom
   await db.update(jobs).set({ payload }).where(eq(jobs.id, job.id));
 }
 
-const STT_OUTPUTS: string[] = ['words', 'alternatives', 'speakers', 'spans', 'cutPoints', 'energy'];
 /**
- * The audio and result URLs must outlive the service's queue wait and an accurate run of a long
- * episode. The service downloads the audio when it starts the job (and again if it restarts
- * mid-job and re-queues it), at most STT_JOB_TIMEOUT_MIN after the first submit, when AutoLogger
- * cancels it; every resubmit signs fresh URLs. So: the job timeout plus an hour, at least 12 h.
- */
-const sttUrlTtlSec = () => Math.max(12 * 3600, Math.ceil(env.stt.jobTimeoutMin * 60) + 3600);
-
-/**
- * Transcribe one recording with the stt service: sync the team profile, submit (or resume) the
- * service's job, poll it with backoff, then read and validate the run it PUT next to the audio.
- * Errors follow the contract: every job error code but `internal` is permanent; `profile_*`
- * re-sends the profile and resubmits (twice at most); `internal` and unknown codes are retried by
- * the job queue with a fresh service job; transport errors resume the same service job on the
- * next attempt. The deadline runs from the run's first submit (persisted). See transcripts-v2.md,
- * "Resume vs retry".
+ * Transcribe one recording with the stt service (the transcripts module's runSttJob): sync the
+ * team profile, submit (or resume) the service's job, poll it with backoff, then read and validate
+ * the run it PUT next to the audio. The job payload keeps the service job's state. See
+ * transcripts-v2.md, "Resume vs retry".
  */
 async function transcribeWithStt(
   job: JobRow,
@@ -263,143 +242,39 @@ async function transcribeWithStt(
     throw new PermanentError(
       'This show transcribes with stt, but the stt service is not configured on the worker (STT_URL).',
     );
-  let state = payloadOf(job).stt;
-  if (!state?.runId) {
-    state = { runId: newId('run') };
-    await savePayload(job, { stt: state });
-  }
-  const runId = state.runId;
-  const resultKey = runBlobKey(seg.sessionId, runId);
-  let profile = await syncTeamProfile(db, settings.teamId);
-  const submit = async (): Promise<string> => {
-    const resubmits = state!.resubmits ?? 0;
-    const req = SttJobRequest.parse({
-      mode: 'final',
-      audio: {
-        url: await presignServerGet(seg.objectKey, { ttlSec: sttUrlTtlSec() }),
-        mimeType: seg.mimeType,
-      },
-      profile: { id: settings.teamId, version: profile.version },
-      sessionTerms,
-      outputs: STT_OUTPUTS,
-      result: {
-        putUrl: await presignServerPut(resultKey, {
-          contentType: 'application/json',
-          contentEncoding: 'gzip',
-          ttlSec: sttUrlTtlSec(),
-        }),
-      },
-      idempotencyKey: `${job.id}:${runId}:${resubmits}`,
-      quality: settings.quality,
-      ...(settings.style ? { style: settings.style } : {}),
-    });
-    const created = await submitSttJob(req).catch((e) => {
-      throw sttFailure(e);
-    });
-    state = {
-      ...state!,
-      jobId: created.jobId,
-      profileVersion: profile.version,
-      submittedAt: state!.submittedAt ?? Date.now(),
-    };
-    await savePayload(job, { stt: state });
-    return created.jobId;
-  };
-  /** Submit again (lost job, stale profile): a new idempotency key, the same deadline. */
-  const resubmit = async (): Promise<string> => {
-    state = { ...state!, resubmits: (state!.resubmits ?? 0) + 1 };
-    return submit();
-  };
-  let sttJobId = state.jobId ?? (await submit());
-  // From the run's first submit (persisted), so a resumed job does not get a fresh 6 h.
-  const deadline = (state.submittedAt ?? Date.now()) + env.stt.jobTimeoutMin * 60_000;
-  let polls = 0;
-  let transportErrors = 0;
-  let lastProgress = '';
-  for (;;) {
-    // Deleted while the service works on it (media.delete, or its session): stop the service job.
-    const [still] = await db
-      .select({ id: audioSegments.id })
-      .from(audioSegments)
-      .where(eq(audioSegments.id, seg.id));
-    if (!still) {
-      await cancelSttJob(sttJobId);
-      throw new SegmentGone();
-    }
-    if (Date.now() > deadline) {
-      await cancelSttJob(sttJobId);
-      await savePayload(job, { stt: { runId: newId('run') } });
-      throw new PermanentError(
-        `stt did not finish within ${env.stt.jobTimeoutMin} min (STT_JOB_TIMEOUT_MIN); cancelled.`,
-      );
-    }
-    let st: SttJobStatus;
-    try {
-      st = await getSttJob(sttJobId);
-      transportErrors = 0;
-    } catch (e) {
-      if (e instanceof SttError && e.code === 'not_found' && (state.resubmits ?? 0) < 2) {
-        // The service lost the job (restarted with a fresh store): submit it again.
-        sttJobId = await resubmit();
-        continue;
-      }
-      if (sttRetryable(e) && ++transportErrors <= 10) {
-        await sleep(sttPollDelayMs(polls++));
-        continue;
-      }
-      throw sttFailure(e);
-    }
-    if (st.status === 'done') break;
-    if (st.status === 'failed' || st.status === 'cancelled') {
-      const code = st.error?.code ?? (st.status === 'cancelled' ? 'cancelled' : 'internal');
-      if (
-        (code === 'profile_not_found' || code === 'profile_stale') &&
-        (state.resubmits ?? 0) < 2
-      ) {
-        profile = await syncTeamProfile(db, settings.teamId, { force: true });
-        sttJobId = await resubmit();
-        continue;
-      }
-      // A retry must not resume this finished service job: start from a fresh run next time.
-      await savePayload(job, { stt: { runId: newId('run') } });
-      if (st.status === 'cancelled')
-        throw new PermanentError('The stt job was cancelled on the service.');
-      throw sttFailure(new SttError(code, `stt ${code}: ${st.error?.message ?? code}`));
-    }
-    const pct = Math.round(st.progress * 100);
-    const progress = `stt ${settings.quality}: ${st.stage ?? st.status} ${pct}%${st.etaSec ? `, about ${Math.ceil(st.etaSec / 60)} min left` : ''}`;
-    if (progress !== lastProgress) {
-      lastProgress = progress;
-      await setProgress(job, progress);
-    }
-    await sleep(sttPollDelayMs(polls++));
-  }
-  await setProgress(job, 'Reading the stt result');
-  const bytes = await getObjectBytes(resultKey);
-  if (!bytes) throw new Error(`stt finished but its result ${resultKey} is not in storage.`);
-  const raw = bytes[0] === 0x1f && bytes[1] === 0x8b ? gunzipSync(bytes) : Buffer.from(bytes);
-  let parsed: unknown;
-  try {
-    parsed = JSON.parse(raw.toString('utf8'));
-  } catch {
-    throw new PermanentError('The stt result is not valid JSON.');
-  }
-  const checked = TranscriptRun.safeParse(parsed);
-  if (!checked.success) {
-    await deleteObject(resultKey).catch(() => {});
-    await savePayload(job, { stt: { runId: newId('run') } });
-    const issue = checked.error.issues[0];
-    throw new PermanentError(
-      `The stt result does not match TranscriptRun v1 (${issue?.path.join('.') || 'root'}: ${issue?.message ?? 'invalid'}).`,
-    );
-  }
-  const run = checked.data;
-  const note = `transcriber: stt ${run.model}${run.modelVersion ? `@${run.modelVersion}` : ''} (${settings.quality}${settings.style ? `, ${settings.style}` : ''}), profile v${profile.version} with ${profile.terms} terms`;
-  return { run, runId, blobKey: resultKey, note };
+  return runSttJob({
+    client: sttClient,
+    pollDelayMs: (polls) => sttPollDelayMs(polls),
+    jobId: job.id,
+    state: payloadOf(job).stt,
+    saveState: (stt) => savePayload(job, { stt }),
+    audio: { objectKey: seg.objectKey, mimeType: seg.mimeType },
+    resultKeyFor: (runId) => runBlobKey(seg.sessionId, runId),
+    profileId: settings.teamId,
+    syncProfile: (force) => syncTeamProfile(db, settings.teamId, force ? { force } : undefined),
+    sessionTerms,
+    quality: settings.quality,
+    style: settings.style,
+    timeoutMin: env.stt.jobTimeoutMin,
+    async recordingExists() {
+      const [still] = await db
+        .select({ id: audioSegments.id })
+        .from(audioSegments)
+        .where(eq(audioSegments.id, seg.id));
+      return Boolean(still);
+    },
+    setProgress: (text) => setProgress(job, text),
+  });
 }
 
-/** The recording was deleted while its stt job ran (the service job is cancelled). */
-class SegmentGone extends Error {}
+/** The client calls through this module's imports (tests replace them). */
+const sttClient: SttClient = {
+  putProfile: (id, profile) => putSttProfile(id, profile),
+  deleteProfile: (id) => deleteSttProfile(id),
+  submitJob: (req) => submitSttJob(req),
+  getJob: (id) => getSttJob(id),
+  cancelJob: (id) => cancelSttJob(id),
+};
 
 /** A run is already stored (an earlier attempt stored it, then failed after the commit). */
 async function runStored(runId: string): Promise<boolean> {
@@ -410,9 +285,6 @@ async function runStored(runId: string): Promise<boolean> {
   return Boolean(r);
 }
 
-const isUniqueViolation = (e: unknown) =>
-  ((e as { cause?: { code?: string } })?.cause?.code ?? (e as { code?: string })?.code) === '23505';
-
 /** What follows a stored run outside its transaction: embedding, and telling the clients. */
 async function afterRunStored(job: JobRow, sessionId: string): Promise<void> {
   if (embeddingsConfigured) await enqueueEmbedJob(db, sessionId, job.actorId);
@@ -421,14 +293,6 @@ async function afterRunStored(job: JobRow, sessionId: string): Promise<void> {
   publish(topic, { type: 'invalidate', entity: 'session' });
   publish(topic, { type: 'invalidate', entity: 'change' });
 }
-
-/** A service error as the queue should treat it: retried, or failed for good. */
-function sttFailure(e: unknown): Error {
-  if (sttRetryable(e)) return e instanceof Error ? e : new Error(String(e));
-  return new PermanentError((e as Error).message ?? String(e));
-}
-
-const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
 const transcribe: Handler = {
   async run(job) {
@@ -470,7 +334,7 @@ const transcribe: Handler = {
           note: transcriberNote,
         } = await transcribeWithStt(job, seg, settings, keyTerms));
       } catch (e) {
-        if (e instanceof SegmentGone) return 'Audio segment was deleted';
+        if (e instanceof RecordingGone) return 'Audio segment was deleted';
         throw e;
       }
       quality = settings.quality;
@@ -498,71 +362,24 @@ const transcribe: Handler = {
     const rules = await transcriptRulesFor(seg.sessionId);
     if (rules.length) await setProgress(job, 'Applying replacement rules');
 
-    const done = await db
-      .transaction(async (tx) => {
-        // A pre-v2 transcript becomes runs + edits first, so its edits re-anchor onto this run.
-        await ensureMigrated(tx, seg.sessionId);
-        await lockTranscript(tx, seg.sessionId);
+    const done = await storeTranscribedRun(db, {
+      sourceId: seg.sessionId,
+      recordingId: seg.id,
+      runId,
+      run,
+      blobKey,
+      actorId: job.actorId,
+      quality,
+      rules,
+      async lockRecording(tx) {
         const [still] = await tx
           .select()
           .from(audioSegments)
           .where(eq(audioSegments.id, seg.id))
           .for('update');
-        if (!still) return null;
-        const row = await insertRun(tx, {
-          id: runId,
-          sessionId: seg.sessionId,
-          audioSegmentId: seg.id,
-          kind: 'final',
-          run,
-          blobKey,
-          createdBy: job.actorId,
-          quality,
-        });
-        // Becomes the recording's transcript; earlier edits are re-anchored onto it (never lost).
-        const anchored = await activateRun(tx, row);
-        // The show's replacement rules, as edits on this recording's turns (undoable one by one).
-        const turns = await recordingTurns(tx, seg.id);
-        let counts = ruleCounts(rules, []);
-        let skipped: TranscriptRule[] = [];
-        if (rules.length && turns.length) {
-          const ran = await runRules(
-            tx,
-            turns.map((t) => t.text),
-            rules,
-            { budgetMs: JOB_RULES_BUDGET_MS, onError: 'skip' },
-          );
-          counts = ruleCounts(rules, ran.counts);
-          skipped = ran.skipped.map((x) => rules[x.index]!);
-          const { lanes } = await resolvedWords(tx, seg.sessionId);
-          const writer = new EditWriter(
-            tx,
-            seg.sessionId,
-            lanes,
-            { userId: job.actorId, via: 'worker' },
-            () => '',
-          );
-          for (const [i, t] of turns.entries()) {
-            const text = ran.texts[i]!.trim();
-            if (!text || text === t.text || !t.words.length) continue;
-            const [i0, i1] = writer.range(
-              t.lane,
-              (t.words[0]!.s + t.words[0]!.e) / 2,
-              (t.words.at(-1)!.s + t.words.at(-1)!.e) / 2,
-            );
-            await writer.text(t.lane, i0, i1, text.split(/\s+/).filter(Boolean));
-          }
-          if (writer.rows.length) {
-            await resolveTranscript(tx, seg.sessionId);
-            // In the change log as the worker's (one group per job), so each can be undone.
-            await recordWorkerEdits(tx, writer.rows, {
-              sessionId: seg.sessionId,
-              actorId: job.actorId,
-            });
-          }
-        }
-        const texts = (await recordingTurns(tx, seg.id)).map((t) => t.text);
-        const duration = run.durationSec;
+        return Boolean(still);
+      },
+      async markTranscribed(tx, duration) {
         const [updated] = await tx
           .update(audioSegments)
           .set({
@@ -574,13 +391,13 @@ const transcribe: Handler = {
           })
           .where(eq(audioSegments.id, seg.id))
           .returning();
-        return { updated: updated!, anchored, counts, skipped, texts, words: row.stats.words };
-      })
-      .catch(async (e) => {
-        // Another attempt stored this run first (same run id): it is done, not failed.
-        if (isUniqueViolation(e) && (await runStored(runId))) return 'stored' as const;
-        throw e;
-      });
+        return updated!;
+      },
+    }).catch(async (e) => {
+      // Another attempt stored this run first (same run id): it is done, not failed.
+      if (isUniqueViolation(e) && (await runStored(runId))) return 'stored' as const;
+      throw e;
+    });
     if (done === 'stored') {
       await afterRunStored(job, seg.sessionId);
       return `Run ${runId} was already stored by an earlier attempt`;

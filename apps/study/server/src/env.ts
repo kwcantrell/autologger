@@ -18,6 +18,13 @@ function required(name: string, why: string): string {
   return v;
 }
 
+/** Total worker slots (≥ 2) and recording slots (1 … total − 1). */
+export function workerSlots(total: number, recording: number) {
+  const concurrency = Math.max(2, Math.floor(total) || 3);
+  const recordingSlots = Math.min(concurrency - 1, Math.max(1, Math.floor(recording) || 1));
+  return { concurrency, recordingSlots };
+}
+
 export const env = {
   // Never DATABASE_URL: on a shared machine that is AutoLogger's database.
   databaseUrl: required(
@@ -67,9 +74,42 @@ export const env = {
   /** Where exports go when a space has no GitHub repository: one bare repo per space. */
   exportDir: resolve(process.env.STUDY_EXPORT_DIR ?? 'data/exports'),
   webDist: process.env.STUDY_WEB_DIST ?? null,
+  /**
+   * Worker slots (STUDY_WORKER_CONCURRENCY, default 3, at least 2) and how many of them recording
+   * jobs (YouTube downloads and stt transcriptions, which can poll stt for hours) may fill
+   * (STUDY_TRANSCRIBE_SLOTS, default 1). The rest are kept for document fetches, feed polls and
+   * exports, so recordings never starve them.
+   */
+  worker: workerSlots(
+    Number(process.env.STUDY_WORKER_CONCURRENCY ?? 3),
+    Number(process.env.STUDY_TRANSCRIBE_SLOTS ?? 1),
+  ),
   /** Feed polling: how often the worker asks for due feeds. */
   feedTickSec: Number(process.env.STUDY_FEED_TICK_SEC ?? 60),
+  /**
+   * The transcription service (apps/stt). Recordings are transcribed only through it (no
+   * Deepgram); unset: recordings can be imported but not transcribed.
+   */
+  stt: {
+    url: process.env.STT_URL?.trim().replace(/\/$/, '') || null,
+    token: process.env.STT_TOKEN?.trim() || null,
+    /** A service job not finished this long after its first submit is cancelled. */
+    jobTimeoutMin: Number(process.env.STT_JOB_TIMEOUT_MIN ?? 360),
+  },
+  /** YouTube downloads (yt-dlp, run by the worker). YOUTUBE_IMPORT=0 turns them off. */
+  youtubeEnabled: process.env.YOUTUBE_IMPORT?.trim() ? bool(process.env.YOUTUBE_IMPORT) : true,
+  ytDlpPath: process.env.YTDLP_PATH ?? 'yt-dlp',
+  ytDlpCookiesFile: process.env.YTDLP_COOKIES_FILE || undefined,
+  ytDlpProxy: process.env.YTDLP_PROXY || undefined,
+  /** As AutoLogger: default the Node running this server; YTDLP_JS_RUNTIME=none passes nothing. */
+  ytDlpJsRuntime: ((v) => (v === 'none' ? null : v))(
+    process.env.YTDLP_JS_RUNTIME?.trim() || `node:${process.execPath}`,
+  ),
+  ytDlpExtraArgs: (process.env.YTDLP_EXTRA_ARGS ?? '').split(/\s+/).filter(Boolean),
+  ffmpegPath: process.env.FFMPEG_PATH ?? 'ffmpeg',
 };
 
 export const storageConfigured = Boolean(env.s3.endpoint && env.s3.bucket);
 export const githubConfigured = Boolean(env.github.appId && env.github.privateKeyPath);
+/** Recordings can be transcribed: the stt service reads and writes through presigned URLs. */
+export const sttConfigured = Boolean(env.stt.url) && storageConfigured;

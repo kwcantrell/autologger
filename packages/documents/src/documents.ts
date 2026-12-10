@@ -70,6 +70,7 @@ const TRUST_RANK: Record<TrustTier, number> = { primary: 3, reputable: 2, commun
 export function sourceHost(s: Pick<SourceRow, 'kind' | 'value'>): string | null {
   if (s.kind === 'domain') return s.value;
   if (s.kind === 'arxiv_query') return 'export.arxiv.org';
+  if (s.kind === 'youtube_channel') return null;
   try {
     return hostOf(s.value).replace(/^www\./, '');
   } catch {
@@ -113,10 +114,32 @@ export function allowedHosts(sources: SourceRow[], doc: Pick<DocumentRow, 'url'>
 export const hostAllowed = (hosts: string[], host: string): boolean =>
   hosts.some((d) => hostMatches(host, d));
 
+const CHANNEL_ID = /^UC[A-Za-z0-9_-]{22}$/;
+const HANDLE = /^@[A-Za-z0-9._-]{3,30}$/;
+
+/**
+ * A YouTube channel as an allowlist value: its channel id (`UC…`) or its handle, lower-cased
+ * (`@anthropic-ai`), from either of those or a youtube.com/channel/UC… or youtube.com/@handle URL.
+ */
+export function normalizeYoutubeChannel(value: string): string {
+  let v = value.trim();
+  if (/^https?:\/\//i.test(v)) {
+    const u = new URL(v);
+    if (!/(^|\.)youtube\.com$/i.test(u.hostname)) throw new Error('Not a youtube.com channel URL');
+    const parts = u.pathname.split('/').filter(Boolean);
+    v = parts[0] === 'channel' ? (parts[1] ?? '') : (parts[0] ?? '');
+  }
+  if (CHANNEL_ID.test(v)) return v;
+  if (!v.startsWith('@')) v = `@${v}`;
+  if (HANDLE.test(v)) return v.toLowerCase();
+  throw new Error('A YouTube channel is a channel id (UC…), a @handle or its youtube.com URL');
+}
+
 /** Normalize a source's value by kind (domains lowercased and bare; URLs parsed). */
 export function normalizeSourceValue(kind: SourceRow['kind'], value: string): string {
   if (kind === 'domain') return normalizeDomain(value);
   if (kind === 'arxiv_query') return value.trim();
+  if (kind === 'youtube_channel') return normalizeYoutubeChannel(value);
   const u = new URL(value.trim());
   if (u.protocol !== 'https:' && u.protocol !== 'http:') throw new Error('Feed URLs are http(s)');
   u.hash = '';

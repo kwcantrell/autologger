@@ -83,8 +83,8 @@ Agents propose; a person approves.
    note says why the document matters. Propose an allowlist source (a feed, domain or arXiv
    query) with `spaces_proposeSource` only when a run keeps finding the same domain.
 4. **Recordings** [recordings]. List the space's recordings and import requested talks (a YouTube
-   video or playlist). Wait for transcription with the jobs tool. TODO(recordings): the exact
-   tool names, from the `study-recordings` branch. See pages.md → Recordings. If no recording
+   video or playlist) with `recordings_importYoutube` / `recordings_importPlaylist`. Wait with
+   `jobs_list` (kinds `youtube_import`, `transcribe`). See pages.md → Recordings. If no recording
    tools are listed, skip recordings and say so in the report.
 5. **Delegated approval (an option, never the default).** Approving is a person's trust
    decision, so the token cannot do it (`documents.approve` is web only). By default,

@@ -447,7 +447,7 @@ export async function dueFeeds(limit = 100): Promise<SourceRow[]> {
     db
       .select()
       .from(docSources)
-      .where(and(notInArray(docSources.kind, ['domain', 'arxiv_query']), due))
+      .where(and(notInArray(docSources.kind, ['domain', 'arxiv_query', 'youtube_channel']), due))
       .orderBy(sql`${docSources.lastPolledAt} asc nulls first`)
       .limit(limit),
     db

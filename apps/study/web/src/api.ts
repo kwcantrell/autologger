@@ -85,6 +85,10 @@ export const qk = {
   exportCheck: (spaceId: string, version: string, exclude: readonly string[]) =>
     ['export-check', spaceId, version, exclude] as const,
   tokens: ['tokens'] as const,
+  recordings: (spaceId: string) => ['recordings', spaceId] as const,
+  recording: (recordingId: string) => ['recording', recordingId] as const,
+  transcript: (recordingId: string) => ['transcript', recordingId] as const,
+  playback: (recordingId: string) => ['playback', recordingId] as const,
 };
 
 /** A read op as a query under `key`. `input` null: not yet (disabled). */

@@ -3,6 +3,10 @@ import { DOCUMENTS_SCHEMA } from '@autologger/documents/schema';
 import * as kernelSchema from '@autologger/kernel';
 import * as knowledgeSchema from '@autologger/knowledge/schema';
 import { KNOWLEDGE_SCHEMA } from '@autologger/knowledge/schema';
+import * as mediaSchema from '@autologger/media/schema';
+import { MEDIA_SCHEMA } from '@autologger/media/schema';
+import * as transcriptsSchema from '@autologger/transcripts/schema';
+import { TRANSCRIPTS_SCHEMA } from '@autologger/transcripts/schema';
 import { drizzle } from 'drizzle-orm/postgres-js';
 import postgres from 'postgres';
 import { env } from './env.ts';
@@ -14,7 +18,7 @@ export const sqlClient = postgres(env.databaseUrl, {
   onnotice: () => {},
   // Kernel and module tables live in their own schemas; raw SQL names them unqualified.
   connection: {
-    search_path: `${studySchema.STUDY_SCHEMA}, kernel, ${KNOWLEDGE_SCHEMA}, ${DOCUMENTS_SCHEMA}, public`,
+    search_path: `${studySchema.STUDY_SCHEMA}, kernel, ${KNOWLEDGE_SCHEMA}, ${DOCUMENTS_SCHEMA}, ${MEDIA_SCHEMA}, ${TRANSCRIPTS_SCHEMA}, public`,
   },
 });
 
@@ -27,6 +31,8 @@ export const schema = {
   jobs: kernelSchema.jobs,
   ...knowledgeSchema,
   ...documentsSchema,
+  ...mediaSchema,
+  ...transcriptsSchema,
   ...studySchema,
 };
 

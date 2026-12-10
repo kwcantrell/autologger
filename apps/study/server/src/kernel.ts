@@ -9,7 +9,16 @@ import type { Db } from './db.ts';
 import { env, storageConfigured } from './env.ts';
 
 /** Background job kinds (handlers in worker.ts). */
-export const JOB_KINDS = ['doc_fetch', 'doc_extract', 'feed_poll', 'knowledge_export'] as const;
+export const JOB_KINDS = [
+  'doc_fetch',
+  'doc_extract',
+  'feed_poll',
+  'knowledge_export',
+  'youtube_import',
+  'transcribe',
+  // The media module's kind (its activeTranscribeJob helper names it); Study never queues it.
+  'waveform',
+] as const;
 export type JobKind = (typeof JOB_KINDS)[number];
 
 export type ChangeEntity =
@@ -19,7 +28,15 @@ export type ChangeEntity =
   | 'doc_source'
   | 'wiki_page'
   | 'wiki_gate_result'
-  | 'wiki_approval';
+  | 'wiki_approval'
+  | 'recording'
+  // The transcripts module's entities (transcript.* edits; show_transcription is never written:
+  // Study does not mount transcript.promote).
+  | 'transcript_edit'
+  | 'session_speaker'
+  | 'stt_run'
+  | 'transcript_segment'
+  | 'show_transcription';
 
 /** Realtime messages: Study's web app refetches on these (no socket yet; in-process only). */
 export type StudyBusMessage = { type: 'invalidate'; entity: string; id?: string };

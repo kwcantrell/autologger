@@ -11,8 +11,14 @@ import {
 } from '@autologger/knowledge/contract';
 import { z } from 'zod';
 import { STUDY_KINDS } from './kinds.ts';
+import {
+  type RecordingCompactOpOutputs,
+  type RecordingOpOutputs,
+  recordingOpInputs,
+} from './recordingsContract.ts';
 
 export { STUDY_KIND_LABEL, STUDY_KINDS, type StudyKind } from './kinds.ts';
+export type * from './recordingsContract.ts';
 
 const Id = z.string().min(1).max(64);
 const SpaceCode = z
@@ -23,7 +29,7 @@ const SpaceCode = z
   );
 
 const ProposedSourceInput = z.object({
-  kind: z.enum(['domain', 'rss', 'atom', 'arxiv_query', 'changelog']),
+  kind: z.enum(['domain', 'rss', 'atom', 'arxiv_query', 'changelog', 'youtube_channel']),
   value: z.string().trim().min(1).max(2000),
   trust: z.enum(['primary', 'reputable', 'community']),
   label: z.string().trim().max(200).optional(),
@@ -73,7 +79,7 @@ export const studyOwnOpInputs = {
   }),
   'spaces.proposeSource': z.object({
     spaceId: Id,
-    kind: z.enum(['domain', 'rss', 'atom', 'arxiv_query', 'changelog']),
+    kind: z.enum(['domain', 'rss', 'atom', 'arxiv_query', 'changelog', 'youtube_channel']),
     value: z.string().trim().min(1).max(2000),
     trust: z.enum(['primary', 'reputable', 'community']),
     label: z.string().trim().max(200).optional(),
@@ -81,7 +87,7 @@ export const studyOwnOpInputs = {
   }),
   'spaces.resolveProposal': z.object({
     spaceId: Id,
-    kind: z.enum(['domain', 'rss', 'atom', 'arxiv_query', 'changelog']),
+    kind: z.enum(['domain', 'rss', 'atom', 'arxiv_query', 'changelog', 'youtube_channel']),
     value: z.string().trim().min(1).max(2000),
     accept: z.boolean().describe('true: add it to the allowlist; false: dismiss it.'),
   }),
@@ -95,17 +101,30 @@ export const studyOwnOpInputs = {
   'changes.revert': z.object({ changeId: Id.describe('Change id from changes_list.') }),
   'jobs.list': z.object({
     spaceId: Id,
+    recordingId: Id.optional().describe('Only the jobs of this recording (from recordings_list).'),
     status: z.array(z.enum(['queued', 'running', 'done', 'failed'])).optional(),
     kinds: z
-      .array(z.enum(['doc_fetch', 'doc_extract', 'feed_poll', 'knowledge_export']))
+      .array(
+        z.enum([
+          'doc_fetch',
+          'doc_extract',
+          'feed_poll',
+          'knowledge_export',
+          'youtube_import',
+          'transcribe',
+        ]),
+      )
       .optional()
-      .describe('Only these job kinds, e.g. ["knowledge_export"] for export history.'),
+      .describe(
+        'Only these job kinds, e.g. ["knowledge_export"] for export history or ["youtube_import","transcribe"] to wait for recordings.',
+      ),
     limit: z.number().int().min(1).max(200).default(50),
   }),
 };
 
 export const studyOpInputs = {
   ...studyOwnOpInputs,
+  ...recordingOpInputs,
   ...documentOpInputs,
   ...knowledgeOpInputsFor(STUDY_KINDS),
   ...studyKnowledgeOpInputs,
@@ -159,6 +178,8 @@ export interface ChangeSummary {
 export interface JobSummary {
   id: string;
   kind: string;
+  /** The recording a youtube_import or transcribe job works on; null for other kinds. */
+  recordingId: string | null;
   status: string;
   progress: string | null;
   error: string | null;
@@ -199,8 +220,9 @@ export interface StudyOwnOpOutputs {
 }
 
 export type StudyOpOutputs = StudyOwnOpOutputs &
+  RecordingOpOutputs &
   DocumentOpOutputs &
   KnowledgeOpOutputs &
   StudyKnowledgeOpOutputs;
-export type StudyCompactOpOutputs = KnowledgeCompactOpOutputs;
+export type StudyCompactOpOutputs = KnowledgeCompactOpOutputs & RecordingCompactOpOutputs;
 export type StudyOpName = keyof typeof studyOpInputs;

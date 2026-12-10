@@ -23,6 +23,8 @@
     "@autologger/host": "*",
     "@autologger/kernel": "*",
     "@autologger/knowledge": "*",
+    "@autologger/media": "*",
+    "@autologger/transcripts": "*",
     "@hono/node-server": "^1.19.0",
     "drizzle-orm": "^0.45.0",
     "hono": "^4.10.0",

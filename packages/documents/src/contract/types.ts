@@ -1,6 +1,16 @@
 // Wire types of the documents module (zod-free types only; web-safe).
 
-export type SourceKind = 'domain' | 'rss' | 'atom' | 'arxiv_query' | 'changelog';
+/**
+ * `youtube_channel` (value `UC…` channel id or `@handle`) is never fetched or polled: it marks a
+ * channel whose videos the variant may import as recordings without a person's approval.
+ */
+export type SourceKind =
+  | 'domain'
+  | 'rss'
+  | 'atom'
+  | 'arxiv_query'
+  | 'changelog'
+  | 'youtube_channel';
 export type TrustTier = 'primary' | 'reputable' | 'community';
 export type DocumentStatus = 'proposed' | 'approved' | 'rejected';
 

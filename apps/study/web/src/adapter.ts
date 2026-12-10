@@ -1,6 +1,7 @@
 // Study's adapter for the shared views in @autologger/ui. The module adapter holds what doesn't
-// depend on a space (wouter links, kind labels, recording citations as text); SpaceLayout nests a
-// UiProvider with the space's URLs (useSpaceUi), memoized on the space id.
+// depend on a space (wouter links, kind labels); SpaceLayout nests a UiProvider with the space's
+// URLs (useSpaceUi), memoized on the space id: wiki pages, documents and recordings, so a
+// recording citation `[label](@rec_…:t-to)` opens the recording at that moment.
 
 import { STUDY_KIND_LABEL, type StudyKind } from '@autologger/study-server/kinds';
 import type { DocRef, UiAdapter } from '@autologger/ui';
@@ -14,7 +15,7 @@ export const studyUi: UiAdapter = {
   Link: Link as UiAdapter['Link'],
   wikiPageHref: () => '/',
   sessionHref: () => '/',
-  // Study has no recording pages yet: recording citations render as plain chips.
+  // Outside a space there is no recording page to open: plain chips.
   sourceCitationHref: () => null,
   kindLabel: (kind) => STUDY_KIND_LABEL[kind as StudyKind] ?? kind,
 };
@@ -32,8 +33,10 @@ export function spaceUi(spaceId: string): Partial<UiAdapter> {
   const base = `~/s/${enc(spaceId)}`;
   return {
     wikiPageHref: (pageId) => `${base}/wiki/${enc(pageId)}`,
-    // Not mounted: SpaceLayout answers it with "recordings aren't in Study yet".
-    sessionHref: (sessionId) => `${base}/recordings/${enc(sessionId)}`,
+    sessionHref: (recordingId) => `${base}/recordings/${enc(recordingId)}`,
+    // A recording citation opens the recording page at the cited moment.
+    sourceCitationHref: (ref) =>
+      `${base}/recordings/${enc(ref.sessionId)}?t=${ref.startSec}${ref.endSec !== undefined ? `&to=${ref.endSec}` : ''}`,
     docCitationHref: (ref) => docQuoteHref(spaceId, ref),
   };
 }

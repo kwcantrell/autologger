@@ -1,6 +1,7 @@
 // Study as host of the documents and knowledge modules: its spaces are their spaces, the wiki's
-// document citations resolve through the documents module, and exports go to a GitHub App push
-// (or a local bare repository). Imported first by ops/index.ts, so both modules are configured
+// document citations resolve through the documents module, its recordings (recordings.ts, which
+// also hosts the media and transcripts modules) are the sources time-range citations cite, and
+// exports go to a GitHub App push (or a local bare repository). Imported first by ops/index.ts, so both modules are configured
 // before any op runs.
 
 import { configureDocuments, type DocumentsHost, reanchor } from '@autologger/documents';
@@ -12,11 +13,13 @@ import {
   type KnowledgeHost,
   SKILL_SECTIONS,
 } from '@autologger/knowledge';
+import { rangeTexts } from '@autologger/transcripts';
 import { and, eq, inArray, sql } from 'drizzle-orm';
 import { STUDY_KINDS } from './contract.ts';
 import { env } from './env.ts';
 import { pushExportFor } from './github.ts';
 import type { JobKind } from './kernel.ts';
+import { recordingEnds, sourceInfos, untranscribedRecordings } from './recordings.ts';
 import { spaces } from './schema.ts';
 import { requireSpace, teamRole } from './scopes.ts';
 
@@ -107,13 +110,33 @@ export const studyKnowledgeHost: KnowledgeHost = {
     return s ?? null;
   },
 
-  // Recordings (talks, lectures) come with the media and transcripts modules in a follow-up:
-  // until then a space has no time-ranged sources to cite.
-  spaceSources: async () => [],
-  readableSources: async () => [],
-  sourceEnds: async () => new Map(),
+  // Recordings (talks, lectures) are the time-ranged sources pages cite: `[label](@rec_…:t-to)`.
+  async spaceSources(ctx, spaceIds) {
+    return (await sourceInfos(ctx.db, { spaceIds })).map(({ teamId: _, ...s }) => s);
+  },
+  async readableSources(ctx, teamId, ids) {
+    if (!(await teamRole(ctx, teamId))) return [];
+    return (await sourceInfos(ctx.db, { ids }))
+      .filter((s) => s.teamId === teamId)
+      .map(({ teamId: _, ...s }) => s);
+  },
+  async sourceEnds(ctx, teamId, ids) {
+    const readable = (await this.readableSources(ctx, teamId, ids)).map((s) => s.id);
+    return recordingEnds(ctx.db, readable);
+  },
+  // Recordings have no episode numbers, so there are no `@CODE-12:` short refs.
   sourceRefs: async () => new Map(),
-  sourceText: async () => new Map(),
+  async sourceText(ctx, teamId, ranges) {
+    const ids = [...new Set(ranges.map((r) => r.sourceId))];
+    const readable = new Set((await this.readableSources(ctx, teamId, ids)).map((s) => s.id));
+    return rangeTexts(
+      ctx.db,
+      ranges
+        .filter((r) => readable.has(r.sourceId))
+        .map((r) => ({ i: r.i, sessionId: r.sourceId, startSec: r.startSec, endSec: r.endSec })),
+    );
+  },
+  // Study logs no topics or events on recordings.
   taggedMoments: async () => ({ moments: [], untagged: new Set() }),
 
   storage: {
@@ -190,6 +213,7 @@ export const studyKnowledgeHost: KnowledgeHost = {
     return out;
   },
 
+  untranscribedSources: (db, spaceId, ids) => untranscribedRecordings(db, spaceId, ids),
   pushExport: (spaceId, release) => pushExportFor(spaceId, release),
 
   async enqueueExport(db, job) {

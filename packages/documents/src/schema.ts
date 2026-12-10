@@ -25,7 +25,14 @@ const tsvector = customType<{ data: string }>({ dataType: () => 'tsvector' });
 const ts = (name: string) => timestamp(name, { withTimezone: true, mode: 'date' });
 const created = () => ts('created_at').notNull().defaultNow();
 
-export const SOURCE_KINDS = ['domain', 'rss', 'atom', 'arxiv_query', 'changelog'] as const;
+export const SOURCE_KINDS = [
+  'domain',
+  'rss',
+  'atom',
+  'arxiv_query',
+  'changelog',
+  'youtube_channel',
+] as const;
 export const TRUST_TIERS = ['primary', 'reputable', 'community'] as const;
 export const DOCUMENT_STATUSES = ['proposed', 'approved', 'rejected'] as const;
 

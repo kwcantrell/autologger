@@ -121,6 +121,14 @@ export interface KnowledgeHost {
    * existing tag or branch fails (conflict). AutoLogger-free reference: exportGit.ts.
    */
   pushExport?(spaceId: string, release: ExportRelease): Promise<ExportPushResult>;
+  /**
+   * Sources among `ids` that have no transcript to cite and never will until a person acts (Study:
+   * a proposed or rejected recording), each with a short reason such as "no transcript (recording
+   * not approved)"; others are absent. wiki.lint's `study.untranscribedCitations` lists the
+   * citations of these. Only sources in a space of the same team as `spaceId` (the linted space)
+   * are reported, so nothing is said about another team's sources.
+   */
+  untranscribedSources?(db: DbOrTx, spaceId: string, ids: string[]): Promise<Map<string, string>>;
   /** Queue knowledge.export's job (the variant's job queue); returns its id. */
   enqueueExport?(db: DbOrTx, job: ExportJob): Promise<string>;
 }
