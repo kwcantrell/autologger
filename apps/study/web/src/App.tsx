@@ -1,5 +1,5 @@
-// Study's web app: sign-in, your spaces, and per space its home, wiki, sources, documents, skills
-// and exports. Built from @autologger/ui's primitives and wiki views with Study's adapter.
+// Study's web app: sign-in, your spaces, and per space its home, wiki, sources, documents,
+// recordings, skills and exports. Built from @autologger/ui's primitives and wiki views with Study's adapter.
 
 import {
   Badge,
@@ -34,6 +34,12 @@ const DocumentReader = lazy(() =>
 );
 const SkillsScreen = lazy(() =>
   import('./screens/skills.tsx').then((m) => ({ default: m.SkillsScreen })),
+);
+const RecordingsScreen = lazy(() =>
+  import('./screens/recordings.tsx').then((m) => ({ default: m.RecordingsScreen })),
+);
+const RecordingPage = lazy(() =>
+  import('./screens/recordings.tsx').then((m) => ({ default: m.RecordingPage })),
 );
 const ExportsScreen = lazy(() =>
   import('./screens/exports.tsx').then((m) => ({ default: m.ExportsScreen })),
@@ -253,6 +259,7 @@ const TABS = [
   ['/wiki', 'Wiki'],
   ['/sources', 'Sources'],
   ['/documents', 'Documents'],
+  ['/recordings', 'Recordings'],
   ['/skills', 'Skills'],
   ['/exports', 'Exports'],
 ] as const;
@@ -332,11 +339,13 @@ function SpaceLayout() {
                 <Route path="/exports">
                   <ExportsScreen space={s} />
                 </Route>
-                <Route path="/recordings/*">
-                  <NotFound>
-                    Recordings (lectures, talks) are not part of Study yet, so citations of them
-                    have nowhere to open.
-                  </NotFound>
+                <Route path="/recordings">
+                  <RecordingsScreen space={s} />
+                </Route>
+                <Route path="/recordings/:recordingId">
+                  {(p) => (
+                    <RecordingPage key={p.recordingId} space={s} recordingId={p.recordingId} />
+                  )}
                 </Route>
                 <Route>
                   <NotFound>There is no such page in this space.</NotFound>
