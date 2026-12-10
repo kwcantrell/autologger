@@ -338,3 +338,44 @@ seeds from `transcript.spans` (laughter, applause).
   rebuilds keep edits fast.
 - **Run blob growth with audio embeddings**: ~720 windows × 512 dims × f16 ≈ 0.7 MB per 2 h,
   acceptable.
+
+## Phase 1 as built (differences from the plan above)
+
+Built on branch `transcripts-v2-phase1`. Where it differs from the sections above, this wins:
+
+- **No `transcript_words` table.** `transcript_turns.words` (jsonb `{w, s, e, c?}`) is the
+  word-level read model; nothing read words without their turn, and a 20k-row write per edit
+  bought nothing. Low-confidence queries run over that jsonb.
+- **Active run = `stt_runs.active`** (partial unique index per session + recording), not
+  `audio_segments.active_run_id`: session-level imports (no recording) need an active run too.
+- **Postgres keeps each run's lexical core** (`stt_runs.words/speakers/spans`, columnar jsonb), so
+  resolving never touches S3 and works without storage; the full TranscriptRun goes to S3 at
+  `sessions/<id>/runs/<runId>.json.gz` when storage is configured (the media sweep keeps it).
+- **Edit kinds are `text` and `speaker`.** Insert and delete are text edits with empty
+  `from_text` / `to_text`. Spans are the **midpoints** of the first and last word covered, so
+  an edit's words are exactly one contiguous stretch; an insertion sits between two midpoints.
+  Edits carry an overlap `lane`. Status `satisfied` = the new run already reads `to_text`.
+  Edits the worker makes from the show's rules are "quiet" (do not mark turns edited).
+- **Turns keep the transcriber's segmentation**: `WORD_FLAGS.turnStart` marks where Deepgram (an
+  utterance) or an imported cue started a segment; turns also break at speaker changes, recording
+  boundaries, 2 s pauses, and after 60 s at a sentence end / 120 s anywhere. Turn ids are derived
+  from session + lane + start.
+- **Overlapping imported lines go to overlap lanes** (`words.lane`), and edits apply per lane.
+- **`resolveTranscript(tx, sessionId)` rebuilds the whole session** (in memory, then writes only
+  changed turns); no range argument was needed (a 2 h session resolves in well under a second).
+- **Undo**: an edit cannot be undone while a later edit covers any of its words (the analogue of
+  "only the newest change to an item"). Run switches (`stt_run`) undo by switching back; the run
+  switched away from is kept so redo works.
+- **Speakers**: a name in `transcript.edit` finds or creates a team `speakers` row; generic labels
+  ("Speaker 3") stay label-only. `speakerLabel` renames map a transcriber's cluster for the session
+  (`session_speakers`), carried to a new run by time overlap.
+- **Ops**: `transcript.edit` (items `at` | `fromSec`+`toSec` | `speakerLabel`, with `find`/`replace`,
+  `text`, `speaker`, `fromText`), `transcript.review`, `transcript.runs`, `transcript.setActiveRun`,
+  `transcript.promote`. `transcript.get` stays (the web app). `transcript.find` `idsOnly` became
+  `refsOnly`; lines carry `ref` instead of `id`.
+- **Migration** (`src/transcript/migrateV2.ts`, run by the worker at startup, or by hand with
+  `--dry-run`): the original transcription comes from each segment's first logged `before`; the
+  **net difference** to today's transcript becomes edits (per changed stretch, plus session
+  speaker names and speaker edits) rather than one edit per historic change. Old
+  `transcript_segment` change-log entries stay as history and are no longer undoable. Sessions the
+  edits can't reproduce exactly are "baked" (today's text as the run, no edits).

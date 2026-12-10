@@ -58,14 +58,25 @@ export function nextSeq(): number {
 /** Writes edits for one session, keeping its words (by lane, midpoint order) in step. */
 export class EditWriter {
   readonly rows: EditRow[] = [];
+  private db: DbOrTx;
+  private sessionId: string;
+  lanes: Lanes;
+  private by: { userId: string | null; via: EditRow['via'] };
+  /** The label of a word's speaker key (for from_speaker). */
+  private labelOf: (key: string) => string;
   constructor(
-    private db: DbOrTx,
-    private sessionId: string,
-    public lanes: Lanes,
-    private by: { userId: string | null; via: EditRow['via'] },
-    /** The label of a word's speaker key (for from_speaker). */
-    private labelOf: (key: string) => string,
-  ) {}
+    db: DbOrTx,
+    sessionId: string,
+    lanes: Lanes,
+    by: { userId: string | null; via: EditRow['via'] },
+    labelOf: (key: string) => string,
+  ) {
+    this.db = db;
+    this.sessionId = sessionId;
+    this.lanes = lanes;
+    this.by = by;
+    this.labelOf = labelOf;
+  }
 
   /** The words of one lane (midpoint order). */
   words(lane: number): RWord[] {
