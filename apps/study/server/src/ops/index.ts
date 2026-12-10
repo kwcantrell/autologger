@@ -1,5 +1,6 @@
 // Importing a module registers its ops. Study configures the documents and knowledge modules
 // first (hosts.ts), then its own ops, then the modules' ops; the order is the MCP tool order.
+import '../db.ts'; // configures the kernel (op input schemas) before any op registers
 import '../hosts.ts';
 import './study.ts';
 import { documentChangeEntities } from '@autologger/documents';
