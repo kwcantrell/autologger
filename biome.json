@@ -1,6 +1,13 @@
 {
   "files": {
-    "includes": ["**", "!**/dist", "!**/node_modules", "!**/drizzle", "!**/.claude", "!apps/stt"]
+    "includes": [
+      "**",
+      "!**/dist",
+      "!**/node_modules",
+      "!**/drizzle",
+      "!**/.claude",
+      "!apps/stt"
+    ]
   },
   "formatter": {
     "indentStyle": "space",
@@ -32,7 +39,9 @@
   },
   "overrides": [
     {
-      "includes": ["apps/web/src/shared/theme/**"],
+      "includes": [
+        "apps/web/src/shared/theme/**"
+      ],
       "linter": {
         "rules": {
           "suspicious": {
@@ -48,7 +57,9 @@
       }
     },
     {
-      "includes": ["packages/kernel/**"],
+      "includes": [
+        "packages/kernel/**"
+      ],
       "linter": {
         "rules": {
           "style": {
@@ -62,11 +73,15 @@
                 },
                 "patterns": [
                   {
-                    "group": ["**/apps/**"],
+                    "group": [
+                      "**/apps/**"
+                    ],
                     "message": "The kernel never imports from apps/* (variants register hooks instead)."
                   },
                   {
-                    "group": ["../../**"],
+                    "group": [
+                      "../../**"
+                    ],
                     "message": "The kernel imports only its own files and packages."
                   }
                 ]
@@ -77,7 +92,9 @@
       }
     },
     {
-      "includes": ["packages/knowledge/**"],
+      "includes": [
+        "packages/knowledge/**"
+      ],
       "linter": {
         "rules": {
           "style": {
@@ -101,11 +118,15 @@
                     "message": "Knowledge reaches sources through its host, not another module or the variant's contract."
                   },
                   {
-                    "group": ["**/apps/**"],
+                    "group": [
+                      "**/apps/**"
+                    ],
                     "message": "A module never imports from apps/* (the variant implements src/host.ts instead)."
                   },
                   {
-                    "group": ["../../../**"],
+                    "group": [
+                      "../../../**"
+                    ],
                     "message": "A module imports only its own files, @autologger/kernel and libraries."
                   }
                 ]
@@ -116,7 +137,9 @@
       }
     },
     {
-      "includes": ["packages/transcripts/**"],
+      "includes": [
+        "packages/transcripts/**"
+      ],
       "linter": {
         "rules": {
           "style": {
@@ -140,11 +163,60 @@
                     "message": "Transcripts never imports another module or the variant's contract: ask the host (src/host.ts)."
                   },
                   {
-                    "group": ["**/apps/**"],
+                    "group": [
+                      "**/apps/**"
+                    ],
                     "message": "A module never imports from apps/* (the variant implements src/host.ts instead)."
                   },
                   {
-                    "group": ["../../../**"],
+                    "group": [
+                      "../../../**"
+                    ],
+                    "message": "A module imports only its own files, @autologger/kernel and libraries."
+                  }
+                ]
+              }
+            }
+          }
+        }
+      }
+    },
+    {
+      "includes": [
+        "packages/media/**"
+      ],
+      "linter": {
+        "rules": {
+          "style": {
+            "noRestrictedImports": {
+              "level": "error",
+              "options": {
+                "paths": {
+                  "@autologger/contract": "A module knows no variant: its wire types go in packages/media/src/contract.",
+                  "@autologger/server": "A module never imports a variant (it asks its host, src/host.ts).",
+                  "@autologger/web": "A module never imports a variant.",
+                  "@autologger/knowledge": "Media never imports another module: the variant links them through its hosts.",
+                  "@autologger/transcripts": "Media never imports another module: tell the host (recordingsDeleted) instead."
+                },
+                "patterns": [
+                  {
+                    "group": [
+                      "@autologger/knowledge/*",
+                      "@autologger/transcripts/*",
+                      "@autologger/contract/*"
+                    ],
+                    "message": "Media never imports another module or the variant's contract: ask the host (src/host.ts)."
+                  },
+                  {
+                    "group": [
+                      "**/apps/**"
+                    ],
+                    "message": "A module never imports from apps/* (the variant implements src/host.ts instead)."
+                  },
+                  {
+                    "group": [
+                      "../../../**"
+                    ],
                     "message": "A module imports only its own files, @autologger/kernel and libraries."
                   }
                 ]

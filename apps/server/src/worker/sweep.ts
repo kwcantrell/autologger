@@ -17,6 +17,8 @@
 //
 // - Wiki body uploads (wiki.createUpload) no save used within the upload age, under a show or
 //   under `teams/<id>/` (team wiki); a deleted team's whole prefix; expired upload slots.
+// - Rows of the kernel and the modules that name a deleted session, show or recording
+//   (worker/orphans.ts, #452).
 //
 // Under an existing session, only objects no segment row points at; under an existing show, only
 // compilation MP4s whose compilation row is gone and unused wiki uploads. Orphans are removed only when the newest object under them is
@@ -37,6 +39,7 @@ import { and, eq, inArray, lt, sql } from 'drizzle-orm';
 import { changeMessage, publish } from '../core/bus.ts';
 import { db, schema } from '../db/client.ts';
 import { env } from '../env.ts';
+import { type OrphanRows, sweepOrphanRows } from './orphans.ts';
 
 const { audioSegments, compilations, sessions, shows, teams, wikiUploads } = schema;
 
@@ -85,6 +88,8 @@ export interface SweepResult {
   withinGrace: number;
   /** Live sessions there were to check (the rotation's length). */
   liveSessionsTotal: number;
+  /** Rows naming a deleted session, show or recording (worker/orphans.ts), removed or found. */
+  orphanRows: OrphanRows;
 }
 
 /** Where the previous run of this process stopped in the live-session rotation. */
@@ -115,6 +120,7 @@ export async function sweepMedia(opts: SweepOptions = {}): Promise<SweepResult> 
     liveCursor: opts.liveCursor ?? lastLiveCursor,
     liveSessionsTotal: 0,
     withinGrace: 0,
+    orphanRows: { sessionIds: [], showIds: [], recordingIds: [] },
   };
   const started = Date.now();
   const removed: { id: string; sessionId: string }[] = [];
@@ -125,6 +131,15 @@ export async function sweepMedia(opts: SweepOptions = {}): Promise<SweepResult> 
     );
     if (!lock?.ok) return;
     result.ran = true;
+
+    // 0. Rows of other modules naming a deleted session, show or recording (#452): a write that
+    // raced a delete. Removed with the same cleanup the delete ops use.
+    result.orphanRows = await sweepOrphanRows(tx, dryRun);
+    const o = result.orphanRows;
+    if (o.sessionIds.length || o.showIds.length || o.recordingIds.length)
+      console.log(
+        `${tag} rows of ${o.sessionIds.length} deleted session(s), ${o.showIds.length} show(s), ${o.recordingIds.length} recording(s)`,
+      );
 
     // 1. Abandoned uploads. Row locks keep a late media.completeUpload from racing the delete.
     const stuck = await tx
