@@ -197,12 +197,18 @@ DELETE /v1/profiles/{profileId}          → 204   (must purge prints, correctio
 
 ```jsonc
 {
-  "vocabulary": [ { "term": "Dr. Ng", "soundsLike": ["doctor ing"], "weight": 2 } ],   // highest weight first
-  "speakers":   [ { "id": "spk_tom", "model": "<speakerModel>",
-                    "embeddings": ["<b64>", { "v": "<b64>", "model": "<speakerModel>" }] } ],
-  "corrections": [ { "heard": "doctor ing", "meant": "Dr. Ng", "context": "…" } ],  // from promoted edits
-  "rules":      [ { "find": "…", "replace": "…" } ]   // show rules: AutoLogger applies them itself;
-}                                                     // ~/stt only uses literal replacements as biasing phrases
+  "vocabulary": [{ "term": "Dr. Ng", "soundsLike": ["doctor ing"], "weight": 2 }], // highest weight first
+  "speakers": [
+    {
+      "id": "spk_tom",
+      "model": "<speakerModel>",
+      "embeddings": ["<b64>", { "v": "<b64>", "model": "<speakerModel>" }]
+    }
+  ],
+  "corrections": [{ "heard": "doctor ing", "meant": "Dr. Ng", "context": "…" }], // from promoted edits
+  // show rules: AutoLogger applies them itself; ~/stt only uses literal replacements as biasing phrases
+  "rules": [{ "find": "…", "replace": "…" }]
+}
 ```
 
 AutoLogger builds the profile from show/session key terms, episode titles, wiki page titles
