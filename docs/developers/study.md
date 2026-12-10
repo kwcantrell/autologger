@@ -41,11 +41,36 @@ queries, OWASP, NIST, peer labs) under **Sources → Proposed sources** for you 
 
 Study shares the dev stack's services by URL only; nothing in it talks to AutoLogger's database.
 
+### The web app
+
+- A space opens on its **Overview**, which shows:
+  - totals: pages, claims, quote citations, documents and sources;
+  - **Needs you**: proposed documents, skill pages to approve, failed fetches and failing feeds;
+  - topic cards;
+  - recent activity, summarised per day and per person or agent.
+- The **sidebar** holds the space's sections:
+  - Overview and Wiki
+  - Review: Documents, Skill approvals, Exports
+  - the topic map
+  - pages by kind
+  - Collect: Sources, Recordings
+
+  On a phone the sidebar opens as a sheet.
+- The **Wiki** index filters pages by text, kind (`?kind=`) and topic (`?topic=`).
+- A **wiki page** shows:
+  - an "On this page" contents list;
+  - its claims and citations;
+  - its links, cited documents and backlinks.
+
+  A `[[Page#claim-N]]` link opens that page scrolled to the claim, with the claim highlighted.
+- The app's shell is one full-height column with one scrolling region. The shared theme locks the
+  page itself to the window.
+
 ## Recordings (talks and lectures)
 
-A space's **Recordings** tab imports YouTube videos and playlists; the worker downloads the
-audio with yt-dlp and transcribes it with `apps/stt` (the only transcriber Study uses). What it
-needs:
+A space's **Recordings** page (under Collect in the sidebar) imports YouTube videos and
+playlists; the worker downloads the audio with yt-dlp and transcribes it with `apps/stt` (the only
+transcriber Study uses). What it needs:
 
 - **Storage** (`S3_*`): the audio and the transcription runs live in the bucket under
   `spaces/<spaceId>/recordings/<recordingId>/`. Without it imports answer `unavailable`.

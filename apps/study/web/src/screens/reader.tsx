@@ -149,10 +149,10 @@ export function DocumentReader({ documentId }: { space: Space; documentId: strin
   );
 
   return (
-    <div className="grid gap-6 lg:grid-cols-[16rem_minmax(0,1fr)]">
+    <div className="grid gap-6 @4xl:grid-cols-[16rem_minmax(0,1fr)]">
       {toc && (
         <>
-          <details className="rounded-md border border-si-line bg-si-panel p-3 lg:hidden">
+          <details className="rounded-md border border-si-line bg-si-panel p-3 @4xl:hidden">
             <summary className="cursor-pointer text-sm font-medium">Contents</summary>
             <nav aria-label="Contents" className="mt-2">
               {toc}
@@ -160,13 +160,13 @@ export function DocumentReader({ documentId }: { space: Space; documentId: strin
           </details>
           <nav
             aria-label="Contents"
-            className="sticky top-20 max-h-[calc(100dvh-6rem)] self-start overflow-y-auto max-lg:hidden"
+            className="sticky top-0 max-h-[calc(100dvh-var(--topbar-h)-4rem)] self-start overflow-y-auto @max-4xl:hidden"
           >
             {toc}
           </nav>
         </>
       )}
-      <article className={`flex max-w-3xl flex-col gap-4 ${toc ? '' : 'lg:col-span-2'}`}>
+      <article className={`flex max-w-3xl flex-col gap-4 ${toc ? '' : '@4xl:col-span-2'}`}>
         <div>
           <h2 className="text-xl font-semibold text-balance">
             {d.document.title ?? d.document.url}

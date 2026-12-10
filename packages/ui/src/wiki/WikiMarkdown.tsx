@@ -23,7 +23,7 @@ import {
 } from '@autologger/knowledge/contract';
 import { FileTextIcon, PlayIcon } from 'lucide-react';
 import type { ReactNode } from 'react';
-import Markdown, { type Components, type UrlTransform } from 'react-markdown';
+import Markdown, { type Components, type Options, type UrlTransform } from 'react-markdown';
 import remarkGfm from 'remark-gfm';
 import { fmtClock as fmtSec } from '../lib/time';
 import { cn } from '../lib/utils';
@@ -393,6 +393,7 @@ export function WikiMarkdown({
   docTitle = noTitle,
   sessionId,
   className,
+  remarkPlugins = [],
 }: {
   body: string;
   resolve: WikiResolver;
@@ -403,6 +404,11 @@ export function WikiMarkdown({
   /** The page's own session, which short citations without a session id cite. */
   sessionId?: string | null;
   className?: string;
+  /**
+   * The variant's own remark plugins, run after the built-in ones (GFM, [[links]], citations):
+   * e.g. heading ids or claim anchors set on the syntax tree, so nothing edits the rendered DOM.
+   */
+  remarkPlugins?: NonNullable<Options['remarkPlugins']>;
 }) {
   const ui = useUi();
   const links = ui.docCitationHref ? remarkWikiAndDocLinks : remarkWikiLinks;
@@ -412,7 +418,7 @@ export function WikiMarkdown({
         skipHtml
         urlTransform={urlTransform}
         // biome-ignore lint/suspicious/noExplicitAny: a minimal local mdast shape instead of a types dep
-        remarkPlugins={[remarkGfm, links as any]}
+        remarkPlugins={[remarkGfm, links as any, ...remarkPlugins]}
         components={components(ui, resolve, sessionTitle, docTitle, sessionId)}
       >
         {body}

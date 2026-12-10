@@ -2,7 +2,7 @@
 
 import { Field, FieldDescription, FieldLabel, Spinner } from '@autologger/ui';
 import { LoadErrorAlert } from '@autologger/ui/patterns';
-import type { ReactNode } from 'react';
+import { type ReactNode, useEffect } from 'react';
 import { errorMessage, isMissing } from './api.ts';
 
 export const Muted = ({ children }: { children: ReactNode }) => (
@@ -112,11 +112,23 @@ export function LabeledField({
   );
 }
 
+/** "3 practices", "1 practice": a count and its noun. */
+export const plural = (n: number, one: string, many = `${one}s`) =>
+  `${n.toLocaleString()} ${n === 1 ? one : many}`;
+
 export const when = (iso: string) =>
   new Date(iso).toLocaleString(undefined, { dateStyle: 'medium', timeStyle: 'short' });
 
 export const TRUST_TONE: Record<string, string> = {
   primary: 'border-primary text-primary',
-  reputable: 'border-si-line-strong text-si-fg',
+  reputable: 'border-(--si-line-strong) text-si-fg',
   community: 'border-si-line text-si-muted',
 };
+
+/** The browser tab and history entry name the screen: "<what> · Study". */
+export function useDocumentTitle(what: string | undefined) {
+  useEffect(() => {
+    if (!what) return;
+    document.title = `${what} · Study`;
+  }, [what]);
+}
