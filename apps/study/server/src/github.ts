@@ -74,13 +74,29 @@ export async function checkInstallation(
     throw badRequest(`That installation does not belong to ${owner}.`);
 }
 
+/**
+ * spaces.update's save-time check of a GitHub export target: the server must have the App, and
+ * the owner and installation must pass checkInstallation (the same check every export runs).
+ */
+export async function checkExportTarget(
+  installationId: string,
+  repo: string,
+  fetchImpl: typeof fetch = fetch,
+): Promise<void> {
+  if (!githubConfigured())
+    throw unavailable(
+      'This server has no GitHub App configured (the operator sets GITHUB_APP_ID, GITHUB_APP_PRIVATE_KEY_PATH and STUDY_EXPORT_OWNERS): exports can only go to the local repository.',
+    );
+  await checkInstallation(installationId, repo, fetchImpl);
+}
+
 /** A one-hour installation access token, limited to `repo` and contents: write. */
 export async function installationToken(
   installationId: string,
   repo: string,
   fetchImpl: typeof fetch = fetch,
 ): Promise<string> {
-  if (!githubConfigured) throw unavailable(NOT_SET_UP);
+  if (!githubConfigured()) throw unavailable(NOT_SET_UP);
   await checkInstallation(installationId, repo, fetchImpl);
   const key = appKey();
   const res = await fetchImpl(

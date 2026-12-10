@@ -10,6 +10,13 @@ import {
   studyKnowledgeOpInputs,
 } from '@autologger/knowledge/contract';
 import { z } from 'zod';
+import {
+  EXPORT_REPO_HINT,
+  EXPORT_REPO_RE,
+  INSTALLATION_ID_RE,
+  PLUGIN_NAME_HINT,
+  PLUGIN_NAME_RE,
+} from './exportTarget.ts';
 import { STUDY_KINDS } from './kinds.ts';
 import {
   type RecordingCompactOpOutputs,
@@ -60,21 +67,14 @@ export const studyOwnOpInputs = {
     name: z.string().trim().min(1).max(120).optional(),
     description: z.string().max(2000).optional(),
     topicMap: z.array(z.string().trim().min(1).max(120)).max(50).optional(),
-    exportPluginName: z
-      .string()
-      .regex(/^[a-z0-9][a-z0-9-]{0,63}$/, 'Lowercase letters, digits and dashes.')
-      .nullable()
-      .optional(),
+    exportPluginName: z.string().regex(PLUGIN_NAME_RE, PLUGIN_NAME_HINT).nullable().optional(),
     exportRepo: z
       .string()
-      .regex(
-        /^[A-Za-z0-9](?:[A-Za-z0-9-]{0,38})\/(?!\.{1,2}$)[A-Za-z0-9_.-]{1,100}$/,
-        'Write it as owner/repo (GitHub names).',
-      )
+      .regex(EXPORT_REPO_RE, EXPORT_REPO_HINT)
       .refine((v) => !v.includes('..'), 'A repository name cannot contain "..".')
       .nullable()
       .optional(),
-    exportInstallationId: z.string().regex(/^\d+$/).nullable().optional(),
+    exportInstallationId: z.string().regex(INSTALLATION_ID_RE).nullable().optional(),
     proposedSources: z.array(ProposedSourceInput).max(200).optional(),
   }),
   'spaces.proposeSource': z.object({

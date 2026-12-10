@@ -119,7 +119,12 @@ export const studyKnowledgeHost: KnowledgeHost = {
 
   async space(ctx, spaceId) {
     const [s] = await ctx.db
-      .select({ id: spaces.id, name: spaces.name, code: spaces.code })
+      .select({
+        id: spaces.id,
+        name: spaces.name,
+        code: spaces.code,
+        pluginName: spaces.exportPluginName,
+      })
       .from(spaces)
       .where(eq(spaces.id, spaceId));
     return s ?? null;

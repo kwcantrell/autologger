@@ -5,7 +5,7 @@
 
 import { execFileSync } from 'node:child_process';
 import { createHash, generateKeyPairSync, randomBytes } from 'node:crypto';
-import { readFileSync } from 'node:fs';
+import { readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { configureDocuments } from '@autologger/documents';
@@ -13,7 +13,7 @@ import { createAuthSession, mcpTools, upsertUser } from '@autologger/host';
 import { type Actor, claimJob, executeOp, type Surface } from '@autologger/kernel';
 import { sql } from 'drizzle-orm';
 import postgres from 'postgres';
-import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import {
   type FixtureServer,
   fakeResolver,
@@ -264,6 +264,7 @@ describe('research flow', () => {
       dryRun: true,
     });
     expect(dry.ok).toBe(true);
+    await call(owner, 'spaces.update', { spaceId: space.id, exportPluginName: 'agent-patterns' });
     const res = await call(owner, 'knowledge.export', { showId: space.id, version: '0.1.0' });
     expect(res.jobId).toBeTruthy();
     await drainJobs();
@@ -292,6 +293,12 @@ describe('research flow', () => {
         encoding: 'utf8',
       },
     );
+    const manifest = execFileSync(
+      'git',
+      ['--git-dir', bare, 'show', 'v0.1.0:.claude-plugin/plugin.json'],
+      { encoding: 'utf8' },
+    );
+    expect(JSON.parse(manifest).name).toBe('agent-patterns');
     expect(skillMd).toContain('Start with the simplest composable pattern');
     expect(skillMd).not.toContain('@doc:');
     const changes = await call(owner, 'changes.list', { spaceId: space.id });
@@ -340,6 +347,60 @@ describe('GitHub App push', () => {
       expect(
         await codeOf(call(owner, 'spaces.update', { spaceId: space.id, exportRepo })),
       ).not.toBe('ok');
+  });
+});
+
+describe('export target', () => {
+  it('saves a GitHub target only as repo + installation, checked against the App', async () => {
+    const owner = await signUp('target@example.test');
+    const space = await call(owner, 'spaces.create', { name: 'Target', code: 'TGT' });
+    const save = (patch: object) =>
+      codeOf(call(owner, 'spaces.update', { spaceId: space.id, ...patch }));
+    const github = { exportRepo: 'octo/plugin', exportInstallationId: '42' };
+    // Without the App (the test config has no GITHUB_APP_ID): refused, the local target saves.
+    expect(await save(github)).toBe('unavailable');
+    expect(await save({ exportRepo: null, exportInstallationId: null })).toBe('ok');
+    // Both or neither.
+    expect(await save({ exportRepo: 'octo/plugin' })).toBe('bad_request');
+    expect(await save({ exportInstallationId: '42' })).toBe('bad_request');
+
+    const { privateKey } = generateKeyPairSync('rsa', {
+      modulusLength: 2048,
+      privateKeyEncoding: { type: 'pkcs8', format: 'pem' },
+      publicKeyEncoding: { type: 'spki', format: 'pem' },
+    });
+    const keyPath = join(tmpdir(), `study-test-app-${randomBytes(4).toString('hex')}.pem`);
+    writeFileSync(keyPath, privateKey);
+    const { env } = await import('./env.ts');
+    const saved = { ...env.github };
+    const lookups: string[] = [];
+    // GitHub's installation lookup, stubbed (no network): installation 42 belongs to octo.
+    vi.stubGlobal('fetch', async (url: string) => {
+      lookups.push(url);
+      return url.endsWith('/app/installations/42')
+        ? new Response(JSON.stringify({ account: { login: 'octo' } }))
+        : new Response('{}', { status: 404 });
+    });
+    try {
+      Object.assign(env.github, { appId: '1', privateKeyPath: keyPath });
+      expect(await save({ exportRepo: 'evil/plugin', exportInstallationId: '42' })).toBe(
+        'bad_request',
+      );
+      expect(lookups).toEqual([]);
+      expect(await save({ ...github, exportInstallationId: '7' })).toBe('bad_request');
+      expect(await save(github)).toBe('ok');
+      expect(lookups.at(-1)).toMatch(/\/app\/installations\/42$/);
+      const after = await call(owner, 'spaces.get', { spaceId: space.id });
+      expect(after).toMatchObject(github);
+      // A name change does not look the installation up again.
+      const n = lookups.length;
+      expect(await save({ name: 'Target 2' })).toBe('ok');
+      expect(lookups.length).toBe(n);
+    } finally {
+      vi.unstubAllGlobals();
+      Object.assign(env.github, saved);
+      rmSync(keyPath, { force: true });
+    }
   });
 });
 

@@ -339,6 +339,13 @@ real shows, main vs branch).
   `exportGit.ts` `gitPushExport({ remote })` — a parentless commit on `release/<version>` plus tag
   `v<version>`, explicit refspecs, no `--force`; an existing release branch or tag fails with
   conflict. The GitHub App implementation belongs to `apps/study`.
+- **Export target** (apps/study, 2026-12-10): the Exports screen's "Export target" section
+  (managers) sets the plugin name (`plugin.json` `name`; `SpaceInfo.pluginName`, default the
+  space name as a slug) and either the local bare repository or a GitHub `owner/repo` plus App
+  installation id, through `spaces.update`. The op takes repo and installation id together or
+  neither (`bad_request`), refuses a GitHub target without the App (`unavailable`), and runs
+  `checkInstallation` (owner on `STUDY_EXPORT_OWNERS`, installation of that owner) when the target
+  changes, so a wrong one fails at save time, not at export.
 - **Registration.** `ops/study.ts` is imported only by a variant with the extensions on; it also
   exports `wikiGateResultChangeEntity` and `wikiApprovalChangeEntity` for `registerChangeEntity`.
   Migration `0044_knowledge_study` (in AutoLogger's folder, like the other knowledge tables) adds

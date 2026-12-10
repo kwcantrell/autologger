@@ -28,6 +28,7 @@ import {
 } from '@autologger/kernel';
 import { and, desc, eq, inArray, isNull, not, sql } from 'drizzle-orm';
 import type { JobSummary, Space, TeamSummary } from '../contract.ts';
+import { checkExportTarget } from '../github.ts';
 import { personalTeams, spaces } from '../schema.ts';
 import { requireSpace, requireTeam, type SpaceRow, teamRole } from '../scopes.ts';
 
@@ -234,7 +235,7 @@ defineOp({
 defineOp({
   name: 'spaces.update',
   description:
-    'Change a space’s name, description, seed topic map or export settings (plugin name, GitHub owner/repo and the Study GitHub App installation id). Managers only.',
+    'Change a space’s name, description, seed topic map or export settings (plugin name, GitHub owner/repo and the Study GitHub App installation id). The repository and installation id are set together (a GitHub target) or both null (the local export repository on the server); a GitHub target is checked when saved: the server must have the GitHub App, the owner must be on its STUDY_EXPORT_OWNERS and the installation must belong to that owner. Managers only.',
   kind: 'write',
   surfaces: ['web'],
   async run(ctx, input) {
@@ -242,6 +243,18 @@ defineOp({
     const { spaceId: _, ...patch } = input;
     const set = Object.fromEntries(Object.entries(patch).filter(([, v]) => v !== undefined));
     if (!Object.keys(set).length) return toSpace(space, 'manage');
+    if (input.exportRepo !== undefined || input.exportInstallationId !== undefined) {
+      const repo = input.exportRepo === undefined ? space.exportRepo : input.exportRepo;
+      const installationId =
+        input.exportInstallationId === undefined
+          ? space.exportInstallationId
+          : input.exportInstallationId;
+      if (!repo !== !installationId)
+        throw badRequest(
+          'Set the GitHub repository and the installation id together, or clear both to export to the local repository.',
+        );
+      if (repo && installationId) await checkExportTarget(installationId, repo);
+    }
     const [row] = await ctx.db.update(spaces).set(set).where(eq(spaces.id, space.id)).returning();
     await ctx.record({
       entity: 'space',
