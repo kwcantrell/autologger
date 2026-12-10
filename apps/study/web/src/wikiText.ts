@@ -99,3 +99,81 @@ export function slug(text: string, taken: Set<string>): string {
   taken.add(id);
   return id;
 }
+
+/** Where a claim's fields start: " — status:" (an em or en dash, or one or two hyphens). */
+export const CLAIM_FIELDS = /\s(?:—|–|--?)\s*status\s*:/i;
+
+/** The slice of the Markdown syntax tree (mdast) the anchors plugin reads and writes. */
+interface MdNode {
+  type: string;
+  value?: string;
+  depth?: number;
+  children?: MdNode[];
+  data?: { hName?: string; hProperties?: Record<string, string> };
+}
+
+const textOf = (n: MdNode): string =>
+  n.type === 'text' || n.type === 'inlineCode'
+    ? (n.value ?? '')
+    : (n.children ?? []).map(textOf).join('');
+
+function setProp(n: MdNode, key: string, value: string): void {
+  n.data = { ...n.data, hProperties: { ...n.data?.hProperties, [key]: value } };
+}
+
+/** Text nodes inside `n`, depth first, with the array that holds each (to split it in place). */
+function* textNodes(n: MdNode): Generator<[MdNode, MdNode[], number]> {
+  const kids = n.children ?? [];
+  for (let i = 0; i < kids.length; i++) {
+    const k = kids[i]!;
+    if (k.type === 'text') yield [k, kids, i];
+    else if (k.type !== 'listItem') yield* textNodes(k); // a nested list item is its own claim
+  }
+}
+
+function claimItem(li: MdNode): void {
+  let anchor: string | null = null;
+  for (const [t] of textNodes(li)) {
+    const m = CLAIM_ANCHOR.exec(t.value ?? '');
+    if (m) {
+      anchor = m[1]!;
+      t.value = t.value!.replace(CLAIM_ANCHOR, '');
+      break;
+    }
+  }
+  if (!anchor) return;
+  setProp(li, 'id', anchor);
+  // The claim's fields ("— status: …; applies: …; checked: …;") go into a quieter span.
+  for (const [t, siblings, i] of textNodes(li)) {
+    const at = (t.value ?? '').search(CLAIM_FIELDS);
+    if (at < 0) continue;
+    const tail = t.value!.slice(at);
+    const status = /status\s*:\s*(\w+)/i.exec(tail)?.[1]?.toLowerCase() ?? '';
+    t.value = t.value!.slice(0, at);
+    siblings.splice(i + 1, 0, {
+      type: 'claimFields',
+      children: [{ type: 'text', value: tail }],
+      data: { hName: 'span', hProperties: { 'data-claim-fields': status } },
+    });
+    return;
+  }
+}
+
+/**
+ * A remark plugin for Study's wiki page: h2/h3 headings get ids (for the contents list and
+ * `#links`), each claim's list item gets its `{#claim-N}` anchor as id (the marker leaves the
+ * text), and the claim's fields move into a `data-claim-fields` span. All on the syntax tree, so
+ * React renders the result and nothing edits its DOM afterwards.
+ */
+export function remarkStudyAnchors() {
+  return (tree: MdNode) => {
+    const taken = new Set<string>();
+    const visit = (n: MdNode) => {
+      if (n.type === 'heading' && (n.depth === 2 || n.depth === 3))
+        setProp(n, 'id', slug(textOf(n).trim(), taken));
+      if (n.type === 'listItem') claimItem(n);
+      for (const k of n.children ?? []) visit(k);
+    };
+    visit(tree);
+  };
+}

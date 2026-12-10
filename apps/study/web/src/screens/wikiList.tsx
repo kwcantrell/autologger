@@ -21,7 +21,7 @@ import {
 import { SearchIcon } from 'lucide-react';
 import { useDeferredValue, useEffect, useId, useState } from 'react';
 import { Link, useLocation, useSearch } from 'wouter';
-import { type OpOutput, useOp, useWikiPages } from '../api.ts';
+import { type OpOutput, useLinkedPages, useOp, useWikiPages } from '../api.ts';
 import { LoadError, Loading, plural, QueryState, when } from '../parts.tsx';
 import { KIND_ORDER, KIND_PLURAL, ScreenHeader } from '../shell.tsx';
 
@@ -122,13 +122,9 @@ function Index({
     .filter((p): p is ListPage => !!p);
   const topicPage = topicPages.find((p) => p.id === topic) ?? null;
   // The pages of a topic: its own page and every page that links to it.
-  const linked = useOp(
-    ['wiki', space.id, 'links-to', topic],
-    'wiki.list',
-    topicPage ? { showId: space.id, linksTo: topicPage.id, limit: 200 } : null,
-  );
+  const linked = useLinkedPages(space.id, topicPage?.id ?? null);
   const inTopic = topicPage
-    ? new Set([topicPage.id, ...(linked.data?.pages ?? []).map((p) => p.id)])
+    ? new Set([topicPage.id, ...(linked.data ?? []).map((p) => p.id)])
     : null;
 
   const needle = fold(query);
@@ -323,7 +319,10 @@ function TextMatches({
       >
         Mentioned in the text
         {found.data && (
-          <span className="text-sm font-normal text-si-dim tabular-nums">{more.length}</span>
+          <span className="text-sm font-normal text-si-dim tabular-nums">
+            {more.length}
+            {found.data.nextOffset !== null && '+'}
+          </span>
         )}
       </h2>
       {found.error ? (

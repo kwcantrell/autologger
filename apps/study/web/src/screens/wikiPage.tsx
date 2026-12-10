@@ -21,11 +21,10 @@ import { plural, QueryState, useDocumentTitle } from '../parts.tsx';
 import { KIND_PLURAL } from '../shell.tsx';
 import { useDocTitles, useResolver } from '../wikiData.ts';
 import {
-  CLAIM_ANCHOR,
   type PageFacts,
   pageFacts,
   readableClaimLinks,
-  slug,
+  remarkStudyAnchors,
   withFragments,
 } from '../wikiText.ts';
 import { useRecordingTitles } from './recordings.tsx';
@@ -122,11 +121,10 @@ function WikiPageView({
           </Collapsible>
         )}
 
-        {/* Keyed by revision: useAnchors edits this DOM (ids, claim fields), so a new revision
-            renders fresh rather than reconciling into the edited nodes. */}
-        <div key={page.revision}>
+        <div>
           <WikiMarkdown
             body={body}
+            remarkPlugins={STUDY_REMARK}
             resolve={resolve}
             docTitle={docTitle}
             sessionTitle={sessionTitle}
@@ -327,11 +325,12 @@ function Connections({
 
 const LIST_HEADING = 'm-0 scroll-mt-6 text-xs font-semibold tracking-wide text-si-dim uppercase';
 
+const STUDY_REMARK = [remarkStudyAnchors];
+
 /**
- * Gives the article's h2/h3 headings ids (for the contents list and `#links`; a heading that has
- * one keeps it) and each claim's list item its `{#claim-N}` anchor as id. The marker leaves the
- * text, and the claim's fields ("— status: …; applies: …; checked: …;") move into a quieter span.
- * Then scrolls to the URL's hash. Runs after every render: the body re-renders as titles load.
+ * The article's h2/h3 headings for the contents list (their ids come from remarkStudyAnchors;
+ * this only reads the DOM), and scrolling to the URL's hash once the target has rendered.
+ * Runs after every render: the body re-renders as titles load.
  */
 function useAnchors(ref: RefObject<HTMLElement | null>, pageId: string): Heading[] {
   const [headings, setHeadings] = useState<Heading[]>([]);
@@ -340,38 +339,13 @@ function useAnchors(ref: RefObject<HTMLElement | null>, pageId: string): Heading
   useLayoutEffect(() => {
     const root = ref.current;
     if (!root) return;
-    const taken = new Set<string>();
     const found: Heading[] = [];
-    for (const h of root.querySelectorAll<HTMLElement>('h2, h3')) {
-      const text = h.textContent?.trim() ?? '';
-      const id = h.id || slug(text, taken);
-      taken.add(id);
-      h.id = id;
-      found.push({ id, text, level: h.tagName === 'H3' ? 3 : 2 });
-    }
-    const walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT);
-    const fields: Text[] = [];
-    for (let n = walker.nextNode() as Text | null; n; n = walker.nextNode() as Text | null) {
-      const m = CLAIM_ANCHOR.exec(n.data);
-      if (m) {
-        const li = n.parentElement?.closest('li');
-        if (li && !li.id) li.id = m[1]!;
-        n.data = n.data.replace(CLAIM_ANCHOR, '');
-      }
-      if (
-        !n.parentElement?.closest('[data-claim-fields]') &&
-        n.parentElement?.closest('li[id^="claim-"]') &&
-        CLAIM_FIELDS.test(n.data)
-      )
-        fields.push(n);
-    }
-    for (const n of fields) {
-      const tail = n.splitText(n.data.search(CLAIM_FIELDS));
-      const span = document.createElement('span');
-      span.dataset.claimFields = /status\s*:\s*(\w+)/i.exec(tail.data)?.[1]?.toLowerCase() ?? '';
-      tail.replaceWith(span);
-      span.append(tail);
-    }
+    for (const h of root.querySelectorAll<HTMLElement>('h2[id], h3[id]'))
+      found.push({
+        id: h.id,
+        text: h.textContent?.trim() ?? '',
+        level: h.tagName === 'H3' ? 3 : 2,
+      });
     setHeadings((prev) =>
       prev.length === found.length && prev.every((h, i) => h.id === found[i]!.id) ? prev : found,
     );
@@ -386,8 +360,7 @@ function useAnchors(ref: RefObject<HTMLElement | null>, pageId: string): Heading
     const root = ref.current;
     if (!root) return;
     const onClick = (e: MouseEvent) => {
-      const a = (e.target as Element).closest?.('a[href*="#"]');
-      if (!a) return;
+      if (!(e.target instanceof Element) || !e.target.closest('a[href*="#"]')) return;
       setTimeout(() => scrollToHash(root), 0);
     };
     const onHash = () => scrollToHash(root);
@@ -401,9 +374,6 @@ function useAnchors(ref: RefObject<HTMLElement | null>, pageId: string): Heading
 
   return headings;
 }
-
-/** Where a claim's fields start: " — status:" (an em or en dash, or one or two hyphens). */
-const CLAIM_FIELDS = /\s(?:—|–|--?)\s*status\s*:/i;
 
 function scrollToHash(root: HTMLElement): boolean {
   const id = decodeURIComponent(location.hash.slice(1));

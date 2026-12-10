@@ -19,7 +19,15 @@ import {
 import { type ReactNode, useId } from 'react';
 import { Link } from 'wouter';
 import { dayLabel, summariseActivity } from '../activity.ts';
-import { type OpOutput, qk, useLint, useOp, useProposedCount, useWikiPages } from '../api.ts';
+import {
+  type OpOutput,
+  qk,
+  useLinkedPages,
+  useLint,
+  useOp,
+  useProposedCount,
+  useWikiPages,
+} from '../api.ts';
 import { LoadError, Loading, plural } from '../parts.tsx';
 import { KIND_ORDER, KIND_PLURAL, ScreenHeader } from '../shell.tsx';
 import { plainSummary } from './wikiList.tsx';
@@ -329,11 +337,7 @@ function TopicCard({
   page: ListPage | undefined;
 }) {
   // The same query the wiki index's topic filter runs.
-  const linked = useOp(
-    ['wiki', spaceId, 'links-to', page?.id ?? ''],
-    'wiki.list',
-    page ? { showId: spaceId, linksTo: page.id, limit: 200 } : null,
-  );
+  const linked = useLinkedPages(spaceId, page?.id ?? null);
   if (!page)
     return (
       <div className="flex h-full flex-col gap-1 rounded-card border border-dashed border-si-line px-4 py-3.5">
@@ -342,7 +346,7 @@ function TopicCard({
       </div>
     );
   const counts = new Map<string, number>();
-  for (const p of linked.data?.pages ?? []) counts.set(p.kind, (counts.get(p.kind) ?? 0) + 1);
+  for (const p of linked.data ?? []) counts.set(p.kind, (counts.get(p.kind) ?? 0) + 1);
   const shown = KIND_ORDER.filter((k) => k !== 'hub' && counts.get(k));
   return (
     <div className="flex h-full flex-col gap-2 rounded-card border border-si-line bg-si-panel px-4 py-3.5">

@@ -125,11 +125,15 @@ type WikiListItem = OpOutput<'wiki.list'>['pages'][number];
  * Every page of a space's wiki (or a team's, `{ teamId }`), 200 at a time, with each page's
  * summary (its first paragraph, at most 400 characters) for the index and the topic cards.
  */
-async function listAllPages(scope: { showId: string } | { teamId: string }) {
+async function listAllPages(
+  scope: { showId: string } | { teamId: string },
+  filter: { linksTo?: string } = {},
+) {
   const pages: WikiListItem[] = [];
   for (let offset: number | null = 0; offset !== null; ) {
     const r: OpOutput<'wiki.list'> = await rpc('wiki.list', {
       ...scope,
+      ...filter,
       include: 'summary',
       limit: 200,
       offset,
@@ -144,17 +148,33 @@ async function listAllPages(scope: { showId: string } | { teamId: string }) {
 export const useWikiPages = (spaceId: string) =>
   useQuery({ queryKey: qk.wikiList(spaceId), queryFn: () => listAllPages({ showId: spaceId }) });
 
+/** Every page that links to `pageId` (a topic's pages), all of them, paged like the index. */
+export const useLinkedPages = (spaceId: string, pageId: string | null) =>
+  useQuery({
+    queryKey: [...qk.wikiList(spaceId), 'links-to', pageId ?? ''],
+    queryFn: () => listAllPages({ showId: spaceId }, { linksTo: pageId! }),
+    enabled: pageId !== null,
+  });
+
+/**
+ * Badge queries (the sidebar and overview mount them on every space screen): lint reads the
+ * whole wiki, so they refresh after a minute or when a write invalidates them, not on every
+ * focus. Screens that show the full results (skills) keep the default freshness.
+ */
+const BADGE = { staleTime: 60_000, refetchOnWindowFocus: false } as const;
+
 /** The space's wiki checks (`study.skills` holds each skill page's gates and approval). */
 export const useLint = (spaceId: string) =>
-  useOp(qk.lint(spaceId), 'wiki.lint', { showId: spaceId });
+  useOp(qk.lint(spaceId), 'wiki.lint', { showId: spaceId }, BADGE);
 
 /** How many documents wait for a decision (one row fetched; `total` is the count). */
 export const useProposedCount = (spaceId: string) =>
-  useOp([...qk.documents(spaceId, 'proposed'), 'count'], 'documents.list', {
-    spaceId,
-    status: 'proposed',
-    limit: 1,
-  });
+  useOp(
+    [...qk.documents(spaceId, 'proposed'), 'count'],
+    'documents.list',
+    { spaceId, status: 'proposed', limit: 1 },
+    BADGE,
+  );
 
 /** The team wiki's pages (the layer `[[links]]` fall back to). */
 export const useTeamWikiPages = (teamId: string) =>
