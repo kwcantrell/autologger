@@ -503,13 +503,28 @@ defineOp({
 defineOp({
   name: 'jobs.list',
   description:
-    'Background work of a space, newest first: document fetches and extraction, feed polls and exports, with status (queued, running, done, failed), progress and error. Poll it to wait for a fetch.',
+    'Background work of a space, newest first: document fetches and extraction, feed polls and exports, with status (queued, running, done, failed), progress and error. Poll it to wait for a fetch. Export jobs (kind knowledge_export) carry `release`: the version exported and, once done, the git branch, tag and commit sha pushed (null before); other kinds have release null.',
   kind: 'read',
   surfaces: ['web', 'mcp'],
   async run(ctx, input) {
     await requireSpace(ctx, input.spaceId, 'read');
+    // Never the payload itself: an export's holds the whole plugin tree.
     const rows = await ctx.db
-      .select()
+      .select({
+        id: jobs.id,
+        kind: jobs.kind,
+        status: jobs.status,
+        progress: jobs.progress,
+        error: jobs.error,
+        createdAt: jobs.createdAt,
+        updatedAt: jobs.updatedAt,
+        version: sql<string | null>`${jobs.payload}->>'version'`,
+        result: sql<{
+          branch?: string;
+          tag?: string;
+          commit?: string;
+        } | null>`${jobs.payload}->'result'`,
+      })
       .from(jobs)
       .where(
         and(
@@ -528,6 +543,15 @@ defineOp({
       error: j.error,
       createdAt: j.createdAt.toISOString(),
       finishedAt: j.status === 'done' || j.status === 'failed' ? j.updatedAt.toISOString() : null,
+      release:
+        j.kind === 'knowledge_export'
+          ? {
+              version: j.version ?? '',
+              branch: j.result?.branch ?? null,
+              tag: j.result?.tag ?? null,
+              commit: j.result?.commit ?? null,
+            }
+          : null,
     }));
   },
 });

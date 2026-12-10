@@ -270,6 +270,21 @@ describe('research flow', () => {
     const bare = join(process.env.STUDY_EXPORT_DIR!, `${space.id}.git`);
     const refs = execFileSync('git', ['ls-remote', bare], { encoding: 'utf8' });
     expect(refs).toContain('refs/tags/v0.1.0');
+    // The export job reports what it pushed (the web app's export history).
+    const exports = await call(owner, 'jobs.list', {
+      spaceId: space.id,
+      kinds: ['knowledge_export'],
+    });
+    const commit = refs.match(/^([0-9a-f]{40})\trefs\/heads\/release\/0\.1\.0$/m)?.[1];
+    expect(exports).toEqual([
+      expect.objectContaining({
+        status: 'done',
+        release: { version: '0.1.0', branch: 'release/0.1.0', tag: 'v0.1.0', commit },
+      }),
+    ]);
+    expect(commit).toBeTruthy();
+    const others = await call(owner, 'jobs.list', { spaceId: space.id, kinds: ['doc_fetch'] });
+    expect(others[0].release).toBeNull();
     const skillMd = execFileSync(
       'git',
       ['--git-dir', bare, 'show', 'v0.1.0:skills/start-simple/SKILL.md'],

@@ -26,6 +26,12 @@ const handlers: Record<JobKind, (job: JobRow) => Promise<string>> = {
   feed_poll: (job) => runFeedPoll(job.payload as { sourceId?: string }),
   async knowledge_export(job) {
     const r = await runKnowledgeExport(job.payload as ExportJob);
+    // jobs.list shows it as the job's `release` (the web app's export history).
+    const result = { branch: r.branch, tag: r.tag, commit: r.commit };
+    await db
+      .update(jobs)
+      .set({ payload: sql`${jobs.payload} || ${JSON.stringify({ result })}::jsonb` })
+      .where(eq(jobs.id, job.id));
     return `Pushed ${r.branch} and ${r.tag}`;
   },
 };

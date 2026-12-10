@@ -189,6 +189,18 @@ export interface JobSummary {
   error: string | null;
   createdAt: string;
   finishedAt: string | null;
+  /**
+   * knowledge_export jobs: the version exported and, once pushed, the release branch, tag and
+   * commit sha (null until the job is done). Null for every other kind.
+   */
+  release: ExportRelease | null;
+}
+
+export interface ExportRelease {
+  version: string;
+  branch: string | null;
+  tag: string | null;
+  commit: string | null;
 }
 
 export interface StudyOwnOpOutputs {
