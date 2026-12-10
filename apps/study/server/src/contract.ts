@@ -10,34 +10,9 @@ import {
   studyKnowledgeOpInputs,
 } from '@autologger/knowledge/contract';
 import { z } from 'zod';
+import { STUDY_KINDS } from './kinds.ts';
 
-/** Study's page kinds (docs/developers/study-variant.md, "Knowledge additions"). */
-export const STUDY_KINDS = [
-  'hub',
-  'concept',
-  'practice',
-  'pattern',
-  'risk',
-  'decision',
-  'source',
-  'question',
-  'skill',
-  'agent',
-] as const;
-export type StudyKind = (typeof STUDY_KINDS)[number];
-
-export const STUDY_KIND_LABEL: Record<StudyKind, string> = {
-  hub: 'Hub',
-  concept: 'Concept',
-  practice: 'Practice',
-  pattern: 'Pattern',
-  risk: 'Risk',
-  decision: 'Decision',
-  source: 'Source',
-  question: 'Question',
-  skill: 'Skill',
-  agent: 'Agent',
-};
+export { STUDY_KIND_LABEL, STUDY_KINDS, type StudyKind } from './kinds.ts';
 
 const Id = z.string().min(1).max(64);
 const SpaceCode = z
