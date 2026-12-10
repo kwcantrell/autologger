@@ -58,7 +58,19 @@ Transcription runs with Deepgram (`DEEPGRAM_API_KEY`) or with the self-hosted se
   including the accurate model (`STT_ACCURATE_MODEL`, about 66 GB of memory).
 
 Set `STT_URL` (e.g. `http://localhost:8090`) and `STT_TOKEN` for the app and worker. The worker
-polls job status; the service's signed callbacks are not used yet. Deploy order for this
+polls job status; the service's signed callbacks are not used yet. The nightly accurate re-run
+window (`STT_RERUN_HOUR`) is in the worker's local time (set its `TZ`).
+
+What goes to the stt service: to build each team's vocabulary profile, AutoLogger sends it
+the team's show key terms, wiki page titles and aliases (people, bits and topics), speaker names
+and speaker labels, short corrections made in its transcripts (heard → meant), proper nouns from
+chapter (topic) titles, web addresses said in its transcripts, and the text of ad-read events
+(their sponsor names and URLs); with each job, the session's key terms, its episode title and
+names that its YouTube comments mention. This goes only to the self-hosted service at
+`STT_URL`, which caches the profile (deleting the team deletes it there); no third party
+receives it. Deepgram shows send only their key terms, as before.
+
+Deploy order for this
 change: run migration 0045 (additive columns and the `stt_profiles` table) before starting the
 new app and worker; Deepgram stays every show's default, so nothing changes until a show picks
 `stt`.

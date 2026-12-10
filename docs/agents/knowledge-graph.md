@@ -21,7 +21,11 @@ The pipeline has six stages. Stages 3 and 4 run per session in parallel; the res
   order). YouTube: `media_importPlaylist` / `media_importYoutube`; pass `comments: true` (or call
   `media_importComments` later) to fetch each video's YouTube comments for `comments_list`.
 - Pass `transcribe: false` to `media_completeUploads` if conventions (stage 2) are not set yet;
-  transcribe later with `media_retranscribe`.
+  transcribe later with `media_retranscribe`. On servers with the self-hosted stt service,
+  `shows_update` `transcriptionEngine: "stt"` (and `transcriptionQuality`, `accurateRerun`)
+  picks the transcriber for the show, `sessions_update` overrides it per session, and
+  `media_retranscribe` takes one-off `engine`, `quality` and `style`. Accurate takes about 35
+  minutes per 3 hours of audio; wait with `jobs_list` before reading the transcript.
 
 ## 2. Conventions — once, before any parallel work
 

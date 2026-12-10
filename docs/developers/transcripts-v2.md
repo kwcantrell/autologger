@@ -461,11 +461,11 @@ the TranscriptRun JSON Schema is `packages/transcripts/schema/transcript-run.v1.
 - **Client** (`apps/server/src/media/stt.ts`), typed by `sttApi.ts`. The worker **polls**
   `GET /v1/jobs/{id}` (2 s growing to 15 s); callbacks are not used yet (they would need a non-op
   HTTP route). The job payload keeps `stt: {runId, jobId, resubmits, submittedAt}`.
-- **Resume vs retry.** *Resume*: the next attempt of a job whose service job is still alive (the
+- **Resume vs retry.** _Resume_: the next attempt of a job whose service job is still alive (the
   worker restarted, or more than 10 polls in a row hit transport errors / 5xx) polls the same
-  `jobId`, with the same deadline. *Retry*: when the service job ended in `internal` (or an
+  `jobId`, with the same deadline. _Retry_: when the service job ended in `internal` (or an
   unknown code), the payload gets a fresh `runId` and no `jobId`, and the queue's next attempt
-  (bounded, with backoff) submits a new service job with a new clock. *Resubmit* (within one
+  (bounded, with backoff) submits a new service job with a new clock. _Resubmit_ (within one
   attempt, twice at most per run): `profile_not_found` / `profile_stale` re-send the profile,
   and a lost job (`not_found`) is submitted again; `resubmits` is persisted, so the
   idempotency key `jobId:runId:resubmits` stays right across restarts. The deadline
@@ -489,6 +489,14 @@ the TranscriptRun JSON Schema is `packages/transcripts/schema/transcript-run.v1.
   for `STT_JOB_TIMEOUT_MIN` + 1 h, at least 12 h: the service downloads the audio when it starts
   the job (after its queue wait, and again if it restarts and re-queues it), and AutoLogger
   cancels a job `STT_JOB_TIMEOUT_MIN` after its first submit; every resubmit signs fresh URLs.
+- **Data sent.** What goes to the stt service: to build each team's vocabulary profile, AutoLogger sends it
+  the team's show key terms, wiki page titles and aliases (people, bits and topics), speaker names
+  and speaker labels, short corrections made in its transcripts (heard → meant), proper nouns from
+  chapter (topic) titles, web addresses said in its transcripts, and the text of ad-read events
+  (their sponsor names and URLs); with each job, the session's key terms, its episode title and
+  names that its YouTube comments mention. This goes only to the self-hosted service at
+  `STT_URL`, which caches the profile (deleting the team deletes it there); no third party
+  receives it. Deepgram shows send only their key terms, as before.
 - **Profile** (`apps/server/src/transcription/profile.ts`, one per team, id = team id), following
   `apps/stt/docs/profiles.md`: weight 3 show key terms; weight 2 wiki people and aliases, team
   speakers and named speaker labels, proper nouns in corrected text, **sponsors** (web addresses
