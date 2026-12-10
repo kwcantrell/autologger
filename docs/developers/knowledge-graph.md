@@ -53,8 +53,11 @@ Topics, events and transcript lines carry no links, so their entities are found 
 case-insensitive matches of page titles and aliases (3+ characters) in their text. Aliases matter:
 "Smut dog" on Carly's page makes an event that says "Smut dog strikes again" a moment about Carly.
 
-The block parser lives in `packages/contract/src/knowledge.ts` (`wikiBlocks`, `wikiSections`,
-`plainText`), the ops in `apps/server/src/ops/graph.ts`.
+The block parser lives in `packages/knowledge/src/contract/knowledge.ts` (`wikiBlocks`,
+`wikiSections`, `plainText`), the graph in the knowledge module (`packages/knowledge/src/graph.ts`
+loads it, `src/ops/graph.ts` has graph.entity, graph.entities and graph.export), and the moment
+search over it in AutoLogger (`apps/server/src/ops/moments.ts`). The module reads sessions,
+topics and events through its host (`apps/server/src/knowledge.ts`).
 
 ## Ops (HTTP RPC and MCP)
 

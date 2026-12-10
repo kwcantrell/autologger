@@ -41,14 +41,23 @@ packages/kernel     what every module and variant builds on (docs/developers/pla
                     hooks, realtime bus, job queue, embedding client, and the kernel tables
                     (users, teams, credentials, changes, jobs, text_vectors) in the `kernel`
                     Postgres schema. Knows no AutoLogger nouns; imports nothing from apps/*
+packages/knowledge  the knowledge module: wiki pages, revisions, links, uploads, citations,
+                    lint and the knowledge graph (wiki.*, graph.entity/entities/export), its
+                    tables in the `knowledge` schema, its contract (re-exported by
+                    @autologger/contract). Reaches shows, sessions, transcripts and storage
+                    only through its host (src/host.ts); imports only @autologger/kernel
 packages/contract   Zod schemas + types shared by server, web and companion:
                     entities, op inputs, dashboard spec, WS messages, timecode math
 apps/server         HTTP/WS/MCP server and the worker (same codebase, two entrypoints): the
                     AutoLogger variant. src/kernel.ts tells the kernel about it (types + hooks)
-  src/db            Drizzle schema (AutoLogger tables; re-exports the kernel's), client, migrations
+  src/db            Drizzle schema (AutoLogger tables; re-exports the kernel's and the
+                    knowledge module's), client, migrations
+  src/knowledge.ts  AutoLogger as the knowledge module's host (shows = spaces, sessions =
+                    sources, topics/events = tagged moments, S3 = wiki uploads)
   src/core          AutoLogger authz (team/show/session scope kinds) and realtime messages
   src/ops           one file per domain: teams, shows, sessions, events, transport,
-                    transcript, topics, dashboards, wiki, media, search, changes, admin, tokens
+                    transcript, topics, dashboards, moments, media, search, changes, admin,
+                    tokens (wiki and graph ops come from @autologger/knowledge)
   src/http          Hono app: auth routes, /api/rpc/:op, exports, static SPA
   src/ws            session WebSocket + companion WebSocket
   src/mcp           MCP server (tools generated from the ops registry) + OAuth AS

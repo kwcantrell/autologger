@@ -258,6 +258,81 @@ from the plan above, and why:
   check), `textHash`, `vectorLiteral` and `text_vectors`; instructions stay with the module that
   embeds.
 
+## Step 2 as built (knowledge)
+
+`packages/knowledge` holds the wiki and the knowledge graph; `apps/server/src/knowledge.ts` is
+AutoLogger as its host. What differs from the plan above, and why:
+
+- **Entry points.** `@autologger/knowledge` (config, host types, loadKnowledge and helpers,
+  cleanup, MomentProvider; registers nothing), `/contract` (web-safe, re-exported by
+  `@autologger/contract`), `/schema` (tables — their names clash with contract functions such as
+  `wikiCitations`), and `/ops/wiki` and `/ops/graph`, which register the ops when imported. The
+  variant imports those two where `./wiki.ts` and `./graph.ts` used to be, so the MCP tool order
+  is unchanged.
+- **The host is wider than sketched** — the real code needed it:
+
+  ```ts
+  interface KnowledgeHost {
+    teamSpaces(db, teamId): Promise<string[]>;            // every show of a team (link names)
+    readableSpaces(ctx, teamId): Promise<string[]>;       // the shows the actor can read
+    spaceTeam(db, spaceId): Promise<string | null>;
+    space(ctx, spaceId): Promise<{ id; name; code } | null>;
+    spaceSources(ctx, spaceIds): Promise<SourceInfo[]>;   // sessions of shows
+    readableSources(ctx, teamId, ids): Promise<SourceInfo[]>;
+    sourceEnds(ctx, teamId, ids): Promise<Map<string, number | null>>;  // citation clamping
+    sourceRefs(ctx, teamId): Promise<Map<string, string | null>>;       // `@CODE-12:` refs
+    sourceText(ctx, teamId, ranges): Promise<Map<number, string>>;      // lint: unheard links
+    taggedMoments(ctx, sources, sourceIds): Promise<{ moments; untagged }>; // topics + events
+    storage: KnowledgeStorage;                            // wiki body uploads
+    publicUrl(): string;                                  // JSON-LD @base
+  }
+  ```
+
+  The plan's `resolveSources` became `sourceEnds` + `readableSources`, and `entityFacts` became
+  `taggedMoments` (the graph counts and exports topics and events itself; AutoLogger only says
+  what they are). Every function takes plain ids, so the module could move out of process.
+- **Access** uses kernel scopes, named in config (`scopes: { team, space, source }`):
+  `requireSpace` = `requireScope('show')`, `requireSource` = `requireScope('session')` (its parent
+  scope is its space). The team wiki uses `requireScope('team', 'read')` where it used
+  `requireTeamRole('member')`: the same for every actor but a Companion device, which never calls
+  wiki ops (they are web and MCP only).
+- **MomentProvider is `loadKnowledge`.** moments.search does not take a list of ranked hits from
+  each module: it ranks over the whole graph (pages, names, link resolution, citations). So the
+  provider gives the variant the graph (`citationMoments.load`), and the variant ranks it with its
+  own topics, events and transcript windows. moments.search and moments.highlights stay in
+  `apps/server/src/ops/moments.ts`.
+- **Page kinds are still one fixed list** (`WikiKind`, the op schema enums, the column's
+  TypeScript enum). What the config supplies is each kind's **layout** (`layout`, checked by
+  `layoutIssues`) and the scope kinds. Variant-defined kinds need op schemas built from config
+  — a later step, when the Student variant exists to say what it needs (`add-page-kind` skill).
+- **Columns keep AutoLogger's names** (`show_id`, `session_id`, also in `SourceInfo.showId`):
+  renaming them is a data migration and an MCP wire change.
+- **Foreign keys to shows and sessions are gone** (migration 0037). `deleteScopeRows` calls the
+  module's `onSpacesDeleted` (delete a show's pages, revisions cascade inside the module) and
+  `onSourcesDeleted` (clear `session_id` on recaps), as the cascades did; a test covers both.
+  0038 moves the five tables with `SET SCHEMA knowledge` and re-points `speakers.wiki_page_id`.
+- **The web UI did not move.** The wiki screens use apps/web's design system, RPC client, query
+  hooks and router throughout; a module cannot import those. Moving them needs a shared UI
+  package (`packages/ui`) first. `src/web` is not created yet.
+- **Standalone typecheck**: a module's ops get typed inputs only from the variant's `Register`.
+  `src/standalone.d.ts` augments `Register` with the module's own ops for `tsc -p
+  packages/knowledge`; nothing imports it, so the variant's program never sees two augmentations.
+- **`UserRef` moved to the kernel contract** (identity is kernel); `@autologger/contract`
+  re-exports it.
+
+### For the transcripts and media steps
+
+- Split each op file into helpers (`src/<area>.ts`, side-effect free, root-exported) and
+  `src/ops/<area>.ts` (defineOp). Root imports then never register ops out of order.
+- Expect the host to be the size of the module's actual reads of variant tables, not the
+  sketch: list every foreign table use first (`grep` the op file for the variant's tables) and
+  give each a host function with the same SQL moved into the variant.
+- Drop foreign keys to variant tables in a first migration, move tables in a second; the
+  drizzle-kit rename prompt lists options as `~ <table> › <schema>.<table>` (no `public.`).
+- Transcripts will need a host for session clocks and audio segments (media), and is itself a
+  host for knowledge's `sourceText` and `taggedMoments`-style reads: wire module-to-module
+  through the variant, never by import.
+
 ## Open questions
 
 - **Rename** `apps/server` + `apps/web` to `apps/autologger-*`? Cosmetic; defer.
