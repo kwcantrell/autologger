@@ -4,17 +4,18 @@
 FROM node:24-slim AS deps
 WORKDIR /app
 COPY package.json package-lock.json tsconfig.base.json ./
-COPY packages/contract/package.json packages/contract/
 COPY packages/kernel/package.json packages/kernel/
 COPY packages/knowledge/package.json packages/knowledge/
 COPY packages/transcripts/package.json packages/transcripts/
 COPY packages/media/package.json packages/media/
 COPY packages/documents/package.json packages/documents/
 COPY packages/ui/package.json packages/ui/
-COPY apps/server/package.json apps/server/
-COPY apps/web/package.json apps/web/
-COPY apps/companion/package.json apps/companion/
-COPY apps/importer/package.json apps/importer/
+COPY packages/host/package.json packages/host/
+COPY apps/autologger/server/package.json apps/autologger/server/
+COPY apps/autologger/web/package.json apps/autologger/web/
+COPY apps/autologger/contract/package.json apps/autologger/contract/
+COPY apps/autologger/companion/package.json apps/autologger/companion/
+COPY apps/autologger/importer/package.json apps/autologger/importer/
 RUN npm ci --no-audit --no-fund
 
 FROM deps AS web
@@ -22,9 +23,9 @@ COPY packages/kernel packages/kernel
 COPY packages/knowledge packages/knowledge
 COPY packages/transcripts packages/transcripts
 COPY packages/media packages/media
-COPY packages/contract packages/contract
 COPY packages/ui packages/ui
-COPY apps/web apps/web
+COPY apps/autologger/contract apps/autologger/contract
+COPY apps/autologger/web apps/autologger/web
 # The documentation pages at /docs are built into the web app from docs/.
 COPY docs docs
 RUN npm run build -w @autologger/web
@@ -40,7 +41,7 @@ RUN apt-get update \
 
 FROM tools AS runtime
 WORKDIR /app
-ENV NODE_ENV=production WEB_DIST=/app/apps/web/dist PORT=8080
+ENV NODE_ENV=production WEB_DIST=/app/apps/autologger/web/dist PORT=8080
 COPY --from=deps /app/node_modules node_modules
 COPY package.json tsconfig.base.json ./
 COPY packages/kernel packages/kernel
@@ -48,12 +49,13 @@ COPY packages/knowledge packages/knowledge
 COPY packages/transcripts packages/transcripts
 COPY packages/media packages/media
 COPY packages/documents packages/documents
-COPY packages/contract packages/contract
-COPY apps/server apps/server
+COPY packages/host packages/host
+COPY apps/autologger/contract apps/autologger/contract
+COPY apps/autologger/server apps/autologger/server
 # The local import helper, served at /api/importer/autologger-import.mjs (docs/developers/import-helper.md).
-COPY apps/importer/autologger-import.mjs apps/importer/
-COPY --from=web /app/apps/web/dist apps/web/dist
+COPY apps/autologger/importer/autologger-import.mjs apps/autologger/importer/
+COPY --from=web /app/apps/autologger/web/dist apps/autologger/web/dist
 USER node
 EXPOSE 8080
-WORKDIR /app/apps/server
+WORKDIR /app/apps/autologger/server
 CMD ["node", "src/main.ts"]
