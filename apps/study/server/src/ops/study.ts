@@ -40,6 +40,8 @@ const SPACE_SETTINGS = [
   'exportPluginName',
   'exportRepo',
   'exportInstallationId',
+  'exportLicense',
+  'exportAuthor',
 ];
 /** What spaces.proposeSource / resolveProposal change: undo writes back only the proposals. */
 const SPACE_PROPOSALS = ['proposedSources'];
@@ -76,6 +78,8 @@ function toSpace(s: SpaceRow, access: Space['access']): Space {
     exportPluginName: s.exportPluginName,
     exportRepo: s.exportRepo,
     exportInstallationId: s.exportInstallationId,
+    exportLicense: s.exportLicense,
+    exportAuthor: s.exportAuthor,
     access,
     createdAt: s.createdAt.toISOString(),
   };
@@ -235,7 +239,7 @@ defineOp({
 defineOp({
   name: 'spaces.update',
   description:
-    'Change a space’s name, description, seed topic map or export settings (plugin name, GitHub owner/repo and the Study GitHub App installation id). The repository and installation id are set together (a GitHub target) or both null (the local export repository on the server); a GitHub target is checked when saved: the server must have the GitHub App, the owner must be on its STUDY_EXPORT_OWNERS and the installation must belong to that owner. Managers only.',
+    'Change a space’s name, description, seed topic map or export settings (plugin name, license as an SPDX id — MIT, Apache-2.0, BSD-3-Clause, ISC or CC-BY-4.0 — and author name for plugin.json and LICENSE, GitHub owner/repo and the Study GitHub App installation id). The repository and installation id are set together (a GitHub target) or both null (the local export repository on the server); a GitHub target is checked when saved: the server must have the GitHub App, the owner must be on its STUDY_EXPORT_OWNERS and the installation must belong to that owner. Managers only.',
   kind: 'write',
   surfaces: ['web'],
   async run(ctx, input) {

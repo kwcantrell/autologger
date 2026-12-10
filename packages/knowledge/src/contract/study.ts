@@ -87,6 +87,14 @@ export function longQuotes(bodyMd: string): string[] {
   return [...new Set(out)].slice(0, 5).map((q) => (q.length > 160 ? `${q.slice(0, 157)}…` : q));
 }
 
+// ── Export licenses ──────────────────────────────────────────────────────
+
+/** The SPDX licenses an export can carry (LICENSE text: src/licenses.ts). */
+export const EXPORT_LICENSES = ['MIT', 'Apache-2.0', 'BSD-3-Clause', 'ISC', 'CC-BY-4.0'] as const;
+export type ExportLicense = (typeof EXPORT_LICENSES)[number];
+export const isExportLicense = (v: string): v is ExportLicense =>
+  (EXPORT_LICENSES as readonly string[]).includes(v);
+
 // ── Claims ───────────────────────────────────────────────────────────────
 
 export const CLAIM_STATUSES = ['consensus', 'contested', 'superseded'] as const;

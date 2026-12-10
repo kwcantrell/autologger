@@ -11,6 +11,11 @@ export const EXPORT_REPO_RE =
 export const EXPORT_REPO_HINT = 'Write it as owner/repo (GitHub names).';
 export const isExportRepo = (v: string) => EXPORT_REPO_RE.test(v) && !v.includes('..');
 
+/** The plugin's author: a short display name on one line (plugin.json, LICENSE). */
+export const AUTHOR_MAX = 100;
+export const AUTHOR_RE = /^[^\p{Cc}<>]+$/u;
+export const AUTHOR_HINT = `A name on one line, up to ${AUTHOR_MAX} characters, without < or >.`;
+
 /** A GitHub App installation id: digits. */
 export const INSTALLATION_ID_RE = /^\d+$/;
 

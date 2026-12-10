@@ -264,7 +264,12 @@ describe('research flow', () => {
       dryRun: true,
     });
     expect(dry.ok).toBe(true);
-    await call(owner, 'spaces.update', { spaceId: space.id, exportPluginName: 'agent-patterns' });
+    await call(owner, 'spaces.update', {
+      spaceId: space.id,
+      exportPluginName: 'agent-patterns',
+      exportLicense: 'Apache-2.0',
+      exportAuthor: 'Study Owner',
+    });
     const res = await call(owner, 'knowledge.export', { showId: space.id, version: '0.1.0' });
     expect(res.jobId).toBeTruthy();
     await drainJobs();
@@ -298,7 +303,16 @@ describe('research flow', () => {
       ['--git-dir', bare, 'show', 'v0.1.0:.claude-plugin/plugin.json'],
       { encoding: 'utf8' },
     );
-    expect(JSON.parse(manifest).name).toBe('agent-patterns');
+    expect(JSON.parse(manifest)).toMatchObject({
+      name: 'agent-patterns',
+      license: 'Apache-2.0',
+      author: { name: 'Study Owner' },
+    });
+    const license = execFileSync('git', ['--git-dir', bare, 'show', 'v0.1.0:LICENSE'], {
+      encoding: 'utf8',
+    });
+    expect(license).toContain(`Copyright ${new Date().getUTCFullYear()} Study Owner`);
+    expect(license).toContain('Apache License');
     expect(skillMd).toContain('Start with the simplest composable pattern');
     expect(skillMd).not.toContain('@doc:');
     const changes = await call(owner, 'changes.list', { spaceId: space.id });
@@ -401,6 +415,37 @@ describe('export target', () => {
       Object.assign(env.github, saved);
       rmSync(keyPath, { force: true });
     }
+  });
+});
+
+describe('export license and author', () => {
+  it('saves an SPDX license and an author, validated and undoable', async () => {
+    const owner = await signUp('license@example.test');
+    const space = await call(owner, 'spaces.create', { name: 'Licensed', code: 'LIC' });
+    const save = (patch: object) =>
+      codeOf(call(owner, 'spaces.update', { spaceId: space.id, ...patch }));
+    // Input validation (zod) rejects these before the op runs.
+    for (const bad of [
+      { exportLicense: 'GPL-3.0' },
+      { exportAuthor: '' },
+      { exportAuthor: 'Line\nbreak' },
+      { exportAuthor: 'x'.repeat(101) },
+    ])
+      expect(await save(bad)).not.toBe('ok');
+    for (const exportLicense of ['MIT', 'Apache-2.0', 'BSD-3-Clause', 'ISC', 'CC-BY-4.0', null])
+      expect(await save({ exportLicense })).toBe('ok');
+    expect(await save({ exportLicense: 'MIT', exportAuthor: '  Ada Lovelace ' })).toBe('ok');
+    expect(await call(owner, 'spaces.get', { spaceId: space.id })).toMatchObject({
+      exportLicense: 'MIT',
+      exportAuthor: 'Ada Lovelace',
+    });
+    expect(await save({ exportAuthor: null })).toBe('ok');
+    const [last] = await call(owner, 'changes.list', { spaceId: space.id });
+    await call(owner, 'changes.revert', { changeId: last.id });
+    expect(await call(owner, 'spaces.get', { spaceId: space.id })).toMatchObject({
+      exportLicense: 'MIT',
+      exportAuthor: 'Ada Lovelace',
+    });
   });
 });
 

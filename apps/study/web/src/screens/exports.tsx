@@ -1,8 +1,16 @@
 // Export a release: where releases go (the export target, managers set it), check a version
 // (dry run), choose pages to leave out, confirm, push; then the export jobs and what they pushed.
 
-import type { JobSummary, Space } from '@autologger/study-server/contract';
 import {
+  EXPORT_LICENSES,
+  type ExportLicense,
+  type JobSummary,
+  type Space,
+} from '@autologger/study-server/contract';
+import {
+  AUTHOR_HINT,
+  AUTHOR_MAX,
+  AUTHOR_RE,
   defaultPluginName,
   EXPORT_REPO_HINT,
   INSTALLATION_ID_RE,
@@ -19,6 +27,8 @@ import {
   Checkbox,
   Input,
   Label,
+  NativeSelect,
+  NativeSelectOption,
   RadioGroup,
   RadioGroupItem,
 } from '@autologger/ui';
@@ -121,12 +131,17 @@ export function ExportsScreen({ space }: { space: Space }) {
 
 type TargetKind = 'local' | 'github';
 
-/** Plugin name, and local repository or GitHub repository + App installation (spaces.update). */
+/**
+ * Plugin name, license and author, and local repository or GitHub repository + App installation
+ * (spaces.update).
+ */
 function ExportTargetForm({ space }: { space: Space }) {
   const caps = useCapabilities();
   const githubReady = caps.data?.github === true;
   const [kind, setKind] = useState<TargetKind>(space.exportRepo ? 'github' : 'local');
   const [pluginName, setPluginName] = useState(space.exportPluginName ?? '');
+  const [license, setLicense] = useState<ExportLicense | ''>(space.exportLicense ?? '');
+  const [author, setAuthor] = useState(space.exportAuthor ?? '');
   const [repo, setRepo] = useState(space.exportRepo ?? '');
   const [installationId, setInstallationId] = useState(space.exportInstallationId ?? '');
   const save = useWrite('spaces.update', () => [
@@ -139,29 +154,38 @@ function ExportTargetForm({ space }: { space: Space }) {
   const r = repo.trim();
   const inst = installationId.trim();
   const nameOk = !name || PLUGIN_NAME_RE.test(name);
+  const by = author.trim();
+  const authorOk = !by || (by.length <= AUTHOR_MAX && AUTHOR_RE.test(by));
   const repoOk = isExportRepo(r);
   const instOk = INSTALLATION_ID_RE.test(inst);
   const github = kind === 'github';
   const next = {
     exportPluginName: name || null,
+    exportLicense: license || null,
+    exportAuthor: by || null,
     exportRepo: github ? r : null,
     exportInstallationId: github ? inst : null,
   };
   const nameChanged = next.exportPluginName !== space.exportPluginName;
+  const licenseChanged = next.exportLicense !== space.exportLicense;
+  const authorChanged = next.exportAuthor !== space.exportAuthor;
   const targetChanged =
     next.exportRepo !== space.exportRepo ||
     next.exportInstallationId !== space.exportInstallationId;
-  const changed = nameChanged || targetChanged;
+  const changed = nameChanged || licenseChanged || authorChanged || targetChanged;
+  const valid = nameOk && authorOk;
   // A GitHub target is checked only when it changes (the server looks the installation up).
   const blocked = targetChanged && github && (!githubReady || !repoOk || !instOk);
   const edit = () => save.reset();
 
   const submit = (e: FormEvent) => {
     e.preventDefault();
-    if (!nameOk || blocked || !changed) return;
+    if (!valid || blocked || !changed) return;
     save.mutate({
       spaceId: space.id,
       ...(nameChanged && { exportPluginName: next.exportPluginName }),
+      ...(licenseChanged && { exportLicense: next.exportLicense }),
+      ...(authorChanged && { exportAuthor: next.exportAuthor }),
       ...(targetChanged && {
         exportRepo: next.exportRepo,
         exportInstallationId: next.exportInstallationId,
@@ -188,6 +212,50 @@ function ExportTargetForm({ space }: { space: Space }) {
           }}
         />
       </LabeledField>
+      <div className="flex flex-wrap gap-4">
+        <LabeledField
+          id="export-license"
+          label="License"
+          hint="plugin.json and a LICENSE file with its full text. None: no LICENSE."
+        >
+          <NativeSelect
+            id="export-license"
+            aria-describedby="export-license-hint"
+            value={license}
+            onChange={(e) => {
+              setLicense(e.target.value as ExportLicense | '');
+              edit();
+            }}
+          >
+            <NativeSelectOption value="">None</NativeSelectOption>
+            {EXPORT_LICENSES.map((l) => (
+              <NativeSelectOption key={l} value={l}>
+                {l}
+              </NativeSelectOption>
+            ))}
+          </NativeSelect>
+        </LabeledField>
+        <LabeledField
+          id="export-author"
+          label="Author"
+          className="min-w-0 flex-1"
+          hint={authorOk ? 'plugin.json author and the LICENSE copyright holder.' : AUTHOR_HINT}
+        >
+          <Input
+            id="export-author"
+            aria-describedby="export-author-hint"
+            aria-invalid={!authorOk || undefined}
+            maxLength={AUTHOR_MAX}
+            placeholder="Your name or organization"
+            autoComplete="off"
+            value={author}
+            onChange={(e) => {
+              setAuthor(e.target.value);
+              edit();
+            }}
+          />
+        </LabeledField>
+      </div>
       <fieldset className="flex flex-col gap-2">
         <legend className="mb-2 text-sm font-medium">Push releases to</legend>
         <RadioGroup
@@ -274,7 +342,7 @@ function ExportTargetForm({ space }: { space: Space }) {
         </div>
       )}
       <div className="flex flex-wrap items-center gap-3">
-        <Button type="submit" disabled={!changed || !nameOk || blocked || save.isPending}>
+        <Button type="submit" disabled={!changed || !valid || blocked || save.isPending}>
           {save.isPending ? 'Saving…' : 'Save target'}
         </Button>
         {save.isSuccess && !changed && (
