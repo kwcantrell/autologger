@@ -52,11 +52,11 @@ Environment:
 Re-running a command resumes: videos and files already uploaded and clips already encoded are
 skipped, and an interrupted large upload continues with the parts it is missing.`;
 
-/** Same format choices as the server (apps/server/src/media/youtube.ts). */
+/** Same format choices as the server (packages/media/src/youtube.ts). */
 const AUDIO_FORMAT = 'bestaudio[ext=m4a]/bestaudio[ext=webm]/bestaudio';
 const SECTION_FORMAT =
   'bv*[height<=720][ext=mp4]+ba[ext=m4a]/b[height<=720][ext=mp4]/bv*[height<=720]+ba/b[height<=720]/bv*+ba/b';
-/** Same output as the server's compile job (apps/server/src/media/compilations.ts OUTPUT). */
+/** Same output as the server's compile job (packages/media/src/compilations.ts OUTPUT). */
 const OUTPUT = { width: 1280, height: 720, fps: 30, audioRate: 48000 };
 const MAX_PLAYLIST_VIDEOS = 200;
 

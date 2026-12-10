@@ -23,7 +23,7 @@ Step-by-step recipes (registering a scope kind, change entity or job kind): the
 
 - **Types:** augment `Register` (op inputs/outputs, db, bus messages, device) and `Names`
   (change entities, job kinds) with `declare module '@autologger/kernel'`. Example:
-  `apps/server/src/kernel.ts`. `Names` is separate because the kernel tables' types use it and
+  `apps/autologger/server/src/kernel.ts`. `Names` is separate because the kernel tables' types use it and
   `Register.db` uses the tables; folding it into Register makes the types circular.
 - **Runtime:** `configureKernel({ db, sqlClient, opInputs, changeHint, busSlimmer })` once
   when the db client exists, plus `registerScopeKind`, `registerChangeEntity`,
@@ -41,11 +41,11 @@ Step-by-step recipes (registering a scope kind, change entity or job kind): the
 - Raw SQL names kernel tables through Drizzle (`${jobs}`), which qualifies the schema; variant
   connections also put `kernel` on their search_path for their own raw SQL.
 - Erasable TypeScript only (Node type stripping); relative imports end in `.ts`.
-- Schema changes: edit `src/schema.ts`, then `npx drizzle-kit generate` in `apps/server` (the
+- Schema changes: edit `src/schema.ts`, then `npx drizzle-kit generate` in `apps/autologger/server` (the
   variant owns the migrations folder). Never edit generated migrations.
 
 ## Testing
 
 - `npm test -w @autologger/kernel`: kernel hooks against a fake host (no database). Add a test
   here when you add a hook.
-- The variant's ops tests (`apps/server/src/test`) exercise the kernel against real Postgres.
+- The variant's ops tests (`apps/autologger/server/src/test`) exercise the kernel against real Postgres.

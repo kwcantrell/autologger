@@ -1,5 +1,5 @@
 // Wire types of the /ws/companion protocol and the pure state → variables/feedback mapping.
-// Mirrors packages/contract (CompanionState, timecode.ts) so this module builds standalone.
+// Mirrors apps/autologger/contract (CompanionState, timecode.ts) so this module builds standalone.
 
 export type CategoryKind = 'button' | 'dropdown' | 'text' | 'toggle';
 
@@ -53,7 +53,7 @@ export type CompanionOp =
   | 'transport.stop'
   | 'events.create';
 
-// ── timecode (copy of packages/contract/src/timecode.ts essentials) ─────
+// ── timecode (copy of apps/autologger/contract/src/timecode.ts essentials) ─────
 
 export function fpsInt(frameRate: number): number {
   return Math.max(1, Math.round(frameRate));

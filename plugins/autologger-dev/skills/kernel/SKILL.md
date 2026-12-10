@@ -10,12 +10,12 @@ below. Read `packages/kernel/CLAUDE.md` first (what belongs in the kernel, impor
 
 There are two variants today, each with its own registration files:
 
-| Hook                 | AutoLogger (`apps/server/src`)      | Study (`apps/study/server/src`)                               |
-| -------------------- | ----------------------------------- | ------------------------------------------------------------- |
-| scope kinds          | `core/authz.ts`                     | `scopes.ts`                                                   |
-| change entities      | `TABLES` in `ops/changes.ts`        | `registerChangeEntity` in its ops files (e.g. `ops/study.ts`) |
-| `ChangeEntity` union | `packages/contract/src/entities.ts` | `kernel.ts`                                                   |
-| job kinds            | `JOB_KINDS` in `kernel.ts`          | `JOB_KINDS` in `kernel.ts`                                    |
+| Hook                 | AutoLogger (`apps/autologger/server/src`)  | Study (`apps/study/server/src`)                               |
+| -------------------- | ------------------------------------------ | ------------------------------------------------------------- |
+| scope kinds          | `core/authz.ts`                            | `scopes.ts`                                                   |
+| change entities      | `TABLES` in `ops/changes.ts`               | `registerChangeEntity` in its ops files (e.g. `ops/study.ts`) |
+| `ChangeEntity` union | `apps/autologger/contract/src/entities.ts` | `kernel.ts`                                                   |
+| job kinds            | `JOB_KINDS` in `kernel.ts`                 | `JOB_KINDS` in `kernel.ts`                                    |
 
 A module never registers itself: it exports its definitions (`transcriptChangeEntities`,
 `documentChangeEntities`, `wikiPageChangeEntity`) and each variant registers them.
@@ -57,8 +57,8 @@ A module never registers itself: it exports its definitions (`transcriptChangeEn
 ## A job kind
 
 1. Add it to the variant's `JOB_KINDS` and give it a handler in the worker (AutoLogger:
-   `apps/server/src/worker/handlers.ts`).
-2. Enqueue rows in `jobs` (AutoLogger: `enqueueJob` in `apps/server/src/media/jobs.ts`).
+   `apps/autologger/server/src/worker/handlers.ts`).
+2. Enqueue rows in `jobs` (AutoLogger: `enqueueJob` in `apps/autologger/server/src/media/jobs.ts`).
 3. Claim limits or a place in the order: extend the variant's `useClaimPolicy` call (AutoLogger:
    `kernel.ts`). Permanent failures throw `PermanentError` (no retry).
 

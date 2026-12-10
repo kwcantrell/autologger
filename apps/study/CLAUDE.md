@@ -31,7 +31,7 @@ Agent workflows live in the repo's plugins: the research-wiki skill and its agen
 
 ## Rules
 
-- **Never import `apps/server`, `apps/web` or `@autologger/contract`** (AutoLogger's). Biome
+- **Never import `apps/autologger/server`, `apps/autologger/web` or `@autologger/contract`** (AutoLogger's). Biome
   enforces it. Code both variants need moves into a package (`@autologger/host`, the kernel, a
   module) in its own commit, with AutoLogger byte-identical (diff `listOps`, run its suite).
 - Study vocabulary in new code and descriptions: space, source, document. Module wire fields keep

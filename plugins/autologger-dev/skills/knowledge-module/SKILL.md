@@ -20,21 +20,21 @@ and host rules, and the Study extensions that AutoLogger must not see.
 ## Anything else in the module
 
 1. Need data the five tables don't hold? Add a host function to `src/host.ts`, implement it in
-   each variant (`apps/server/src/knowledge.ts`, and Study's in `apps/study/server/src/hosts.ts`),
+   each variant (`apps/autologger/server/src/knowledge.ts`, and Study's in `apps/study/server/src/hosts.ts`),
    and add it to the fake host in `src/host.test.ts`.
 2. A new `wiki.*` op: follow `autologger-dev:add-op` for the op itself, defined in
    `src/ops/wiki.ts` (or `src/ops/study.ts` for Study-only ops) and wrapped in
    `variantDescribed(...)`; Study's description goes in
    `apps/study/server/src/knowledgeDescriptions.ts`.
 3. Columns or tables: `autologger-dev:schema-change` (knowledge tables generate in both
-   `apps/server` and `apps/study/server`).
+   `apps/autologger/server` and `apps/study/server`).
 
 ## Verify (every change)
 
 1. `npm test -w @autologger/knowledge` (parsing and fake host; `src/study.ops.test.ts` needs
    your own `TEST_DATABASE_URL`).
-2. The ops tests in `apps/server/src/test` that the recipe names, on your own test database.
-3. AutoLogger unchanged: `apps/server/src/test/knowledgeStudyOff.test.ts` passes, and for any op
+2. The ops tests in `apps/autologger/server/src/test` that the recipe names, on your own test database.
+3. AutoLogger unchanged: `apps/autologger/server/src/test/knowledgeStudyOff.test.ts` passes, and for any op
    or description change, diff the MCP tool list (`listOps`) against `main`.
 4. If agents write the changed format, update the user plugins in the same PR:
    `plugins/autologger/references/wiki-conventions.md` and the `autologger` skills that write

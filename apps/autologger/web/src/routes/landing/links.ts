@@ -59,7 +59,7 @@ export function landingLinks(docsUrl?: string | null): LandingLinks {
   };
   const companionModule: NavLink = {
     label: 'Companion module',
-    href: `${REPO}/tree/main/apps/companion`,
+    href: `${REPO}/tree/main/apps/autologger/companion`,
     hint: 'Source of the hardware module',
   };
   const github: NavLink = { label: 'GitHub', href: REPO, hint: 'Source, issues and pull requests' };

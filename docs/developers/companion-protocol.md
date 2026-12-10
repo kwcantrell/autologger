@@ -5,7 +5,7 @@ order: 40
 description: The Bitfocus Companion module — installing it from source, device tokens, the /ws/companion WebSocket protocol and its tests.
 ---
 
-The Companion module (`apps/companion`) lets a Stream Deck or any Companion surface drive a live
+The Companion module (`apps/autologger/companion`) lets a Stream Deck or any Companion surface drive a live
 AutoLogger session: roll/stop the transport, log events with the show's buttons, and show
 timecode, take and the last event on keys. Operators setting up a Stream Deck can start with
 [Bitfocus Companion](/docs/guide/companion); this page covers the module and its protocol.
@@ -16,11 +16,11 @@ timecode, take and the last event on keys. Operators setting up a Stream Deck ca
    create a device (needs owner/admin on the show's team). Copy the token — it starts with `ald_`
    and is shown once. Only its SHA-256 hash is stored.
 2. **Install the module.** Build the package with `npm run package -w companion-module-autologger`
-   (writes `apps/companion/autologger-<version>.tgz`). In Companion 5 open **Modules → Import
+   (writes `apps/autologger/companion/autologger-<version>.tgz`). In Companion 5 open **Modules → Import
    module package** and choose the `.tgz`; it is then listed as _AutoLogger: Live Session
    Logging_. A newer version imports next to the old one: pick it per connection under _Module
    Version_. (Alternatively `npm run build -w companion-module-autologger` and load
-   `apps/companion` as a developer module.)
+   `apps/autologger/companion` as a developer module.)
 3. **Add a connection** (Connections → search "AutoLogger") and set _AutoLogger server URL_ = the
    address you open AutoLogger at in your browser (e.g. `https://autologger.example.com`), _Device
    token_ = the `ald_…` token. The module connects its WebSocket to `<url>/ws/companion`. For a
@@ -43,7 +43,7 @@ non-archived one.
 `GET /ws/companion` (WebSocket). Auth: `Authorization: Bearer ald_…`, or `?token=ald_…`.
 An unknown/revoked token or an inactive user gets HTTP 401 at upgrade.
 
-Server → device (`CompanionServerMessage` in `packages/contract/src/ws.ts`):
+Server → device (`CompanionServerMessage` in `apps/autologger/contract/src/ws.ts`):
 
 - `{ type: 'state', state: CompanionState, serverTime }` — on connect and whenever the target
   session's transport or events, the show's buttons, or the device's target change (debounced
@@ -79,5 +79,5 @@ updates the device's `last_seen_at` on connect and every few minutes.
 
 - Unit tests: `npm test -w companion-module-autologger` (state → variables, timecode ticking).
 - End-to-end against a dev server with `DEV_LOGIN=1`:
-  `node apps/companion/scripts/smoke.mjs http://localhost:5173` (raw protocol) and, after a build,
-  `node apps/companion/scripts/connection-check.mjs http://localhost:5173` (the module's client).
+  `node apps/autologger/companion/scripts/smoke.mjs http://localhost:5173` (raw protocol) and, after a build,
+  `node apps/autologger/companion/scripts/connection-check.mjs http://localhost:5173` (the module's client).

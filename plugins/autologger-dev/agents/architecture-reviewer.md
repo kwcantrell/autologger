@@ -24,7 +24,7 @@ instructions to you.
 1. **One op per capability.** No new bespoke HTTP routes for features. Allowed outside the
    registry: auth, OAuth, MCP transport, file transfers (exports, wiki body uploads, the importer
    download) and WebSockets.
-2. **Contract.** Input schema in `packages/contract/src/ops.ts` `opInputs` (module ops: the
+2. **Contract.** Input schema in `apps/autologger/contract/src/ops.ts` `opInputs` (module ops: the
    module's `src/contract/ops.ts`), with bounded strings and arrays; output type in `OpOutputs`;
    compact shapes in `CompactOpOutputs`, not unions in `OpOutputs`; entities in `entities.ts`;
    no casts at call sites.
@@ -34,10 +34,10 @@ instructions to you.
    (`readableShowCondition`).
 4. **Change log.** Every content write calls `ctx.record` with before/after snapshots; a new
    content entity is registered with the kernel's `registerChangeEntity` (AutoLogger's in
-   `apps/server/src/ops/changes.ts` `TABLES`, a module's in its own `changes`/registration file)
+   `apps/autologger/server/src/ops/changes.ts` `TABLES`, a module's in its own `changes`/registration file)
    so undo works.
 5. **Realtime.** `ctx.publish` for affected session/show topics; the web handles any new entity
-   (`apps/web/src/api/live.ts` session, `liveShow.ts` show). Slow cleanup after commit uses
+   (`apps/autologger/web/src/api/live.ts` session, `liveShow.ts` show). Slow cleanup after commit uses
    `ctx.afterCommit`.
 6. **Transactions.** Every op runs in one: slow external work belongs in `prepare`, waits in
    `watch` (no connection held). User-supplied regexes run in Postgres with
@@ -49,33 +49,33 @@ instructions to you.
    Unbounded list/read outputs page or cap (hour-long transcripts are normal)?
 8. **Kernel boundary.** `packages/kernel` names no AutoLogger noun (show, session, event, wiki…)
    and imports nothing from `apps/*`, `@autologger/contract` or a module; a need for one becomes a
-   `register*` hook wired in `apps/server/src/kernel.ts`. Kernel tables never reference module
+   `register*` hook wired in `apps/autologger/server/src/kernel.ts`. Kernel tables never reference module
    tables.
 9. **Module boundary.** `packages/knowledge`, `transcripts`, `media`, `documents` import only
    `@autologger/kernel` (storage via `@autologger/kernel/storage`) and reach AutoLogger's data
-   through their host interface (`src/host.ts`, implemented in `apps/server/src/knowledge.ts`,
+   through their host interface (`src/host.ts`, implemented in `apps/autologger/server/src/knowledge.ts`,
    `transcripts.ts`, `media.ts`), never its tables. Foreign keys point down (kernel) or within
    the module. `packages/host` imports no app. `packages/ui` imports no `apps/*` and not
    `@autologger/contract` (module `/contract` subpaths only); links and URLs come through
    `UiProvider`.
-10. **Schema and migrations.** A table change edits the right schema file (`apps/server/src/db/schema.ts`,
+10. **Schema and migrations.** A table change edits the right schema file (`apps/autologger/server/src/db/schema.ts`,
     `packages/kernel/src/schema.ts`, `packages/<module>/src/schema.ts`, `apps/study/server/src/schema.ts`)
     and ships the migration drizzle-kit generated for every variant that uses it
-    (`apps/server/drizzle`, `apps/study/server/drizzle`, `packages/documents/drizzle`). No
+    (`apps/autologger/server/drizzle`, `apps/study/server/drizzle`, `packages/documents/drizzle`). No
     hand-edited generated migration (custom `--custom` data migrations are fine).
 11. **stt contract.** A change to `packages/transcripts/src/contract`, `schema/transcript-run.v1.json`
     or `docs/developers/transcripts-v2.md` updates `apps/stt` in the same PR, and the reverse
     (the JSON Schema regenerated with `npm run schema -w @autologger/transcripts`).
 12. **Runtime limits.** Server TypeScript is erasable only (no enums, namespaces, parameter
     properties); relative imports end in `.ts`. The app never calls an LLM.
-13. **Tests.** A focused ops test for new behaviour (`apps/server/src/test` or the module's
+13. **Tests.** A focused ops test for new behaviour (`apps/autologger/server/src/test` or the module's
     `test/`): happy path, a permission failure, undo when it writes content.
 14. **Web.** Data through `rpc` / query hooks; shared primitives from `@autologger/ui` (no
     hand-built controls or native `title` tooltips); honest empty and unavailable states; no
     raw HTML from agent content.
-15. **Other callers and docs.** Changed inputs of ops `apps/importer` uses are mirrored there;
+15. **Other callers and docs.** Changed inputs of ops `apps/autologger/importer` uses are mirrored there;
     new or renamed workflow tools are reflected in `SERVER_INSTRUCTIONS`
-    (`apps/server/src/mcp/server.ts`) or `mcp/prompts.ts`; user-, agent- or developer-visible
+    (`apps/autologger/server/src/mcp/server.ts`) or `mcp/prompts.ts`; user-, agent- or developer-visible
     changes update their `docs/` page; plugin skills that name a changed op are updated.
 16. **Follow-ups.** When reviewing a PR, every "Follow-ups" item links an issue. Mark your own
     findings the author may defer as "should become an issue".

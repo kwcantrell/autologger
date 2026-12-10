@@ -39,7 +39,7 @@ are listed in `SUPERADMIN_EMAILS`.
 | `DEV_LOGIN`                                | `1` enables an email-only sign-in for local development. Never in production (ignored when `NODE_ENV=production`); the server refuses to start with it unless `PUBLIC_URL` is on localhost or 127.0.0.1.                                                                                  |
 | `LANDING_PAGE`                             | `1` (default) shows signed-out visitors at `/` the public landing page; `0` sends them straight to sign-in, e.g. for a private instance. Read at startup.                                                                                                                                 |
 | `DOCS_URL`                                 | Base URL of your own copy of these docs. Unset (default), doc links in the app go to the built-in pages at `/docs`. Set, they go to `<DOCS_URL>/<section>/<slug>` (the home page to `DOCS_URL` itself), e.g. `https://docs.example.com/autologger/developers/self-hosting`. http(s) only. |
-| `IMPORTER_FILE`                            | Where the server reads the [import helper](/docs/developers/import-helper) it serves (default: `apps/importer/autologger-import.mjs`).                                                                                                                                                    |
+| `IMPORTER_FILE`                            | Where the server reads the [import helper](/docs/developers/import-helper) it serves (default: `apps/autologger/importer/autologger-import.mjs`).                                                                                                                                         |
 
 The documentation at `/docs` is built into the web app from the repo's `docs/` folder and needs no
 sign-in, whatever `LANDING_PAGE` says.
@@ -79,7 +79,7 @@ new app and worker; Deepgram stays every show's default, so nothing changes unti
 
 Audio lives in S3-compatible object storage; the browser uploads and plays it through presigned
 URLs, so audio bytes never pass through the app server. Transcription and YouTube import run in
-the **worker** (`apps/server/src/worker/main.ts`), a second entrypoint of the server codebase.
+the **worker** (`apps/autologger/server/src/worker/main.ts`), a second entrypoint of the server codebase.
 
 ### Environment
 
@@ -205,9 +205,9 @@ MinIO is not used: its community container images are no longer published.
 ### Running the worker
 
 ```sh
-npm run dev:worker -w apps/server     # watch mode, reads ../../.env
+npm run dev:worker -w apps/autologger/server     # watch mode, reads ../../.env
 # or
-cd apps/server && node --env-file=../../.env src/worker/main.ts
+cd apps/autologger/server && node --env-file=../../.env src/worker/main.ts
 ```
 
 Or in Docker, with `yt-dlp` and `ffmpeg` from the image so they need not be installed on the host
@@ -242,7 +242,7 @@ In production: `node src/worker/main.ts` with the same environment as the app (c
   `MEDIA_SWEEP_UPLOAD_AGE_HOURS`.
 - **Jobs** live in the `kernel.jobs` table; the queue mechanics (claim, retry, recover) are the
   kernel's (`packages/kernel/src/jobs.ts`), with AutoLogger's claim order and per-team limits
-  set in `apps/server/src/kernel.ts`. Ops enqueue with `enqueueJob(tx, …)` (`src/media/jobs.ts`)
+  set in `apps/autologger/server/src/kernel.ts`. Ops enqueue with `enqueueJob(tx, …)` (`src/media/jobs.ts`)
   inside their transaction, which also sends `NOTIFY autologger_jobs` to wake workers. Workers claim
   with `FOR UPDATE SKIP LOCKED` (skipping kinds whose `WORKER_CONCURRENCY_<KIND>` slots are full in
   that worker, so the next job of another kind runs instead), heartbeat `locked_at` every minute, retry failures up to 3 attempts

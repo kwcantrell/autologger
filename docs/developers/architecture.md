@@ -45,7 +45,7 @@ packages/kernel     what every module and variant builds on (see Platform module
 packages/knowledge  the knowledge module (see Platform modules): wiki pages, revisions, links,
                     uploads, citations, lint and the knowledge graph, with its tables in the
                     `knowledge` Postgres schema; reaches sessions, transcripts and storage
-                    only through its host, which apps/server/src/knowledge.ts implements
+                    only through its host, which apps/autologger/server/src/knowledge.ts implements
 packages/documents  the documents module (see Platform modules and the Study variant): a
                     space's trusted sources, documents and their dated snapshots, extracted
                     sections, feeds and quote anchors, with its own migrations; not used by
@@ -53,9 +53,9 @@ packages/documents  the documents module (see Platform modules and the Study var
 packages/ui         shared web UI for variant apps: the design system and theme, dialogs and
                     toasts, the feed table and the wiki and transcript views; variants pass
                     their links and URLs in through UiProvider
-packages/contract   Zod schemas + types shared by server, web and companion:
+apps/autologger/contract   Zod schemas + types shared by server, web and companion:
                     entities, op inputs, dashboard spec, WS messages, timecode math
-apps/server         HTTP/WS/MCP server and the worker (same codebase, two entrypoints): the
+apps/autologger/server         HTTP/WS/MCP server and the worker (same codebase, two entrypoints): the
                     AutoLogger variant; src/kernel.ts plugs it into the kernel
   src/db            Drizzle schema (re-exports the kernel's and the knowledge module's
                     tables), client, migrations
@@ -69,10 +69,10 @@ apps/server         HTTP/WS/MCP server and the worker (same codebase, two entryp
   src/ws            session WebSocket + companion WebSocket
   src/mcp           MCP server (tools generated from the ops registry) + OAuth AS
   src/worker        job runner: transcribe, youtube import, waveforms, compilations
-apps/web            the SPA (this documentation is part of it, from docs/), built on
+apps/autologger/web            the SPA (this documentation is part of it, from docs/), built on
                     @autologger/ui
-apps/companion      Bitfocus Companion module (WebSocket client)
-apps/importer       the local import helper (autologger-import)
+apps/autologger/companion      Bitfocus Companion module (WebSocket client)
+apps/autologger/importer       the local import helper (autologger-import)
 ```
 
 ## The ops registry (the core idea)
@@ -146,7 +146,7 @@ every session of the show. Recorded changes also become a throttled `invalidate`
 `sessions` holds the transport: `is_rolling`, `roll_started_at`, `elapsed_frames` (accumulated
 while stopped), `take`, `frame_rate`, `start_offset_frames`. Current timecode =
 `start_offset + elapsed + (now − roll_started_at) · fps` while rolling. Events store
-`timecode_frames` and `wall_time`. All the math lives in `packages/contract/src/timecode.ts`; no
+`timecode_frames` and `wall_time`. All the math lives in `apps/autologger/contract/src/timecode.ts`; no
 client keeps a clock of its own.
 
 ## Media

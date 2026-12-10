@@ -72,12 +72,12 @@ The package root registers nothing; ops register when the variant imports
   transcripts' runs).
 - Erasable TypeScript only; relative imports end in `.ts`.
 - Schema changes: edit `src/schema.ts`, then `npx drizzle-kit generate` **in packages/documents**
-  (not apps/server); never edit generated migrations.
+  (not apps/autologger/server); never edit generated migrations.
 
 ## Testing
 
 - `npm test -w @autologger/documents`. Pure tests need nothing; `src/ops.test.ts` needs Postgres
-  (`TEST_DATABASE_URL`, your own database — it applies apps/server's migration SQL for the kernel
+  (`TEST_DATABASE_URL`, your own database — it applies apps/autologger/server's migration SQL for the kernel
   tables, then this module's). No internet: `test/server.ts` is a local fixture server reached
   through a fake resolver (`*.test` → 127.0.0.1) with `fixtureOnly` as the address rule.
 - `npm run smoke -w @autologger/documents -- <scratch db url>`: opt-in live fetch of a few real

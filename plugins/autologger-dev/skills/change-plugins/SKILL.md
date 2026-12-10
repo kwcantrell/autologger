@@ -19,8 +19,8 @@ rules this checklist applies.
 | change this repository                | `autologger-dev` | One guide per code area; review, QA, design agents; hooks                                                                                                          |
 
 A skill or agent relies only on skills from its own plugin or a declared dependency. Before a
-user skill relies on an op, read its description and input schema (`apps/server/src/ops/*.ts`,
-`packages/contract/src/ops.ts`, module `src/contract/ops.ts`).
+user skill relies on an op, read its description and input schema (`apps/autologger/server/src/ops/*.ts`,
+`apps/autologger/contract/src/ops.ts`, module `src/contract/ops.ts`).
 
 ## 2. Layout
 

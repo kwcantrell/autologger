@@ -37,7 +37,7 @@ MCP discovery go through the proxy. Transcription needs `DEEPGRAM_API_KEY`, or `
    (ignore "already exists").
 2. `npm install` if `node_modules` is missing.
 3. Start API, worker and Vite as separate background processes. The API applies migrations on
-   boot. For Vite flags (another port, `--host`) run `npx vite …` in `apps/web`.
+   boot. For Vite flags (another port, `--host`) run `npx vite …` in `apps/autologger/web`.
 4. Check: `curl -s localhost:5173/api/capabilities` returns `{"ok":true,…}`.
 
 ### status
@@ -65,7 +65,7 @@ Settings → Admin, invited to a team, or listed in `SUPERADMIN_EMAILS`.
 
 ### Local import helper
 
-`apps/importer` (served by the API at `/api/importer/autologger-import.mjs`) uploads YouTube or
+`apps/autologger/importer` (served by the API at `/api/importer/autologger-import.mjs`) uploads YouTube or
 local media from the user's machine when the server can't download:
 `AUTOLOGGER_URL=… AUTOLOGGER_TOKEN=… node autologger-import.mjs …`.
 

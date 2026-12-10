@@ -34,8 +34,8 @@ transcribed. More on storage and the worker in [Self-hosting](/docs/developers/s
 
 ## House rules
 
-- **One op per capability.** New behaviour is a new op in `apps/server/src/ops/<domain>.ts`
-  (`defineOp`), with its input schema and output type in `packages/contract/src/ops.ts`. The web
+- **One op per capability.** New behaviour is a new op in `apps/autologger/server/src/ops/<domain>.ts`
+  (`defineOp`), with its input schema and output type in `apps/autologger/contract/src/ops.ts`. The web
   app, MCP and Companion all call ops; don't add bespoke REST routes.
 - **Authorize inside the op** with `requireShow`, `requireSession` or `requireTeamRole`. Missing
   access answers `not_found`.
@@ -46,9 +46,9 @@ transcribed. More on storage and the worker in [Self-hosting](/docs/developers/s
 - **The app never calls an LLM.** AI features are MCP tools used by external agents.
 - The server runs on Node's type stripping: erasable TypeScript only (no enums, namespaces or
   parameter properties), and relative imports end in `.ts`.
-- Schema changes: edit `apps/server/src/db/schema.ts`, then run `npx drizzle-kit generate` in
-  `apps/server`. Never edit generated migrations.
-- UI keeps the established look: see `apps/web/DESIGN.md` and the shared design system in
+- Schema changes: edit `apps/autologger/server/src/db/schema.ts`, then run `npx drizzle-kit generate` in
+  `apps/autologger/server`. Never edit generated migrations.
+- UI keeps the established look: see `apps/autologger/web/DESIGN.md` and the shared design system in
   `packages/ui` (its `CLAUDE.md`). The primitives are shadcn/ui components on Base UI (style
   `base-nova`, Tailwind v4); `packages/ui/components.json` describes that setup, so the shadcn
   CLI and its MCP server add new primitives under `packages/ui/src/primitives` (then make their
@@ -66,7 +66,7 @@ npm run lint        # Biome; npx biome check --write <files> fixes formatting
 
 Ops tests run against a real Postgres (`TEST_DATABASE_URL`, default `autologger_test` on :54329).
 Keep them lean: the happy path, a permission failure, and undo for content writes. For UI changes,
-also run `npx vite build` in `apps/web` and check the page in a browser, at phone width too.
+also run `npx vite build` in `apps/autologger/web` and check the page in a browser, at phone width too.
 
 A live Deepgram check (a paid call of well under a cent) is skipped unless you opt in:
 

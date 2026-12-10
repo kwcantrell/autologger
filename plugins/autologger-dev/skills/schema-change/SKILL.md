@@ -11,17 +11,17 @@ exception is a custom data migration (below).
 
 ## Where the table lives, and where to generate
 
-| Tables in                                   | Generate (`npx drizzle-kit generate --name <short_name>`) in            |
-| ------------------------------------------- | ----------------------------------------------------------------------- |
-| `apps/server/src/db/schema.ts` (AutoLogger) | `apps/server`                                                           |
-| `packages/kernel/src/schema.ts`             | `apps/server` **and** `apps/study/server`                               |
-| `packages/knowledge/src/schema.ts`          | `apps/server` **and** `apps/study/server`                               |
-| `packages/transcripts/src/schema.ts`        | `apps/server` **and** `apps/study/server`                               |
-| `packages/media/src/schema.ts`              | `apps/server` **and** `apps/study/server`                               |
-| `packages/documents/src/schema.ts`          | `packages/documents` (its own migrations; AutoLogger does not use it)   |
-| `apps/study/server/src/schema.ts`           | `apps/study/server` (`npm run db:generate -w @autologger/study-server`) |
+| Tables in                                              | Generate (`npx drizzle-kit generate --name <short_name>`) in            |
+| ------------------------------------------------------ | ----------------------------------------------------------------------- |
+| `apps/autologger/server/src/db/schema.ts` (AutoLogger) | `apps/autologger/server`                                                |
+| `packages/kernel/src/schema.ts`                        | `apps/autologger/server` **and** `apps/study/server`                    |
+| `packages/knowledge/src/schema.ts`                     | `apps/autologger/server` **and** `apps/study/server`                    |
+| `packages/transcripts/src/schema.ts`                   | `apps/autologger/server` **and** `apps/study/server`                    |
+| `packages/media/src/schema.ts`                         | `apps/autologger/server` **and** `apps/study/server`                    |
+| `packages/documents/src/schema.ts`                     | `packages/documents` (its own migrations; AutoLogger does not use it)   |
+| `apps/study/server/src/schema.ts`                      | `apps/study/server` (`npm run db:generate -w @autologger/study-server`) |
 
-`apps/server/drizzle.config.ts` reads AutoLogger's `schema.ts`, which re-exports the kernel and
+`apps/autologger/server/drizzle.config.ts` reads AutoLogger's `schema.ts`, which re-exports the kernel and
 module tables; `apps/study/server/drizzle.config.ts` lists the kernel, knowledge, media and
 transcripts schemas plus Study's own. A kernel or module change missed in one of the two leaves
 that app's database behind. Read the package's `CLAUDE.md` before changing a module's tables.
@@ -37,7 +37,7 @@ that app's database behind. Read the package's `CLAUDE.md` before changing a mod
      only; still run generate to confirm it produces no SQL.
    - full-text search: a generated `tsvector` column plus a GIN index (see `sessions.search`).
    - every content table agents can write needs undo: a `TABLES` entry in
-     `apps/server/src/ops/changes.ts`, or a module's exported change entity
+     `apps/autologger/server/src/ops/changes.ts`, or a module's exported change entity
      (`autologger-dev:kernel`). Generated columns are skipped automatically.
 2. Generate in every folder the table above names. Read the SQL it produced. A column that must
    be NOT NULL on existing data: add it nullable or with a default first. Moving a table between
@@ -45,8 +45,8 @@ that app's database behind. Read the package's `CLAUDE.md` before changing a mod
 3. Apply: `npm run db:migrate` (AutoLogger; the API also migrates on boot) and
    `npm run db:migrate -w @autologger/study-server` when Study's set changed. Test databases
    migrate themselves.
-4. Update the mappers and wire types: `apps/server/src/ops/map.ts` and
-   `packages/contract/src/entities.ts` (AutoLogger), or the module's `src/contract/`; then every op
+4. Update the mappers and wire types: `apps/autologger/server/src/ops/map.ts` and
+   `apps/autologger/contract/src/entities.ts` (AutoLogger), or the module's `src/contract/`; then every op
    that reads or writes the table.
 
 ## Data migrations (backfills)

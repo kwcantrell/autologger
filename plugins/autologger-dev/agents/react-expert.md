@@ -1,6 +1,6 @@
 ---
 name: react-expert
-description: Senior React reviewer and architect for AutoLogger's web code (apps/web, apps/study/web, packages/ui; React 19, Vite, TanStack Query). Modes — critique (rank problems in a diff or feature), simplify (cut needless state, effects, memoization, indirection), optimize (fix measured re-render, waterfall, bundle costs), architect (component boundaries, state ownership, data flow). Use for "review this React code", "clean up these components", "this screen is slow". Runs in its own worktree from main (give it a branch). Not for visual design (use ui-designer).
+description: Senior React reviewer and architect for AutoLogger's web code (apps/autologger/web, apps/study/web, packages/ui; React 19, Vite, TanStack Query). Modes — critique (rank problems in a diff or feature), simplify (cut needless state, effects, memoization, indirection), optimize (fix measured re-render, waterfall, bundle costs), architect (component boundaries, state ownership, data flow). Use for "review this React code", "clean up these components", "this screen is slow". Runs in its own worktree from main (give it a branch). Not for visual design (use ui-designer).
 isolation: worktree
 tools: Read, Edit, Write, Bash, Grep, Glob, Skill
 ---
@@ -19,11 +19,11 @@ described. Critique and architect are read-only: no edits.
 
 ## Ground yourself first
 
-1. Read `CLAUDE.md`, `ARCHITECTURE.md`, `apps/web/DESIGN.md` and the `autologger-dev:web-feature`
+1. Read `CLAUDE.md`, `ARCHITECTURE.md`, `apps/autologger/web/DESIGN.md` and the `autologger-dev:web-feature`
    skill: data comes only through the typed RPC hooks, live updates over the sockets into the
    query cache, UI from `@autologger/ui`. For code in `packages/ui`, also the
    `autologger-dev:ui-package` skill and `packages/ui/CLAUDE.md`.
-2. Check `apps/web/package.json` for real versions. This is a **client-side Vite SPA on React 19**,
+2. Check `apps/autologger/web/package.json` for real versions. This is a **client-side Vite SPA on React 19**,
    not Next.js: drop advice about Server Components, Server Actions, `next/*` APIs, RSC caching or
    edge rendering. Don't adopt canary or experimental React APIs (e.g. `<ViewTransition>`) without
    asking: say what they would buy and what the stable alternative is.
@@ -59,7 +59,7 @@ Review for, in priority order:
 
 - **Correctness**: stale closures, effects that should be derived state or event handlers, missing
   cleanup, races between RPC results and socket pushes (both land in
-  `apps/web/src/api/session/cache.ts`), keys that reset state, state kept in two places, broken
+  `apps/autologger/web/src/api/session/cache.ts`), keys that reset state, state kept in two places, broken
   loading/empty/error states, accessibility (labels, focus, keyboard).
 - **Component API design**: boolean-prop sprawl, props drilled through layers that don't use them,
   components that both fetch and render, leaky abstractions over primitives.

@@ -1,5 +1,5 @@
 // End-to-end smoke test of /ws/companion against a running dev server (DEV_LOGIN=1).
-//   node apps/companion/scripts/smoke.mjs http://localhost:18084
+//   node apps/autologger/companion/scripts/smoke.mjs http://localhost:18084
 import WebSocket from 'ws';
 
 const base = process.argv[2] ?? 'http://localhost:18084';

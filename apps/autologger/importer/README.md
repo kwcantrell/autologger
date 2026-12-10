@@ -88,9 +88,9 @@ Exit codes: 0 done, 1 failed (the message says why), 2 usage or configuration er
 
 ## Develop
 
-`apps/importer/autologger-import.mjs` is plain JavaScript checked by TypeScript (`// @ts-check`,
+`apps/autologger/importer/autologger-import.mjs` is plain JavaScript checked by TypeScript (`// @ts-check`,
 `npm run typecheck -w @autologger/importer`) so the server can serve it as is. Tests run it against
 fake yt-dlp/ffmpeg scripts and a stub AutoLogger server (`npm test -w @autologger/importer`); they
 never touch the network. Keep its yt-dlp format and ffmpeg arguments in step with
-`apps/server/src/media/youtube.ts` and `apps/server/src/media/compilations.ts`. The ops it calls are
+`packages/media/src/youtube.ts` and `packages/media/src/compilations.ts`. The ops it calls are
 listed in [docs/developers/import-helper.md](../../docs/developers/import-helper.md).

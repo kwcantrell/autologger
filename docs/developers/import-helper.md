@@ -20,8 +20,8 @@ curl -fLO https://<your-autologger>/api/importer/autologger-import.mjs
 ```
 
 `GET /api/importer/autologger-import.mjs` needs no sign-in (it is the same code as
-`apps/importer` in this repo). The file is read from `IMPORTER_FILE` (default
-`apps/importer/autologger-import.mjs` next to the server source); the route answers 404 when it
+`apps/autologger/importer` in this repo). The file is read from `IMPORTER_FILE` (default
+`apps/autologger/importer/autologger-import.mjs` next to the server source); the route answers 404 when it
 is missing. It is a file route like the exports, not an op.
 
 The web app points users at it: Settings › Agents › _Import from your computer_ has the download
@@ -44,7 +44,7 @@ node autologger-import.mjs files <folder | manifest.csv> --show <showId> [--para
 Needs yt-dlp (and ffmpeg + ffprobe for `compile`; neither for `files`) on the user's computer; it says how to install
 them when they are missing. `--cookies-from-browser <browser>` / `--cookies <file>` are passed to
 yt-dlp; `--dry-run` changes nothing; re-running a command resumes. All options:
-[apps/importer/README.md](https://github.com/kwcantrell/autologger/blob/main/apps/importer/README.md).
+[apps/autologger/importer/README.md](https://github.com/kwcantrell/autologger/blob/main/apps/autologger/importer/README.md).
 
 ## What it calls
 

@@ -42,7 +42,7 @@ The package root (`@autologger/knowledge`) registers nothing on import; tables a
 - **Anything outside the five tables goes through `knowledgeHost()`**: spaces, sources, audio
   ends, transcript text, topics/events, object storage, the public URL. Host functions take
   plain ids and return plain values (process-ready). Need something new? Add a host function,
-  implement it in the variant (`apps/server/src/knowledge.ts`), and add it to the fake host test.
+  implement it in the variant (`apps/autologger/server/src/knowledge.ts`), and add it to the fake host test.
 - **Authorize with kernel scopes**: `requireSpace`, `requireSource`, `requireTeamMember`,
   `requireLayer` in `src/wiki.ts` (they call `requireScope` with the configured kinds). Missing
   access answers `not_found`.
@@ -51,7 +51,7 @@ The package root (`@autologger/knowledge`) registers nothing on import; tables a
 - **Op descriptions are agent documentation** (units, id sources, side effects). MCP tool names
   are a public API: never rename an op.
 - Erasable TypeScript only; relative imports end in `.ts`.
-- Schema changes: edit `src/schema.ts`, then `npx drizzle-kit generate` in `apps/server` (the
+- Schema changes: edit `src/schema.ts`, then `npx drizzle-kit generate` in `apps/autologger/server` (the
   variant owns the migrations folder). Moving tables between schemas prompts interactively
   ("renamed from public"); never edit generated migrations.
 
@@ -70,7 +70,7 @@ features: `@doc:` quote citations (`wiki_doc_citations`), `## Claims` (`wiki_cla
 - **AutoLogger leaves them off and must not change.** Its op catalog (`knowledgeOpInputs`),
   descriptions, `wiki.lint` output and parsing stay byte-identical: gate new behaviour on
   `knowledgeExtensions()` (null when off), add output only under `wiki.lint`'s `study` key, keep
-  Study ops in `src/ops/study.ts` (AutoLogger never imports it). `apps/server/src/test/
+  Study ops in `src/ops/study.ts` (AutoLogger never imports it). `apps/autologger/server/src/test/
   knowledgeStudyOff.test.ts` guards this; diff `listOps` against main for any change here.
 - Parsing and the app-side checks are pure (`src/contract/study.ts`); indexes, lint, gate
   currency and the export tree are in `src/study.ts`; documents are reached only through the
@@ -80,7 +80,7 @@ features: `@doc:` quote citations (`wiki_doc_citations`), `## Claims` (`wiki_cla
 
 - `npm test -w @autologger/knowledge`: parsing (contract) and the module against a **fake host**
   (`src/host.test.ts`, a course/lecture variant). No database.
-- The ops run against real Postgres in `apps/server/src/test` (wiki, teamWiki, graph, kg*,
+- The ops run against real Postgres in `apps/autologger/server/src/test` (wiki, teamWiki, graph, kg*,
   scopeRows): use your own test database (`TEST_DATABASE_URL`).
 - The Study extensions run against real Postgres here too (`src/study.ops.test.ts`, harness
   `test/db.ts`: AutoLogger's migrations as SQL, a fake course variant, a local bare git repo for

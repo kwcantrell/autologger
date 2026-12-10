@@ -1,6 +1,6 @@
 // The module on its own: object key layout (stored keys must never change) and configuration
 // with a fake host. Database behaviour (cleanup, delete paths, orphans) is tested through the
-// AutoLogger variant in apps/server/src/test (mediaCleanup, mediaSweep, sessionMedia).
+// AutoLogger variant in apps/autologger/server/src/test (mediaCleanup, mediaSweep, sessionMedia).
 
 import { describe, expect, it } from 'vitest';
 import {

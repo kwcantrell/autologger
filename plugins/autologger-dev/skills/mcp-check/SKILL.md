@@ -6,10 +6,10 @@ argument-hint: "[tool name to inspect]"
 
 # Check the MCP surface
 
-Tools come from ops with `'mcp'` in `surfaces` (AutoLogger's in `apps/server/src/ops`, the
+Tools come from ops with `'mcp'` in `surfaces` (AutoLogger's in `apps/autologger/server/src/ops`, the
 modules' wiki/graph/transcript ops too). Name `domain.verb` → tool `domain_verb`; description =
 the op description; input schema = the op's zod input as JSON Schema; annotations: `read` ops get
-`readOnlyHint`, writes matching the `destructive` pattern in `apps/server/src/mcp/server.ts` get
+`readOnlyHint`, writes matching the `destructive` pattern in `apps/autologger/server/src/mcp/server.ts` get
 `destructiveHint`. The endpoint itself is `packages/host/src/mcp.ts`.
 
 Needs the dev stack running (`autologger-dev:dev-stack`). Below, `B` is the Vite origin
@@ -47,7 +47,7 @@ Review each changed tool as an agent would, and report per tool:
 
 ## Full flow
 
-From `apps/server` (both scripts default to `:18081`, so pass the URL):
+From `apps/autologger/server` (both scripts default to `:18081`, so pass the URL):
 
 ```bash
 node scripts/mcp-smoke.ts $B           # PAT + OAuth: register → authorize → consent → token → refresh → revoke

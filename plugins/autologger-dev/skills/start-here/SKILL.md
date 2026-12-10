@@ -11,7 +11,7 @@ skill's folder and follow it instead of the tour.
 
 Otherwise walk them through the tour one step at a time: show real code, and check they are with
 you before moving on. Work in their AutoLogger checkout (the root has `ARCHITECTURE.md` and
-`apps/server/src/db/schema.ts`). If they have none, ask where it is or clone it:
+`apps/autologger/server/src/db/schema.ts`). If they have none, ask where it is or clone it:
 `git clone https://github.com/kwcantrell/autologger.git`.
 
 ## 1. The product
@@ -28,13 +28,13 @@ write is attributed and undoable from the session's Agents tab.
 | `packages/kernel`                                         | Ops registry, Ctx, errors, change log + undo, scopes, realtime bus, jobs. Knows no AutoLogger nouns                                                                       |
 | `packages/knowledge`, `transcripts`, `media`, `documents` | Modules: own tables and ops; reach AutoLogger's data only through a host file                                                                                             |
 | `packages/host`                                           | The web host every variant serves: sign-in, tokens, OAuth, MCP, `POST /api/rpc/:op`                                                                                       |
-| `packages/contract`                                       | Zod input schemas, entity types, op outputs: the single API definition                                                                                                    |
+| `apps/autologger/contract`                                | Zod input schemas, entity types, op outputs: the single API definition                                                                                                    |
 | `packages/ui`                                             | Design system and views shared by the variant web apps                                                                                                                    |
-| `apps/server`                                             | The AutoLogger variant: `src/ops` (one file per domain), `src/core/authz.ts`, `src/db/schema.ts`, module hosts (`src/knowledge.ts`, `transcripts.ts`, `media.ts`), worker |
-| `apps/web`                                                | AutoLogger's React SPA (design notes in `apps/web/DESIGN.md`)                                                                                                             |
+| `apps/autologger/server`                                  | The AutoLogger variant: `src/ops` (one file per domain), `src/core/authz.ts`, `src/db/schema.ts`, module hosts (`src/knowledge.ts`, `transcripts.ts`, `media.ts`), worker |
+| `apps/autologger/web`                                     | AutoLogger's React SPA (design notes in `apps/autologger/web/DESIGN.md`)                                                                                                  |
 | `apps/study`                                              | The Study variant (server + web)                                                                                                                                          |
 | `apps/stt`                                                | Python speech-to-text service                                                                                                                                             |
-| `apps/companion`, `apps/importer`                         | Bitfocus Companion module; local import helper                                                                                                                            |
+| `apps/autologger/companion`, `apps/autologger/importer`   | Bitfocus Companion module; local import helper                                                                                                                            |
 | `docs/`                                                   | User, agent and developer guides, served at `/docs`                                                                                                                       |
 
 Point at `docs/developers/platform-modules.md` for why the kernel and modules are split.
@@ -43,13 +43,13 @@ Point at `docs/developers/platform-modules.md` for why the kernel and modules ar
 
 Trace `events.create`:
 
-1. `packages/contract/src/ops.ts` — its input schema in `opInputs`.
-2. `apps/server/src/ops/events.ts` — `defineOp`: `requireSession` first, `insertEvent` (records
+1. `apps/autologger/contract/src/ops.ts` — its input schema in `opInputs`.
+2. `apps/autologger/server/src/ops/events.ts` — `defineOp`: `requireSession` first, `insertEvent` (records
    the change with `ctx.record`), `publishEvents` (`ctx.publish`, delivered after commit).
-3. `packages/host/src/rpc.ts` — `POST /api/rpc/:op`, mounted in `apps/server/src/http/app.ts`.
-4. `packages/host/src/mcp.ts` + `apps/server/src/mcp/server.ts` — the same op as the
+3. `packages/host/src/rpc.ts` — `POST /api/rpc/:op`, mounted in `apps/autologger/server/src/http/app.ts`.
+4. `packages/host/src/mcp.ts` + `apps/autologger/server/src/mcp/server.ts` — the same op as the
    `events_create` MCP tool; description and JSON Schema come from the op.
-5. `apps/web/src/api/rpc.ts` (typed `rpc()`) and `apps/web/src/api/live.ts` (session socket).
+5. `apps/autologger/web/src/api/rpc.ts` (typed `rpc()`) and `apps/autologger/web/src/api/live.ts` (session socket).
 
 Name the rules from `CLAUDE.md` as they appear: authorize inside the op, record writes for undo,
 publish after commit, descriptions written for agents, erasable TypeScript only.

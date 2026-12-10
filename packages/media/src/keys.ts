@@ -1,7 +1,7 @@
 // Where the media module stores its objects. Recordings and their waveform peaks live under the
 // variant's per-source prefix (AutoLogger: `sessions/<sessionId>/`, which sessions.delete removes
 // whole), compilations under the per-space prefix (`shows/<showId>/`). Keep these in step with
-// the variant's prefixes (apps/server/src/storageKeys.ts).
+// the variant's prefixes (apps/autologger/server/src/storageKeys.ts).
 
 const EXT_BY_MIME: Record<string, string> = {
   'audio/webm': 'webm',

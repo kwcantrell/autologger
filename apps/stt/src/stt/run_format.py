@@ -139,7 +139,7 @@ class Run:
             "end": [r3(w.end) for w in ws],
             "conf": [round(float(w.conf), _CONF_ROUND) for w in ws],
             "spk": [int(w.spk) for w in ws],
-            # "lane" in AutoLogger's packages/contract (the design doc's draft called it "chan")
+            # "lane" in AutoLogger's apps/autologger/contract (the design doc's draft called it "chan")
             "lane": [int(w.chan) for w in ws],
             "flags": [int(w.flags) for w in ws],
         }

@@ -39,7 +39,7 @@ describe('serveWebApp', () => {
   it('serves hashed assets with or without immutableAssets', async () => {
     // immutableAssets sets Cache-Control in serveStatic's onFound, which @hono/node-server calls
     // after it has built the response, so the header does not reach the client today. Kept as it
-    // was in apps/server when this moved here; fixing it is a separate change.
+    // was in AutoLogger's app.ts when this moved here; fixing it is a separate change.
     const dir = dist();
     for (const immutable of [true, false]) {
       const res = await app(dir, immutable).request('/assets/main-abc.js');

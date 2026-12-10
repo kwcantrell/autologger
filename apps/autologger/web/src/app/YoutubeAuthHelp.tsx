@@ -11,7 +11,7 @@ import {
 } from '@/settings/openSettingsAt';
 import { useActive } from './useActive';
 
-// The server's YoutubeAuthError messages (apps/server/src/media/youtube.ts) start like this.
+// The server's YoutubeAuthError messages (packages/media/src/youtube.ts) start like this.
 const AUTH_ERROR =
   /YouTube is blocking this server.s downloads \(bot check\)|YouTube requires a signed-in account/;
 

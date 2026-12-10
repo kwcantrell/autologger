@@ -10,7 +10,7 @@ Paths are in `packages/transcripts` unless named otherwise.
    (`transcript_turns`, `transcript_edits`, `session_speakers`). Respect `fromSec` / `toSec` and
    `limit`, return `total`. Address results by time refs (`@183.4`), never turn ids.
 3. Describe it in the op description for agents: what it lists, units, which tool fixes it.
-4. Test in `apps/server/src/test/transcriptV2.test.ts`.
+4. Test in `apps/autologger/server/src/test/transcriptV2.test.ts`.
 
 ## An edit kind (a write)
 
@@ -26,5 +26,5 @@ Paths are in `packages/transcripts` unless named otherwise.
    (`src/changes.ts`) still covers overlap for the new kind.
 5. The op keeps the module's write rule (`ensureMigrated`, `lockTranscript`,
    `resolveTranscript`, `publishTranscript`) and makes one change-log group per call.
-6. Tests: ops-level in `apps/server/src/test/transcriptV2.test.ts` (edit, re-transcribe keeps
+6. Tests: ops-level in `apps/autologger/server/src/test/transcriptV2.test.ts` (edit, re-transcribe keeps
    it) and `transcriptV2Undo.test.ts` (undo, redo).

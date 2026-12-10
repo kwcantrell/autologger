@@ -16,7 +16,7 @@
 //
 //   node --env-file-if-exists=../../.env src/transcript/migrate.ts [--dry-run] [--session <id>…]
 //
-// (run from apps/server: that entry wires the variant's host and database, then calls migrateAll).
+// (run from apps/autologger/server: that entry wires the variant's host and database, then calls migrateAll).
 //
 // It prints one line per session and a summary; --dry-run rolls every session back.
 

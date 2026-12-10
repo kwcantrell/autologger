@@ -69,7 +69,7 @@ export function createApp(): Hono<Env> {
   app.route('/', exportRoutes);
   app.route('/', uploadRoutes);
 
-  // The local import helper (apps/importer) as one dependency-free file: `node
+  // The local import helper (apps/autologger/importer) as one dependency-free file: `node
   // autologger-import.mjs …` on the user's computer. A file download, not an op; no sign-in needed.
   app.get(IMPORTER_ROUTE, async (c) => {
     const body = await readFile(env.importerFile).catch(() => null);

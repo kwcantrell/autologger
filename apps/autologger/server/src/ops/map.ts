@@ -1,4 +1,4 @@
-// Row → API entity mappers. Keep the wire shapes in packages/contract/src/entities.ts.
+// Row → API entity mappers. Keep the wire shapes in apps/autologger/contract/src/entities.ts.
 
 import {
   type AudioSegment,

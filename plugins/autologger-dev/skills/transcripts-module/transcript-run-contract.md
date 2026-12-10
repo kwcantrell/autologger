@@ -27,10 +27,10 @@ apps/stt half is [../stt/contract-change.md](../stt/contract-change.md). Do both
 4. **Reading**: `src/resolve.ts` (`runWords`, `rebuildSpans`) if the field reaches turns or spans.
 5. **The job and client** (API changes): `src/stt.ts` (client, errors, retry rules, poll
    backoff), `src/sttJob.ts` (`runSttJob` submit / resume / poll / validate,
-   `storeTranscribedRun`), AutoLogger's wiring in `apps/server/src/media/stt.ts`, and the profile
-   builder in `apps/server/src/transcription/profile.ts` with `src/sttProfile.ts` for profile
+   `storeTranscribedRun`), AutoLogger's wiring in `apps/autologger/server/src/media/stt.ts`, and the profile
+   builder in `apps/autologger/server/src/transcription/profile.ts` with `src/sttProfile.ts` for profile
    fields. AutoLogger polls job status; it does not receive callbacks.
-6. **Deepgram** fills the same format in `deepgramToRun` (`apps/server/src/media/deepgram.ts`);
+6. **Deepgram** fills the same format in `deepgramToRun` (`apps/autologger/server/src/media/deepgram.ts`);
    omit what it can't fill.
 7. **Op descriptions** that mention the field (e.g. `transcript.runs`, `transcript.text`).
 8. **Docs**: the matching section of `docs/developers/transcripts-v2.md`.

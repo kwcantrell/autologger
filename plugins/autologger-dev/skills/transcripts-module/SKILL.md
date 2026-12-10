@@ -24,9 +24,9 @@ publish rule for every read and write) and, for anything about runs or edits,
    `src/ops/transcript.ts`. Follow `autologger-dev:add-op` for the op's shape; MCP tool names are
    public, never rename one.
 2. **Data outside the eight tables**: add a host function to `src/host.ts`, implement it in
-   `apps/server/src/transcripts.ts` and Study's `studyTranscriptsHost`
+   `apps/autologger/server/src/transcripts.ts` and Study's `studyTranscriptsHost`
    (`apps/study/server/src/recordings.ts`), and add it to the fake host in `src/host.test.ts`.
-3. **Columns or tables**: `autologger-dev:schema-change` (generate in both `apps/server` and
+3. **Columns or tables**: `autologger-dev:schema-change` (generate in both `apps/autologger/server` and
    `apps/study/server`).
 4. **Pure word logic** (`src/core.ts`: apply, re-anchor, diffs, turns): unit-test in
    `src/core.test.ts`, including repeated phrases and timing drift.
@@ -34,7 +34,7 @@ publish rule for every read and write) and, for anything about runs or edits,
 ## Verify (every change)
 
 1. `npm test -w @autologger/transcripts` (no database).
-2. The ops tests in `apps/server/src/test` that cover the change (`transcriptV2`,
+2. The ops tests in `apps/autologger/server/src/test` that cover the change (`transcriptV2`,
    `transcriptV2Undo`, `transcriptRules`, `transcriptImport`, `retranscribe`, `sttIntegration`, …)
    on your own `TEST_DATABASE_URL`, and `npm test -w @autologger/study-server` (Study uses the
    module for its recordings).

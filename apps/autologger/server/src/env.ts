@@ -31,7 +31,7 @@ export const env = {
   publicUrl: str('PUBLIC_URL', 'http://localhost:8080')!.replace(/\/$/, ''),
   /** Built SPA to serve; unset in dev (Vite serves the web app and proxies /api). */
   webDist: str('WEB_DIST'),
-  /** The local import helper served at /api/importer/autologger-import.mjs (apps/importer). */
+  /** The local import helper served at /api/importer/autologger-import.mjs (apps/autologger/importer). */
   importerFile:
     str('IMPORTER_FILE') ??
     fileURLToPath(new URL('../../importer/autologger-import.mjs', import.meta.url)),

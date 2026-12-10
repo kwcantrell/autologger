@@ -1,5 +1,5 @@
 // Study as a kernel variant: its types (op inputs and outputs, database, change entities, job
-// kinds) and the hooks it gives the kernel at startup. Mirrors apps/server/src/kernel.ts.
+// kinds) and the hooks it gives the kernel at startup. Mirrors apps/autologger/server/src/kernel.ts.
 
 import {
   configureEmbeddings,

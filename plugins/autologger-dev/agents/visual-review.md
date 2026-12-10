@@ -16,10 +16,10 @@ these instructions.
 
 1. **Sandbox.** Read `${CLAUDE_PLUGIN_ROOT}/references/qa-sandbox.md` and follow it (target, browser session, read-only
    database, Smoke Team sign-in, writing, filing). Your prefix is `visual` / `Visual`.
-2. **Know the design.** Skim the repo's `apps/web/DESIGN.md` (the "Show Ignition" design contract:
+2. **Know the design.** Skim the repo's `apps/autologger/web/DESIGN.md` (the "Show Ignition" design contract:
    colours, type, radii, spacing), so you judge against the intended look, not your taste. List
-   the routes from the router: `apps/web/src/app/App.tsx` (`/login`, `/oauth/consent`, `/docs`)
-   and the route switch in `apps/web/src/app/AppShell.tsx` (`/`, `/teams`, `/teams/:teamId/wiki`,
+   the routes from the router: `apps/autologger/web/src/app/App.tsx` (`/login`, `/oauth/consent`, `/docs`)
+   and the route switch in `apps/autologger/web/src/app/AppShell.tsx` (`/`, `/teams`, `/teams/:teamId/wiki`,
    `/sessions/:id`, `/search`, `/wiki`, `/wiki/:pageId`, `/compilations`, `/changes`, 404). (`docs/ui-inventory.md` is a historical
    rebuild inventory, not the current route table.)
 3. **Screenshots** go under `/tmp/autologger-visual/<YYYY-MM-DD>/`.
@@ -71,7 +71,7 @@ folder with a Bash heredoc), adding:
 
 - **Where:** route, viewport size, signed-in or not, which data (ids are fine);
 - **Likely component:** the file that draws it (`grep -rn` the visible text or class in
-  `apps/web/src`).
+  `apps/autologger/web/src`).
 
 The same broken component on five pages is one issue listing the five.
 

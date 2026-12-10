@@ -131,7 +131,7 @@ const MOCK_TOPICS = [
 
 /**
  * Live logging: the logging strip (real LogButtons) plus a static Stream Deck page driven by
- * Companion (the presets in apps/companion).
+ * Companion (the presets in apps/autologger/companion).
  */
 export function LoggingMock() {
   const keys: { label: string; sub?: string; color?: string; lit?: boolean }[] = [

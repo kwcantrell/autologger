@@ -1,6 +1,6 @@
 // Profile helpers every variant that sends a vocabulary profile to apps/stt uses: de-duplicating
 // terms deterministically and hashing a profile (a variant PUTs it only when the hash changed).
-// What goes into a profile is the variant's (AutoLogger: apps/server/src/transcription/profile.ts;
+// What goes into a profile is the variant's (AutoLogger: apps/autologger/server/src/transcription/profile.ts;
 // apps/stt/docs/profiles.md has the recipe).
 
 import { createHash } from 'node:crypto';

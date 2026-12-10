@@ -117,11 +117,11 @@ Postgres and the web and Companion builds in CI.
 
 ## Repository
 
-| Path                | What                                                                        |
-| ------------------- | --------------------------------------------------------------------------- |
-| `packages/contract` | Shared Zod schemas, entity types, op catalog, dashboard spec, timecode math |
-| `apps/server`       | API, WebSockets, MCP + OAuth, worker (`src/worker`)                         |
-| `apps/web`          | React SPA                                                                   |
-| `apps/companion`    | Bitfocus Companion module                                                   |
-| `apps/importer`     | Local import helper CLI (yt-dlp on the user's computer)                     |
-| `docs/`             | The documentation served at `/docs` (Markdown with front matter)            |
+| Path                        | What                                                                        |
+| --------------------------- | --------------------------------------------------------------------------- |
+| `apps/autologger/contract`  | Shared Zod schemas, entity types, op catalog, dashboard spec, timecode math |
+| `apps/autologger/server`    | API, WebSockets, MCP + OAuth, worker (`src/worker`)                         |
+| `apps/autologger/web`       | React SPA                                                                   |
+| `apps/autologger/companion` | Bitfocus Companion module                                                   |
+| `apps/autologger/importer`  | Local import helper CLI (yt-dlp on the user's computer)                     |
+| `docs/`                     | The documentation served at `/docs` (Markdown with front matter)            |

@@ -29,7 +29,7 @@ src/config.ts   configureTranscripts(host)
 src/core.ts     pure: words, re-anchoring, diffs, turns (unit-tested, no db)
 src/resolve.ts  resolveTranscript: active runs + edits + speaker map → turns/spans
 src/runs.ts     building, storing and activating runs (transcriber-specific mapping stays in
-                the variant, e.g. deepgramToRun in apps/server/src/media/deepgram.ts)
+                the variant, e.g. deepgramToRun in apps/autologger/server/src/media/deepgram.ts)
 src/edits.ts    EditWriter, speaker targets, worker edits' change records
 src/changes.ts  undo of transcript entities (the variant registers transcriptChangeEntities)
 src/migrateV2.ts  ensureMigrated / migrateAll: legacy transcript_segments → runs + edits
@@ -46,7 +46,7 @@ src/sttProfile.ts  mergeTerms, profileHash (the variant builds the profile's con
 ```
 
 The package root registers nothing on import; the ops register when the variant imports
-`@autologger/transcripts/ops/transcript` (apps/server registers them last, keeping the MCP tool
+`@autologger/transcripts/ops/transcript` (apps/autologger/server registers them last, keeping the MCP tool
 order).
 
 ## Rules
@@ -57,7 +57,7 @@ order).
 - **Anything outside the eight tables goes through `transcriptsHost()`**: source/space access,
   recording offsets, show transcription settings, import checks, realtime, embedding timestamps.
   Plain ids in, plain values out. Need more? Add a host function, implement it in
-  `apps/server/src/transcripts.ts`, add it to the fake host (`src/host.test.ts`).
+  `apps/autologger/server/src/transcripts.ts`, add it to the fake host (`src/host.test.ts`).
 - **Every transcript read or write calls `ensureMigrated` first and every write takes
   `lockTranscript`** (per-session advisory lock), then `resolveTranscript` and
   `publishTranscript`.
@@ -66,13 +66,13 @@ order).
 - **Op descriptions are agent documentation**; MCP tool names are a public API.
 - Erasable TypeScript only; relative imports end in `.ts`. Raw SQL names tables unqualified
   (the variant's search_path includes `transcripts`) or schema-qualified.
-- Schema changes: edit `src/schema.ts`, then `npx drizzle-kit generate` in `apps/server`; never
+- Schema changes: edit `src/schema.ts`, then `npx drizzle-kit generate` in `apps/autologger/server`; never
   edit generated migrations.
 
 ## Testing
 
 - `npm test -w @autologger/transcripts`: core, words, rules, the TranscriptRun schema and the
   module against a fake host. No database.
-- Ops against real Postgres: `apps/server/src/test` (transcriptV2, transcriptRules,
+- Ops against real Postgres: `apps/autologger/server/src/test` (transcriptV2, transcriptRules,
   transcriptImport, migrateTranscriptsV2, transcriptCleanup, …) with your own
   `TEST_DATABASE_URL`.

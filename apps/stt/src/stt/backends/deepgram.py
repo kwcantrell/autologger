@@ -1,5 +1,5 @@
 """Deepgram fallback: send the audio to Deepgram nova-3 (the request AutoLogger makes today, see
-apps/server/src/media/deepgram.ts) and map the response into a TranscriptRun.
+apps/autologger/server/src/media/deepgram.ts) and map the response into a TranscriptRun.
 
 Deepgram gives words with confidence and a diarized speaker index, but no speaker embeddings,
 word alternatives or non-speech tags; those parts are omitted (silence, energy and cut points are
