@@ -487,8 +487,14 @@ the TranscriptRun JSON Schema is `packages/transcripts/schema/transcript-run.v1.
   a short fix made at least twice whose `heard` is not ordinary for the team (common words, or
   in ≥ 30 turns) nor a vocabulary term. Per job, `sessionTerms` = session terms, show terms,
   title spans and proper nouns the session's YouTube comments name ≥ 3 times. Voiceprints are not
-  sent (phase 3). The profile is rebuilt per job and PUT only when its hash changed
-  (`stt_profiles`); deleting a team deletes it on the service.
+  sent (phase 3). The profile is built at most every 5 min per team and worker (cached, so a
+  nightly batch builds it once), with a 30 s `statement_timeout` on its queries and its build
+  time logged, and PUT only when its hash changed (`stt_profiles`); its queries are ordered and
+  its terms and corrections sorted, so the hash is stable. Bounds: 1000 correction pairs looked
+  at (kept or not, the "ordinary" check is one query), ad-read events filtered by category in
+  SQL, and the spoken-URL regex scans only the team's latest 300 sessions (it has no index; a
+  trigram index on `transcript_turns.text` is the follow-up if that ever is too slow or too
+  narrow). Deleting a team deletes its profile on the service.
 - **Nightly accurate re-run** (`apps/server/src/worker/rerun.ts`): every 15 min the worker checks
   the `STT_RERUN_HOUR` window and queues up to `STT_RERUN_MAX` accurate jobs for recordings of
   opted-in stt shows whose active run is not accurate, skipping ones with a queued/running

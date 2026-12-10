@@ -13,6 +13,14 @@ import { deleteSttProfile, putSttProfile } from '../media/stt.ts';
 type Term = SttProfile['vocabulary'][number];
 
 const MAX_TERM = 50;
+/** Correction pairs looked at per profile build, kept or rejected (bounds the ordinary check). */
+const MAX_CORRECTION_CANDIDATES = 1000;
+/** Latest sessions whose turns are scanned for spoken web addresses (no index for the regex). */
+const URL_SCAN_SESSIONS = 300;
+/** Each profile query gives up after this long (the job then retries). */
+const PROFILE_STATEMENT_TIMEOUT = '30s';
+/** A built profile is reused this long per team, so a batch of jobs builds it once. */
+const PROFILE_CACHE_MS = 5 * 60_000;
 /** Labels that are roles, not names ("Speaker 3", "Crew"). */
 const ROLE_LABEL =
   /^(speaker\s*\d*|unknown|crew|clip|music|producer|host|guest|audience|caller|announcer|narrator|video|ad|sponsor)$/i;
@@ -191,8 +199,9 @@ const rowsOf = <T>(r: unknown): T[] =>
   (Array.isArray(r) ? r : ((r as { rows?: T[] }).rows ?? [])) as T[];
 
 /**
- * The team's profile from AutoLogger data (apps/stt/docs/profiles.md, plus sponsors). Bounded
- * queries: it runs at most once per transcription job, and only resends when it changed.
+ * The team's profile from AutoLogger data (apps/stt/docs/profiles.md, plus sponsors).
+ * Bounded queries (limits, a statement timeout); built at most every few minutes per team (see
+ * `cachedTeamProfile`), and resent only when it changed.
  */
 export async function buildTeamProfile(db: Db, teamId: string): Promise<SttProfile> {
   const terms: Term[] = [];
@@ -253,15 +262,19 @@ export async function buildTeamProfile(db: Db, teamId: string): Promise<SttProfi
     guessed.push({ term: n, weight: 2 });
 
   // Weight 2: sponsors. Web addresses said in the team's transcripts (corrected or not) at least
-  // twice, and anything logged on ad-read events: their messages' URLs and names.
+  // twice, and anything logged on ad-read events: their messages' URLs and names. The regex has
+  // no index, so the scan covers the team's latest URL_SCAN_SESSIONS sessions only (through the
+  // turns' session index); sponsors read on air recur, so recent episodes find them.
   const urlCounts = new Map<string, number>();
   const urlRows = rowsOf<{ text: string }>(
     await db.execute(sql`
       select t.text from transcripts.transcript_turns t
-      join sessions se on se.id = t.session_id join shows s on s.id = se.show_id
-      where s.team_id = ${teamId}
+      where t.session_id in (
+          select se.id from sessions se join shows s on s.id = se.show_id
+          where s.team_id = ${teamId}
+          order by se.created_at desc, se.id limit ${URL_SCAN_SESSIONS})
         and t.text ~* '[a-z0-9-]+\\.(com|net|org|co|io|tv|app|ly|fm|me|us|shop|store|ai)\\M'
-      limit 5000`),
+      order by t.session_id, t.start_sec limit 5000`),
   );
   for (const r of [...urlRows.map((x) => x.text), ...edits.map((e) => e.to_text)])
     for (const u of urlsIn(r)) urlCounts.set(u, (urlCounts.get(u) ?? 0) + 1);
@@ -324,14 +337,21 @@ export async function buildTeamProfile(db: Db, teamId: string): Promise<SttProfi
 
   // Corrections: the same short fix made at least twice, whose `heard` is not an ordinary word
   // (it would rewrite correct text) and not itself a vocabulary term.
-  const corrections: SttProfile['corrections'] = [];
-  for (const p of correctionCandidates(edits)) {
+  // At most MAX_CORRECTION_CANDIDATES pairs are looked at, kept or rejected, and the "ordinary
+  // for this team" check is one query for all of them.
+  const candidates = correctionCandidates(edits, MAX_CORRECTION_CANDIDATES).filter((p) => {
     const hl = p.heard.toLowerCase();
-    if (known.has(hl) || hl.split(/\s+/).every((w) => COMMON.has(w.replace(/\W/g, '')))) continue;
-    if (await isOrdinary(db, teamId, hl)) continue;
-    corrections.push({ heard: p.heard, meant: p.meant });
-    if (corrections.length >= 500) break;
-  }
+    return !known.has(hl) && !hl.split(/\s+/).every((w) => COMMON.has(w.replace(/\W/g, '')));
+  });
+  const ordinaryPhrases = await ordinaryPhrasesOf(
+    db,
+    teamId,
+    candidates.map((p) => p.heard.toLowerCase()),
+  );
+  const corrections: SttProfile['corrections'] = candidates
+    .filter((p) => !ordinaryPhrases.has(p.heard.toLowerCase()))
+    .slice(0, 500)
+    .map((p) => ({ heard: p.heard, meant: p.meant }));
   corrections.sort(
     (a, b) => byText(a.heard.toLowerCase(), b.heard.toLowerCase()) || byText(a.meant, b.meant),
   );
@@ -352,7 +372,7 @@ function wordsOf(term: string): string[] {
  * whose full-text query is empty (stop words) are matched by the regex alone.
  */
 async function ordinaryWords(db: Db, teamId: string, words: string[]): Promise<Set<string>> {
-  const unique = [...new Set(words)].slice(0, 1500);
+  const unique = [...new Set(words)].sort().slice(0, 1500);
   if (!unique.length) return new Set();
   const rows = rowsOf<{ w: string }>(
     await db.execute(sql`
@@ -370,17 +390,24 @@ async function ordinaryWords(db: Db, teamId: string, words: string[]): Promise<S
   return new Set(rows.map((r) => r.w));
 }
 
-/** A word is ordinary for this team when its transcripts use it in many turns. */
-async function isOrdinary(db: Db, teamId: string, phrase: string): Promise<boolean> {
-  const [r] = rowsOf<{ n: number }>(
+/**
+ * Phrases that are ordinary for this team: its transcripts say them in at least 30 turns. One
+ * query for all of them (each count stops at 30, through the turns' full-text index).
+ */
+async function ordinaryPhrasesOf(db: Db, teamId: string, phrases: string[]): Promise<Set<string>> {
+  const unique = [...new Set(phrases)];
+  if (!unique.length) return new Set();
+  const rows = rowsOf<{ p: string }>(
     await db.execute(sql`
-      select count(*)::int as n from (
-        select 1 from transcripts.transcript_turns t
-        join sessions se on se.id = t.session_id join shows s on s.id = se.show_id
-        where s.team_id = ${teamId} and t.search @@ phraseto_tsquery('english', ${phrase})
-        limit 30) x`),
+      select p from jsonb_array_elements_text(${JSON.stringify(unique)}::jsonb) as p
+      where (
+        select count(*) from (
+          select 1 from transcripts.transcript_turns t
+          join sessions se on se.id = t.session_id join shows s on s.id = se.show_id
+          where s.team_id = ${teamId} and t.search @@ phraseto_tsquery('english', p)
+          limit 30) x) >= 30`),
   );
-  return (r?.n ?? 0) >= 30;
+  return new Set(rows.map((r) => r.p));
 }
 
 /**
@@ -433,6 +460,34 @@ export function profileHash(p: SttProfile): string {
   return createHash('sha256').update(JSON.stringify(p)).digest('hex');
 }
 
+const profileCache = new Map<string, { at: number; profile: SttProfile }>();
+
+/** Drop the cached profiles (tests; a team's data changed and must show up at once). */
+export function forgetCachedProfiles(): void {
+  profileCache.clear();
+}
+
+/**
+ * The team's profile, rebuilt at most every PROFILE_CACHE_MS per worker process (a nightly batch
+ * of re-runs builds it once), with a statement timeout on its queries and its build time logged.
+ */
+async function cachedTeamProfile(db: Db, teamId: string): Promise<SttProfile> {
+  const hit = profileCache.get(teamId);
+  if (hit && Date.now() - hit.at < PROFILE_CACHE_MS) return hit.profile;
+  const t0 = Date.now();
+  const profile = await db.transaction(async (tx) => {
+    await tx.execute(sql.raw(`set local statement_timeout = '${PROFILE_STATEMENT_TIMEOUT}'`));
+    return buildTeamProfile(tx, teamId);
+  });
+  console.log(
+    `stt: built the profile of team ${teamId} in ${Date.now() - t0} ms (${profile.vocabulary.length} terms, ${profile.corrections.length} corrections)`,
+  );
+  profileCache.set(teamId, { at: Date.now(), profile });
+  for (const [k, v] of profileCache)
+    if (Date.now() - v.at >= PROFILE_CACHE_MS) profileCache.delete(k);
+  return profile;
+}
+
 /**
  * Make sure the service has the team's current profile; returns its version. Resends only when
  * the content changed since the last sync (or `force`, after `profile_not_found`/`profile_stale`),
@@ -443,7 +498,7 @@ export async function syncTeamProfile(
   teamId: string,
   opts: { force?: boolean } = {},
 ): Promise<{ version: number; terms: number; sent: boolean }> {
-  const profile = await buildTeamProfile(db, teamId);
+  const profile = await cachedTeamProfile(db, teamId);
   const hash = profileHash(profile);
   const [prev] = await db
     .select()

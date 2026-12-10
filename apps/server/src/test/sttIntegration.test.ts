@@ -12,6 +12,7 @@ import { db, schema } from '../db/client.ts';
 import { env } from '../env.ts';
 import {
   correctionCandidates,
+  forgetCachedProfiles,
   mergeTerms,
   profileHash,
   properNouns,
@@ -198,6 +199,7 @@ beforeEach(async () => {
   jobs.clear();
   objects.clear();
   lastProfile = '';
+  forgetCachedProfiles();
 });
 
 async function seedRecording(sessionId: string) {
@@ -526,12 +528,47 @@ describe('profile builder', () => {
         title,
         via: 'mcp',
       });
+    forgetCachedProfiles(); // built minutes ago in a real worker
     await handlers.transcribe.run(
       await transcribeJob(session.id, { segmentId: await seedRecording(session.id) }),
     );
     const terms = (profilePuts.at(-1)!.body.vocabulary as { term: string }[]).map((t) => t.term);
     expect(terms).toContain('Waymo Robotaxi Mishap');
     expect(terms).not.toContain('Today');
+  });
+
+  it('reuses a built profile for a few minutes, with corrections checked in one query', async () => {
+    const { owner, show, session } = await sttStudio();
+    const second = await call(owner, 'sessions.create', { showId: show.id });
+    for (const s of [session.id, second.id]) {
+      await handlers.transcribe.run(await transcribeJob(s, { segmentId: await seedRecording(s) }));
+      await call(owner, 'transcript.edit', {
+        sessionId: s,
+        edits: [{ fromSec: 0, toSec: 5, find: 'fast', replace: 'FastCo' }],
+      });
+    }
+    // The first build is cached: a new wiki person shows up only once the cache is dropped.
+    await call(owner, 'wiki.upsert', {
+      showId: show.id,
+      kind: 'person',
+      title: 'Daymond John',
+      bodyMd: 'Shark.',
+    });
+    await handlers.transcribe.run(
+      await transcribeJob(session.id, { segmentId: await seedRecording(session.id) }),
+    );
+    expect(profilePuts).toHaveLength(1);
+    forgetCachedProfiles();
+    await handlers.transcribe.run(
+      await transcribeJob(session.id, { segmentId: await seedRecording(session.id) }),
+    );
+    expect(profilePuts).toHaveLength(2);
+    const body = profilePuts[1]!.body as unknown as {
+      vocabulary: { term: string }[];
+      corrections: { heard: string; meant: string }[];
+    };
+    expect(body.vocabulary.map((t) => t.term)).toContain('Daymond John');
+    expect(body.corrections).toEqual([{ heard: 'fast', meant: 'FastCo' }]);
   });
 
   it('puts sponsors from ad-read events and wiki people in the team profile', async () => {
