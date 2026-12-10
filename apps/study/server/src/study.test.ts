@@ -325,3 +325,40 @@ describe('seed', () => {
     expect(pages.map((p: { kind: string }) => p.kind)).toEqual(['hub']);
   });
 });
+
+describe('undo rules', () => {
+  it('lets an agent undo only agents’ changes, and only an item’s latest change', async () => {
+    const owner = await signUp('undo@example.test');
+    const agent = { ...owner, via: 'mcp' as const, clientName: 'Agent' };
+    const space = await call(owner, 'spaces.create', { name: 'Undo rules', code: 'UNDO' });
+    await call(owner, 'sources.save', {
+      spaceId: space.id,
+      sources: [{ kind: 'domain', value: 'docs.test', trust: 'primary' }],
+    });
+    await call(owner, 'spaces.update', { spaceId: space.id, description: 'first' });
+    await call(owner, 'spaces.update', { spaceId: space.id, description: 'second' });
+    const log = await call(owner, 'changes.list', { spaceId: space.id });
+    const byOp = (op: string) => log.filter((c: { op: string }) => c.op === op);
+    // A person's allowlist and settings changes: an agent may not undo them.
+    for (const c of [...byOp('sources.save'), ...byOp('spaces.update')])
+      expect(await codeOf(call(agent, 'changes.revert', { changeId: c.id }, 'mcp'))).toBe(
+        'forbidden',
+      );
+    // Only the latest change of an item can be undone.
+    const [newer, older] = byOp('spaces.update');
+    expect(await codeOf(call(owner, 'changes.revert', { changeId: older.id }))).toBe('conflict');
+    await call(owner, 'changes.revert', { changeId: newer.id });
+    expect((await call(owner, 'spaces.get', { spaceId: space.id })).description).toBe('first');
+    // An agent's own proposal can be undone by the agent.
+    await call(
+      agent,
+      'spaces.proposeSource',
+      { spaceId: space.id, kind: 'domain', value: 'nist.gov', trust: 'reputable', notes: 'x' },
+      'mcp',
+    );
+    const [mine] = (await call(agent, 'changes.list', { spaceId: space.id }, 'mcp')).filter(
+      (c: { op: string }) => c.op === 'spaces.proposeSource',
+    );
+    expect(await codeOf(call(agent, 'changes.revert', { changeId: mine.id }, 'mcp'))).toBe('ok');
+  });
+});
