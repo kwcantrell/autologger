@@ -373,14 +373,14 @@ web app is unchanged: the built CSS is byte-identical to main, per-chunk JS is t
 citation code), and screenshots of eight screens at 1440 and 390 px match main pixel for pixel
 (desktop differs only by rendering noise of 1/255 that main also shows against itself).
 
-| Export | What |
-| --- | --- |
-| `@autologger/ui` | primitives (button, dialog, select, sheet, tabs, sidebar, …), `cn`, `createStore`/`useStore`, `UiProvider`/`useUi` |
-| `@autologger/ui/patterns` | responsive `Dialog`, `useConfirm`, `useTextPrompt`, `Tooltip`, toasts, `LoadErrorAlert`, breakpoints, Markdown table renderers |
-| `@autologger/ui/feed` | the timecoded feed table (columns, cells, jump button, toolbars) and server-draft helpers |
-| `@autologger/ui/wiki` | `WikiMarkdown`, `WikiPageHeader`, `BacklinksSection`, `WikiEditor`, `WikiConflictNotice`, the revision diff, `WIKI_KIND_LABEL`, resolver types |
-| `@autologger/ui/transcript` | `SegmentRow` (one speaker turn) and its columns |
-| `@autologger/ui/styles.css` | the Tailwind v4 theme, tokens and fonts |
+| Export                      | What                                                                                                                                           |
+| --------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------- |
+| `@autologger/ui`            | primitives (button, dialog, select, sheet, tabs, sidebar, …), `cn`, `createStore`/`useStore`, `UiProvider`/`useUi`                             |
+| `@autologger/ui/patterns`   | responsive `Dialog`, `useConfirm`, `useTextPrompt`, `Tooltip`, toasts, `LoadErrorAlert`, breakpoints, Markdown table renderers                 |
+| `@autologger/ui/feed`       | the timecoded feed table (columns, cells, jump button, toolbars) and server-draft helpers                                                      |
+| `@autologger/ui/wiki`       | `WikiMarkdown`, `WikiPageHeader`, `BacklinksSection`, `WikiEditor`, `WikiConflictNotice`, the revision diff, `WIKI_KIND_LABEL`, resolver types |
+| `@autologger/ui/transcript` | `SegmentRow` (one speaker turn) and its columns                                                                                                |
+| `@autologger/ui/styles.css` | the Tailwind v4 theme, tokens and fonts                                                                                                        |
 
 - **Theme.** The theme imports Tailwind's utilities with `source(none)`; each app's entry CSS
   imports it and adds `@source` for its own `src` and `packages/ui/src` (AutoLogger:

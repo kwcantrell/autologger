@@ -5,14 +5,14 @@
 
 ## What's here
 
-| Export | Folder | What |
-| --- | --- | --- |
-| `.` | `src/primitives`, `src/lib`, `src/provider.tsx` | shadcn-style primitives on Base UI, `cn`, `createStore`/`useStore`, `UiProvider`/`useUi` |
-| `./patterns` | `src/patterns` | responsive `Dialog`, confirm/prompt hooks, `Tooltip`, toasts, `LoadErrorAlert`, breakpoints, Markdown tables |
-| `./feed` | `src/feed` | the timecoded feed table and server-draft helpers |
-| `./wiki` | `src/wiki` | `WikiMarkdown`, page header/backlinks, editor, conflict notice, revision diff |
-| `./transcript` | `src/transcript` | `SegmentRow` |
-| `./styles.css` | `src/theme` | the Tailwind v4 theme, tokens and fonts (`src/assets/fonts`) |
+| Export         | Folder                                          | What                                                                                                         |
+| -------------- | ----------------------------------------------- | ------------------------------------------------------------------------------------------------------------ |
+| `.`            | `src/primitives`, `src/lib`, `src/provider.tsx` | shadcn-style primitives on Base UI, `cn`, `createStore`/`useStore`, `UiProvider`/`useUi`                     |
+| `./patterns`   | `src/patterns`                                  | responsive `Dialog`, confirm/prompt hooks, `Tooltip`, toasts, `LoadErrorAlert`, breakpoints, Markdown tables |
+| `./feed`       | `src/feed`                                      | the timecoded feed table and server-draft helpers                                                            |
+| `./wiki`       | `src/wiki`                                      | `WikiMarkdown`, page header/backlinks, editor, conflict notice, revision diff                                |
+| `./transcript` | `src/transcript`                                | `SegmentRow`                                                                                                 |
+| `./styles.css` | `src/theme`                                     | the Tailwind v4 theme, tokens and fonts (`src/assets/fonts`)                                                 |
 
 Design system: "Show Ignition" (dark, `si-*` tokens). Read `src/theme/tailwind.css` before adding
 colours or type; use the tokens, never literals.
