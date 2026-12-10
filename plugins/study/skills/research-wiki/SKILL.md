@@ -55,7 +55,9 @@ Parse from the arguments. Ask only when the space is ambiguous.
 
 Tell the user the plan before Read: space, hubs, sources chosen and carried over, agent count.
 In a **scheduled or headless run** nobody answers: write the plan to `plan.md`, continue, and in
-Skills only revise existing pages.
+Skills only revise existing pages. A headless run ends when your turn ends, so wait for every
+agent and background command before you end it (or run with
+`CLAUDE_CODE_PRINT_BG_WAIT_CEILING_MS=0`, without which `claude -p` stops them after 10 minutes).
 
 ## 0. Plan
 
