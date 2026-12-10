@@ -369,11 +369,40 @@ export async function presignPlayback(key: string, downloadName?: string): Promi
   );
 }
 
-/** A presigned GET on the server's endpoint, for tools the worker runs (ffmpeg reads by URL). */
-export async function presignServerGet(key: string): Promise<string> {
+/**
+ * A presigned GET on the server's endpoint, for tools the worker runs (ffmpeg reads by URL) and
+ * services it hands audio to. `ttlSec` defaults to the playback TTL (1 h); pass a longer one when
+ * the reader may start later (the transcription service's queue).
+ */
+export async function presignServerGet(
+  key: string,
+  opts: { ttlSec?: number } = {},
+): Promise<string> {
   return getSignedUrl(server(), new GetObjectCommand({ Bucket: bucket(), Key: key }), {
-    expiresIn: PLAYBACK_URL_TTL_SEC,
+    expiresIn: opts.ttlSec ?? PLAYBACK_URL_TTL_SEC,
   });
+}
+
+/**
+ * A presigned PUT on the server's endpoint, for services the worker hands a result URL to (the
+ * transcription service PUTs its run here). The uploader must send exactly `contentType` and,
+ * when given, `contentEncoding`: both are signed.
+ */
+export async function presignServerPut(
+  key: string,
+  opts: { contentType: string; contentEncoding?: string; ttlSec?: number },
+): Promise<string> {
+  await ensureBucket();
+  return getSignedUrl(
+    server(),
+    new PutObjectCommand({
+      Bucket: bucket(),
+      Key: key,
+      ContentType: opts.contentType,
+      ...(opts.contentEncoding ? { ContentEncoding: opts.contentEncoding } : {}),
+    }),
+    { expiresIn: opts.ttlSec ?? PLAYBACK_URL_TTL_SEC },
+  );
 }
 
 /** Size of the object, or null when it does not exist. */

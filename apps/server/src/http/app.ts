@@ -11,6 +11,7 @@ import {
   googleConfigured,
   isProd,
   storageConfigured,
+  sttConfigured,
   transcriptionConfigured,
 } from '../env.ts';
 import { actorFromBearer } from '../mcp/tokens.ts';
@@ -65,6 +66,7 @@ export function createApp(): Hono<Env> {
         devLogin: env.devLogin && !isProd,
         storage: storageConfigured,
         transcription: transcriptionConfigured,
+        stt: sttConfigured,
         youtube: env.youtubeEnabled && storageConfigured,
         publicUrl: env.publicUrl,
         landingPage: env.landingPage,

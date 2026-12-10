@@ -450,3 +450,81 @@ Since platform step 3 the code lives in `packages/transcripts` (docs/developers/
 shows and audio segments only through `TranscriptsHost` (apps/server/src/transcripts.ts), and
 the TranscriptRun JSON Schema is `packages/transcripts/schema/transcript-run.v1.json`
 (`npm run schema -w @autologger/transcripts`).
+
+## Phase 2 as built (AutoLogger → apps/stt)
+
+- **Engine per show, overridable.** `shows.transcriptionEngine` (`deepgram` default | `stt`),
+  `transcriptionQuality` (`fast` | `accurate`), `transcriptionStyle` (`verbatim` | `clean` | null)
+  and `accurateRerun`; sessions carry nullable overrides of the first three, and
+  `media.retranscribe` takes one-off `engine`/`quality`/`style`. Choosing `stt` without `STT_URL`
+  answers `unavailable`. `stt_runs.quality` records what an stt run was asked for.
+- **Client** (`apps/server/src/media/stt.ts`), typed by `sttApi.ts`. The worker **polls**
+  `GET /v1/jobs/{id}` (2 s growing to 15 s); callbacks are not used yet (they would need a non-op
+  HTTP route). The job payload keeps `stt: {runId, jobId, resubmits, submittedAt}`.
+- **Resume vs retry.** _Resume_: the next attempt of a job whose service job is still alive (the
+  worker restarted, or more than 10 polls in a row hit transport errors / 5xx) polls the same
+  `jobId`, with the same deadline. _Retry_: when the service job ended in `internal` (or an
+  unknown code), the payload gets a fresh `runId` and no `jobId`, and the queue's next attempt
+  (bounded, with backoff) submits a new service job with a new clock. _Resubmit_ (within one
+  attempt, twice at most per run): `profile_not_found` / `profile_stale` re-send the profile,
+  and a lost job (`not_found`) is submitted again; `resubmits` is persisted, so the
+  idempotency key `jobId:runId:resubmits` stays right across restarts. The deadline
+  (`STT_JOB_TIMEOUT_MIN`) runs from the run's first submit (`submittedAt`), not from each
+  attempt; past it the service job is cancelled and the job fails for good.
+- **Already stored.** An attempt whose `runId` is already in `stt_runs` (stored, then the job
+  failed after the commit, e.g. queueing the embed job), or whose insert hits that run id, only
+  does what follows the commit (embed job, realtime) and finishes.
+- **Deleted meanwhile.** Each poll checks the recording still exists; when it is gone the
+  service job is cancelled and the job ends as done ("Audio segment was deleted").
+  `media.delete`, `sessions.delete`, `shows.delete` and `teams.delete` also cancel the service
+  jobs (`payload.stt.jobId`) of the queued or running transcriptions they remove, after commit.
+- **Errors**, per the contract: every job error code but `internal` is permanent
+  (`PermanentError`, no retry); `internal`, unknown codes, 5xx/429/408 and transport errors are
+  retried (above); a result that fails `TranscriptRun` validation fails for good. A failure
+  never touches the active run.
+- **Result**: the service PUTs gzip JSON to a presigned URL at `runBlobKey(session, run)`
+  (`presignServerPut`, signed Content-Type and Content-Encoding); the worker reads it,
+  validates it and feeds the same pipeline as Deepgram (activate, re-anchor edits, show rules as
+  edits, embed). The blob is the run's stored copy. The audio GET and result PUT URLs are valid
+  for `STT_JOB_TIMEOUT_MIN` + 1 h, at least 12 h: the service downloads the audio when it starts
+  the job (after its queue wait, and again if it restarts and re-queues it), and AutoLogger
+  cancels a job `STT_JOB_TIMEOUT_MIN` after its first submit; every resubmit signs fresh URLs.
+- **Data sent.** What goes to the stt service: to build each team's vocabulary profile, AutoLogger sends it
+  the team's show key terms, wiki page titles and aliases (people, bits and topics), speaker names
+  and speaker labels, short corrections made in its transcripts (heard → meant), proper nouns from
+  chapter (topic) titles, web addresses said in its transcripts, and the text of ad-read events
+  (their sponsor names and URLs); with each job, the session's key terms, its episode title and
+  names that its YouTube comments mention. This goes only to the self-hosted service at
+  `STT_URL`, which caches the profile (deleting the team deletes it there); no third party
+  receives it. Deepgram shows send only their key terms, as before.
+- **Profile** (`apps/server/src/transcription/profile.ts`, one per team, id = team id), following
+  `apps/stt/docs/profiles.md`: weight 3 show key terms; weight 2 wiki people and aliases, team
+  speakers and named speaker labels, proper nouns in corrected text, **sponsors** (web addresses
+  said at least twice in the team's transcripts or corrections, plus names and URLs in messages
+  of ad-read events, each URL with a spoken `soundsLike`, "hims dot com slash yannis", and its
+  brand); weight 1 wiki bits/topics of ≤ 3 words and proper nouns in chapter titles. Guessed names (from corrections, ad
+  reads, chapter titles, bits/topics) are dropped when every word of them is said in lower case in
+  at least 2 of the team's turns: title-case chapter titles otherwise boost "News", "Move",
+  "Announcement", and stt's name snapping capitalizes them everywhere (seen in the live check). Corrections:
+  a short fix made at least twice whose `heard` is not ordinary for the team (common words, or
+  in ≥ 30 turns) nor a vocabulary term. Per job, `sessionTerms` = session terms, show terms,
+  title spans and proper nouns the session's YouTube comments name ≥ 3 times. Voiceprints are not
+  sent (phase 3). The profile is built at most every 5 min per team and worker (cached, so a
+  nightly batch builds it once), with a 30 s `statement_timeout` on its queries and its build
+  time logged, and PUT only when its hash changed (`stt_profiles`); its queries are ordered and
+  its terms and corrections sorted, so the hash is stable. Bounds: 1000 correction pairs looked
+  at (kept or not, the "ordinary" check is one query), ad-read events filtered by category in
+  SQL, and the spoken-URL regex scans only the team's latest 300 sessions (it has no index; a
+  trigram index on `transcript_turns.text` is the follow-up if that ever is too slow or too
+  narrow). Deleting a team deletes its profile on the service.
+- **Nightly accurate re-run** (`apps/server/src/worker/rerun.ts`): every 15 min the worker checks
+  the `STT_RERUN_HOUR` window and queues up to `STT_RERUN_MAX` accurate jobs for recordings of
+  opted-in stt shows whose active run is not accurate, skipping ones with a queued/running
+  transcription or a failed re-run in the last week. The window is in the worker's local time
+  (`Date.getHours`, its `TZ`). Re-run jobs (`payload.rerun`) are claimed after every other job
+  but waveforms, and at most `STT_RERUN_CONCURRENCY` run at once across workers (default one
+  less than the transcribe slots), so a batch of re-runs never blocks a user's transcription.
+- **Web**: Settings → Show details → Transcriber / Quality / Nightly upgrade; the audio list has
+  "Transcribe again with stt, accurate". `/api/capabilities` reports `stt`.
+- **Dev**: `compose.dev.yaml --profile stt` (GPU + NVIDIA Container Toolkit) or the venv; see
+  `docs/developers/self-hosting.md`.

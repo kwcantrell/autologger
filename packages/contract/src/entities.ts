@@ -73,6 +73,10 @@ export interface Category {
   offLabel: string;
 }
 
+export type TranscriptionEngine = 'deepgram' | 'stt';
+export type TranscriptionQuality = 'fast' | 'accurate';
+export type TranscriptionStyle = 'verbatim' | 'clean';
+
 export interface Show {
   id: string;
   teamId: string;
@@ -88,6 +92,14 @@ export interface Show {
   keyTerms: string[];
   /** Transcription: find/replace rules applied, in order, to every new transcription. */
   transcriptRules: TranscriptRule[];
+  /** Transcription: who transcribes, `deepgram` (default) or `stt` (the stt service). */
+  transcriptionEngine: TranscriptionEngine;
+  /** stt only: `fast` (default) or `accurate`. */
+  transcriptionQuality: TranscriptionQuality;
+  /** stt accurate only: `verbatim` or `clean`; null = the model's default (verbatim). */
+  transcriptionStyle: TranscriptionStyle | null;
+  /** stt only: re-run fast transcripts in accurate mode in the nightly window. */
+  accurateRerun: boolean;
   createdAt: string;
   access: ShowAccess;
   sessionCount: number;
@@ -138,6 +150,10 @@ export interface Session {
   sourceUrl: string | null;
   /** Transcription: key terms for this session only, sent before the show's key terms. */
   keyTerms: string[];
+  /** Transcription overrides for this session; null = the show's setting. */
+  transcriptionEngine: TranscriptionEngine | null;
+  transcriptionQuality: TranscriptionQuality | null;
+  transcriptionStyle: TranscriptionStyle | null;
   archivedAt: string | null;
   createdAt: string;
   /** When the session row (title, clock, transport, source…) last changed; not bumped by its
@@ -555,6 +571,8 @@ export interface Capabilities {
   devLogin: boolean;
   storage: boolean;
   transcription: boolean;
+  /** The stt transcription service is configured (STT_URL): shows may choose the `stt` engine. */
+  stt: boolean;
   youtube: boolean;
   publicUrl: string;
   /** Signed-out visitors at `/` see the public landing page; false sends them to /login (LANDING_PAGE=0). */

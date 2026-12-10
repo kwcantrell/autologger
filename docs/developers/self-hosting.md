@@ -44,6 +44,37 @@ are listed in `SUPERADMIN_EMAILS`.
 The documentation at `/docs` is built into the web app from the repo's `docs/` folder and needs no
 sign-in, whatever `LANDING_PAGE` says.
 
+## Transcription service (apps/stt)
+
+Transcription runs with Deepgram (`DEEPGRAM_API_KEY`) or with the self-hosted service in
+`apps/stt` (Python, NVIDIA GPU), chosen per show (Settings → Show details → Transcriber, or
+`shows_update transcriptionEngine`) and overridable per session. To run it:
+
+- **Docker** (needs the NVIDIA Container Toolkit on the host):
+  `docker compose -f compose.dev.yaml --profile stt up -d --build`; its own image builds from
+  `apps/stt`, listens on 8090 and caches models in the `stt` volume.
+- **From its venv** (no container toolkit needed): `cd apps/stt && .tools/bin/uv sync &&
+  STT_TOKEN=… .venv/bin/python -m stt` (port 8090). See `apps/stt/README.md` for its settings,
+  including the accurate model (`STT_ACCURATE_MODEL`, about 66 GB of memory).
+
+Set `STT_URL` (e.g. `http://localhost:8090`) and `STT_TOKEN` for the app and worker. The worker
+polls job status; the service's signed callbacks are not used yet. The nightly accurate re-run
+window (`STT_RERUN_HOUR`) is in the worker's local time (set its `TZ`).
+
+What goes to the stt service: to build each team's vocabulary profile, AutoLogger sends it
+the team's show key terms, wiki page titles and aliases (people, bits and topics), speaker names
+and speaker labels, short corrections made in its transcripts (heard → meant), proper nouns from
+chapter (topic) titles, web addresses said in its transcripts, and the text of ad-read events
+(their sponsor names and URLs); with each job, the session's key terms, its episode title and
+names that its YouTube comments mention. This goes only to the self-hosted service at
+`STT_URL`, which caches the profile (deleting the team deletes it there); no third party
+receives it. Deepgram shows send only their key terms, as before.
+
+Deploy order for this
+change: run migration 0045 (additive columns and the `stt_profiles` table) before starting the
+new app and worker; Deepgram stays every show's default, so nothing changes until a show picks
+`stt`.
+
 ## Media & worker
 
 Audio lives in S3-compatible object storage; the browser uploads and plays it through presigned
@@ -60,6 +91,11 @@ the **worker** (`apps/server/src/worker/main.ts`), a second entrypoint of the se
 | `S3_BUCKET`, `S3_ACCESS_KEY_ID`, `S3_SECRET_ACCESS_KEY` | app, worker | Required for any media feature; without them media ops answer `unavailable`.                                                                                                                                                                                                                                                                                                                                                               |
 | `S3_FORCE_PATH_STYLE`                                   | app, worker | `1` (default) for SeaweedFS/MinIO-style servers; `0` for virtual-hosted AWS buckets.                                                                                                                                                                                                                                                                                                                                                       |
 | `DEEPGRAM_API_KEY`                                      | app, worker | Enables transcription (`nova-3`, diarized). Without it uploads still work but are not transcribed and `media.retranscribe` answers `unavailable`.                                                                                                                                                                                                                                                                                          |
+| `STT_URL`, `STT_TOKEN`                                  | app, worker | The self-hosted transcription service (`apps/stt`) for shows whose transcriber is `stt` (show settings or `shows_update transcriptionEngine`; the app reads `STT_URL` only to offer the engine). The worker syncs each team's vocabulary profile to it, submits jobs with presigned S3 URLs on `S3_ENDPOINT` (the service must reach that endpoint), and polls them. Without `STT_URL`, choosing `stt` answers `unavailable`.              |
+| `STT_JOB_TIMEOUT_MIN`                                   | worker      | How long to wait for one stt job, from its first submit (default 360 min); then it is cancelled and fails. Its audio and result URLs are valid this long plus 1 h (at least 12 h).                                                                                                                                                                                                                                                         |
+| `STT_RERUN_HOUR`, `STT_RERUN_HOURS`                     | worker      | The nightly accurate re-run window: start hour (0–23, default 2) in the **worker's local time** (its `TZ`), and length (default 4 h). Shows opt in with `accurateRerun`.                                                                                                                                                                                                                                                                   |
+| `STT_RERUN_MAX`                                         | worker      | Recordings the nightly re-run queues per window (default 20; `0` turns it off).                                                                                                                                                                                                                                                                                                                                                            |
+| `STT_RERUN_CONCURRENCY`                                 | worker      | Re-runs that may run at once across all workers (default `WORKER_CONCURRENCY_TRANSCRIBE` − 1, at least 1). They are claimed after any user job, so the other slots stay free for user transcriptions.                                                                                                                                                                                                                                      |
 | `EMBED_URL`, `EMBED_MODEL`, `EMBED_API_KEY`             | app, worker | Search by meaning: an OpenAI-compatible embeddings endpoint (e.g. Ollama's `http://localhost:11434/v1` on a GPU host) and a model returning 2560 dimensions (default `qwen3-embedding:4b`). The worker's `embed` jobs index transcript windows and comments (`media.embed`); `moments.search` then also ranks by meaning and `comments.list` places comments without a timestamp. Unset: off. Postgres needs pgvector (`deploy/postgres`). |
 | `YOUTUBE_IMPORT`                                        | app         | `1` (default) enables `media.importYoutube`.                                                                                                                                                                                                                                                                                                                                                                                               |
 | `YTDLP_PATH`                                            | app, worker | yt-dlp binary (default `yt-dlp` on `PATH`). Best audio is downloaded as-is, ffmpeg is not required. The app runs it too, to read playlists and probe a video before importing.                                                                                                                                                                                                                                                             |

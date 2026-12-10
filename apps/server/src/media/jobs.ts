@@ -22,7 +22,15 @@ export type JobSpec =
       kind: 'transcribe';
       sessionId: string;
       actorId: string | null;
-      payload: { segmentId: string; keyTerms?: string[] };
+      /** engine/quality/style: one-off settings (media.retranscribe, the nightly re-run). */
+      payload: {
+        segmentId: string;
+        keyTerms?: string[];
+        engine?: 'deepgram' | 'stt';
+        quality?: 'fast' | 'accurate';
+        style?: 'verbatim' | 'clean';
+        rerun?: boolean;
+      };
     }
   | {
       kind: 'youtube_import';

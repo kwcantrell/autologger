@@ -12,8 +12,10 @@ import { and, asc, eq, inArray } from 'drizzle-orm';
 import { requireTeamRole } from '../core/authz.ts';
 import { schema } from '../db/client.ts';
 import { deleteScopeRows } from '../db/scopeRows.ts';
+import { sttConfigured } from '../env.ts';
+import { forgetTeamProfile } from '../transcription/profile.ts';
 import { iso } from './map.ts';
-import { deleteSessionMedia, deleteShowMedia } from './sessions.ts';
+import { cancelSttJobsOf, deleteSessionMedia, deleteShowMedia } from './sessions.ts';
 
 const { teams, teamMembers, teamInvites, users, showGrants, shows, sessions } = schema;
 const normEmail = (e: string) => e.trim().toLowerCase();
@@ -195,6 +197,7 @@ defineOp({
       .select({ id: shows.id })
       .from(shows)
       .where(eq(shows.teamId, teamId));
+    await cancelSttJobsOf(ctx, { sessionIds: doomed.map((s) => s.id) });
     await deleteScopeRows(ctx.db, {
       sessionIds: doomed.map((s) => s.id),
       showIds: doomedShows.map((s) => s.id),
@@ -208,6 +211,8 @@ defineOp({
       ctx,
       doomedShows.map((s) => s.id),
     );
+    // The transcription service caches the team's vocabulary: tell it to forget it.
+    if (sttConfigured) ctx.afterCommit(() => forgetTeamProfile(teamId));
     for (const m of members)
       ctx.publish(`user:${m.userId}`, { type: 'access_changed', userId: m.userId });
     return { deleted: true };

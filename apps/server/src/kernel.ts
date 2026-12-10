@@ -101,13 +101,21 @@ export function setupKernel(db: Db, sqlClient: Sql): void {
         select count(*) from kernel.jobs r
         join sessions rs on rs.id = r.session_id join shows rsh on rsh.id = rs.show_id
         where r.kind = 'youtube_comments' and r.status = 'running'
-          and rsh.team_id = qsh.team_id) >= ${env.youtubeCommentsPerTeam}))`,
-    // Waveform jobs last (cosmetic; they never hold up imports or transcriptions), then
+          and rsh.team_id = qsh.team_id) >= ${env.youtubeCommentsPerTeam}))
+      -- Nightly accurate re-runs (worker/rerun.ts) hold a slot for their whole stt poll (hours):
+      -- at most STT_RERUN_CONCURRENCY of them run at once across workers, so user transcriptions
+      -- always find a free slot.
+      and not (q.kind = 'transcribe' and q.payload->>'rerun' = 'true' and (
+        select count(*) from kernel.jobs r
+        where r.kind = 'transcribe' and r.status = 'running' and r.payload->>'rerun' = 'true'
+      ) >= ${env.stt.rerunConcurrency})`,
+    // Waveform jobs last (cosmetic; they never hold up imports or transcriptions), nightly
+    // re-runs just before them (background upgrades yield to anything a user asked for), then
     // run_after, then transcriptions before other kinds, then created_at, then id. A follow-up
     // transcription is queued with run_after = its import's created_at (enqueueJob `after`), so
     // it takes its parent's place; the kind tie-break keeps it ahead of sibling imports inserted
     // in the same transaction (identical now() timestamps). id makes the order total.
-    orderBy: sql`(q.kind = 'waveform'), q.run_after, (q.kind = 'transcribe') desc, q.created_at, q.id`,
+    orderBy: sql`(q.kind = 'waveform'), (q.kind = 'transcribe' and coalesce(q.payload->>'rerun', '') = 'true'), q.run_after, (q.kind = 'transcribe') desc, q.created_at, q.id`,
   });
 }
 
