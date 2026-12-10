@@ -36,3 +36,14 @@ def test_keyterm_casing_and_flag():
 def test_key_terms_order_session_first_then_weight():
     p = {"vocabulary": [{"term": "a", "weight": 1}, {"term": "b", "weight": 3}]}
     assert key_terms(p, ["Guest", "b"]) == ["Guest", "b", "a"]
+
+
+def test_snap_names_respells_capitalized_lookalikes_only():
+    from stt.text import snap_names
+
+    out = snap_names(ws("I", "told", "Leanne,", "and", "Burt", "saw", "a", "bird.", "Lee", "Ann", "agreed"),
+                     ["LeeAnn", "Bert Kreischer"])
+    assert [w.text for w in out] == ["I", "told", "LeeAnn,", "and", "Bert", "saw", "a", "bird.", "LeeAnn", "agreed"]
+    assert out[2].flags & FLAG_KEYTERM
+    # unrelated capitalized words stay
+    assert [w.text for w in snap_names(ws("Deanne", "Netflix"), ["LeeAnn"])] == ["Deanne", "Netflix"]

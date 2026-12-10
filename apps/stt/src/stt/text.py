@@ -10,6 +10,7 @@ time span of the words it replaces, split across the new words by character leng
 
 from __future__ import annotations
 
+import os
 import re
 from dataclasses import dataclass
 
@@ -157,6 +158,83 @@ def key_terms(profile: dict | None, session_terms: list[str] | None) -> list[str
     return out
 
 
+SNAP_NAMES = os.environ.get("STT_SNAP_NAMES", "1") == "1"  # off for experiments
+
+COMMON = {"the", "and", "that", "this", "with", "from", "have", "what", "when", "where", "there", "their", "they",
+          "about", "would", "could", "should", "like", "just", "know", "think", "right", "yeah", "okay", "show",
+          "story", "house", "comedy", "store", "cave", "bears", "mom's", "your", "talks", "hour", "history",
+          "trippin", "studios", "doctor", "uncle", "jesus", "christ", "texas", "religion", "judaism"}
+
+
+def _name_tokens(terms: list[str]) -> dict[str, str]:
+    """Proper-noun tokens of the key terms (capitalized, ≥ 4 letters, not common words):
+    lower-case form → spelling."""
+    out: dict[str, str] = {}
+    for t in terms:
+        for tok in t.split():
+            core = norm(tok)
+            core_cased = _LEAD.sub("", _TRAIL.sub("", tok))
+            if len(core) >= 4 and core_cased[:1].isupper() and core not in COMMON and core.replace("'", "").isalpha():
+                out.setdefault(core, core_cased)
+    return out
+
+
+def _similar(a: str, b: str) -> float:
+    """Spelling similarity for name snapping: Jaro-Winkler, accepted when the Metaphone codes match
+    (sounds alike) at ≥ 0.84 or when the spellings are nearly equal (≥ 0.93)."""
+    import jellyfish
+
+    jw = jellyfish.jaro_winkler_similarity(a, b)
+    if jw >= 0.93 or (jw >= 0.84 and jellyfish.metaphone(a) == jellyfish.metaphone(b)):
+        return jw
+    return 0.0
+
+
+def snap_names(words: list[Word], terms: list[str]) -> list[Word]:
+    """Respell capitalized words (and capitalized word pairs, "Lee Ann") that look and sound like a
+    key-term name but are spelled differently: "Leanne" → "LeeAnn", "Burt" → "Bert",
+    "Kreisher" → "Kreischer". Only words the ASR capitalized mid-sentence are touched, so common
+    words that happen to sound like a name ("bird") stay."""
+    names = _name_tokens(terms)
+    if not names:
+        return words
+    out: list[Word] = []
+    i = 0
+    while i < len(words):
+        w = words[i]
+        core = _LEAD.sub("", _TRAIL.sub("", w.text))
+        low = core.lower()
+        cand = None
+        span = 1
+        if core[:1].isupper() and low not in names and low.replace("'", "").isalpha() and len(low) >= 3:
+            best = max(((_similar(low, n), n) for n in names), default=(0.0, ""))
+            if best[0] > 0:
+                cand = names[best[1]]
+            elif i + 1 < len(words):
+                nxt = _LEAD.sub("", _TRAIL.sub("", words[i + 1].text))
+                if nxt[:1].isupper() and not _TRAIL.search(w.text):
+                    joined = (low + nxt.lower())
+                    best = max(((_similar(joined, n), n) for n in names), default=(0.0, ""))
+                    if best[0] >= 0.9:
+                        cand, span = names[best[1]], 2
+        if cand is None:
+            out.append(w)
+            i += 1
+            continue
+        last = words[i + span - 1]
+        trail = _TRAIL.search(last.text)
+        lead = _LEAD.match(w.text)
+        text = (lead.group(0) if lead else "") + cand + (trail.group(0) if trail else "")
+        out.append(Word(text, w.start, last.end, min(x.conf for x in words[i:i + span]), w.spk, w.chan,
+                        word_flags(text, True)))
+        i += span
+    return out
+
+
 def adapt(words: list[Word], profile: dict | None, session_terms: list[str] | None) -> list[Word]:
     words, _ = apply_replacements(words, profile_replacements(profile))
-    return flag_keyterms(words, key_terms(profile, session_terms))
+    terms = key_terms(profile, session_terms)
+    if SNAP_NAMES:
+        words = snap_names(words, terms)
+    return flag_keyterms(words, terms)
+
