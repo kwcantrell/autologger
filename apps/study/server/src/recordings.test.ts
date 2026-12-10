@@ -57,6 +57,13 @@ const VIDEOS: Record<string, typeof TRUSTED> = {
   trustedVid2: TRUSTED,
   otherVideo1: OTHER,
 };
+// A mixed playlist on the trusted channel: one of its own videos, one the listing names no channel
+// for but whose page is the trusted channel's (probed), one whose channel cannot be read at all.
+const PROBED: Record<string, Partial<typeof TRUSTED>> = {
+  probedVid01: TRUSTED,
+  orphanVid01: {},
+};
+const downloads: string[] = [];
 vi.mock('../../../../packages/media/src/youtube.ts', async (orig) => {
   const mod = await orig<typeof import('../../../../packages/media/src/youtube.ts')>();
   return {
@@ -69,21 +76,43 @@ vi.mock('../../../../packages/media/src/youtube.ts', async (orig) => {
         durationSec: 600,
         uploadDate: '2026-11-02',
         channelName: 'A channel',
-        ...VIDEOS[id],
+        ...(VIDEOS[id] ?? PROBED[id]),
       };
     },
-    listPlaylist: async () => ({
-      title: 'Conference',
-      channel: { ...OTHER, channelName: 'Someone' },
-      entries: Object.entries(VIDEOS).map(([videoId, ch]) => ({
-        videoId,
-        title: `Talk ${videoId}`,
-        durationSec: 600,
-        available: true,
-        channel: { ...ch, channelName: null },
-      })),
-    }),
-    downloadAudio: async () => {
+    listPlaylist: async (_bin: string, url: string) =>
+      url.includes('PLmixed')
+        ? {
+            title: 'Mixed',
+            channel: { ...TRUSTED, channelName: 'Trusted' },
+            entries: [
+              {
+                videoId: 'mixedOwn001',
+                title: 'Own',
+                durationSec: 60,
+                available: true,
+                channel: { ...TRUSTED, channelName: null },
+              },
+              ...Object.keys(PROBED).map((videoId) => ({
+                videoId,
+                title: `Talk ${videoId}`,
+                durationSec: 60,
+                available: true,
+              })),
+            ],
+          }
+        : {
+            title: 'Conference',
+            channel: { ...OTHER, channelName: 'Someone' },
+            entries: Object.entries(VIDEOS).map(([videoId, ch]) => ({
+              videoId,
+              title: `Talk ${videoId}`,
+              durationSec: 600,
+              available: true,
+              channel: { ...ch, channelName: null },
+            })),
+          },
+    downloadAudio: async (_bin: string, url: string) => {
+      downloads.push(url);
       const dir = await mkdtemp(join(tmpdir(), 'study-yt-'));
       await writeFile(join(dir, 'audio.m4a'), 'x');
       return {
@@ -378,6 +407,42 @@ describe('recordings', () => {
     );
     const after = await call(owner, 'wiki.lint', { showId: space.id });
     expect(JSON.stringify(after.badCitations)).toContain('unknown_session');
+  });
+
+  it('judges each playlist video by its own channel, never the playlist owner', async () => {
+    const owner = await signUp('mixed-owner@example.test');
+    const agent = asAgent(owner);
+    const space = await call(owner, 'spaces.create', { name: 'Mixed playlist' });
+    await call(owner, 'sources.save', {
+      spaceId: space.id,
+      add: [{ kind: 'youtube_channel', value: TRUSTED.channelId, trust: 'primary' }],
+    });
+    const before = downloads.length;
+    const res = await call(agent, 'recordings.importPlaylist', {
+      spaceId: space.id,
+      url: 'https://www.youtube.com/playlist?list=PLmixed',
+    });
+    const status = Object.fromEntries(
+      res.created.map((c: { videoId: string; status: string }) => [c.videoId, c.status]),
+    );
+    expect(status).toEqual({
+      mixedOwn001: 'approved',
+      probedVid01: 'approved',
+      orphanVid01: 'proposed',
+    });
+    const orphan = res.created.find((c: { videoId: string }) => c.videoId === 'orphanVid01');
+    expect(orphan.jobId).toBeNull();
+    const rec = await call(agent, 'recordings.get', { recordingId: orphan.recordingId });
+    expect(rec).toMatchObject({ status: 'proposed', trust: null, channel: null });
+    await drainJobs();
+    const fetched = downloads.slice(before);
+    expect(fetched.some((u) => u.includes('orphanVid01'))).toBe(false);
+    expect(
+      fetched.filter((u) => u.includes('mixedOwn001') || u.includes('probedVid01')),
+    ).toHaveLength(2);
+    expect(
+      (await call(agent, 'recordings.get', { recordingId: orphan.recordingId })).audio,
+    ).toEqual([]);
   });
 
   it('uploads a file: a person’s is transcribed, an agent’s waits for approval', async () => {

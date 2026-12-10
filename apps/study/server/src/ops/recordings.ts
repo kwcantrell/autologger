@@ -32,6 +32,7 @@ import {
   videoInfo,
   watchUrl,
   YoutubeAuthError,
+  type YoutubeChannel,
   youtubeCookiesForShow,
   youtubePlaylistId,
   youtubeVideoId,
@@ -149,6 +150,8 @@ function prepareCtx(actor: Actor, tx: Ctx['db'], op: Ctx['op']): Ctx {
 }
 
 const PROBE_TIMEOUT_MS = 20_000;
+/** Playlist entries without a channel are probed this many at a time. */
+const PROBE_CONCURRENCY = 4;
 const PLAYLIST_TIMEOUT_MS = 60_000;
 const MAX_PLAYLIST_VIDEOS = 200;
 
@@ -219,6 +222,51 @@ async function probe(url: string, spaceId: string): Promise<VideoInfo | null> {
     console.warn(`video info of ${url}: ${(e as Error).message}`);
     return null;
   }
+}
+
+/** A channel the trust rule can match: its id or handle is known. */
+const knownChannel = (c: YoutubeChannel | null | undefined): c is YoutubeChannel =>
+  Boolean(c?.channelId || c?.channelHandle);
+
+/**
+ * Each available playlist entry's own channel. A flat listing may leave it out; those videos are
+ * probed one by one (as recordings_importYoutube does). The playlist owner's channel is never
+ * used: a playlist on an allowlisted channel can hold anyone's videos.
+ */
+async function entryChannels(playlist: Playlist, spaceId: string): Promise<Playlist> {
+  const todo = playlist.entries.filter((e) => e.available && !knownChannel(e.channel));
+  if (!todo.length) return playlist;
+  const cookies = await youtubeCookiesForShow(spaceId);
+  const found = new Map<string, YoutubeChannel>();
+  let next = 0;
+  const worker = async () => {
+    while (next < todo.length) {
+      const e = todo[next++]!;
+      try {
+        const info = await videoInfo(env.ytDlpPath, watchUrl(e.videoId), PROBE_TIMEOUT_MS, cookies);
+        if (knownChannel(info)) found.set(e.videoId, info);
+      } catch (err) {
+        console.warn(`video info of ${e.videoId}: ${(err as Error).message}`);
+      }
+    }
+  };
+  await Promise.all(Array.from({ length: Math.min(PROBE_CONCURRENCY, todo.length) }, worker));
+  return {
+    ...playlist,
+    entries: playlist.entries.map((e) => {
+      const c = found.get(e.videoId);
+      return c
+        ? {
+            ...e,
+            channel: {
+              channelId: c.channelId,
+              channelHandle: c.channelHandle,
+              channelName: c.channelName,
+            },
+          }
+        : e;
+    }),
+  };
 }
 
 defineOp({
@@ -292,7 +340,7 @@ defineOp({
 
 defineOp({
   name: 'recordings.importPlaylist',
-  description: `Import a YouTube playlist (url with list=) into a space: one recording per video, each downloaded and transcribed in the background as recordings_importYoutube does. Videos already in the space and private or deleted videos are skipped, so calling it again later imports only new ones. Up to ${MAX_PLAYLIST_VIDEOS} videos. Call it first with dryRun: true (nothing is written): it returns the same lists, with each video's status ("approved" or "proposed") under the trust rule, so you can see what would be imported. keyTerms: per-video key terms as {videoId: [terms]} (videoId as in the dryRun list). Returns {playlistTitle, dryRun, created [{recordingId, videoId, title, durationSec, status, note, jobId}], skipped [{videoId, title, reason: already_imported|unavailable, recordingId}]}; wait with jobs_list (kinds ["youtube_import","transcribe"]). Each video is judged by its own channel when the listing reports it, else by the playlist owner's channel. ${TRUST_RULE}`,
+  description: `Import a YouTube playlist (url with list=) into a space: one recording per video, each downloaded and transcribed in the background as recordings_importYoutube does. Videos already in the space and private or deleted videos are skipped, so calling it again later imports only new ones. Up to ${MAX_PLAYLIST_VIDEOS} videos. Call it first with dryRun: true (nothing is written): it returns the same lists, with each video's status ("approved" or "proposed") under the trust rule, so you can see what would be imported. keyTerms: per-video key terms as {videoId: [terms]} (videoId as in the dryRun list). Returns {playlistTitle, dryRun, created [{recordingId, videoId, title, durationSec, status, note, jobId}], skipped [{videoId, title, reason: already_imported|unavailable, recordingId}]}; wait with jobs_list (kinds ["youtube_import","transcribe"]). Each video is judged by its own channel (read from YouTube for each video the playlist listing does not name it for), never by the playlist owner's: a video whose channel cannot be read is "proposed". ${TRUST_RULE}`,
   kind: 'write',
   surfaces: ['web', 'mcp'],
   async prepare(actor, { spaceId, url }): Promise<Playlist> {
@@ -325,7 +373,7 @@ defineOp({
     if (playlist.entries.length > MAX_PLAYLIST_VIDEOS)
       throw badRequest(`The playlist has more than ${MAX_PLAYLIST_VIDEOS} videos.`);
     if (!playlist.entries.length) throw badRequest('The playlist is empty or not public.');
-    return playlist;
+    return entryChannels(playlist, spaceId);
   },
   async run(
     ctx,
@@ -369,7 +417,8 @@ defineOp({
         });
         continue;
       }
-      const channel = e.channel ?? playlist.channel ?? null;
+      // Only the video's own channel counts (entryChannels probed the ones the listing left out).
+      const channel = knownChannel(e.channel) ? e.channel : null;
       const decision = await decideImport(ctx, spaceId, channel);
       const item: PlaylistImportResult['created'][number] = {
         recordingId: null,

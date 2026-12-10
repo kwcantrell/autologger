@@ -441,8 +441,11 @@ same as before, and its suite passes).
   `transcript.import`, `replace`, `runs`, `setActiveRun` and `promote` are not mounted.
 - **Trust rule for imports.** A person's import (web) is their decision: approved. An agent's
   (MCP) is approved only when the video's channel matches a `youtube_channel` allowlist entry at
-  primary or reputable trust (channel id, or handle case-insensitively); playlist videos are
-  judged by their own channel when yt-dlp lists it, else the playlist owner's. Anything else —
+  primary or reputable trust (channel id, or handle case-insensitively). Playlist videos are
+  judged only by their own channel: when the flat listing leaves it out, the video is probed
+  with `videoInfo` (as `importYoutube` does), and a video whose channel is still unknown is
+  `proposed`. The playlist owner's channel is never used, since a playlist on an allowlisted
+  channel can hold anyone's videos. Anything else —
   other channels, community-tier channels, uploaded files — is created `proposed`: metadata
   only, nothing downloaded or transcribed, until a space manager approves it in the web app
   (`recordings.approve` queues the download). The same shape as `documents.propose`.
