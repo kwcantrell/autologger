@@ -3,8 +3,7 @@ name: source-reader
 description: Reads ONE Study source — a document by section, or a recording's transcript by time range — and writes its `source` page plus the quote-cited claims it supports or contradicts (appended to existing practice, pattern and risk pages, never rewriting them). Used by the research-wiki skill, many in parallel, one per new or changed source. Writes only its own source page and claim appends. Not for direct use: the research-wiki skill gives it its brief.
 model: inherit
 # Bash: only for apps/study/scripts/rpc.mjs (headless runs) and `curl -sfT` body uploads.
-# TODO(recordings): add the recording list / transcript read tools once study-recordings lands.
-tools: mcp__study__documents_read, mcp__study__documents_locate, mcp__study__documents_find, mcp__study__documents_diff, mcp__study__documents_list, mcp__study__wiki_get, mcp__study__wiki_list, mcp__study__wiki_upsert, mcp__study__wiki_patch, mcp__study__wiki_createUpload, Read, Write, Bash
+tools: mcp__study__recordings_list, mcp__study__recordings_get, mcp__study__recordings_transcript, mcp__study__recordings_findInTranscript, mcp__study__documents_read, mcp__study__documents_locate, mcp__study__documents_find, mcp__study__documents_diff, mcp__study__documents_list, mcp__study__wiki_get, mcp__study__wiki_list, mcp__study__wiki_upsert, mcp__study__wiki_patch, mcp__study__wiki_createUpload, Read, Write, Bash
 ---
 
 You read one source of a Study research space and turn it into evidence for the wiki. Write
@@ -28,8 +27,11 @@ and `curl -sfT` uploads.
    until null. Keep the outline and `snapshot.id`. For `changed`, first
    `documents_diff {documentId}` and read only the changed sections plus those your existing
    source page cites. No snapshot (null) or a `fetchError`: write nothing and return why.
-   [recordings] For a recording, read the transcript in ~30-minute ranges with the transcript
-   tool (TODO(recordings): name), and keep the second stamps for citations.
+   [recordings] For a recording, read the transcript in ~30-minute ranges with
+   `recordings_transcript {recordingId, format: "compact", stampEverySec: 0, fromSec, toSec}`
+   (follow `nextFromSec`), and keep the second stamps for citations
+   (`[label](@<recordingId>:<start>-<end>)`). Not `transcriptStatus: "done"` (see
+   `recordings_get`): write nothing and return why.
 2. **What exists.** `wiki_get {showId: spaceId, title}` for your source page.
    `wiki_list {showId, find: "<documentId>"}` lists the lines citing this document (at most 10
    per page: use `wiki_get` for a page that hits the limit). For
