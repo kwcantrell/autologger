@@ -37,6 +37,7 @@ All in the `autologger-dev` plugin:
 | Shared web UI in `packages/ui`                       | `ui-package` skill                                       |
 | AutoLogger screens in `apps/web`, docs pages         | `web-feature` skill                                      |
 | Hardware control                                     | `companion-module` skill                                 |
+| A new app on the platform, or an app's folder layout | `new-app` skill                                          |
 | These Claude Code plugins                            | `change-plugins` skill                                   |
 | Running AutoLogger or Study locally, seeding         | `dev-stack` skill                                        |
 | Checking an MCP tool as an agent sees it             | `mcp-check` skill                                        |
