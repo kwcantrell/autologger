@@ -1,0 +1,53 @@
+# stt — working notes for agents
+
+Self-hosted speech-to-text service. Its only consumer is AutoLogger (the worker submits jobs;
+nothing else calls it). Python 3.12, uv-managed, FastAPI, NeMo/PyTorch on the GPU.
+
+## The contract
+
+- Defined in AutoLogger `docs/developers/transcripts-v2.md` ("Run format (TranscriptRun v1)"
+  and "`~/stt` API"). Output is validated against `schema/transcript-run.v1.json`, a placeholder
+  until `packages/contract` exports the generated JSON Schema.
+- Gaps and extensions we implement are written up in `CONTRACT-NOTES.md`. Never deviate
+  silently: a contract change needs the design doc, `packages/contract`, the schema, this
+  service and AutoLogger's worker changed together. Use the `stt-contract-change` skill.
+- Times are seconds from the first sample of the submitted audio. Optional outputs are
+  omitted, never null. Unknown `outputs` are ignored.
+
+## Layout
+
+- `src/stt/api.py` HTTP routes · `jobs.py` worker (download → decode → backend → PUT result →
+  signed callback) · `store.py` SQLite jobs/profiles · `run_format.py` the run (pure) ·
+  `text.py` profile corrections/rules/key terms (pure) · `audio.py` decode (PyAV) and levels.
+- `src/stt/backends/`: `base.py` is the interface (`available`, `transcribe(audio, ctx) -> Run`,
+  `estimate_sec`); `local.py` composes `asr_nemo.py` (Parakeet), `diarize.py` (TitaNet + NME-SC),
+  `tagger.py` (AST), `spans.py`; `deepgram.py` is the fallback. New models go behind this
+  interface and are chosen in `registry.py`; see `docs/models.md` for what runs and why.
+- `scripts/`: fixture builder, dev-stack fetch, `evaluate.py`, `run_eval.py`, calibration.
+
+## Commands (from this directory)
+
+```sh
+.tools/bin/uv sync                       # env in .venv (GPU deps are a default group)
+.venv/bin/python -m stt                  # server on :8090 (STT_TOKEN, STT_DATA_DIR, …: README)
+.venv/bin/python -m stt.cli FILE --out run.json [--terms "A,B"]   # one file, no server
+.venv/bin/python -m pytest               # CPU tests only (default; seconds)
+.venv/bin/python -m pytest -m gpu -s     # GPU end to end on the fixture, prints RTF
+.venv/bin/ruff check src tests scripts
+```
+
+## Rules
+
+- **Tests**: CPU tests must not import torch/NeMo (CI runs them without the GPU group); put
+  model code behind lazy imports. Anything needing models is `@pytest.mark.gpu`.
+- **GPU etiquette**: the GPU is shared (Ollama serves embeddings on it). Never kill processes
+  you didn't start, don't run two heavy jobs at once without need, and check `nvidia-smi`
+  before long benchmarks.
+- **Never commit** model weights, audio or transcripts (`data/` is gitignored). The only
+  committed audio is the generated LibriSpeech fixture in `tests/fixtures/`.
+- **Dev data is read-only**: evaluation may SELECT from AutoLogger's dev Postgres and GET from
+  its S3; never write, delete or re-transcribe there. Credentials come from the environment at
+  runtime, never from files in this project.
+- **Measure before switching**: a model or pipeline change reports WER, diarization agreement
+  and RTF from `scripts/run_eval.py` against the previous default (skill `stt-eval`).
+- The service returns words, tags and vectors; it never generates prose.
