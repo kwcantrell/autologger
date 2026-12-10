@@ -17,7 +17,14 @@ import { Hono } from 'hono';
 import { deleteCookie, getCookie, setCookie } from 'hono/cookie';
 import { hostConfig } from './config.ts';
 
-export const SESSION_COOKIE = 'al_session';
+/**
+ * The host's cookie names, under the variant's `cookiePrefix` (AutoLogger `al_`, Study `study_`),
+ * so two variants on one host name (localhost in development) never read each other's cookies.
+ */
+export const hostCookie = (name: 'session' | 'oauth_state' | 'oauth_verifier' | 'return') =>
+  `${hostConfig().cookiePrefix}${name}`;
+/** The session cookie's name (AutoLogger: `al_session`). */
+export const sessionCookie = () => hostCookie('session');
 const SESSION_DAYS = 30;
 
 let googleClient: { key: string; client: Google } | null = null;
@@ -153,7 +160,7 @@ export function sessionTokenFromCookieHeader(header: string | undefined): string
   if (!header) return undefined;
   for (const part of header.split(';')) {
     const [k, ...v] = part.trim().split('=');
-    if (k === SESSION_COOKIE) return decodeURIComponent(v.join('='));
+    if (k === sessionCookie()) return decodeURIComponent(v.join('='));
   }
   return undefined;
 }
@@ -167,9 +174,9 @@ authRoutes.get('/auth/google/start', (c) => {
   const verifier = generateCodeVerifier();
   const url = google.createAuthorizationURL(state, verifier, ['openid', 'email', 'profile']);
   url.searchParams.set('prompt', 'select_account');
-  setCookie(c, 'al_oauth_state', state, cookieOpts(600));
-  setCookie(c, 'al_oauth_verifier', verifier, cookieOpts(600));
-  setCookie(c, 'al_return', safeReturn(c.req.query('return')), cookieOpts(600));
+  setCookie(c, hostCookie('oauth_state'), state, cookieOpts(600));
+  setCookie(c, hostCookie('oauth_verifier'), verifier, cookieOpts(600));
+  setCookie(c, hostCookie('return'), safeReturn(c.req.query('return')), cookieOpts(600));
   return c.redirect(url.toString());
 });
 
@@ -178,8 +185,8 @@ authRoutes.get('/auth/google/callback', async (c) => {
   if (!google) return c.text('Google sign-in is not configured on this server.', 503);
   const state = c.req.query('state');
   const code = c.req.query('code');
-  const verifier = getCookie(c, 'al_oauth_verifier');
-  if (!state || !code || !verifier || state !== getCookie(c, 'al_oauth_state')) {
+  const verifier = getCookie(c, hostCookie('oauth_verifier'));
+  if (!state || !code || !verifier || state !== getCookie(c, hostCookie('oauth_state'))) {
     return c.redirect('/login?error=state');
   }
   try {
@@ -200,9 +207,9 @@ authRoutes.get('/auth/google/callback', async (c) => {
     });
     if (user.status === 'disabled') return c.redirect('/login?error=disabled');
     const token = await createAuthSession(user.id, c.req.header('user-agent'));
-    setCookie(c, SESSION_COOKIE, token, cookieOpts(SESSION_DAYS * 86400));
-    const ret = safeReturn(getCookie(c, 'al_return'));
-    for (const k of ['al_oauth_state', 'al_oauth_verifier', 'al_return'])
+    setCookie(c, sessionCookie(), token, cookieOpts(SESSION_DAYS * 86400));
+    const ret = safeReturn(getCookie(c, hostCookie('return')));
+    for (const k of [hostCookie('oauth_state'), hostCookie('oauth_verifier'), hostCookie('return')])
       deleteCookie(c, k, { path: '/' });
     return c.redirect(ret);
   } catch (e) {
@@ -228,13 +235,13 @@ authRoutes.post('/auth/dev-login', async (c) => {
       403,
     );
   const token = await createAuthSession(user.id, c.req.header('user-agent'));
-  setCookie(c, SESSION_COOKIE, token, cookieOpts(SESSION_DAYS * 86400));
+  setCookie(c, sessionCookie(), token, cookieOpts(SESSION_DAYS * 86400));
   return c.json({ ok: true, data: { userId: user.id } });
 });
 
 authRoutes.post('/auth/logout', async (c) => {
-  const token = getCookie(c, SESSION_COOKIE);
+  const token = getCookie(c, sessionCookie());
   if (token) await db.delete(authSessions).where(eq(authSessions.idHash, sha256(token)));
-  deleteCookie(c, SESSION_COOKIE, { path: '/' });
+  deleteCookie(c, sessionCookie(), { path: '/' });
   return c.json({ ok: true, data: null });
 });

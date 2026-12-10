@@ -14,14 +14,16 @@ configureHost({
   superadminEmails: env.superadminEmails,
   newUserStatus: 'pending',
   oauthScope: 'autologger',
+  // Cookie names stay al_session, al_oauth_state, … (renaming them signs everyone out).
+  cookiePrefix: 'al_',
 });
 
 export {
   actorFromSessionToken,
   authRoutes,
   createAuthSession,
-  SESSION_COOKIE,
   safeReturn,
+  sessionCookie,
   sessionTokenFromCookieHeader,
   upsertUser,
 } from '@autologger/host';

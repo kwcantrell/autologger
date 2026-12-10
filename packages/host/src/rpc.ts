@@ -4,7 +4,7 @@
 import { type Actor, executeOp, HTTP_STATUS, type OpName, toRpcError } from '@autologger/kernel';
 import type { Context, Hono, Next } from 'hono';
 import { getCookie } from 'hono/cookie';
-import { actorFromSessionToken, SESSION_COOKIE } from './auth.ts';
+import { actorFromSessionToken, sessionCookie } from './auth.ts';
 import { actorFromBearer } from './tokens.ts';
 
 export type HostEnv = { Variables: { actor: Actor | null } };
@@ -16,7 +16,7 @@ export function bearerFrom(header: string | undefined): string | undefined {
 
 /** Middleware: resolve the caller once per request (session cookie first, then bearer token). */
 export async function resolveActor(c: Context<HostEnv>, next: Next): Promise<void> {
-  let actor = await actorFromSessionToken(getCookie(c, SESSION_COOKIE));
+  let actor = await actorFromSessionToken(getCookie(c, sessionCookie()));
   const bearer = bearerFrom(c.req.header('authorization'));
   if (!actor && bearer) actor = await actorFromBearer(bearer);
   c.set('actor', actor);

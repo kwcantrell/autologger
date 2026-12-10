@@ -8,7 +8,7 @@ import { and, eq, gt, isNull, lt } from 'drizzle-orm';
 import { type Context, Hono } from 'hono';
 import { getCookie } from 'hono/cookie';
 import { cors } from 'hono/cors';
-import { actorFromSessionToken, SESSION_COOKIE } from './auth.ts';
+import { actorFromSessionToken, sessionCookie } from './auth.ts';
 import { hostConfig } from './config.ts';
 import {
   CODE_TTL_SEC,
@@ -248,7 +248,7 @@ const apiErr = (c: Context, code: string, message: string, status: 400 | 401 | 4
   c.json({ ok: false, error: { code, message } }, status);
 
 async function consentContext(c: Context) {
-  const actor = await actorFromSessionToken(getCookie(c, SESSION_COOKIE));
+  const actor = await actorFromSessionToken(getCookie(c, sessionCookie()));
   if (!actor) return { res: apiErr(c, 'unauthenticated', 'Sign in first.', 401) };
   if (actor.user.status !== 'active') {
     return {

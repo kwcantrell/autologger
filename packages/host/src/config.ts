@@ -22,6 +22,12 @@ export interface HostConfig {
   onUserCreated?: (tx: Tx, user: { id: string; email: string; name: string }) => Promise<void>;
   /** OAuth scope name advertised to MCP clients. */
   oauthScope: string;
+  /**
+   * Prefix of every cookie the host sets (session, Google sign-in state, verifier and return
+   * path): AutoLogger `al_` (its names must never change, or everyone is signed out), Study
+   * `study_`.
+   */
+  cookiePrefix: string;
 }
 
 let config: HostConfig | null = null;

@@ -26,6 +26,8 @@ configureHost({
   superadminEmails: env.superadminEmails,
   newUserStatus: env.requireApproval ? 'pending' : 'active',
   oauthScope: 'study',
+  // Never al_: on one host name (localhost) AutoLogger's and Study's cookies must not collide.
+  cookiePrefix: 'study_',
   // Every account gets a hidden one-person team: its personal spaces live there.
   async onUserCreated(tx, user) {
     const teamId = newId('team');
