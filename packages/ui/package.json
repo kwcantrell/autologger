@@ -9,6 +9,7 @@
   "exports": {
     ".": "./src/index.ts",
     "./patterns": "./src/patterns/index.ts",
+    "./feed": "./src/feed/index.ts",
     "./wiki": "./src/wiki/index.ts",
     "./transcript": "./src/transcript/index.ts",
     "./styles.css": "./src/theme/tailwind.css"

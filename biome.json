@@ -94,8 +94,8 @@
                 "patterns": [
                   {
                     "group": [
-                      "@autologger/transcripts/*",
-                      "@autologger/media/*",
+                      "@autologger/transcripts/**",
+                      "@autologger/media/**",
                       "@autologger/contract/*"
                     ],
                     "message": "Knowledge reaches sources through its host, not another module or the variant's contract."
@@ -133,8 +133,8 @@
                 "patterns": [
                   {
                     "group": [
-                      "@autologger/knowledge/*",
-                      "@autologger/media/*",
+                      "@autologger/knowledge/**",
+                      "@autologger/media/**",
                       "@autologger/contract/*"
                     ],
                     "message": "Transcripts never imports another module or the variant's contract: ask the host (src/host.ts)."
@@ -172,8 +172,8 @@
                 "patterns": [
                   {
                     "group": [
-                      "@autologger/knowledge/*",
-                      "@autologger/transcripts/*",
+                      "@autologger/knowledge/**",
+                      "@autologger/transcripts/**",
                       "@autologger/contract/*"
                     ],
                     "message": "Media never imports another module or the variant's contract: ask the host (src/host.ts)."
@@ -212,9 +212,9 @@
                 "patterns": [
                   {
                     "group": [
-                      "@autologger/knowledge/*",
-                      "@autologger/transcripts/*",
-                      "@autologger/media/*",
+                      "@autologger/knowledge/**",
+                      "@autologger/transcripts/**",
+                      "@autologger/media/**",
                       "@autologger/contract/*"
                     ],
                     "message": "Documents never imports another module or the variant's contract."
@@ -254,11 +254,11 @@
                 "patterns": [
                   {
                     "group": [
-                      "@autologger/kernel/*",
-                      "@autologger/knowledge/*",
-                      "@autologger/transcripts/*",
-                      "@autologger/media/*",
-                      "@autologger/documents/*",
+                      "@autologger/kernel/**",
+                      "@autologger/knowledge/**",
+                      "@autologger/transcripts/**",
+                      "@autologger/media/**",
+                      "@autologger/documents/**",
                       "!@autologger/kernel/contract",
                       "!@autologger/knowledge/contract",
                       "!@autologger/transcripts/contract",

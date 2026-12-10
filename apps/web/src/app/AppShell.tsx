@@ -1,17 +1,19 @@
-import { Button, SidebarProvider, useSidebar } from '@autologger/ui';
+import {
+  Button,
+  newSessionOpen,
+  SidebarProvider,
+  settingsOpen,
+  shortcutsOpen,
+  transportStatus,
+  useSidebar,
+  useStore,
+} from '@autologger/ui';
 import { isOverlayOpen } from '@autologger/ui/patterns';
 import { lazy, Suspense, useEffect } from 'react';
 import { Route, Switch, useLocation, useRoute } from 'wouter';
 import { ErrorBoundary } from '@/components/ErrorBoundary';
 import { RouteLoadingState, RouteState } from '@/components/RouteState';
 import { isTypingTarget } from '@/lib/keys';
-import {
-  newSessionOpen,
-  settingsOpen,
-  shortcutsOpen,
-  transportStatus,
-  useStore,
-} from '@/lib/store';
 import { HomeRoute } from '@/routes/HomeRoute';
 import { ShortcutsDialog } from '@/session/ShortcutsDialog';
 import { Rail } from './Rail';

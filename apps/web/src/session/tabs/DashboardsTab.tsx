@@ -7,20 +7,11 @@ import {
   Badge,
   Button,
   cn,
+  settingsOpen,
   Tabs,
   TabsList,
   TabsTrigger,
 } from '@autologger/ui';
-import { showToast, Tooltip, useConfirm, useTextPrompt } from '@autologger/ui/patterns';
-import { Braces, TriangleAlert } from 'lucide-react';
-import { memo, useState } from 'react';
-import { useDashboards } from '@/api/queries';
-import { errorMessage } from '@/api/rpc';
-import { useSessionMutation } from '@/api/session/writes';
-import { settingsOpen } from '@/lib/store';
-import { useSessionSlice, useWorkspace } from '@/session/context';
-import { SpecEditorDialog } from '@/session/dashboards/SpecEditor';
-import { WidgetGrid } from '@/session/dashboards/widgets';
 import {
   FEED_EMPTY,
   FeedShell,
@@ -28,7 +19,16 @@ import {
   IconPencil,
   IconTrash,
   ToolbarCaption,
-} from '@/session/feed';
+} from '@autologger/ui/feed';
+import { showToast, Tooltip, useConfirm, useTextPrompt } from '@autologger/ui/patterns';
+import { Braces, TriangleAlert } from 'lucide-react';
+import { memo, useState } from 'react';
+import { useDashboards } from '@/api/queries';
+import { errorMessage } from '@/api/rpc';
+import { useSessionMutation } from '@/api/session/writes';
+import { useSessionSlice, useWorkspace } from '@/session/context';
+import { SpecEditorDialog } from '@/session/dashboards/SpecEditor';
+import { WidgetGrid } from '@/session/dashboards/widgets';
 
 const DATE = new Intl.DateTimeFormat(undefined, { dateStyle: 'medium', timeStyle: 'short' });
 const fmtDate = (iso: string) => DATE.format(new Date(iso));

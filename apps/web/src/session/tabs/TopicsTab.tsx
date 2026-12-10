@@ -1,13 +1,4 @@
-import { Button, cn } from '@autologger/ui';
-import { showToast, Tooltip, useConfirm } from '@autologger/ui/patterns';
-import { BotIcon, FilmIcon } from 'lucide-react';
-import { memo, useMemo, useState } from 'react';
-import { useTopics } from '@/api/queries';
-import { errorMessage } from '@/api/rpc';
-import { useSessionWrite } from '@/api/session/writes';
-import { settingsOpen } from '@/lib/store';
-import { MakeVideoDialog, useMakeVideoBlocked } from '../../routes/compilations/MakeVideoDialog';
-import { useSessionSlice, useWorkspace } from '../context';
+import { Button, cn, settingsOpen } from '@autologger/ui';
 import {
   FEED_EMPTY,
   FeedShell,
@@ -15,7 +6,15 @@ import {
   feedCountLabel,
   IconPlus,
   ToolbarCaption,
-} from '../feed';
+} from '@autologger/ui/feed';
+import { showToast, Tooltip, useConfirm } from '@autologger/ui/patterns';
+import { BotIcon, FilmIcon } from 'lucide-react';
+import { memo, useMemo, useState } from 'react';
+import { useTopics } from '@/api/queries';
+import { errorMessage } from '@/api/rpc';
+import { useSessionWrite } from '@/api/session/writes';
+import { MakeVideoDialog, useMakeVideoBlocked } from '../../routes/compilations/MakeVideoDialog';
+import { useSessionSlice, useWorkspace } from '../context';
 import { TOPIC_COLUMNS, TopicRow } from './TopicRow';
 
 export const TopicsTab = memo(function TopicsTab() {

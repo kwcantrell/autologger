@@ -5,6 +5,7 @@ import {
   Badge,
   Button,
   cn,
+  createStore,
   DropdownMenu,
   DropdownMenuContent,
   DropdownMenuGroup,
@@ -17,7 +18,10 @@ import {
   TabsContent,
   TabsList,
   TabsTrigger,
+  type TransportTint,
+  transportStatus,
 } from '@autologger/ui';
+import { jumpUnavailable } from '@autologger/ui/feed';
 import { isOverlayOpen, showToast, useConfirm } from '@autologger/ui/patterns';
 import { BookOpenIcon, FileTextIcon, WifiOffIcon } from 'lucide-react';
 import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react';
@@ -34,13 +38,11 @@ import {
 import { errorMessage, rpc } from '@/api/rpc';
 import { useSessionWrite } from '@/api/session/writes';
 import { isTypingTarget } from '@/lib/keys';
-import { createStore, type TransportTint, transportStatus } from '@/lib/store';
 import { fmtShort, useTransportClockStore } from '@/lib/timecode';
 import { AudioMenu, UploadBanner } from './AudioMenu';
 import { usePlayer } from './audio/usePlayer';
 import { useRecorder } from './audio/useRecorder';
 import { WorkspaceContext, type Workspace as WorkspaceCtx, type WorkspaceTab } from './context';
-import { jumpUnavailable } from './feed';
 import { SessionDetailsButton } from './SessionDetailsDialog';
 import { TransportStrip } from './TransportStrip';
 import { EventsTab } from './tabs/EventsTab';

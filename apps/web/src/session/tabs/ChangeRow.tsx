@@ -3,9 +3,6 @@
 
 import type { Change, Via } from '@autologger/contract';
 import { Badge, Button, cn, TableCell, TableRow, TOUCH_HIT } from '@autologger/ui';
-import { Tooltip } from '@autologger/ui/patterns';
-import { Undo2 } from 'lucide-react';
-import type { ReactNode } from 'react';
 import {
   type Column,
   FEED_CELL,
@@ -15,7 +12,10 @@ import {
   type FeedStack,
   JUMP_COLUMN,
   JumpButton,
-} from '@/session/feed';
+} from '@autologger/ui/feed';
+import { Tooltip } from '@autologger/ui/patterns';
+import { Undo2 } from 'lucide-react';
+import type { ReactNode } from 'react';
 
 const VIA_LABEL: Record<Via, string> = {
   web: 'web',

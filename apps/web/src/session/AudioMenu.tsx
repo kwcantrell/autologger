@@ -19,6 +19,7 @@ import {
   FieldDescription,
   FieldLabel,
   Input,
+  useStore,
 } from '@autologger/ui';
 import { Dialog, DialogActions, showToast, Tooltip, useConfirm } from '@autologger/ui/patterns';
 import {
@@ -35,7 +36,6 @@ import { useJobs } from '@/api/queries';
 import { errorMessage, type RpcError } from '@/api/rpc';
 import { useSessionMutation } from '@/api/session/writes';
 import { isYoutubeAuthError, YoutubeAuthHelp } from '@/app/YoutubeAuthHelp';
-import { useStore } from '@/lib/store';
 import { fmtSec } from '@/lib/timecode';
 import {
   discardUpload,

@@ -20,11 +20,12 @@ import {
   Spinner,
 } from '@autologger/ui';
 import { Dialog, DialogActions } from '@autologger/ui/patterns';
+import { WIKI_KIND_LABEL } from '@autologger/ui/wiki';
 import { type FormEvent, useId, useState } from 'react';
 import { Link, useLocation } from 'wouter';
 import { useSessions, type WikiScope } from '@/api/queries';
 import { errorMessage, RpcError, rpc } from '@/api/rpc';
-import { useWikiUpsert, WIKI_KIND_LABEL, wikiHref } from './wikiShared';
+import { useWikiUpsert, wikiHref } from './wikiShared';
 
 const KINDS: WikiKind[] = ['person', 'topic', 'bit', 'session', 'question', 'hub'];
 

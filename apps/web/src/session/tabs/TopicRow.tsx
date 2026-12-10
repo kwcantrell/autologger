@@ -3,10 +3,8 @@
 
 import type { OpInput, Topic } from '@autologger/contract';
 import { Badge, Button, cn, Input, TableCell, TableRow, Textarea, TOUCH_HIT } from '@autologger/ui';
-import { Tooltip } from '@autologger/ui/patterns';
-import { Trash2 } from 'lucide-react';
-import { fmtSec } from '@/lib/timecode';
 import {
+  ChangedElsewhere,
   type Column,
   FEED_CELL,
   FEED_CELL_TEXT,
@@ -17,8 +15,12 @@ import {
   FEED_TEXTAREA,
   JUMP_COLUMN,
   JumpButton,
-} from '../feed';
-import { ChangedElsewhere, type ServerDraft, useServerDraft } from '../serverDraft';
+  type ServerDraft,
+  useServerDraft,
+} from '@autologger/ui/feed';
+import { Tooltip } from '@autologger/ui/patterns';
+import { Trash2 } from 'lucide-react';
+import { fmtSec } from '@/lib/timecode';
 
 export const TOPIC_COLUMNS: Column[] = [
   JUMP_COLUMN,

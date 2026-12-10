@@ -4,8 +4,8 @@
 // pending/failed counts and to warn before the tab closes with unsent audio.
 
 import type { UploadTarget } from '@autologger/contract';
+import { createStore } from '@autologger/ui';
 import { RpcError, rpc } from '@/api/rpc';
-import { createStore } from '@/lib/store';
 
 export interface PendingUpload {
   key: string;

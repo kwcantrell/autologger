@@ -4,9 +4,9 @@
 // field reports a conflict so the row can say "changed elsewhere". Saving or reverting the draft
 // hands the field back to the server value.
 
-import { cn } from '@autologger/ui';
-import { Tooltip } from '@autologger/ui/patterns';
 import { useEffect, useRef, useState } from 'react';
+import { cn } from '../index';
+import { Tooltip } from '../patterns';
 
 export type DraftState = {
   /** What the input shows. */

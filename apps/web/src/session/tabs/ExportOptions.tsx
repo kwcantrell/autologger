@@ -3,8 +3,8 @@
 // spans (the mock, which downloads nothing).
 
 import { Button } from '@autologger/ui';
+import { IconDownload } from '@autologger/ui/feed';
 import type { ExportFormat } from '@/api/rpc';
-import { IconDownload } from '../feed';
 
 const FORMATS: { format: ExportFormat; label: string; primary?: boolean; hint: string }[] = [
   {

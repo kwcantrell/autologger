@@ -1,8 +1,8 @@
 import type { Capabilities, SessionDetail } from '@autologger/contract';
+import type { Store } from '@autologger/ui';
 import { useQuery } from '@tanstack/react-query';
 import { createContext, useContext, useMemo, useSyncExternalStore } from 'react';
 import { sessionQuery } from '@/api/queries';
-import type { Store } from '@/lib/store';
 import type { TransportClock } from '@/lib/timecode';
 import type { Player } from './audio/usePlayer';
 

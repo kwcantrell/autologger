@@ -10,30 +10,41 @@
 // one sessions.list of the page's show, not one request per link). The short forms
 // [label](@<start>-<end>) / [@<start>-<end>] (the page's own `sessionId`) and
 // [label](@<sessionId>:<start>-<end>) / [@<sessionId>:<start>-<end>] render as the same chip.
+// Document citations — [label](@doc:<docId>#"quote") — render as a document chip only when the
+// variant's UiAdapter has docCitationHref; otherwise they stay the text they always were.
+// Links, page URLs and citation URLs come from the variant through UiProvider (useUi).
 
 import {
   BARE_CITATION,
-  citationHref,
   citationRange,
+  docCitations,
+  secondsToClock as fmtSec,
   shortCitationRef,
   WIKI_LINK,
 } from '@autologger/contract';
-import { cn } from '@autologger/ui';
-import { markdownTableComponents, Tooltip } from '@autologger/ui/patterns';
-import { PlayIcon } from 'lucide-react';
+import { FileTextIcon, PlayIcon } from 'lucide-react';
 import type { ReactNode } from 'react';
 import Markdown, { type Components, type UrlTransform } from 'react-markdown';
 import remarkGfm from 'remark-gfm';
-import { Link } from 'wouter';
-import { fmtSec } from '@/lib/timecode';
-import { type SessionTitle, type WikiResolver, wikiHref } from './wikiShared';
+import { cn } from '../lib/utils';
+import { markdownTableComponents } from '../patterns/markdownTable';
+import { Tooltip } from '../patterns/Tooltip';
+
+import { type DocRef, type UiAdapter, useUi } from '../provider';
+import type { SessionTitle, WikiResolver } from './shared';
 
 const WIKI_SCHEME = 'wikititle:';
 const IN_APP = /^\/(wiki|sessions)\//;
 const SESSION_HREF = /^\/sessions\/([A-Za-z0-9_-]+)\/?\?(.*)$/;
 
+/** A document citation the remark plugin found (`[label](@doc:<id>#"quote")`), as a link URL. */
+const DOC_SCHEME = 'docref:';
+/** `@doc:<id>#"quote"` when Markdown parsed it as a link itself (a quote without spaces). */
+const DOC_HREF = /^@doc:([A-Za-z0-9_-]{1,64})#"([^"\n]+)"$/;
+
 const urlTransform: UrlTransform = (url) =>
   url.startsWith(WIKI_SCHEME) ||
+  url.startsWith(DOC_SCHEME) ||
   url.startsWith('@') ||
   /^https?:\/\//i.test(url) ||
   IN_APP.test(url)
@@ -85,24 +96,72 @@ function splitBare(value: string): MdNode[] {
   return out;
 }
 
-function walk(node: MdNode) {
+/**
+ * Document citations whose quote has spaces aren't Markdown links (the destination can't hold
+ * spaces), so they reach us as text: `[label](@doc:<id>#"quote" before="…")` becomes a `docref:`
+ * link. Only when the variant renders document citations (UiAdapter.docCitationHref).
+ */
+function splitDocs(value: string): MdNode[] {
+  if (!value.includes('@doc:')) return [{ type: 'text', value }];
+  const out: MdNode[] = [];
+  let last = 0;
+  for (const c of docCitations(value)) {
+    if (c.start > last) out.push({ type: 'text', value: value.slice(last, c.start) });
+    const ref: DocRef = { docId: c.docId, exact: c.exact, prefix: c.prefix, suffix: c.suffix };
+    out.push({
+      type: 'link',
+      url: DOC_SCHEME + encodeURIComponent(JSON.stringify(ref)),
+      children: [{ type: 'text', value: c.label }],
+    });
+    last = c.end;
+  }
+  if (!last) return [{ type: 'text', value }];
+  if (last < value.length) out.push({ type: 'text', value: value.slice(last) });
+  return out;
+}
+
+function walk(node: MdNode, docs: boolean) {
   if (!node.children || node.type === 'link' || node.type === 'linkReference') return;
   const next: MdNode[] = [];
   for (const child of node.children) {
     if (child.type === 'text' && child.value) {
-      for (const part of splitText(child.value) ?? [child])
-        if (part.type === 'text' && part.value?.includes('[@')) next.push(...splitBare(part.value));
-        else next.push(part);
+      for (const doc of docs ? splitDocs(child.value) : [child]) {
+        if (doc.type !== 'text' || !doc.value) {
+          next.push(doc);
+          continue;
+        }
+        for (const part of splitText(doc.value) ?? [doc])
+          if (part.type === 'text' && part.value?.includes('[@'))
+            next.push(...splitBare(part.value));
+          else next.push(part);
+      }
       continue;
     }
-    walk(child);
+    walk(child, docs);
     next.push(child);
   }
   node.children = next;
 }
 
-function remarkWikiLinks() {
-  return (tree: MdNode) => walk(tree);
+const remarkWikiLinks = () => (tree: MdNode) => walk(tree, false);
+const remarkWikiAndDocLinks = () => (tree: MdNode) => walk(tree, true);
+
+function parseDocRef(href: string): DocRef | null {
+  if (href.startsWith(DOC_SCHEME)) {
+    try {
+      const ref = JSON.parse(decodeURIComponent(href.slice(DOC_SCHEME.length))) as DocRef;
+      return typeof ref?.docId === 'string' && typeof ref.exact === 'string' ? ref : null;
+    } catch {
+      return null;
+    }
+  }
+  // Markdown percent-encodes a link destination's quotes (`"` → `%22`).
+  let decoded = href;
+  try {
+    decoded = decodeURIComponent(href);
+  } catch {}
+  const m = DOC_HREF.exec(decoded);
+  return m ? { docId: m[1]!, exact: m[2]! } : null;
 }
 
 // ── renderers ─────────────────────────────────────────────────────────────────────────────────
@@ -111,13 +170,31 @@ const LINK_CLASS =
   'text-si-fg underline decoration-(--si-line-strong) underline-offset-2 hover-always:text-si-accent';
 
 function components(
+  ui: UiAdapter,
   resolve: WikiResolver,
   sessionTitle: SessionTitle,
   pageSessionId: string | null | undefined,
 ): Components {
+  const { Link } = ui;
   return {
     a({ href, children }) {
       if (!href) return <span>{children}</span>;
+      if (href.startsWith(DOC_SCHEME) || href.startsWith('@doc:')) {
+        const ref = ui.docCitationHref ? parseDocRef(href) : null;
+        if (ref && ui.docCitationHref)
+          return (
+            <DocCitationChip
+              ui={ui}
+              href={ui.docCitationHref(ref)}
+              title={ui.docTitle?.(ref.docId)}
+              quote={ref.exact}
+            >
+              {children}
+            </DocCitationChip>
+          );
+        // Without document citations this is what it always was: a link Markdown can't follow.
+        if (href.startsWith(DOC_SCHEME)) return <span>{children}</span>;
+      }
       if (href.startsWith('@')) {
         // A short citation; without a session to resolve to it stays text (saves reject it).
         const short = shortCitationRef(href.slice(1), pageSessionId);
@@ -126,7 +203,8 @@ function components(
         const c = { ...short, sessionId: short.sessionId };
         return (
           <CitationChip
-            href={citationHref(c)}
+            ui={ui}
+            href={ui.sourceCitationHref(c)}
             title={sessionTitle(c.sessionId)}
             startSec={c.startSec}
             endSec={c.endSec}
@@ -140,6 +218,7 @@ function components(
       if (cite && range)
         return (
           <CitationChip
+            ui={ui}
             href={href}
             title={sessionTitle(cite[1]!)}
             startSec={range.startSec}
@@ -153,7 +232,7 @@ function components(
         const page = resolve(title);
         if (page)
           return (
-            <Link href={wikiHref(page.id)} className={LINK_CLASS}>
+            <Link href={ui.wikiPageHref(page.id)} className={LINK_CLASS}>
               {children}
             </Link>
           );
@@ -193,13 +272,45 @@ function UnresolvedLink({ title, children }: { title: string; children: ReactNod
   );
 }
 
+const CHIP_CLASS =
+  'mx-0.5 inline-flex max-w-full items-baseline gap-1.5 rounded-ctl border border-si-line bg-si-panel-2 px-1.5 py-px align-baseline text-[0.8rem] text-si-fg no-underline transition-colors hover-always:border-(--si-line-strong) hover-always:text-si-accent';
+
+/** A document citation: the document's title, its label (or the quote) as the tooltip. */
+function DocCitationChip({
+  ui,
+  href,
+  title,
+  quote,
+  children,
+}: {
+  ui: UiAdapter;
+  href: string;
+  title: string | null | undefined;
+  quote: string;
+  children?: ReactNode;
+}) {
+  const { Link } = ui;
+  const name = title === undefined ? 'Document' : (title ?? 'Unknown document');
+  const tip = children == null || children === '' ? `“${quote}”` : children;
+  return (
+    <Tooltip content={tip}>
+      <Link href={href} data-slot="wiki-doc-citation" className={CHIP_CLASS}>
+        <FileTextIcon aria-hidden="true" className="size-3 shrink-0 self-center text-si-dim" />
+        <span className={cn('min-w-0 truncate', title === null && 'text-si-dim')}>{name}</span>
+      </Link>
+    </Tooltip>
+  );
+}
+
 function CitationChip({
+  ui,
   href,
   title,
   startSec,
   endSec,
   children,
 }: {
+  ui: UiAdapter;
   href: string;
   title: string | null | undefined;
   startSec: number;
@@ -211,13 +322,10 @@ function CitationChip({
       ? `${fmtSec(startSec)}–${fmtSec(endSec)}`
       : fmtSec(startSec);
   const name = title === undefined ? 'Session' : (title ?? 'Unknown session');
+  const { Link } = ui;
   return (
     <Tooltip content={children} disabled={children == null || children === ''}>
-      <Link
-        href={href}
-        data-slot="wiki-citation"
-        className="mx-0.5 inline-flex max-w-full items-baseline gap-1.5 rounded-ctl border border-si-line bg-si-panel-2 px-1.5 py-px align-baseline text-[0.8rem] text-si-fg no-underline transition-colors hover-always:border-(--si-line-strong) hover-always:text-si-accent"
-      >
+      <Link href={href} data-slot="wiki-citation" className={CHIP_CLASS}>
         <PlayIcon aria-hidden="true" className="size-3 shrink-0 self-center text-si-dim" />
         <span className={cn('min-w-0 truncate', title === null && 'text-si-dim')}>{name}</span>
         <span className="shrink-0 font-mono text-[0.75rem] text-si-muted tabular-nums">
@@ -257,14 +365,16 @@ export function WikiMarkdown({
   sessionId?: string | null;
   className?: string;
 }) {
+  const ui = useUi();
+  const links = ui.docCitationHref ? remarkWikiAndDocLinks : remarkWikiLinks;
   return (
     <div data-slot="wiki-markdown" className={cn(PROSE_CLASS, className)}>
       <Markdown
         skipHtml
         urlTransform={urlTransform}
         // biome-ignore lint/suspicious/noExplicitAny: a minimal local mdast shape instead of a types dep
-        remarkPlugins={[remarkGfm, remarkWikiLinks as any]}
-        components={components(resolve, sessionTitle, sessionId)}
+        remarkPlugins={[remarkGfm, links as any]}
+        components={components(ui, resolve, sessionTitle, sessionId)}
       >
         {body}
       </Markdown>

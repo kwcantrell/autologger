@@ -9,14 +9,8 @@ import {
   DropdownMenuRadioGroup,
   DropdownMenuRadioItem,
   DropdownMenuTrigger,
+  useStore,
 } from '@autologger/ui';
-import { showToast, useConfirm } from '@autologger/ui/patterns';
-import { memo, useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { useCategories, useEvents } from '@/api/queries';
-import { errorMessage } from '@/api/rpc';
-import { useSessionWrite } from '@/api/session/writes';
-import { useStore } from '@/lib/store';
-import { useSessionSlice, useWorkspace } from '../context';
 import {
   FeedShell,
   FeedTable,
@@ -26,7 +20,13 @@ import {
   IconFilter,
   IconPencil,
   ToolbarCaption,
-} from '../feed';
+} from '@autologger/ui/feed';
+import { showToast, useConfirm } from '@autologger/ui/patterns';
+import { memo, useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useCategories, useEvents } from '@/api/queries';
+import { errorMessage } from '@/api/rpc';
+import { useSessionWrite } from '@/api/session/writes';
+import { useSessionSlice, useWorkspace } from '../context';
 import { EventRow, eventColumns, type TimeMode } from './EventRow';
 
 const NO_CATEGORIES: Category[] = [];

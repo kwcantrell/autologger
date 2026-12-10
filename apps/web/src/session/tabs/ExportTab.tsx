@@ -1,7 +1,7 @@
+import { FeedShell } from '@autologger/ui/feed';
 import { memo } from 'react';
 import { exportUrl } from '@/api/rpc';
 import { useSessionSlice } from '../context';
-import { FeedShell } from '../feed';
 import { ExportOptions } from './ExportOptions';
 
 export const ExportTab = memo(function ExportTab() {

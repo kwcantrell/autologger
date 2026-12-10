@@ -19,7 +19,9 @@ import {
   EmptyDescription,
   EmptyHeader,
   EmptyTitle,
+  settingsOpen,
 } from '@autologger/ui';
+import { FeedShell, FeedTable, IconFilter } from '@autologger/ui/feed';
 import { LoadErrorAlert, showToast, Tooltip, useConfirm } from '@autologger/ui/patterns';
 import { useEffect, useMemo, useState } from 'react';
 import { Link, useLocation, useSearch as useLocationSearch } from 'wouter';
@@ -33,8 +35,6 @@ import {
 import { errorMessage } from '@/api/rpc';
 import { useActive } from '@/app/useActive';
 import { PageFrame, RouteLoadingState } from '@/components/RouteState';
-import { settingsOpen } from '@/lib/store';
-import { FeedShell, FeedTable, IconFilter } from '@/session/feed';
 import { CHANGE_COLUMNS, CHANGE_STACK, ChangeRow } from '@/session/tabs/ChangeRow';
 import { useRowErrors } from '@/session/tabs/rowErrors';
 import { wikiHref } from '../wiki/wikiShared';

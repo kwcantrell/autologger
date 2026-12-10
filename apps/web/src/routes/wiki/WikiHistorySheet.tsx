@@ -14,11 +14,11 @@ import {
   Spinner,
 } from '@autologger/ui';
 import { showToast } from '@autologger/ui/patterns';
+import { DiffFigure, fmtWhen } from '@autologger/ui/wiki';
 import { useState } from 'react';
 import { useWikiRevisions } from '@/api/queries';
 import { errorMessage } from '@/api/rpc';
-import { DiffFigure } from './wikiDiff';
-import { fmtWhen, useWikiRestore } from './wikiShared';
+import { useWikiRestore } from './wikiShared';
 
 const REVISION_ROW =
   'h-auto w-full min-w-0 shrink items-baseline justify-start gap-2 whitespace-normal rounded-ctl border-0 px-2 py-2 text-left text-sm font-normal transition-colors not-disabled:hover:bg-si-panel-2 not-disabled:hover:text-foreground';

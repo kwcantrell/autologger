@@ -1,6 +1,8 @@
 // The page editor: title, alias chips (not on session pages), Write / Preview tabs over the
 // Markdown body. Controlled: the page view owns the draft.
 
+import { XIcon } from 'lucide-react';
+import { type ReactNode, useId, useState } from 'react';
 import {
   Badge,
   Button,
@@ -11,12 +13,9 @@ import {
   TabsList,
   TabsTrigger,
   Textarea,
-} from '@autologger/ui';
-import { XIcon } from 'lucide-react';
-import { useId, useState } from 'react';
-import type { WikiScope } from '@/api/queries';
+} from '../index';
+import type { SessionTitle, WikiResolver } from './shared';
 import { WikiMarkdown } from './WikiMarkdown';
-import { useSessionTitles, type WikiResolver } from './wikiShared';
 
 export interface WikiDraft {
   title: string;
@@ -29,14 +28,23 @@ interface Props {
   onChange: (draft: WikiDraft) => void;
   showAliases: boolean;
   resolve: WikiResolver;
-  /** The page's wiki: whose sessions its citations name. */
-  scope: WikiScope | undefined;
+  /** Names the sessions the draft cites (the variant looks them up as the body changes). */
+  sessionTitle?: SessionTitle;
   /** The page's own session, which short citations resolve to. */
   sessionId?: string | null;
+  /** Replaces the help line under the editor (how to link and cite in this variant). */
+  syntaxHelp?: ReactNode;
 }
 
-export function WikiEditor({ draft, onChange, showAliases, resolve, scope, sessionId }: Props) {
-  const sessionTitle = useSessionTitles(scope, draft.body, sessionId);
+export function WikiEditor({
+  draft,
+  onChange,
+  showAliases,
+  resolve,
+  sessionTitle,
+  sessionId,
+  syntaxHelp,
+}: Props) {
   const titleId = useId();
   const aliasId = useId();
   const [alias, setAlias] = useState('');
@@ -124,17 +132,21 @@ export function WikiEditor({ draft, onChange, showAliases, resolve, scope, sessi
             spellCheck
           />
           <p className="m-0 mt-1.5 text-xs text-si-dim">
-            Markdown. Link another page with <code className="font-mono">[[Title]]</code> or{' '}
-            <code className="font-mono">[[Title|label]]</code>, cite a moment with{' '}
-            <code className="font-mono">[quote](/sessions/id?t=seconds&amp;to=seconds)</code>
-            {sessionId ? (
+            {syntaxHelp ?? (
               <>
-                {' '}
-                or, for this page’s session,{' '}
-                <code className="font-mono">[quote](@seconds-seconds)</code>
+                Markdown. Link another page with <code className="font-mono">[[Title]]</code> or{' '}
+                <code className="font-mono">[[Title|label]]</code>, cite a moment with{' '}
+                <code className="font-mono">[quote](/sessions/id?t=seconds&amp;to=seconds)</code>
+                {sessionId ? (
+                  <>
+                    {' '}
+                    or, for this page’s session,{' '}
+                    <code className="font-mono">[quote](@seconds-seconds)</code>
+                  </>
+                ) : null}
+                .
               </>
-            ) : null}
-            .
+            )}
           </p>
         </TabsContent>
         <TabsContent value="preview">

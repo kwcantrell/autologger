@@ -14,10 +14,10 @@ import {
   TableHeader,
   TableRow,
 } from '@autologger/ui';
+import { FEED_CELL, FEED_TABLE, FEED_TH } from '@autologger/ui/feed';
 import { Tooltip } from '@autologger/ui/patterns';
 import type { ReactNode } from 'react';
 import { fmtShort } from '@/lib/timecode';
-import { FEED_CELL, FEED_TABLE, FEED_TH } from '@/session/feed';
 import { fmtField, fmtFormat, fmtNum, fmtValue, type Row, safeColor, toNum } from './data';
 
 // Resolved --si-* values (dark only): recharts writes these as SVG presentation attributes; the

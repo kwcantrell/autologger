@@ -3,13 +3,13 @@
 // mocks stay decorative.
 
 import type { Compilation, PlaylistImport, Widget } from '@autologger/contract';
+import { BacklinksSection, WikiPageHeader } from '@autologger/ui/wiki';
 import type { ReactNode } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { describe, expect, it } from 'vitest';
 import { Router } from 'wouter';
 import { CompilationCard } from '@/routes/compilations/CompilationCard';
 import { PlaylistResult } from '@/routes/PlaylistResult';
-import { BacklinksSection, WikiPageHeader } from '@/routes/wiki/WikiPageParts';
 import {
   StatWidget,
   TableWidget,

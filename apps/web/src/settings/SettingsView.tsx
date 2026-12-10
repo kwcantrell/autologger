@@ -3,7 +3,17 @@
 // Instance); each section mounts on first visit and stays mounted, so drafts survive switching.
 // Closing or switching away from a dirty section asks "Discard changes?".
 
-import { Badge, Button, cn, Tabs, TabsContent, TabsList, TabsTrigger } from '@autologger/ui';
+import {
+  Badge,
+  Button,
+  cn,
+  type SettingsSection,
+  settingsOpen,
+  Tabs,
+  TabsContent,
+  TabsList,
+  TabsTrigger,
+} from '@autologger/ui';
 import { isOverlayOpen, useConfirm, useIsMobile } from '@autologger/ui/patterns';
 import { ChevronLeftIcon } from 'lucide-react';
 import {
@@ -19,7 +29,6 @@ import {
 import { useRoute } from 'wouter';
 import { useAdminUsers, useMe } from '@/api/queries';
 import { useActive } from '@/app/useActive';
-import { type SettingsSection, settingsOpen } from '@/lib/store';
 import { type SectionGuardState, type SettingsNav, SettingsNavContext } from './guard';
 import { AdminSection } from './sections/AdminSection';
 import { AgentsSection } from './sections/AgentsSection';

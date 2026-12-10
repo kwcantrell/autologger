@@ -10,16 +10,16 @@ import {
   DropdownMenuRadioGroup,
   DropdownMenuRadioItem,
   DropdownMenuTrigger,
+  settingsOpen,
 } from '@autologger/ui';
+import { FeedShell, FeedTable, IconFilter, ToolbarCaption } from '@autologger/ui/feed';
 import { showToast, Tooltip, useConfirm } from '@autologger/ui/patterns';
 import { memo, useEffect, useMemo, useState } from 'react';
 import { useCapabilities, useChanges, useEvents, useTopics } from '@/api/queries';
 import { errorMessage } from '@/api/rpc';
 import { useSessionMutation } from '@/api/session/writes';
-import { settingsOpen } from '@/lib/store';
 import { eventSec } from '@/lib/timecode';
 import { useSessionSlice, useWorkspace } from '@/session/context';
-import { FeedShell, FeedTable, IconFilter, ToolbarCaption } from '@/session/feed';
 import { CHANGE_COLUMNS, CHANGE_STACK, ChangeRow } from './ChangeRow';
 import { CopyRow } from './CopyRow';
 import { useRowErrors } from './rowErrors';

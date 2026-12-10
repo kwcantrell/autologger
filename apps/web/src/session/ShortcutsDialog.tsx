@@ -1,7 +1,6 @@
-import { Kbd } from '@autologger/ui';
+import { Kbd, shortcutsOpen, useStore } from '@autologger/ui';
 import { Dialog } from '@autologger/ui/patterns';
 import { MOD_KEY_LABEL } from '@/lib/keys';
-import { shortcutsOpen, useStore } from '@/lib/store';
 
 const ROWS: { keys: string[]; text: string }[] = [
   { keys: ['1–9'], text: 'Log the 1st–9th event button (while timecode is rolling)' },

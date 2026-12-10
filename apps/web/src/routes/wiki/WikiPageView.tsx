@@ -10,6 +10,15 @@ import type { WikiPage } from '@autologger/contract';
 import { Alert, AlertDescription, AlertTitle, Button, Spinner } from '@autologger/ui';
 import { LoadErrorAlert, showToast, Tooltip, useConfirm } from '@autologger/ui/patterns';
 import {
+  BacklinksSection,
+  WikiConflictNotice,
+  type WikiDraft,
+  WikiEditor,
+  WikiKeptText,
+  WikiMarkdown,
+  WikiPageHeader,
+} from '@autologger/ui/wiki';
+import {
   ArrowLeftIcon,
   ArrowRightLeftIcon,
   FilmIcon,
@@ -17,7 +26,7 @@ import {
   PencilIcon,
   Trash2Icon,
 } from 'lucide-react';
-import { type ReactNode, useMemo, useState } from 'react';
+import { type ComponentProps, type ReactNode, useMemo, useState } from 'react';
 import { Link, useLocation, useSearch as useLocationSearch } from 'wouter';
 import {
   useSessions,
@@ -32,11 +41,7 @@ import { PageFrame } from '@/components/RouteState';
 import { citationCandidates, planClips } from '../compilations/clipPlan';
 import { MakeVideoDialog, useMakeVideoBlocked } from '../compilations/MakeVideoDialog';
 import { MoveWikiPageDialog } from './MoveWikiPageDialog';
-import { WikiConflictNotice, WikiKeptText } from './WikiConflictNotice';
-import { type WikiDraft, WikiEditor } from './WikiEditor';
 import { WikiHistorySheet } from './WikiHistorySheet';
-import { WikiMarkdown } from './WikiMarkdown';
-import { BacklinksSection, WikiPageHeader } from './WikiPageParts';
 import {
   teamWikiHref,
   useSessionTitles,
@@ -46,6 +51,15 @@ import {
   wikiHref,
   wikiIndexHref,
 } from './wikiShared';
+
+/** The shared editor, naming the sessions the draft cites from this page's wiki. */
+function PageEditor({
+  scope,
+  ...props
+}: Omit<ComponentProps<typeof WikiEditor>, 'sessionTitle'> & { scope: WikiScope | undefined }) {
+  const sessionTitle = useSessionTitles(scope, props.draft.body, props.sessionId);
+  return <WikiEditor {...props} sessionTitle={sessionTitle} />;
+}
 
 const draftOf = (p: WikiPage): WikiDraft => ({
   title: p.title,
@@ -312,7 +326,7 @@ function PageBody({ page }: { page: WikiPage }) {
           {edit.kept !== null && (
             <WikiKeptText text={edit.kept} onDismiss={() => setEdit({ ...edit, kept: null })} />
           )}
-          <WikiEditor
+          <PageEditor
             draft={edit.draft}
             onChange={(draft) => setEdit({ ...edit, draft, error: null })}
             showAliases={!isSession}

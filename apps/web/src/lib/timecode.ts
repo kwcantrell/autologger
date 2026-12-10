@@ -9,8 +9,8 @@ import {
   transportElapsed,
   transportFrames,
 } from '@autologger/contract';
+import { createStore, type Store, useStore } from '@autologger/ui';
 import { useEffect, useState } from 'react';
-import { createStore, type Store, useStore } from './store';
 
 export { FRAME_RATES, formatFrames, parseTimecode, secondsToClock } from '@autologger/contract';
 

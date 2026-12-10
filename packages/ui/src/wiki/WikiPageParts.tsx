@@ -2,10 +2,10 @@
 // list. Presentational (props in, markup out), so the landing page mocks render them too.
 
 import type { WikiPage } from '@autologger/contract';
-import { Badge } from '@autologger/ui';
 import type { ReactNode } from 'react';
-import { Link } from 'wouter';
-import { fmtWhen, WIKI_KIND_LABEL, wikiHref } from './wikiShared';
+import { Badge } from '../index';
+import { useUi } from '../provider';
+import { fmtWhen, WIKI_KIND_LABEL } from './shared';
 
 /** Kind, title, aliases and who changed it last (with the session, for a recap). */
 export function WikiPageHeader({
@@ -16,6 +16,7 @@ export function WikiPageHeader({
     'kind' | 'title' | 'aliases' | 'updatedBy' | 'updatedAt' | 'revision' | 'sessionId'
   >;
 }) {
+  const { Link, sessionHref } = useUi();
   return (
     <header className="flex flex-col gap-2">
       <div className="flex flex-wrap items-center gap-2">
@@ -40,7 +41,7 @@ export function WikiPageHeader({
           <>
             {' · '}
             <Link
-              href={`/sessions/${encodeURIComponent(page.sessionId)}`}
+              href={sessionHref(page.sessionId)}
               className="text-si-muted underline underline-offset-2 hover:text-si-fg"
             >
               Open session
@@ -68,6 +69,7 @@ export function BacklinksSection({
   children?: ReactNode;
   wikiOf?: (showId: string | null) => string | undefined;
 }) {
+  const { Link, wikiPageHref } = useUi();
   return (
     <section
       aria-labelledby="wiki-backlinks"
@@ -83,7 +85,7 @@ export function BacklinksSection({
         {backlinks.map((b) => (
           <li key={b.id} className="flex items-baseline gap-1.5 text-sm">
             <Link
-              href={wikiHref(b.id)}
+              href={wikiPageHref(b.id)}
               className="text-si-fg underline decoration-(--si-line-strong) underline-offset-2 hover:text-si-accent"
             >
               {b.title}

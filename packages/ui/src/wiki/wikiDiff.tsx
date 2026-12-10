@@ -1,7 +1,7 @@
 // A tiny LCS line diff (no deps) and its figure. `−` lines are only in `from`, `+` only in `to`.
 
-import { cn } from '@autologger/ui';
 import { useMemo } from 'react';
+import { cn } from '../index';
 
 export type DiffKind = 'added' | 'removed' | 'same';
 export interface DiffLine {

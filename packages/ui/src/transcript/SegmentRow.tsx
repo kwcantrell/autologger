@@ -2,11 +2,9 @@
 // saving, and the landing page mock renders the same row with sample data.
 
 import type { TranscriptTurn } from '@autologger/contract';
-import { Button, cn, TableCell, TableRow, Textarea, TOUCH_HIT } from '@autologger/ui';
-import { Tooltip } from '@autologger/ui/patterns';
+import { secondsToClock as fmtSec } from '@autologger/contract';
 import { PencilIcon } from 'lucide-react';
 import { memo, useEffect, useRef, useState } from 'react';
-import { fmtSec } from '@/lib/timecode';
 import {
   type Column,
   FEED_CELL,
@@ -18,8 +16,10 @@ import {
   FEED_TEXTAREA,
   JUMP_COLUMN,
   JumpButton,
-} from '../feed';
-import { ChangedElsewhere, useServerDraft } from '../serverDraft';
+} from '../feed/feed';
+import { ChangedElsewhere, useServerDraft } from '../feed/serverDraft';
+import { Button, cn, TableCell, TableRow, Textarea, TOUCH_HIT } from '../index';
+import { Tooltip } from '../patterns';
 
 const WORD = 'cursor-pointer rounded-[2px] hover:bg-[rgba(255,255,255,0.06)]';
 

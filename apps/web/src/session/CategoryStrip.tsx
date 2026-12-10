@@ -3,13 +3,12 @@
 // Toggle flips between its on/off labels (state derived from the last logged value).
 
 import type { Category, Session, SessionEvent } from '@autologger/contract';
-import { Button, Field, FieldLabel, Input } from '@autologger/ui';
+import { Button, Field, FieldLabel, Input, settingsOpen } from '@autologger/ui';
 import { Dialog, DialogActions, isOverlayOpen, showToast, Tooltip } from '@autologger/ui/patterns';
 import { memo, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { errorMessage } from '@/api/rpc';
 import { useSessionWrite } from '@/api/session/writes';
 import { isTypingTarget } from '@/lib/keys';
-import { settingsOpen } from '@/lib/store';
 import { LogButton } from './LogButton';
 
 type Pending = { cat: Category; atSec: number };

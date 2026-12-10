@@ -13,11 +13,8 @@ import {
   TableRow,
   TOUCH_HIT,
 } from '@autologger/ui';
-import { showToast, Tooltip } from '@autologger/ui/patterns';
-import { Trash2 } from 'lucide-react';
-import { eventSec, formatFrames, parseTimecode } from '@/lib/timecode';
-import { formatWallUtcYmdHms } from '@/shared/utils/timecode';
 import {
+  ChangedElsewhere,
   type Column,
   FEED_CELL,
   FEED_CELL_LABEL,
@@ -28,8 +25,12 @@ import {
   FEED_TC,
   JUMP_COLUMN,
   JumpButton,
-} from '../feed';
-import { ChangedElsewhere, useServerDraft } from '../serverDraft';
+  useServerDraft,
+} from '@autologger/ui/feed';
+import { showToast, Tooltip } from '@autologger/ui/patterns';
+import { Trash2 } from 'lucide-react';
+import { eventSec, formatFrames, parseTimecode } from '@/lib/timecode';
+import { formatWallUtcYmdHms } from '@/shared/utils/timecode';
 
 export type TimeMode = 'session' | 'world';
 

@@ -12,6 +12,7 @@ import {
   InputGroupAddon,
   InputGroupButton,
   InputGroupInput,
+  newSessionOpen,
   Sidebar,
   SidebarContent,
   SidebarFooter,
@@ -24,6 +25,7 @@ import {
   SidebarMenuButton,
   SidebarMenuItem,
   SidebarSeparator,
+  settingsOpen,
   Tooltip,
   TooltipContent,
   TooltipTrigger,
@@ -50,7 +52,6 @@ import { errorMessage } from '@/api/rpc';
 import { jobsBySession, jobsSummary } from '@/api/showJobs';
 import { ErrorBoundary } from '@/components/ErrorBoundary';
 import { LoadingVideo } from '@/components/RouteState';
-import { newSessionOpen, settingsOpen } from '@/lib/store';
 import { fmtSec, formatFrames, isMediaOnly, useTransportClock } from '@/lib/timecode';
 import { fmtDateOnly } from '@/shared/utils/fmtDateOnly';
 import { JobMark, JobsIcon, ShowJobsDialog } from './ShowJobs';

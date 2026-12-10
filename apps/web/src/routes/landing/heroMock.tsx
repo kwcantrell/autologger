@@ -5,8 +5,8 @@
 
 import type { SessionEvent } from '@autologger/contract';
 import { Badge, cn } from '@autologger/ui';
+import { FeedTable } from '@autologger/ui/feed';
 import type { CSSProperties, ReactNode } from 'react';
-import { FeedTable } from '@/session/feed';
 import { LogButton } from '@/session/LogButton';
 import { EventRow, eventColumns } from '@/session/tabs/EventRow';
 

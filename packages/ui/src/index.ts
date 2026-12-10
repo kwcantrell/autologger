@@ -1,5 +1,6 @@
 // The design system: shadcn-style primitives on Base UI, plus `cn`. The theme is
 // `@autologger/ui/styles.css`; app-level patterns are `@autologger/ui/patterns`.
+export * from './lib/store';
 export * from './lib/utils';
 export * from './primitives/alert';
 export * from './primitives/alert-dialog';
@@ -36,3 +37,4 @@ export * from './primitives/textarea';
 export * from './primitives/toggle';
 export * from './primitives/toggle-group';
 export * from './primitives/tooltip';
+export * from './provider';

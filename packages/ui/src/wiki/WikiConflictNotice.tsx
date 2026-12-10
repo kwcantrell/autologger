@@ -3,10 +3,10 @@
 // available to copy, WikiKeptText) or overwrite it with the draft.
 
 import type { WikiPage } from '@autologger/contract';
-import { Alert, AlertDescription, AlertTitle, Button, Textarea } from '@autologger/ui';
-import { showToast } from '@autologger/ui/patterns';
 import { CopyIcon, RefreshCwIcon, TriangleAlertIcon, XIcon } from 'lucide-react';
 import { useId } from 'react';
+import { Alert, AlertDescription, AlertTitle, Button, Textarea } from '../index';
+import { showToast } from '../patterns';
 
 function copyText(text: string) {
   navigator.clipboard.writeText(text).then(
