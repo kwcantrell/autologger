@@ -7,7 +7,7 @@
 // that order, whatever the overlap of neighbouring timings.
 
 import { createHash } from 'node:crypto';
-import { alignWordTimings } from '../media/words.ts';
+import { alignWordTimings } from './words.ts';
 
 /** One word of the resolved transcript, in session seconds. */
 export interface RWord {

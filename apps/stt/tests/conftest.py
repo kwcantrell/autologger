@@ -73,7 +73,7 @@ SCHEMA_PATH = Path(__file__).resolve().parents[1] / "schema" / "transcript-run.v
 
 def assert_schema_valid(run: dict) -> None:
     """Validate against schema/transcript-run.v1.json (to be replaced by the JSON Schema that
-    packages/contract generates) plus the cross-field checks of validate_run."""
+    packages/transcripts generates) plus the cross-field checks of validate_run."""
     import jsonschema
 
     from stt.run_format import validate_run

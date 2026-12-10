@@ -11,7 +11,7 @@ every item below is handled (or explicitly not applicable).
 1. **Design doc**: update AutoLogger `docs/developers/transcripts-v2.md` ("Run format",
    "`~/stt` API", "Contract rules"). Move the item out of `CONTRACT-NOTES.md` (or mark it
    adopted) in the same change.
-2. **Contract types**: `packages/contract` (TypeScript/Zod) for the run and the job/profile
+2. **Contract types**: `packages/transcripts` (TypeScript/Zod) for the run and the job/profile
    bodies. Once it exports JSON Schema, regenerate `schema/transcript-run.v1.json` from it;
    until then edit the schema by hand and keep it in step.
 3. **Compatibility**: additions must be optional (omitted, never null) and ignorable by an

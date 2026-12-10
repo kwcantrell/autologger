@@ -2,11 +2,11 @@
 
 import type { OpInput, OpName, OpResult } from '@autologger/contract';
 import { type Actor, executeOp, newId, type Surface } from '@autologger/kernel';
+import { activateRun, activeRun, appendRun, insertRun, linesToRun } from '@autologger/transcripts';
 import { sql } from 'drizzle-orm';
 import { db, schema } from '../db/client.ts';
 import { runMigrations } from '../db/migrate.ts';
 import { loadOps } from '../kernel.ts';
-import { activateRun, activeRun, appendRun, insertRun, linesToRun } from '../transcript/runs.ts';
 
 let ready: Promise<void> | null = null;
 
@@ -21,7 +21,7 @@ export function setupDb(): Promise<void> {
 /** Wipe all data between tests (keeps schema). */
 export async function resetDb(): Promise<void> {
   await db.execute(
-    sql`truncate users, teams, oauth_clients, jobs, workers restart identity cascade`,
+    sql`truncate users, teams, oauth_clients, jobs, workers, knowledge.wiki_pages, knowledge.wiki_uploads, transcripts.stt_runs, transcripts.transcript_edits, transcripts.transcript_turns, transcripts.transcript_spans, transcripts.speakers, transcripts.session_speakers, transcripts.transcript_migrations, transcripts.transcript_segments restart identity cascade`,
   );
 }
 

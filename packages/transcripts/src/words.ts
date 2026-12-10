@@ -1,6 +1,6 @@
 // Keep word timings across a transcript text edit.
 
-import type { TranscriptWord } from '@autologger/contract';
+import type { TranscriptWord } from './contract/types.ts';
 
 /** Above this many old×new word pairs, skip the O(n·m) alignment and spread evenly. */
 const MAX_CELLS = 250_000;

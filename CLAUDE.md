@@ -20,11 +20,12 @@ Read ARCHITECTURE.md first. The rules that keep this codebase clean:
 - Server code runs on Node type stripping: erasable TypeScript only (no enums, namespaces or
   parameter properties) and relative imports end in `.ts`.
 - Schema changes: edit `apps/server/src/db/schema.ts` (kernel tables:
-  `packages/kernel/src/schema.ts`; wiki tables: `packages/knowledge/src/schema.ts`), then
+  `packages/kernel/src/schema.ts`; wiki tables: `packages/knowledge/src/schema.ts`; transcript tables:
+  `packages/transcripts/src/schema.ts`), then
   `npx drizzle-kit generate` in `apps/server`. Never edit generated migrations.
-- **Modules** (`packages/knowledge`; transcripts and media next) have their own `CLAUDE.md`:
+- **Modules** (`packages/knowledge`, `packages/transcripts`; media next) have their own `CLAUDE.md`:
   read it before changing one. A module imports only `@autologger/kernel` and reaches
-  AutoLogger's data through its host (`apps/server/src/knowledge.ts`), never its tables.
+  AutoLogger's data through its host (`apps/server/src/knowledge.ts`, `transcripts.ts`), never its tables.
 - Tests: ops-level tests against real Postgres in `apps/server/src/test`. Keep them lean.
 - `apps/stt` is the Python speech-to-text service (its own `CLAUDE.md`, pyproject and CI job;
   not an npm workspace). AutoLogger talks to it only through the contract in

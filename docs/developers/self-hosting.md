@@ -216,7 +216,7 @@ In production: `node src/worker/main.ts` with the same environment as the app (c
   for queued jobs sums `concurrency` over rows seen in the last 45 s (capped at 256 slots, falling
   back to the API's `WORKER_CONCURRENCY` when none is live) and lets each job ahead take the
   earliest slot freed by a running job. A crashed worker's row simply goes stale.
-- **transcribe**: streams the object from S3 to Deepgram, maps utterances to `transcript_segments`
+- **transcribe**: streams the object from S3 to Deepgram, stores the result as an STT run and rebuilds the session's `transcript_turns`
   (speaker `Speaker N`, times offset by the segment's `startSec`) and replaces that segment's previous
   transcript in one transaction. Machine writes are not recorded in the change log.
   Diarization is requested with `diarize_model=latest` (Deepgram's v2 batch diarizer); the

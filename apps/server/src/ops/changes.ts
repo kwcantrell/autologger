@@ -24,6 +24,11 @@ import {
 } from '@autologger/kernel';
 import { wikiPageChangeEntity } from '@autologger/knowledge';
 import {
+  rebuildTranscripts,
+  transcriptChangeEntities,
+  undoRunSwitch,
+} from '@autologger/transcripts';
+import {
   and,
   desc,
   eq,
@@ -47,9 +52,6 @@ import {
 } from '../core/authz.ts';
 import { sessionTopic, showTopic } from '../core/bus.ts';
 import { schema } from '../db/client.ts';
-import { lockTranscript } from '../transcript/lock.ts';
-import { resolveTranscript } from '../transcript/resolve.ts';
-import { activateRun, deactivateRun } from '../transcript/runs.ts';
 import { iso, userRefs } from './map.ts';
 import { type Clock, clockOf, publishSession, rescaleElapsed } from './sessions.ts';
 
@@ -60,22 +62,23 @@ const { changes } = schema;
 // and whether the session's transcript is rebuilt (`resolve`, once per revert call).
 const TABLES: Record<
   ChangeEntity,
-  Pick<ChangeEntityDef, 'table' | 'softDelete' | 'reindex' | 'fields' | 'fieldsMovedMessage'> & {
+  Pick<
+    ChangeEntityDef<Set<string> | undefined>,
+    'table' | 'softDelete' | 'reindex' | 'fields' | 'fieldsMovedMessage' | 'revert' | 'beforeRevert'
+  > & {
     live: LiveEntity | null;
-    resolve?: boolean;
+    /** The session's transcript is rebuilt after the undo (once per revert call). */
+    rebuilds?: boolean;
   }
 > = {
   event: { table: schema.events, live: 'event' },
   topic: { table: schema.topics, live: 'topic' },
-  // Pre-v2 segment edits stay in the log as history only: the segments table is no longer read,
-  // so undoChange refuses them (and the web app offers no undo for them).
-  transcript_segment: { table: schema.transcriptSegments, live: null },
-  // Transcript edits and speaker names: undo removes or restores the row, then the session's
-  // transcript is rebuilt (resolve).
-  transcript_edit: { table: schema.transcriptEdits, live: 'transcript', resolve: true },
-  session_speaker: { table: schema.sessionSpeakers, live: 'transcript', resolve: true },
-  // Run switches are undone by undoRunSwitch.
-  stt_run: { table: schema.sttRuns, live: 'transcript' },
+  // The transcripts module says how its rows are restored (pre-v2 segment edits are history
+  // only; edits and speaker names rebuild the transcript; run switches have their own undo).
+  transcript_segment: { ...transcriptChangeEntities.transcript_segment, live: null },
+  transcript_edit: { ...transcriptChangeEntities.transcript_edit, live: 'transcript' },
+  session_speaker: { ...transcriptChangeEntities.session_speaker, live: 'transcript' },
+  stt_run: { ...transcriptChangeEntities.stt_run, live: 'transcript' },
   // transcript.promote: the show's transcription settings (undo writes back just these).
   show_transcription: {
     table: schema.shows,
@@ -98,13 +101,6 @@ const TABLES: Record<
       'The recording’s transcription status changed since (a transcription ran or is running); this change can no longer be undone.',
   },
 };
-
-/** Undoing these rewrites a session transcript: under its transcript lock. */
-const TRANSCRIPT_ENTITIES = new Set<ChangeEntity>([
-  'transcript_edit',
-  'session_speaker',
-  'stt_run',
-]);
 
 /** The time a snapshot field gives for session content: events in frames, the rest in seconds. */
 function snapshotTime(r: ChangeRow): { frames?: number; sec?: number } | null {
@@ -453,88 +449,18 @@ async function requireRevertAccess(ctx: Ctx, c: ChangeRow): Promise<void> {
 
 /** Rebuild the transcripts of sessions whose edits an undo changed, and tell their clients. */
 async function resolveSessions(ctx: Ctx, ids: Set<string>) {
-  for (const id of ids) {
-    await resolveTranscript(ctx.db, id);
-    ctx.publish(`scope:session:${id}`, { type: 'invalidate', entity: 'transcript' });
-  }
+  await rebuildTranscripts(ctx, ids);
+  for (const id of ids) ctx.publish(sessionTopic(id), { type: 'invalidate', entity: 'transcript' });
 }
 
-/**
- * Undo a run switch (transcript.import, transcript.setActiveRun): the run active before it
- * becomes active again (none: the recording has no transcript again). The run switched away
- * from is kept (inactive), so redo (undoing the undo) switches back the same way. Edits are
- * re-anchored either way.
- */
-async function undoRunSwitch(ctx: Ctx, c: ChangeRow): Promise<string> {
-  if (c.sessionId) await lockTranscript(ctx.db, c.sessionId);
-  const before = (c.before ?? {}) as { activeRunId?: string | null };
-  const after = (c.after ?? {}) as { activeRunId?: string | null };
-  const runs = schema.sttRuns;
-  const [current] = after.activeRunId
-    ? await ctx.db.select().from(runs).where(eq(runs.id, after.activeRunId))
-    : [];
-  if (current && !current.active)
-    throw conflict('The transcript was switched to another run since; undo that first.');
-  const [target] = before.activeRunId
-    ? await ctx.db.select().from(runs).where(eq(runs.id, before.activeRunId))
-    : [];
-  if (before.activeRunId && !target) throw conflict('That earlier transcription no longer exists.');
-  if (target) await activateRun(ctx.db, target);
-  else if (current) await deactivateRun(ctx.db, current);
-  await ctx.db.update(changes).set({ revertedAt: new Date() }).where(eq(changes.id, c.id));
-  const revertId = await ctx.record({
-    entity: 'stt_run',
-    entityId: target?.id ?? c.entityId,
-    kind: 'update',
-    summary: `Undid: ${c.summary}`,
-    showId: c.showId,
-    teamId: c.teamId,
-    sessionId: c.sessionId,
-    before: { activeRunId: after.activeRunId ?? null },
-    after: { activeRunId: before.activeRunId ?? null },
-    revertOf: c.id,
-  });
+/** Undo a run switch (the transcripts module's undoRunSwitch), then tell the session's clients. */
+async function undoRunSwitchAndPublish(ctx: Ctx, c: ChangeRow): Promise<string> {
+  const revertId = await undoRunSwitch(ctx, c);
   if (c.sessionId) {
-    ctx.publish(`scope:session:${c.sessionId}`, { type: 'invalidate', entity: 'transcript' });
+    ctx.publish(sessionTopic(c.sessionId), { type: 'invalidate', entity: 'transcript' });
     await publishSession(ctx, c.sessionId);
   }
   return revertId;
-}
-
-/**
- * A transcript edit's "item" is the words it covers: like a newer change to the same item, a
- * later edit over any of those words (still in place) must be undone first.
- */
-async function refuseIfEditedSince(ctx: Ctx, c: ChangeRow): Promise<void> {
-  const edits = schema.transcriptEdits;
-  // Undo of a create: the edit as it is; redo (undo of a delete): the edit about to come back.
-  const [row] = await ctx.db.select().from(edits).where(eq(edits.id, c.entityId));
-  const snap = (c.kind === 'delete' ? c.before : null) as {
-    sessionId: string;
-    seq: number;
-    lane: number;
-    startSec: number;
-    endSec: number;
-  } | null;
-  const own = row ?? snap;
-  if (!own) return;
-  const [later] = await ctx.db
-    .select({ id: edits.id })
-    .from(edits)
-    .where(
-      and(
-        eq(edits.sessionId, own.sessionId),
-        eq(edits.lane, own.lane ?? 0),
-        gt(edits.seq, own.seq),
-        sql`${edits.id} <> ${c.entityId}`,
-        sql`${edits.startSec} <= ${own.endSec} and ${edits.endSec} >= ${own.startSec}`,
-      ),
-    )
-    .limit(1);
-  if (later)
-    throw conflict(
-      'A later edit changed these words again; undo that one first (or the whole later call with changes_revertGroup).',
-    );
 }
 
 /** Restore the item to `c.before`, mark `c` undone and record the undo; returns its change id. */
@@ -543,7 +469,7 @@ function undoChange(ctx: Ctx, c: ChangeRow, resolveLater?: Set<string>): Promise
 }
 
 /** Register AutoLogger's entities: generic restore plus the special cases and live messages. */
-for (const [entity, { live, resolve, ...def }] of Object.entries(TABLES) as [
+for (const [entity, { live, rebuilds, ...def }] of Object.entries(TABLES) as [
   ChangeEntity,
   (typeof TABLES)[ChangeEntity],
 ][])
@@ -553,20 +479,10 @@ for (const [entity, { live, resolve, ...def }] of Object.entries(TABLES) as [
       entity === 'session'
         ? (ctx, c) => undoClockChange(ctx, c)
         : entity === 'stt_run'
-          ? (ctx, c) => undoRunSwitch(ctx, c)
-          : entity === 'transcript_segment'
-            ? async () => {
-                throw conflict(
-                  'This transcript change was made before transcripts were rebuilt as edits and can no longer be undone here; correct the text with transcript_edit instead.',
-                );
-              }
-            : undefined,
-    async beforeRevert(ctx, c) {
-      if (c.sessionId && TRANSCRIPT_ENTITIES.has(entity)) await lockTranscript(ctx.db, c.sessionId);
-      if (entity === 'transcript_edit') await refuseIfEditedSince(ctx, c);
-    },
+          ? (ctx, c) => undoRunSwitchAndPublish(ctx, c)
+          : def.revert,
     async afterRevert(ctx, c, _restored, resolveLater) {
-      if (resolve && c.sessionId) {
+      if (rebuilds && c.sessionId) {
         if (resolveLater) resolveLater.add(c.sessionId);
         else await resolveSessions(ctx, new Set([c.sessionId]));
       }

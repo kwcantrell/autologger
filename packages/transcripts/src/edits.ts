@@ -3,15 +3,14 @@
 // and the speaker targets they name. Ops record the rows in the change log; the worker's rule
 // edits and the v2 data migration store them without.
 
-import { secondsToClock } from '@autologger/contract';
-import { newId } from '@autologger/kernel';
+import { changes, type DbOrTx, newId } from '@autologger/kernel';
 import { and, eq, sql } from 'drizzle-orm';
-import type { DbOrTx } from '../db/client.ts';
-import { schema } from '../db/client.ts';
+import { secondsToClock } from './clock.ts';
+import { transcriptsHost } from './config.ts';
 import { applyEdit, type EditLike, type Lanes, type RWord, textEdits, wordsIn } from './core.ts';
 import type { EditRow } from './resolve.ts';
 
-const { transcriptEdits, speakers } = schema;
+import { speakers, transcriptEdits } from './schema.ts';
 
 /** A speaker an edit assigns: a team speaker, or (generic "Speaker 3") just a label. */
 export interface SpeakerTarget {
@@ -160,13 +159,10 @@ export async function recordWorkerEdits(
   opts: { sessionId: string; actorId: string | null; op?: string },
 ): Promise<void> {
   if (!rows.length) return;
-  const [session] = await db
-    .select({ showId: schema.sessions.showId })
-    .from(schema.sessions)
-    .where(eq(schema.sessions.id, opts.sessionId));
+  const session = await transcriptsHost().source(db, opts.sessionId);
   if (!session) return;
   const groupId = newId('grp');
-  await db.insert(schema.changes).values(
+  await db.insert(changes).values(
     rows.map((e) => ({
       id: newId('chg'),
       at: sql`clock_timestamp()`,

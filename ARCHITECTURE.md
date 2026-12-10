@@ -46,18 +46,28 @@ packages/knowledge  the knowledge module: wiki pages, revisions, links, uploads,
                     tables in the `knowledge` schema, its contract (re-exported by
                     @autologger/contract). Reaches shows, sessions, transcripts and storage
                     only through its host (src/host.ts); imports only @autologger/kernel
+packages/transcripts the transcripts module (transcripts v2): STT runs, time-anchored edits,
+                    the read model (turns, spans), team speakers, the legacy migration, rules,
+                    imports and transcript.* ops; its tables in the `transcripts` schema, its
+                    contract and the TranscriptRun JSON Schema (schema/, which apps/stt
+                    validates against). Reaches sessions, shows, audio segments, jobs and
+                    realtime only through its host (src/host.ts); imports only
+                    @autologger/kernel
 packages/contract   Zod schemas + types shared by server, web and companion:
                     entities, op inputs, dashboard spec, WS messages, timecode math
 apps/server         HTTP/WS/MCP server and the worker (same codebase, two entrypoints): the
                     AutoLogger variant. src/kernel.ts tells the kernel about it (types + hooks)
   src/db            Drizzle schema (AutoLogger tables; re-exports the kernel's and the
-                    knowledge module's), client, migrations
+                    modules'), client, migrations
   src/knowledge.ts  AutoLogger as the knowledge module's host (shows = spaces, sessions =
                     sources, topics/events = tagged moments, S3 = wiki uploads)
+  src/transcripts.ts AutoLogger as the transcripts module's host (sessions = sources, shows =
+                    spaces, audio segments = recordings, show key terms/rules = settings)
   src/core          AutoLogger authz (team/show/session scope kinds) and realtime messages
   src/ops           one file per domain: teams, shows, sessions, events, transport,
-                    transcript, topics, dashboards, moments, media, search, changes, admin,
-                    tokens (wiki and graph ops come from @autologger/knowledge)
+                    topics, dashboards, moments, media, search, changes, admin, tokens
+                    (wiki and graph ops come from @autologger/knowledge, transcript ops from
+                    @autologger/transcripts)
   src/http          Hono app: auth routes, /api/rpc/:op, exports, static SPA
   src/ws            session WebSocket + companion WebSocket
   src/mcp           MCP server (tools generated from the ops registry) + OAuth AS
@@ -165,11 +175,11 @@ recording, plus session-level imports). Corrections are **edits** (`transcript_e
 speaker changes anchored to session time and to the words they replaced, applied in order. The
 **read model** `transcript_turns` (speaker turns with word timings, full-text index) and
 `transcript_spans` are rebuilt from active runs + edits + speaker names (`session_speakers`,
-team `speakers`) by `transcript/resolve.ts`; every reader uses it. When a new run becomes active,
+team `speakers`) by `resolveTranscript` (packages/transcripts); every reader uses it. When a new run becomes active,
 edits are re-anchored (re-applied, `satisfied` or `conflict`). Writers take the session's
-transcript lock (`transcript/lock.ts`). Agents address transcript text by time
+transcript lock (`lockTranscript`). Agents address transcript text by time
 (`transcript.edit`), never by turn id. Pre-v2 `transcript_segments` are moved once per session
-(`transcript/migrateV2.ts`: in the worker's background pass, or on the session's first read).
+(`migrateV2.ts` in the module: in the worker's background pass, or on the session's first read).
 
 ## Search by meaning
 

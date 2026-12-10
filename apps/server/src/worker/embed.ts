@@ -3,6 +3,7 @@
 // unchanged window or an already embedded comment is not sent again.
 
 import { newId, setProgress } from '@autologger/kernel';
+import { ensureMigrated, sessionTurns } from '@autologger/transcripts';
 import { and, eq, inArray, isNull, or, sql } from 'drizzle-orm';
 import { db, schema } from '../db/client.ts';
 import { env } from '../env.ts';
@@ -15,10 +16,8 @@ import {
   MATCH_SKIP_START_SEC,
 } from '../media/embeddings.ts';
 import type { JobRow } from '../media/jobs.ts';
-import { ensureMigrated } from '../transcript/migrateV2.ts';
 
 const {
-  transcriptTurns,
   transcriptWindows,
   youtubeComments,
   youtubeCommentAnchors,
@@ -47,17 +46,7 @@ export async function runEmbed(job: JobRow): Promise<string> {
 
   // 1. Windows. Read the newest edit first: an edit landing while this runs makes the session
   // stale again, and the sweep embeds it once more.
-  const segs = await db
-    .select({
-      startSec: transcriptTurns.startSec,
-      endSec: transcriptTurns.endSec,
-      speaker: transcriptTurns.speaker,
-      text: transcriptTurns.text,
-      updatedAt: transcriptTurns.updatedAt,
-    })
-    .from(transcriptTurns)
-    .where(eq(transcriptTurns.sessionId, sessionId))
-    .orderBy(transcriptTurns.startSec);
+  const segs = await sessionTurns(db, sessionId);
   const transcriptAt = segs.reduce<Date | null>(
     (m, s) => (!m || s.updatedAt > m ? s.updatedAt : m),
     null,

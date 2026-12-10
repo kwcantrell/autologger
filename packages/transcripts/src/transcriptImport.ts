@@ -1,8 +1,8 @@
 // Parsing of transcripts imported with transcript.import: JSON segment lists, SubRip (SRT) and
 // WebVTT. Pure functions; errors are bad_request with the cue or item that failed.
 
-import { MAX_TRANSCRIPT_IMPORT_SEGMENTS } from '@autologger/contract';
 import { badRequest } from '@autologger/kernel';
+import { MAX_TRANSCRIPT_IMPORT_SEGMENTS } from './contract/ops.ts';
 
 export interface ImportedSegment {
   /** Seconds from the start of the file (the caller adds the audio segment offset). */

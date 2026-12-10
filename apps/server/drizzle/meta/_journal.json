@@ -274,6 +274,20 @@
       "when": 1796872632675,
       "tag": "0038_knowledge_schema",
       "breakpoints": true
+    },
+    {
+      "idx": 39,
+      "version": "7",
+      "when": 1796874266098,
+      "tag": "0039_transcripts_scope_ids",
+      "breakpoints": true
+    },
+    {
+      "idx": 40,
+      "version": "7",
+      "when": 1796874318490,
+      "tag": "0040_transcripts_schema",
+      "breakpoints": true
     }
   ]
 }

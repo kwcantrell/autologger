@@ -13,13 +13,14 @@ import {
   notFound,
   snapshot,
 } from '@autologger/kernel';
+import { talkTime, transcriptStats } from '@autologger/transcripts';
 import { and, asc, desc, eq, inArray, lte, sql } from 'drizzle-orm';
 import { requireSession } from '../core/authz.ts';
 import { changeMessage } from '../core/bus.ts';
 import { schema } from '../db/client.ts';
 import { toDashboard, userRefs } from './map.ts';
 
-const { dashboards, events, topics, transcriptTurns, sessions } = schema;
+const { dashboards, events, topics, sessions } = schema;
 
 async function entity(ctx: Ctx, row: typeof dashboards.$inferSelect) {
   return toDashboard(row, await userRefs(ctx.db, [row.createdBy, row.updatedBy]));
@@ -109,16 +110,7 @@ export async function runDashboardQuery(
         .map((r) => ({ atSec: r.bucket * q.bucketSec, category: r.category, count: r.count }));
     }
     case 'speaker_talk_time':
-      return ctx.db
-        .select({
-          speaker: transcriptTurns.speaker,
-          seconds: sql<number>`round(sum(${transcriptTurns.endSec} - ${transcriptTurns.startSec})::numeric, 1)::float`,
-          turns: sql<number>`count(*)::int`,
-        })
-        .from(transcriptTurns)
-        .where(eq(transcriptTurns.sessionId, sessionId))
-        .groupBy(transcriptTurns.speaker)
-        .orderBy(desc(sql`2`));
+      return talkTime(ctx.db, sessionId);
     case 'topics':
       return ctx.db
         .select({
@@ -157,14 +149,16 @@ export async function runDashboardQuery(
         .map((r) => ({ ...r, atSec: Math.round(r.atSec * 1000) / 1000 }));
     }
     case 'summary_stats': {
+      // The transcript's numbers come from the transcripts module.
+      const stats = await transcriptStats(ctx.db, sessionId);
       const [r] = await ctx.db
         .select({
           events: sql<number>`(select count(*)::int from events where session_id = ${sessionId})`,
           topics: sql<number>`(select count(*)::int from topics where session_id = ${sessionId})`,
-          speakers: sql<number>`(select count(distinct speaker)::int from transcript_turns where session_id = ${sessionId})`,
-          words: sql<number>`(select coalesce(sum(jsonb_array_length(words)),0)::int from transcript_turns where session_id = ${sessionId})`,
+          speakers: sql<number>`${stats.speakers}::int`,
+          words: sql<number>`${stats.words}::int`,
           audioSec: sql<number>`(select coalesce(sum(duration_sec),0)::float from audio_segments where session_id = ${sessionId})`,
-          speechSec: sql<number>`(select coalesce(max(end_sec) - min(start_sec),0)::float from transcript_turns where session_id = ${sessionId})`,
+          speechSec: sql<number>`${stats.speechSec}::float`,
         })
         .from(sql`(select 1) as one`);
       // Speaking pace over the transcript span (first segment start → last segment end).

@@ -2,11 +2,10 @@
 // words, and store the speaker turns (transcript_turns) that every reader uses. Deterministic:
 // the same runs, edits and speaker map always give the same turns.
 
-import { WORD_FLAGS } from '@autologger/contract';
-import { newId } from '@autologger/kernel';
+import { type DbOrTx, newId } from '@autologger/kernel';
 import { and, asc, eq, inArray, sql } from 'drizzle-orm';
-import type { DbOrTx } from '../db/client.ts';
-import { schema } from '../db/client.ts';
+import { transcriptsHost } from './config.ts';
+import { WORD_FLAGS } from './contract/transcriptRun.ts';
 import {
   applyEditsLanes,
   buildTurns,
@@ -21,9 +20,14 @@ import {
   type Turn,
   toLanes,
 } from './core.ts';
-
-const { sttRuns, audioSegments, transcriptEdits, transcriptTurns, transcriptSpans } = schema;
-const { sessionSpeakers, speakers } = schema;
+import {
+  sessionSpeakers,
+  speakers,
+  sttRuns,
+  transcriptEdits,
+  transcriptSpans,
+  transcriptTurns,
+} from './schema.ts';
 
 export type RunRow = typeof sttRuns.$inferSelect;
 export type EditRow = typeof transcriptEdits.$inferSelect;
@@ -73,6 +77,12 @@ export function runWords(run: RunRow, offsetSec: number): RWord[] {
   });
 }
 
+/** Where each run's recording starts on the session clock (seconds), by recording id. */
+async function recordingOffsets(db: DbOrTx, runs: RunRow[]): Promise<Map<string, number>> {
+  const ids = [...new Set(runs.flatMap((r) => (r.audioSegmentId ? [r.audioSegmentId] : [])))];
+  return ids.length ? transcriptsHost().recordingStarts(db, ids) : new Map();
+}
+
 /** The active runs of a session and their words, in midpoint order. */
 export async function loadBase(
   db: DbOrTx,
@@ -83,17 +93,7 @@ export async function loadBase(
     .from(sttRuns)
     .where(and(eq(sttRuns.sessionId, sessionId), eq(sttRuns.active, true)))
     .orderBy(asc(sttRuns.createdAt), asc(sttRuns.id));
-  const segIds = runs.flatMap((r) => (r.audioSegmentId ? [r.audioSegmentId] : []));
-  const offsets = new Map(
-    segIds.length
-      ? (
-          await db
-            .select({ id: audioSegments.id, startSec: audioSegments.startSec })
-            .from(audioSegments)
-            .where(inArray(audioSegments.id, segIds))
-        ).map((a) => [a.id, a.startSec] as const)
-      : [],
-  );
+  const offsets = await recordingOffsets(db, runs);
   const words = sortWords(
     runs.flatMap((r) => runWords(r, r.audioSegmentId ? (offsets.get(r.audioSegmentId) ?? 0) : 0)),
   );
@@ -269,17 +269,7 @@ export async function reanchorSession(
 export async function rebuildSpans(db: DbOrTx, sessionId: string): Promise<void> {
   const { runs } = await loadBase(db, sessionId);
   await db.delete(transcriptSpans).where(eq(transcriptSpans.sessionId, sessionId));
-  const segIds = runs.flatMap((r) => (r.audioSegmentId ? [r.audioSegmentId] : []));
-  const offsets = new Map(
-    segIds.length
-      ? (
-          await db
-            .select({ id: audioSegments.id, startSec: audioSegments.startSec })
-            .from(audioSegments)
-            .where(inArray(audioSegments.id, segIds))
-        ).map((a) => [a.id, a.startSec] as const)
-      : [],
-  );
+  const offsets = await recordingOffsets(db, runs);
   const rows = runs.flatMap((r) => {
     const off = r.audioSegmentId ? (offsets.get(r.audioSegmentId) ?? 0) : 0;
     return r.spans.map((s) => ({

@@ -1,16 +1,8 @@
-import type {
-  TranscriptRule,
-  TranscriptRunSpan,
-  TranscriptRunSpeaker,
-  TranscriptRunWords,
-  TranscriptWord,
-} from '@autologger/contract';
+import type { TranscriptRule } from '@autologger/contract';
 import { EMBED_DIMS, teams, users } from '@autologger/kernel';
-import { wikiPages } from '@autologger/knowledge/schema';
 import { sql } from 'drizzle-orm';
 import {
   bigint,
-  bigserial,
   boolean,
   customType,
   date,
@@ -247,240 +239,19 @@ export const audioSegments = pgTable(
   (t) => [index('audio_segments_session').on(t.sessionId, t.ordinal)],
 );
 
-export const transcriptSegments = pgTable(
-  'transcript_segments',
-  {
-    id: text('id').primaryKey(),
-    sessionId: text('session_id')
-      .notNull()
-      .references(() => sessions.id, { onDelete: 'cascade' }),
-    audioSegmentId: text('audio_segment_id').references(() => audioSegments.id, {
-      onDelete: 'cascade',
-    }),
-    startSec: doublePrecision('start_sec').notNull(),
-    endSec: doublePrecision('end_sec').notNull(),
-    speaker: text('speaker').notNull().default(''),
-    text: text('text').notNull(),
-    words: jsonb('words')
-      .$type<{ w: string; s: number; e: number; sp?: number }[]>()
-      .notNull()
-      .default([]),
-    edited: boolean('edited').notNull().default(false),
-    createdAt: created(),
-    updatedAt: ts('updated_at').notNull().defaultNow(),
-    search: tsvector('search').generatedAlwaysAs(sql`to_tsvector('english', coalesce(text,''))`),
-  },
-  (t) => [
-    index('transcript_session').on(t.sessionId, t.startSec),
-    index('transcript_search').using('gin', t.search),
-  ],
-);
-
-// ── transcripts v2 (docs/developers/transcripts-v2.md) ─────────────
-// Immutable STT runs + a time-anchored edit layer; `transcript_turns` and `transcript_spans` are
-// the read model, rebuilt from them by resolveTranscript (transcript/resolve.ts).
-// `transcript_segments` above is the pre-v2 table, kept only until the data migration is done.
-
-/**
- * One transcription of one recording (or, audio_segment_id null, a session-level imported
- * transcript), never edited. `words` keeps the run's lexical core (TranscriptRun `words`,
- * seconds from the recording's start) so the read model can be rebuilt without S3; the full run
- * (alternatives, embeddings, …) is in S3 at `blob_key` when it was stored there. At most one run
- * per recording is `active`.
- */
-export const sttRuns = pgTable(
-  'stt_runs',
-  {
-    id: text('id').primaryKey(),
-    sessionId: text('session_id')
-      .notNull()
-      .references(() => sessions.id, { onDelete: 'cascade' }),
-    audioSegmentId: text('audio_segment_id').references(() => audioSegments.id, {
-      onDelete: 'cascade',
-    }),
-    kind: text('kind', { enum: ['final', 'chunk', 'imported'] }).notNull(),
-    chunkIndex: integer('chunk_index'),
-    model: text('model').notNull(),
-    modelVersion: text('model_version'),
-    profileVersion: integer('profile_version'),
-    status: text('status', { enum: ['queued', 'running', 'done', 'failed'] })
-      .notNull()
-      .default('done'),
-    active: boolean('active').notNull().default(false),
-    blobKey: text('blob_key'),
-    words: jsonb('words').$type<TranscriptRunWords>().notNull(),
-    speakers: jsonb('speakers').$type<TranscriptRunSpeaker[]>().notNull().default([]),
-    spans: jsonb('spans').$type<TranscriptRunSpan[]>().notNull().default([]),
-    stats: jsonb('stats')
-      .$type<{ words: number; speakers: number; meanConf: number | null; durationSec: number }>()
-      .notNull(),
-    createdBy: text('created_by').references(() => users.id, { onDelete: 'set null' }),
-    createdAt: created(),
-  },
-  (t) => [
-    index('stt_runs_session').on(t.sessionId, t.createdAt),
-    uniqueIndex('stt_runs_active')
-      .on(t.sessionId, sql`coalesce(${t.audioSegmentId}, '')`)
-      .where(sql`${t.active}`),
-  ],
-);
-
-/**
- * The move of a session's pre-v2 transcript (transcript_segments) to runs + edits
- * (transcript/migrateV2.ts): done once, or failed with its error after `attempts` tries.
- */
-export const transcriptMigrations = pgTable('transcript_migrations', {
-  sessionId: text('session_id')
-    .primaryKey()
-    .references(() => sessions.id, { onDelete: 'cascade' }),
-  state: text('state', { enum: ['done', 'failed'] }).notNull(),
-  /** done: edits | unchanged | baked | empty. */
-  outcome: text('outcome'),
-  attempts: integer('attempts').notNull().default(0),
-  error: text('error'),
-  updatedAt: ts('updated_at').notNull().defaultNow(),
-});
-
-/** A person who speaks in the team's sessions (team-level; voiceprints come later). */
-export const speakers = pgTable(
-  'speakers',
-  {
-    id: text('id').primaryKey(),
-    teamId: text('team_id')
-      .notNull()
-      .references(() => teams.id, { onDelete: 'cascade' }),
-    name: text('name').notNull(),
-    /** The person's wiki page, once linked. */
-    wikiPageId: text('wiki_page_id').references(() => wikiPages.id, { onDelete: 'set null' }),
-    createdBy: text('created_by').references(() => users.id, { onDelete: 'set null' }),
-    createdAt: created(),
-  },
-  (t) => [uniqueIndex('speakers_team_name').on(t.teamId, sql`lower(${t.name})`)],
-);
-
-/**
- * Who a run's speaker cluster is in this session: a team speaker, or only a label (a generic
- * "Speaker 3" keeps no team speaker). Undoable (change log entity session_speaker).
- */
-export const sessionSpeakers = pgTable(
-  'session_speakers',
-  {
-    id: text('id').primaryKey(),
-    sessionId: text('session_id')
-      .notNull()
-      .references(() => sessions.id, { onDelete: 'cascade' }),
-    runId: text('run_id')
-      .notNull()
-      .references(() => sttRuns.id, { onDelete: 'cascade' }),
-    cluster: integer('cluster').notNull(),
-    speakerId: text('speaker_id').references(() => speakers.id, { onDelete: 'cascade' }),
-    label: text('label'),
-    source: text('source', { enum: ['auto', 'suggested', 'confirmed'] })
-      .notNull()
-      .default('confirmed'),
-    score: real('score'),
-    createdAt: created(),
-  },
-  (t) => [
-    uniqueIndex('session_speakers_cluster').on(t.runId, t.cluster),
-    index('session_speakers_session').on(t.sessionId),
-  ],
-);
-
-/**
- * One correction on top of the active runs, anchored by time (session seconds) and by the words
- * it replaced (`from_text`, normalized), so it can be re-applied to a new run. `text`: the words
- * whose midpoint lies in [start_sec, end_sec] become `to_text` (none: an insertion at start_sec;
- * empty to_text: a deletion). `speaker`: those words are spoken by speaker_id / speaker_label.
- * Applied in `seq` order. Undoable (change log entity transcript_edit).
- */
-export const transcriptEdits = pgTable(
-  'transcript_edits',
-  {
-    id: text('id').primaryKey(),
-    sessionId: text('session_id')
-      .notNull()
-      .references(() => sessions.id, { onDelete: 'cascade' }),
-    /** Order of application (a database sequence: safe across processes). */
-    seq: bigserial('seq', { mode: 'number' }).notNull(),
-    startSec: doublePrecision('start_sec').notNull(),
-    endSec: doublePrecision('end_sec').notNull(),
-    kind: text('kind', { enum: ['text', 'speaker'] }).notNull(),
-    /** The overlap lane of the words it changes (0: the main one). */
-    lane: integer('lane').notNull().default(0),
-    fromText: text('from_text').notNull().default(''),
-    toText: text('to_text'),
-    /** Speaker label of the words before the edit (for the change log). */
-    fromSpeaker: text('from_speaker'),
-    speakerId: text('speaker_id').references(() => speakers.id, { onDelete: 'set null' }),
-    speakerLabel: text('speaker_label'),
-    status: text('status', { enum: ['applied', 'conflict', 'satisfied'] })
-      .notNull()
-      .default('applied'),
-    createdBy: text('created_by').references(() => users.id, { onDelete: 'set null' }),
-    via: text('via', { enum: ['web', 'mcp', 'companion', 'worker', 'system'] }).notNull(),
-    createdAt: created(),
-    updatedAt: ts('updated_at').notNull().defaultNow(),
-  },
-  (t) => [index('transcript_edits_session').on(t.sessionId, t.seq)],
-);
-
-/**
- * Read model: speaker turns of the resolved transcript (active runs + applied edits + speaker
- * map). Rebuilt by resolveTranscript; never written by ops directly. Ids are derived from the
- * session and start time, so an unchanged turn keeps its id across rebuilds.
- */
-export const transcriptTurns = pgTable(
-  'transcript_turns',
-  {
-    id: text('id').primaryKey(),
-    sessionId: text('session_id')
-      .notNull()
-      .references(() => sessions.id, { onDelete: 'cascade' }),
-    audioSegmentId: text('audio_segment_id').references(() => audioSegments.id, {
-      onDelete: 'cascade',
-    }),
-    startSec: doublePrecision('start_sec').notNull(),
-    endSec: doublePrecision('end_sec').notNull(),
-    lane: integer('lane').notNull().default(0),
-    speaker: text('speaker').notNull().default(''),
-    speakerId: text('speaker_id'),
-    /** The words' speaker key: `r:<runId>:<cluster>` (unmapped cluster) or `s:…`/`l:…` (edits). */
-    speakerKey: text('speaker_key').notNull().default(''),
-    text: text('text').notNull(),
-    words: jsonb('words').$type<TranscriptWord[]>().notNull().default([]),
-    edited: boolean('edited').notNull().default(false),
-    provisional: boolean('provisional').notNull().default(false),
-    createdAt: created(),
-    updatedAt: ts('updated_at').notNull().defaultNow(),
-    search: tsvector('search').generatedAlwaysAs(sql`to_tsvector('english', coalesce(text,''))`),
-  },
-  (t) => [
-    index('transcript_turns_session').on(t.sessionId, t.startSec),
-    index('transcript_turns_search').using('gin', t.search),
-  ],
-);
-
-/** Read model: the active runs' non-speech and quality spans, in session seconds. */
-export const transcriptSpans = pgTable(
-  'transcript_spans',
-  {
-    id: text('id').primaryKey(),
-    sessionId: text('session_id')
-      .notNull()
-      .references(() => sessions.id, { onDelete: 'cascade' }),
-    runId: text('run_id')
-      .notNull()
-      .references(() => sttRuns.id, { onDelete: 'cascade' }),
-    kind: text('kind').notNull(),
-    startSec: doublePrecision('start_sec').notNull(),
-    endSec: doublePrecision('end_sec').notNull(),
-    conf: real('conf'),
-    value: text('value'),
-    speakerKey: text('speaker_key'),
-  },
-  (t) => [index('transcript_spans_session').on(t.sessionId, t.startSec)],
-);
+// Transcript tables (runs, edits, read model, speakers, the pre-v2 segments) live in
+// @autologger/transcripts, in the `transcripts` Postgres schema; re-exported here like the kernel's.
+export {
+  sessionSpeakers,
+  speakers,
+  sttRuns,
+  transcriptEdits,
+  transcriptMigrations,
+  transcriptSegments,
+  transcriptSpans,
+  transcripts,
+  transcriptTurns,
+} from '@autologger/transcripts/schema';
 
 /**
  * YouTube comments of a session's video (worker `youtube_comments` job): source data for agents

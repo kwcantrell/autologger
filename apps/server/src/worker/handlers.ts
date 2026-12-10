@@ -7,6 +7,22 @@ import { join } from 'node:path';
 import { gzipSync } from 'node:zlib';
 import type { TranscriptRule } from '@autologger/contract';
 import { newId, PermanentError, setProgress } from '@autologger/kernel';
+import {
+  activateRun,
+  describeRuleCounts,
+  EditWriter,
+  ensureMigrated,
+  insertRun,
+  JOB_RULES_BUDGET_MS,
+  lockTranscript,
+  recordingTurns,
+  recordWorkerEdits,
+  resolvedWords,
+  resolveTranscript,
+  ruleCounts,
+  runBlobKey,
+  runRules,
+} from '@autologger/transcripts';
 import { and, eq, inArray, isNull, sql } from 'drizzle-orm';
 import { changeMessage, publish } from '../core/bus.ts';
 import { db, schema } from '../db/client.ts';
@@ -23,6 +39,7 @@ import {
 import {
   countKeyTerms,
   DEFAULT_TRANSCRIPTION_OPTIONS,
+  deepgramToRun,
   describeGluedKeyTerms,
   describeKeyTermCounts,
   describeTranscriber,
@@ -38,7 +55,6 @@ import {
   type JobRow,
   toJob,
 } from '../media/jobs.ts';
-import { describeRuleCounts, JOB_RULES_BUDGET_MS, ruleCounts, runRules } from '../media/rules.ts';
 import {
   compilationKeyFor,
   deleteObject,
@@ -62,18 +78,12 @@ import {
 } from '../media/youtube.ts';
 import { youtubeCookiesForShow } from '../media/youtubeCookies.ts';
 import { toAudioSegment } from '../ops/map.ts';
-import { EditWriter, recordWorkerEdits } from '../transcript/edits.ts';
-import { lockTranscript } from '../transcript/lock.ts';
-import { ensureMigrated } from '../transcript/migrateV2.ts';
-import { resolvedWords, resolveTranscript } from '../transcript/resolve.ts';
-import { activateRun, deepgramToRun, insertRun, runBlobKey } from '../transcript/runs.ts';
 import { runEmbed } from './embed.ts';
 
 const {
   audioSegments,
   compilations,
   jobs,
-  transcriptTurns,
   sessions,
   shows,
   youtubeComments: commentsTable,
@@ -192,11 +202,7 @@ const transcribe: Handler = {
       // Becomes the recording's transcript; earlier edits are re-anchored onto it (never lost).
       const anchored = await activateRun(tx, row);
       // The show's replacement rules, as edits on this recording's turns (undoable one by one).
-      const turns = await tx
-        .select()
-        .from(transcriptTurns)
-        .where(eq(transcriptTurns.audioSegmentId, seg.id))
-        .orderBy(transcriptTurns.startSec);
+      const turns = await recordingTurns(tx, seg.id);
       let counts = ruleCounts(rules, []);
       let skipped: TranscriptRule[] = [];
       if (rules.length && turns.length) {
@@ -235,12 +241,7 @@ const transcribe: Handler = {
           });
         }
       }
-      const texts = (
-        await tx
-          .select({ text: transcriptTurns.text })
-          .from(transcriptTurns)
-          .where(eq(transcriptTurns.audioSegmentId, seg.id))
-      ).map((t) => t.text);
+      const texts = (await recordingTurns(tx, seg.id)).map((t) => t.text);
       const duration = resp.metadata?.duration;
       const [updated] = await tx
         .update(audioSegments)

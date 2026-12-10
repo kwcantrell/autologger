@@ -5,7 +5,11 @@ import {
   MAX_KEY_TERM_LENGTH,
   MAX_KEY_TERMS,
   MAX_KEY_TERMS_TOTAL_CHARS,
+  TRANSCRIPT_RUN_SCHEMA,
+  type TranscriptRun,
+  type TranscriptRunWords,
   type TranscriptWord,
+  WORD_FLAGS,
 } from '@autologger/contract';
 import { PermanentError } from '@autologger/kernel';
 
@@ -335,4 +339,62 @@ export async function transcribeAudio(
     throw new Error(`Deepgram answered ${res.status}${suffix}`);
   }
   return (await res.json()) as DeepgramResponse;
+}
+
+/**
+ * A Deepgram pre-recorded response as a TranscriptRun (times relative to the audio). Words carry
+ * Deepgram's punctuated (smart-formatted) spelling, confidence and speaker; a speaker change of
+ * at most two words under 0.3 s takes its neighbours' speaker (see speakerRuns).
+ */
+export function deepgramToRun(resp: DeepgramResponse): TranscriptRun {
+  const utterances = resp.results?.utterances ?? [];
+  const raw =
+    utterances.length > 0
+      ? [...utterances]
+          .filter((u) => u.transcript.trim().length > 0)
+          .sort((a, b) => a.start - b.start)
+          .map((u) => ({ speaker: u.speaker, words: u.words ?? [] }))
+      : [
+          {
+            speaker: undefined,
+            words: resp.results?.channels?.[0]?.alternatives?.[0]?.words ?? [],
+          },
+        ];
+  const words: Required<Pick<TranscriptRunWords, 'text' | 'start' | 'end' | 'conf' | 'spk'>> & {
+    flags: number[];
+  } = { text: [], start: [], end: [], conf: [], spk: [], flags: [] };
+  let confKnown = true;
+  for (const u of raw)
+    for (const run of speakerRuns(u.words, u.speaker)) {
+      // Each utterance (and each speaker change inside one) starts a turn.
+      let first = true;
+      for (const w of run.words) {
+        const text = (w.punctuated_word ?? w.word).trim();
+        if (!text) continue;
+        words.text.push(text);
+        words.start.push(r3(w.start));
+        words.end.push(r3(Math.max(w.start, w.end)));
+        if (typeof w.confidence !== 'number') confKnown = false;
+        words.conf.push(Math.min(1, Math.max(0, w.confidence ?? 1)));
+        words.spk.push(run.speaker ?? 0);
+        words.flags.push(
+          (/[.?!]["'”’)]*$/.test(text) ? WORD_FLAGS.sentenceEnd : 0) |
+            (first ? WORD_FLAGS.turnStart : 0),
+        );
+        first = false;
+      }
+    }
+  // Confidence only when Deepgram gave it for every word.
+  if (!confKnown) delete (words as { conf?: number[] }).conf;
+  const clusters = [...new Set(words.spk)].sort((a, b) => a - b);
+  const info = Object.values(resp.metadata?.model_info ?? {})[0];
+  return {
+    schema: TRANSCRIPT_RUN_SCHEMA,
+    model: 'deepgram/nova-3',
+    ...(info?.version ? { modelVersion: `${info.name ?? 'nova-3'} ${info.version}` } : {}),
+    ...(typeof resp.metadata?.duration === 'number' ? { durationSec: resp.metadata.duration } : {}),
+    words,
+    speakers: clusters.map((c) => ({ cluster: c, label: `Speaker ${c + 1}` })),
+    spans: [],
+  };
 }
