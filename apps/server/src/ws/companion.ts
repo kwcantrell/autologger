@@ -13,12 +13,12 @@ import {
   type CompanionState,
   type OpName,
 } from '@autologger/contract';
+import { heartbeat, registerWs } from '@autologger/host/ws';
 import { type Actor, executeOp, sha256, toRpcError } from '@autologger/kernel';
 import { and, eq, isNull } from 'drizzle-orm';
 import type { WebSocket } from 'ws';
 import { type BusMessage, publish, subscribe } from '../core/bus.ts';
 import { db, schema } from '../db/client.ts';
-import { heartbeat, registerWs } from './upgrade.ts';
 
 const { companionDevices, users } = schema;
 

@@ -1,4 +1,5 @@
 import type { Server } from 'node:http';
+import { attachWebSockets } from '@autologger/host/ws';
 import { backfillWikiLinks } from '@autologger/knowledge';
 import { serve } from '@hono/node-server';
 import { listenForRemote } from './core/bus.ts';
@@ -7,7 +8,6 @@ import { runMigrations } from './db/migrate.ts';
 import { env } from './env.ts';
 import { createApp } from './http/app.ts';
 import { loadOps } from './kernel.ts';
-import { attachWebSockets } from './ws/upgrade.ts';
 import './ws/session.ts';
 import './ws/show.ts';
 import './ws/companion.ts';

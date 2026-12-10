@@ -1,11 +1,11 @@
 import { createServer, type Server } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import type { Session, SessionServerMessage } from '@autologger/contract';
+import { attachWebSockets } from '@autologger/host/ws';
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { WebSocket } from 'ws';
 import { createAuthSession, sessionCookie } from '../http/auth.ts';
 import { withViewerAccess } from '../ws/session.ts';
-import { attachWebSockets } from '../ws/upgrade.ts';
 import { call, makeUser, resetDb, setupDb, studio } from './harness.ts';
 
 let server: Server;

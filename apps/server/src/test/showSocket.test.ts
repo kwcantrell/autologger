@@ -1,12 +1,12 @@
 import { createServer, type Server } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import type { ShowServerMessage } from '@autologger/contract';
+import { attachWebSockets } from '@autologger/host/ws';
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { WebSocket } from 'ws';
 import { changeMessage, publish } from '../core/bus.ts';
 import { createAuthSession, sessionCookie } from '../http/auth.ts';
 import { EVENT_HINT_MS } from '../ws/show.ts';
-import { attachWebSockets } from '../ws/upgrade.ts';
 import { call, makeUser, resetDb, setupDb, studio } from './harness.ts';
 
 let server: Server;

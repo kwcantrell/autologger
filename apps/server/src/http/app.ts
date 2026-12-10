@@ -1,9 +1,12 @@
-import { existsSync, readFileSync } from 'node:fs';
 import { readFile } from 'node:fs/promises';
-import { join } from 'node:path';
 import type { Capabilities } from '@autologger/contract';
-import { type HostEnv, mountRpc, resolveActor } from '@autologger/host';
-import { serveStatic } from '@hono/node-server/serve-static';
+import {
+  type HostEnv,
+  mountRpc,
+  resolveActor,
+  securityHeaders,
+  serveWebApp,
+} from '@autologger/host';
 import { Hono } from 'hono';
 import {
   env,
@@ -33,11 +36,7 @@ export { bearerFrom } from '@autologger/host';
 export function createApp(): Hono<Env> {
   const app = new Hono<Env>();
 
-  app.use('*', async (c, next) => {
-    c.header('X-Content-Type-Options', 'nosniff');
-    c.header('Referrer-Policy', 'same-origin');
-    await next();
-  });
+  app.use('*', securityHeaders);
 
   // Resolve the caller once per request: browser cookie, else agent bearer token.
   app.use('/api/*', resolveActor);
@@ -91,18 +90,7 @@ export function createApp(): Hono<Env> {
   );
 
   // Built SPA (production): static assets, then index.html for client routes.
-  if (env.webDist && existsSync(env.webDist)) {
-    const indexHtml = readFileSync(join(env.webDist, 'index.html'), 'utf8');
-    app.use(
-      '/assets/*',
-      serveStatic({
-        root: env.webDist,
-        onFound: (_p, c) => c.header('Cache-Control', 'public, max-age=31536000, immutable'),
-      }),
-    );
-    app.use('*', serveStatic({ root: env.webDist }));
-    app.get('*', (c) => c.html(indexHtml));
-  }
+  serveWebApp(app, env.webDist, { immutableAssets: true });
 
   return app;
 }

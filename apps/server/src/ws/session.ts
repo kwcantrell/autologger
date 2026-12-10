@@ -6,10 +6,10 @@ import type {
   SessionServerMessage,
   ShowAccess,
 } from '@autologger/contract';
+import { heartbeat, registerWs } from '@autologger/host/ws';
 import { canReadSession, sessionAccess } from '../core/authz.ts';
 import { subscribe } from '../core/bus.ts';
 import { actorFromSessionToken, sessionTokenFromCookieHeader } from '../http/auth.ts';
-import { heartbeat, registerWs } from './upgrade.ts';
 
 const sessionIdFrom = (url: URL) => decodeURIComponent(url.pathname.slice('/ws/session/'.length));
 

@@ -4,7 +4,8 @@
   "private": true,
   "type": "module",
   "exports": {
-    ".": "./src/index.ts"
+    ".": "./src/index.ts",
+    "./ws": "./src/ws.ts"
   },
   "scripts": {
     "typecheck": "tsc -p .",
@@ -12,13 +13,16 @@
   },
   "dependencies": {
     "@autologger/kernel": "*",
+    "@hono/node-server": "^1.19.0",
     "@modelcontextprotocol/sdk": "^1.32.0",
     "arctic": "^3.7.0",
     "drizzle-orm": "^0.45.0",
     "hono": "^4.10.0",
+    "ws": "^8.18.0",
     "zod": "^4.1.0"
   },
   "devDependencies": {
+    "@types/ws": "^8.18.0",
     "postgres": "^3.4.7"
   }
 }

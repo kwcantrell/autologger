@@ -1,4 +1,6 @@
-// Routes HTTP upgrade requests to WebSocket handlers by path prefix.
+// WebSockets for a variant's HTTP server: routes upgrade requests to handlers by path prefix,
+// with an optional guard that runs before the upgrade completes, and a keep-alive heartbeat.
+// The variant registers its sockets (registerWs) and attaches them to its server once.
 
 import type { IncomingMessage, Server } from 'node:http';
 import type { Duplex } from 'node:stream';

@@ -11,12 +11,12 @@
 // hint for the show's change log, throttled the same way.
 
 import type { Job, ShowClientMessage, ShowServerMessage } from '@autologger/contract';
+import { heartbeat, registerWs } from '@autologger/host/ws';
 import { eq } from 'drizzle-orm';
 import { canReadShow } from '../core/authz.ts';
 import { type BusMessage, subscribe, subscribeAll, type Topic } from '../core/bus.ts';
 import { db, schema } from '../db/client.ts';
 import { actorFromSessionToken, sessionTokenFromCookieHeader } from '../http/auth.ts';
-import { heartbeat, registerWs } from './upgrade.ts';
 
 const showIdFrom = (url: URL) => decodeURIComponent(url.pathname.slice('/ws/show/'.length));
 
