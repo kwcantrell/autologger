@@ -3,6 +3,8 @@
 
 import { type DocumentOpOutputs, documentOpInputs } from '@autologger/documents/contract';
 import {
+  EXPORT_LICENSES,
+  type ExportLicense,
   type KnowledgeCompactOpOutputs,
   type KnowledgeOpOutputs,
   knowledgeOpInputsFor,
@@ -11,6 +13,9 @@ import {
 } from '@autologger/knowledge/contract';
 import { z } from 'zod';
 import {
+  AUTHOR_HINT,
+  AUTHOR_MAX,
+  AUTHOR_RE,
   EXPORT_REPO_HINT,
   EXPORT_REPO_RE,
   INSTALLATION_ID_RE,
@@ -24,6 +29,7 @@ import {
   recordingOpInputs,
 } from './recordingsContract.ts';
 
+export { EXPORT_LICENSES, type ExportLicense } from '@autologger/knowledge/contract';
 export { STUDY_KIND_LABEL, STUDY_KINDS, type StudyKind } from './kinds.ts';
 export type * from './recordingsContract.ts';
 
@@ -75,6 +81,15 @@ export const studyOwnOpInputs = {
       .nullable()
       .optional(),
     exportInstallationId: z.string().regex(INSTALLATION_ID_RE).nullable().optional(),
+    exportLicense: z.enum(EXPORT_LICENSES).nullable().optional(),
+    exportAuthor: z
+      .string()
+      .trim()
+      .min(1)
+      .max(AUTHOR_MAX)
+      .regex(AUTHOR_RE, AUTHOR_HINT)
+      .nullable()
+      .optional(),
     proposedSources: z.array(ProposedSourceInput).max(200).optional(),
   }),
   'spaces.proposeSource': z.object({
@@ -154,6 +169,10 @@ export interface Space {
   exportPluginName: string | null;
   exportRepo: string | null;
   exportInstallationId: string | null;
+  /** The exported plugin's license, an SPDX id (EXPORT_LICENSES); null: no LICENSE file. */
+  exportLicense: ExportLicense | null;
+  /** The exported plugin's author (plugin.json and the LICENSE copyright holder). */
+  exportAuthor: string | null;
   /** Your access: read, write or manage. */
   access: 'read' | 'write' | 'manage';
   createdAt: string;

@@ -331,7 +331,8 @@ real shows, main vs branch).
   current one.
 - **Export** (`knowledge.export`, web only, manage): builds the tree
   (`.claude-plugin/plugin.json`, `skills/<name>/SKILL.md` + `EVALS.md` + `SECURITY.md`,
-  `agents/<name>.md` + `<name>.evals.md`, `SOURCES.md` with each cited claim and its documents),
+  `agents/<name>.md` + `docs/agents/<name>/EVALS.md` and `SECURITY.md` (outside `agents/`, which Claude Code loads as agents), `SOURCES.md` with each cited claim and its documents, `README.md` always and `LICENSE` when
+  the space sets a license),
   with `[[Page#claim-N]]` rewritten to "(Page, claim N)". Pages never approved are listed
   (`ships: false`) and left out; any shipping page with an issue makes `ok` false and nothing
   is queued. `dryRun` reports only. Otherwise the op queues the job (`enqueueExport`, the checked
@@ -346,6 +347,13 @@ real shows, main vs branch).
   neither (`bad_request`), refuses a GitHub target without the App (`unavailable`), and runs
   `checkInstallation` (owner on `STUDY_EXPORT_OWNERS`, installation of that owner) when the target
   changes, so a wrong one fails at save time, not at export.
+- **License and author** (apps/study, 2026-12-10, #480): the same form sets `exportLicense` (an
+  SPDX id from `EXPORT_LICENSES`: MIT, Apache-2.0, BSD-3-Clause, ISC, CC-BY-4.0) and
+  `exportAuthor`; `SpaceInfo.pluginLicense` / `pluginAuthor` put them in `plugin.json` and a
+  `LICENSE` with the official text (`packages/knowledge/src/licenses.ts`, the current year, the
+  author as copyright holder). Every export writes `README.md` from data: the skills and agents
+  with their frontmatter descriptions, install lines (`/plugin marketplace add` when the space
+  has a GitHub repo, `claude --plugin-dir`), how it was built and the license.
 - **Registration.** `ops/study.ts` is imported only by a variant with the extensions on; it also
   exports `wikiGateResultChangeEntity` and `wikiApprovalChangeEntity` for `registerChangeEntity`.
   Migration `0044_knowledge_study` (in AutoLogger's folder, like the other knowledge tables) adds

@@ -31,6 +31,12 @@ export interface SpaceInfo {
   code: string;
   /** The exported plugin's name (Study's export settings); default: the name as a slug. */
   pluginName?: string | null;
+  /** The exported plugin's license, an SPDX id (EXPORT_LICENSES); none: no LICENSE file. */
+  pluginLicense?: string | null;
+  /** The exported plugin's author (plugin.json `author.name`, the LICENSE copyright holder). */
+  pluginAuthor?: string | null;
+  /** The `owner/repo` the plugin is pushed to, for the README's install line; none: local. */
+  pluginRepo?: string | null;
 }
 
 /** One stretch of a source to read the words of (wiki.lint unheardLinks). */
