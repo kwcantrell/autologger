@@ -1,10 +1,12 @@
-// Importing a module registers its ops. AutoLogger configures the knowledge module first.
+// Importing a module registers its ops. AutoLogger configures the knowledge and transcripts
+// modules first.
 import '../knowledge.ts';
+import '../transcripts.ts';
 import './teams.ts';
 import './shows.ts';
 import './sessions.ts';
 import './events.ts';
-import './transcript.ts';
+import '@autologger/transcripts/ops/transcript';
 import './topics.ts';
 import './dashboards.ts';
 import '@autologger/knowledge/ops/wiki';

@@ -1,10 +1,12 @@
 // Kernel rows that hold AutoLogger scope ids without a foreign key (the kernel never references
 // a variant's tables): change-log entries and jobs of sessions and shows. Deleting a session,
 // show or team deletes them too, as the foreign-key cascade did before the kernel moved out —
-// and the knowledge module's wiki rows of those shows and sessions (see onSpacesDeleted).
+// the knowledge module's wiki rows of those shows and sessions (see onSpacesDeleted), and the
+// transcripts module's rows of those sessions (deleteSourceTranscripts).
 
 import { changes, jobs } from '@autologger/kernel';
 import { onSourcesDeleted, onSpacesDeleted } from '@autologger/knowledge';
+import { deleteSourceTranscripts } from '@autologger/transcripts';
 import { inArray, or } from 'drizzle-orm';
 import type { DbOrTx } from './client.ts';
 
@@ -26,4 +28,7 @@ export async function deleteScopeRows(
   // module's cascades, which no longer come from foreign keys).
   await onSpacesDeleted(db, showIds);
   await onSourcesDeleted(db, sessionIds);
+  // The transcripts module's rows of deleted sessions (runs, edits, read model, legacy
+  // segments), likewise.
+  await deleteSourceTranscripts(db, sessionIds);
 }

@@ -14,14 +14,15 @@
 // Idempotent: sessions that already have a run are skipped. transcript_segments is left alone.
 // The worker runs it at startup. To check a database first, run this file:
 //
-//   node --env-file-if-exists=../../.env src/transcript/migrateV2.ts [--dry-run] [--session <id>…]
+//   node --env-file-if-exists=../../.env src/transcript/migrate.ts [--dry-run] [--session <id>…]
+//
+// (run from apps/server: that entry wires the variant's host and database, then calls migrateAll).
 //
 // It prints one line per session and a summary; --dry-run rolls every session back.
 
-import { newId } from '@autologger/kernel';
-import { and, asc, eq, inArray, isNull, lt, or, sql } from 'drizzle-orm';
-import type { DbOrTx } from '../db/client.ts';
-import { db as rootDb, schema, sqlClient } from '../db/client.ts';
+import { changes, type DbOrTx, newId, db as rootDb } from '@autologger/kernel';
+import { and, asc, eq, isNull, lt, or, sql } from 'drizzle-orm';
+import { transcriptsHost } from './config.ts';
 import { flatLanes, type RWord, toLanes } from './core.ts';
 import { EditWriter, GENERIC_SPEAKER, speakerTarget } from './edits.ts';
 import { lockTranscript } from './lock.ts';
@@ -34,7 +35,13 @@ import {
 } from './resolve.ts';
 import { activateRun, insertRun, type LineInput, linesToRun } from './runs.ts';
 
-const { transcriptSegments: segs, changes, audioSegments, sessions, shows, sttRuns } = schema;
+import {
+  transcriptSegments as segs,
+  sessionSpeakers,
+  transcriptMigrations as state,
+  sttRuns,
+  transcriptEdits,
+} from './schema.ts';
 
 type SegRow = typeof segs.$inferSelect;
 type Snap = Partial<SegRow> & { id: string };
@@ -115,16 +122,9 @@ async function runsOf(
     groups.set(k, [...(groups.get(k) ?? []), l]);
   }
   const ids = [...groups.keys()].filter((k): k is string => k !== null);
-  const offsets = new Map(
-    ids.length
-      ? (
-          await db
-            .select({ id: audioSegments.id, startSec: audioSegments.startSec })
-            .from(audioSegments)
-            .where(inArray(audioSegments.id, ids))
-        ).map((a) => [a.id, a.startSec] as const)
-      : [],
-  );
+  const offsets = ids.length
+    ? await transcriptsHost().recordingStarts(db, ids)
+    : new Map<string, number>();
   return [...groups].map(([audioSegmentId, list]) => ({
     audioSegmentId,
     run: linesToRun(
@@ -140,13 +140,9 @@ async function currentWords(db: DbOrTx, current: SegRow[]) {
   const runs = await runsOf(db, () => 'current', current);
   const words: { w: string; label: string; lane: number; mid: number }[] = [];
   for (const { audioSegmentId, run } of runs) {
-    const [a] = audioSegmentId
-      ? await db
-          .select({ startSec: audioSegments.startSec })
-          .from(audioSegments)
-          .where(eq(audioSegments.id, audioSegmentId))
-      : [];
-    const off = a?.startSec ?? 0;
+    const off = audioSegmentId
+      ? ((await transcriptsHost().recordingStarts(db, [audioSegmentId])).get(audioSegmentId) ?? 0)
+      : 0;
     run.words.text.forEach((w, i) => {
       const cluster = run.words.spk?.[i] ?? 0;
       words.push({
@@ -180,11 +176,7 @@ export async function migrateSession(db: DbOrTx, sessionId: string): Promise<Mig
     speakerNames: 0,
   };
   if (!current.length) return { ...result, outcome: 'empty' };
-  const [{ teamId } = { teamId: '' }] = await db
-    .select({ teamId: shows.teamId })
-    .from(sessions)
-    .innerJoin(shows, eq(shows.id, sessions.showId))
-    .where(eq(sessions.id, sessionId));
+  const teamId = (await transcriptsHost().source(db, sessionId))?.teamId ?? '';
   const model = (audio: string | null) => (audio ? 'deepgram/nova-3' : 'import/legacy');
   const kindOf = (audio: string | null) => (audio ? ('final' as const) : ('imported' as const));
 
@@ -248,7 +240,7 @@ export async function migrateSession(db: DbOrTx, sessionId: string): Promise<Mig
       label === '' || GENERIC_SPEAKER.test(label)
         ? { speakerId: null, label }
         : await speakerTarget(db, teamId, label, null);
-    await db.insert(schema.sessionSpeakers).values({
+    await db.insert(sessionSpeakers).values({
       id: newId('ssp'),
       sessionId,
       runId: rk.runId,
@@ -343,7 +335,7 @@ export async function bakeSession(db: DbOrTx, sessionId: string, current?: SegRo
       .from(segs)
       .where(eq(segs.sessionId, sessionId))
       .orderBy(asc(segs.startSec), asc(segs.id)));
-  await db.delete(schema.transcriptEdits).where(eq(schema.transcriptEdits.sessionId, sessionId));
+  await db.delete(transcriptEdits).where(eq(transcriptEdits.sessionId, sessionId));
   await db.delete(sttRuns).where(eq(sttRuns.sessionId, sessionId));
   const model = (a: string | null) => (a ? 'deepgram/nova-3+edits' : 'import/legacy+edits');
   for (const { audioSegmentId, run } of await runsOf(db, model, rows)) {
@@ -354,8 +346,6 @@ export async function bakeSession(db: DbOrTx, sessionId: string, current?: SegRo
 
 /** Tries before a failed session is left alone (by the background pass and by reads). */
 export const MAX_MIGRATION_ATTEMPTS = 3;
-
-const { transcriptMigrations: state, sessionEmbeddings } = schema;
 
 async function setState(
   db: DbOrTx,
@@ -407,10 +397,11 @@ export async function ensureMigrated(db: DbOrTx, sessionId: string): Promise<Mig
   if (!(await needsMigration(db, sessionId))) return null;
   await lockTranscript(db, sessionId);
   if (!(await needsMigration(db, sessionId))) return null;
-  const [emb] = await db.execute<{ fresh: boolean }>(sql`
-    select e.transcript_at is not distinct from
-      (select max(s.updated_at) from transcript_segments s where s.session_id = ${sessionId}) as fresh
-    from session_embeddings e where e.session_id = ${sessionId}`);
+  // An embedding of the legacy transcript that was up to date stays so (no re-embed): times are
+  // compared as Postgres prints them, keeping microseconds.
+  const embeddedAt = await transcriptsHost().embeddingTranscriptAt(db, sessionId);
+  const fresh =
+    embeddedAt !== undefined && embeddedAt === (await latestUpdate(db, 'legacy', sessionId));
   let result: MigrateResult;
   try {
     result = await db.transaction((sp) => migrateSession(sp, sessionId));
@@ -435,13 +426,12 @@ export async function ensureMigrated(db: DbOrTx, sessionId: string): Promise<Mig
     outcome: result.outcome,
     error: result.reason ?? null,
   });
-  if (emb?.fresh)
-    await db
-      .update(sessionEmbeddings)
-      .set({
-        transcriptAt: sql`(select max(t.updated_at) from transcript_turns t where t.session_id = ${sessionId})`,
-      })
-      .where(eq(sessionEmbeddings.sessionId, sessionId));
+  if (fresh)
+    await transcriptsHost().setEmbeddingTranscriptAt(
+      db,
+      sessionId,
+      await latestUpdate(db, 'turns', sessionId),
+    );
   return result;
 }
 
@@ -459,6 +449,23 @@ export async function sessionsToMigrate(db: DbOrTx = rootDb, limit = 100_000): P
     )
     .limit(limit);
   return rows.map((r) => r.id).sort();
+}
+
+/**
+ * When a session's transcript last changed, as Postgres prints the timestamp (microseconds kept;
+ * null when it has none): its legacy segments or its resolved turns.
+ */
+export async function latestUpdate(
+  db: DbOrTx,
+  of: 'legacy' | 'turns',
+  sessionId: string,
+): Promise<string | null> {
+  const [row] = await db.execute<{ at: string | null }>(
+    of === 'legacy'
+      ? sql`select max(updated_at)::text as at from transcripts.transcript_segments where session_id = ${sessionId}`
+      : sql`select max(updated_at)::text as at from transcripts.transcript_turns where session_id = ${sessionId}`,
+  );
+  return row?.at ?? null;
 }
 
 class DryRun extends Error {}
@@ -519,23 +526,4 @@ export function summarize(results: MigrateResult[]) {
     speakerNames: results.reduce((n, r) => n + r.speakerNames, 0),
     words: results.reduce((n, r) => n + r.words, 0),
   };
-}
-
-if (import.meta.main) {
-  const args = process.argv.slice(2);
-  const dryRun = args.includes('--dry-run');
-  const sessionIds = args.flatMap((a, i) => (args[i - 1] === '--session' ? [a] : []));
-  const started = Date.now();
-  const results = await migrateAll({
-    dryRun,
-    ...(sessionIds.length ? { sessionIds } : {}),
-    log: (r) =>
-      console.log(
-        `${r.sessionId}\t${r.outcome}\t${r.segments} segments\t${r.words} words\t${r.textEdits} text edits\t${r.speakerEdits} speaker edits\t${r.speakerNames} names${r.reason ? `\t${r.reason}` : ''}`,
-      ),
-  });
-  const totals = summarize(results);
-  console.log(JSON.stringify({ dryRun, ...totals, seconds: (Date.now() - started) / 1000 }));
-  await sqlClient.end();
-  if (totals.failed) process.exitCode = 1;
 }

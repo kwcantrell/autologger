@@ -7,6 +7,21 @@ import { join } from 'node:path';
 import { gzipSync } from 'node:zlib';
 import type { TranscriptRule } from '@autologger/contract';
 import { newId, PermanentError, setProgress } from '@autologger/kernel';
+import {
+  activateRun,
+  describeRuleCounts,
+  EditWriter,
+  ensureMigrated,
+  insertRun,
+  JOB_RULES_BUDGET_MS,
+  lockTranscript,
+  recordWorkerEdits,
+  resolvedWords,
+  resolveTranscript,
+  ruleCounts,
+  runBlobKey,
+  runRules,
+} from '@autologger/transcripts';
 import { and, eq, inArray, isNull, sql } from 'drizzle-orm';
 import { changeMessage, publish } from '../core/bus.ts';
 import { db, schema } from '../db/client.ts';
@@ -23,6 +38,7 @@ import {
 import {
   countKeyTerms,
   DEFAULT_TRANSCRIPTION_OPTIONS,
+  deepgramToRun,
   describeGluedKeyTerms,
   describeKeyTermCounts,
   describeTranscriber,
@@ -38,7 +54,6 @@ import {
   type JobRow,
   toJob,
 } from '../media/jobs.ts';
-import { describeRuleCounts, JOB_RULES_BUDGET_MS, ruleCounts, runRules } from '../media/rules.ts';
 import {
   compilationKeyFor,
   deleteObject,
@@ -62,11 +77,6 @@ import {
 } from '../media/youtube.ts';
 import { youtubeCookiesForShow } from '../media/youtubeCookies.ts';
 import { toAudioSegment } from '../ops/map.ts';
-import { EditWriter, recordWorkerEdits } from '../transcript/edits.ts';
-import { lockTranscript } from '../transcript/lock.ts';
-import { ensureMigrated } from '../transcript/migrateV2.ts';
-import { resolvedWords, resolveTranscript } from '../transcript/resolve.ts';
-import { activateRun, deepgramToRun, insertRun, runBlobKey } from '../transcript/runs.ts';
 import { runEmbed } from './embed.ts';
 
 const {

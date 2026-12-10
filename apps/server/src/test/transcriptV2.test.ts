@@ -1,9 +1,9 @@
 // Transcripts v2: edits on top of immutable runs, re-anchored across runs, undoable.
 
 import { TRANSCRIPT_RUN_SCHEMA } from '@autologger/contract';
+import { activateRun, insertRun } from '@autologger/transcripts';
 import { beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { db } from '../db/client.ts';
-import { activateRun, insertRun } from '../transcript/runs.ts';
 import {
   asAgent,
   call,

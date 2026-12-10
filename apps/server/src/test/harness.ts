@@ -2,11 +2,11 @@
 
 import type { OpInput, OpName, OpResult } from '@autologger/contract';
 import { type Actor, executeOp, newId, type Surface } from '@autologger/kernel';
+import { activateRun, activeRun, appendRun, insertRun, linesToRun } from '@autologger/transcripts';
 import { sql } from 'drizzle-orm';
 import { db, schema } from '../db/client.ts';
 import { runMigrations } from '../db/migrate.ts';
 import { loadOps } from '../kernel.ts';
-import { activateRun, activeRun, appendRun, insertRun, linesToRun } from '../transcript/runs.ts';
 
 let ready: Promise<void> | null = null;
 

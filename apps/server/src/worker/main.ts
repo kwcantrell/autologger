@@ -13,6 +13,7 @@ import {
   releaseJob,
   removeWorker,
 } from '@autologger/kernel';
+import { migrateAll, summarize } from '@autologger/transcripts';
 import { eq } from 'drizzle-orm';
 import { db, schema, sqlClient } from '../db/client.ts';
 import { waitForMigrations } from '../db/migrate.ts';
@@ -20,10 +21,11 @@ import { embeddingsConfigured, env, storageConfigured, transcriptionConfigured }
 import { enqueueEmbedJob, JOBS_CHANNEL, type JobRow, WORKER_HEARTBEAT_SEC } from '../media/jobs.ts';
 import { ensureBucket } from '../media/s3.ts';
 import { ffmpegAvailable } from '../media/waveform.ts';
-import { migrateAll, summarize } from '../transcript/migrateV2.ts';
 import { staleEmbeddedSessions } from './embed.ts';
 import { backfillWaveforms, handlers } from './handlers.ts';
 import { sweepMedia } from './sweep.ts';
+// Configures the transcripts module (its host) before any job uses it.
+import '../transcripts.ts';
 
 const CONCURRENCY = env.workerConcurrency;
 const POLL_MS = 5000;

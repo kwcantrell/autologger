@@ -1,21 +1,6 @@
-import {
-  keyTermsChars,
-  MAX_KEY_TERMS,
-  MAX_KEY_TERMS_TOTAL_CHARS,
-  MAX_TRANSCRIPT_RULES,
-  SUSPECT_LONG_SEC,
-  SUSPECT_QUESTION_WORDS,
-  SUSPECT_TURN_REASONS,
-  secondsToClock,
-  TRANSCRIPT_REPLACE_LIST_LIMIT,
-  type TranscriptEditInfo,
-  type TranscriptFindLine,
-  type TranscriptLine,
-  type TranscriptReplaceChange,
-  type TranscriptReplaceResult,
-  type TranscriptRule,
-  type TranscriptWord,
-} from '@autologger/contract';
+// The transcript.* ops. Registered when the variant imports `@autologger/transcripts/ops/transcript`;
+// the transcript core is in ../*.ts, everything outside the module goes through the host.
+
 import {
   badRequest,
   type Ctx,
@@ -26,32 +11,51 @@ import {
   snapshot,
 } from '@autologger/kernel';
 import { and, asc, eq, gt, gte, ilike, inArray, lt, lte, or, type SQL, sql } from 'drizzle-orm';
+import { secondsToClock } from '../clock.ts';
+import { transcriptsHost } from '../config.ts';
 import {
-  readableShowCondition,
-  requireSession,
-  requireShow,
-  requireTeamRole,
-} from '../core/authz.ts';
-import { changeMessage } from '../core/bus.ts';
-import { schema } from '../db/client.ts';
-import { checkRules, ruleCounts, ruleSql, runRules } from '../media/rules.ts';
-import { parseTranscript } from '../media/transcriptImport.ts';
-import { flatLanes, mid, normTokens, type RWord, tokens, wordsIn } from '../transcript/core.ts';
-import { EditWriter, speakerTarget } from '../transcript/edits.ts';
-import { lockTranscript } from '../transcript/lock.ts';
-import { ensureMigrated } from '../transcript/migrateV2.ts';
+  keyTermsChars,
+  MAX_KEY_TERMS,
+  MAX_KEY_TERMS_TOTAL_CHARS,
+  MAX_TRANSCRIPT_RULES,
+  SUSPECT_LONG_SEC,
+  SUSPECT_QUESTION_WORDS,
+  SUSPECT_TURN_REASONS,
+  TRANSCRIPT_REPLACE_LIST_LIMIT,
+  type TranscriptEditInfo,
+  type TranscriptFindLine,
+  type TranscriptLine,
+  type TranscriptReplaceChange,
+  type TranscriptReplaceResult,
+  type TranscriptRule,
+  type TranscriptWord,
+} from '../contract/index.ts';
+import { flatLanes, mid, normTokens, type RWord, tokens, wordsIn } from '../core.ts';
+import { EditWriter, speakerTarget } from '../edits.ts';
+import type { SourceRef } from '../host.ts';
+import { lockTranscript } from '../lock.ts';
+import { ensureMigrated } from '../migrateV2.ts';
 import {
   loadEdits,
   parseRunKey,
   resolvedWords,
   resolveTranscript,
   speakerResolver,
-} from '../transcript/resolve.ts';
-import { activateRun, activeRun, appendRun, insertRun, linesToRun } from '../transcript/runs.ts';
-import { iso, toAudioSegment, toTranscriptTurn } from './map.ts';
-import { publishSession, sessionTranscriptStatus } from './sessions.ts';
+} from '../resolve.ts';
+import { checkRules, ruleCounts, ruleSql, runRules } from '../rules.ts';
+import { activateRun, activeRun, appendRun, insertRun, linesToRun } from '../runs.ts';
+import {
+  sessionSpeakers,
+  sttRuns,
+  type transcriptEdits,
+  transcriptTurns as ts,
+} from '../schema.ts';
+import { parseTranscript } from '../transcriptImport.ts';
+import { iso, toTranscriptTurn } from '../turns.ts';
 
-const { transcriptTurns: ts, transcriptEdits, sttRuns, sessionSpeakers, sessions, shows } = schema;
+const host = transcriptsHost;
+const requireSource = (...a: Parameters<ReturnType<typeof host>['requireSource']>) =>
+  host().requireSource(...a);
 
 /** A turn's start as an edit ref: "@183.4". */
 export const refOf = (sec: number) => `@${sec.toFixed(1)}`;
@@ -76,9 +80,37 @@ function startWhere(sessionId: string, fromSec?: number, toSec?: number) {
   );
 }
 
+/** Turns of these sources (show- or team-wide find); none matches nothing. */
+const inSources = (ids: string[]): SQL => (ids.length ? inArray(ts.sessionId, ids) : sql`false`);
+
+/**
+ * Per-session find groups with each session's title and show, most matches first, then by title
+ * (byte order, as the database sorted them).
+ */
+async function labelled<T extends { sessionId: string; total: number }>(
+  ctx: Ctx,
+  rows: T[],
+): Promise<(T & { title: string; show: string })[]> {
+  const labels = await host().sourceLabels(
+    ctx.db,
+    rows.map((r) => r.sessionId),
+  );
+  return rows
+    .flatMap((r) => {
+      const l = labels.get(r.sessionId);
+      return l ? [{ ...r, title: l.title, show: l.show }] : [];
+    })
+    .sort((a, b) => b.total - a.total || (a.title < b.title ? -1 : a.title > b.title ? 1 : 0))
+    .map(
+      // Keys in the order the query used to return them.
+      ({ sessionId, total, title, show, ...rest }) =>
+        ({ sessionId, title, show, total, ...rest }) as T & { title: string; show: string },
+    );
+}
+
 /** Tell the session's clients to refetch the transcript. */
 export function publishTranscript(ctx: Ctx, sessionId: string) {
-  ctx.publish(`scope:session:${sessionId}`, { type: 'invalidate', entity: 'transcript' });
+  host().publishTranscript(ctx, sessionId);
 }
 
 defineOp({
@@ -88,7 +120,7 @@ defineOp({
   kind: 'read',
   surfaces: ['web', 'mcp'],
   async run(ctx, { sessionId, fromSec, toSec }) {
-    await requireSession(ctx, sessionId, 'read');
+    await requireSource(ctx, sessionId, 'read');
     await ensureMigrated(ctx.db, sessionId);
     const rows = await ctx.db
       .select()
@@ -215,7 +247,7 @@ defineOp({
       maxChars,
     },
   ) {
-    await requireSession(ctx, sessionId, 'read');
+    await requireSource(ctx, sessionId, 'read');
     await ensureMigrated(ctx.db, sessionId);
     const columns = {
       id: ts.id,
@@ -235,7 +267,7 @@ defineOp({
     const counts = {
       totalSegments: whole?.totalSegments ?? 0,
       durationSec: Math.round((whole?.durationSec ?? 0) * 10) / 10,
-      transcriptStatus: await sessionTranscriptStatus(ctx, sessionId),
+      transcriptStatus: await host().sourceStatus(ctx, sessionId),
     };
     const renderRows = (list: TextRow[]) =>
       format === 'compact'
@@ -467,25 +499,15 @@ defineOp({
     // The sessions searched: one, or (countOnly) every session of a show or of a team's readable shows.
     let scope: SQL;
     if (sessionId) {
-      await requireSession(ctx, sessionId, 'read');
+      await requireSource(ctx, sessionId, 'read');
       await ensureMigrated(ctx.db, sessionId);
       scope = eq(ts.sessionId, sessionId);
     } else if (showId) {
-      await requireShow(ctx, showId, 'read');
-      scope = inArray(
-        ts.sessionId,
-        ctx.db.select({ id: sessions.id }).from(sessions).where(eq(sessions.showId, showId)),
-      );
+      await host().requireSpace(ctx, showId, 'read');
+      scope = inSources(await host().sourcesIn(ctx, { showId }));
     } else {
-      await requireTeamRole(ctx, teamId!, 'member');
-      scope = inArray(
-        ts.sessionId,
-        ctx.db
-          .select({ id: sessions.id })
-          .from(sessions)
-          .innerJoin(shows, eq(shows.id, sessions.showId))
-          .where(and(eq(shows.teamId, teamId!), readableShowCondition(ctx, shows.id))),
-      );
+      await host().requireTeamMember(ctx, teamId!);
+      scope = inSources(await host().sourcesIn(ctx, { teamId: teamId! }));
     }
     try {
       // Bound regex cost: this op's transaction is read-only, so a local timeout is safe.
@@ -528,20 +550,18 @@ defineOp({
             bySpeaker[r.speaker] = r.n;
         }
         if (sessionId) return { ...all, ...(bySpeaker ? { bySpeaker } : {}) };
-        const perSession = await ctx.db
-          .select({
-            sessionId: ts.sessionId,
-            title: sessions.title,
-            show: shows.name,
-            total: sql<number>`count(*)::int`,
-            counts: countsOf,
-          })
-          .from(ts)
-          .innerJoin(sessions, eq(sessions.id, ts.sessionId))
-          .innerJoin(shows, eq(shows.id, sessions.showId))
-          .where(where)
-          .groupBy(ts.sessionId, sessions.title, shows.name)
-          .orderBy(sql`count(*) desc`, asc(sessions.title));
+        const perSession = await labelled(
+          ctx,
+          await ctx.db
+            .select({
+              sessionId: ts.sessionId,
+              total: sql<number>`count(*)::int`,
+              counts: countsOf,
+            })
+            .from(ts)
+            .where(where)
+            .groupBy(ts.sessionId),
+        );
         return {
           ...all,
           ...(bySpeaker ? { bySpeaker } : {}),
@@ -551,19 +571,14 @@ defineOp({
       }
       if (!sessionId) {
         // Lines over a show or team (#426), grouped by session, most matches first.
-        const perSession = await ctx.db
-          .select({
-            sessionId: ts.sessionId,
-            title: sessions.title,
-            show: shows.name,
-            total: sql<number>`count(*)::int`,
-          })
-          .from(ts)
-          .innerJoin(sessions, eq(sessions.id, ts.sessionId))
-          .innerJoin(shows, eq(shows.id, sessions.showId))
-          .where(where)
-          .groupBy(ts.sessionId, sessions.title, shows.name)
-          .orderBy(sql`count(*) desc`, asc(sessions.title));
+        const perSession = await labelled(
+          ctx,
+          await ctx.db
+            .select({ sessionId: ts.sessionId, total: sql<number>`count(*)::int` })
+            .from(ts)
+            .where(where)
+            .groupBy(ts.sessionId),
+        );
         const listed = perSession.slice(0, FIND_SESSIONS_MAX);
         const order = listed.map((r) => r.sessionId);
         const rows = order.length
@@ -760,16 +775,12 @@ defineOp({
   kind: 'write',
   surfaces: ['web', 'mcp'],
   async run(ctx, { sessionId, rules: given, fromSec, toSec, dryRun, compact }) {
-    const { session } = await requireSession(ctx, sessionId, 'write');
+    const session = await requireSource(ctx, sessionId, 'write');
     await ensureMigrated(ctx.db, sessionId);
     if (!dryRun) await lockTranscript(ctx.db, sessionId);
     let rules = given;
     if (!rules) {
-      const [show] = await ctx.db
-        .select({ rules: schema.shows.transcriptRules })
-        .from(schema.shows)
-        .where(eq(schema.shows.id, session.showId));
-      rules = show?.rules ?? [];
+      rules = (await host().transcriptionSettings(ctx.db, session.showId)).transcriptRules;
       if (!rules.length)
         throw badRequest(
           'This show has no transcript rules. Pass `rules`, or save them on the show with shows_update.',
@@ -916,7 +927,7 @@ async function writerFor(ctx: Ctx, sessionId: string): Promise<EditWriter> {
 // ── Editing: transcript.edit and its helpers ──────────────────────────────────────────────────
 
 type EditRow = typeof transcriptEdits.$inferSelect;
-type SessionRow = Awaited<ReturnType<typeof requireSession>>['session'];
+type SessionRow = SourceRef;
 
 export function toEditInfo(e: EditRow): TranscriptEditInfo {
   return {
@@ -1037,7 +1048,7 @@ defineOp({
   kind: 'write',
   surfaces: ['web', 'mcp'],
   async run(ctx, { sessionId, edits: items, compact }) {
-    const { session, show } = await requireSession(ctx, sessionId, 'write', 'share');
+    const session = await requireSource(ctx, sessionId, 'write', 'share');
     await ensureMigrated(ctx.db, sessionId);
     await lockTranscript(ctx.db, sessionId);
     const turns = await ctx.db
@@ -1062,7 +1073,12 @@ defineOp({
       const where = `edits[${n}]`;
       // A rename of a speaker over the session (or a range).
       if (item.speakerLabel !== undefined) {
-        const target = await speakerTarget(ctx.db, show.teamId, item.speaker!, ctx.actor.user.id);
+        const target = await speakerTarget(
+          ctx.db,
+          session.teamId,
+          item.speaker!,
+          ctx.actor.user.id,
+        );
         const whole = item.fromSec === undefined;
         let hit = 0;
         if (whole) {
@@ -1166,7 +1182,7 @@ defineOp({
         [i0, i1] = writer.range(lane, span.s, span.e);
       }
       if (item.speaker !== undefined) {
-        const target = await speakerTarget(ctx.db, show.teamId, item.speaker, ctx.actor.user.id);
+        const target = await speakerTarget(ctx.db, session.teamId, item.speaker, ctx.actor.user.id);
         const targetLanes = span.turn || item.fromText !== undefined ? [lane] : laneIds();
         let any = false;
         for (const l of targetLanes) {
@@ -1220,7 +1236,7 @@ defineOp({
   kind: 'read',
   surfaces: ['web', 'mcp'],
   async run(ctx, { sessionId, kind, below, fromSec, toSec, limit }) {
-    await requireSession(ctx, sessionId, 'read');
+    await requireSource(ctx, sessionId, 'read');
     await ensureMigrated(ctx.db, sessionId);
     if (kind === 'conflicts') {
       const rows = (await loadEdits(ctx.db, sessionId)).filter(
@@ -1330,7 +1346,7 @@ defineOp({
   kind: 'read',
   surfaces: ['web', 'mcp'],
   async run(ctx, { sessionId }) {
-    await requireSession(ctx, sessionId, 'read');
+    await requireSource(ctx, sessionId, 'read');
     await ensureMigrated(ctx.db, sessionId);
     const rows = await ctx.db
       .select()
@@ -1371,7 +1387,7 @@ defineOp({
   async run(ctx, { runId }) {
     const [run] = await ctx.db.select().from(sttRuns).where(eq(sttRuns.id, runId));
     if (!run) throw notFound('Run');
-    const { session } = await requireSession(ctx, run.sessionId, 'write');
+    const session = await requireSource(ctx, run.sessionId, 'write');
     if (run.status !== 'done') throw conflict('That run has not finished.');
     await lockTranscript(ctx.db, session.id);
     const res = await activateRun(ctx.db, run);
@@ -1403,30 +1419,27 @@ defineOp({
   kind: 'write',
   surfaces: ['web', 'mcp'],
   async run(ctx, { sessionId, rules, keyTerms }) {
-    const { session } = await requireSession(ctx, sessionId, 'read');
-    await requireShow(ctx, session.showId, 'manage');
-    const [show] = await ctx.db
-      .select({ keyTerms: shows.keyTerms, transcriptRules: shows.transcriptRules })
-      .from(shows)
-      .where(eq(shows.id, session.showId));
-    const terms = [...show!.keyTerms];
+    const session = await requireSource(ctx, sessionId, 'read');
+    await host().requireSpace(ctx, session.showId, 'manage');
+    const show = await host().transcriptionSettings(ctx.db, session.showId);
+    const terms = [...show.keyTerms];
     for (const t of keyTerms ?? [])
       if (!terms.some((x) => x.toLowerCase() === t.toLowerCase())) terms.push(t);
     if (terms.length > MAX_KEY_TERMS || keyTermsChars(terms) > MAX_KEY_TERMS_TOTAL_CHARS)
       throw badRequest(
         `A show keeps at most ${MAX_KEY_TERMS} key terms of ${MAX_KEY_TERMS_TOTAL_CHARS} characters in all; remove some with shows_update first.`,
       );
-    const list = [...show!.transcriptRules];
+    const list = [...show.transcriptRules];
     for (const r of rules ?? [])
       if (!list.some((x) => x.find === r.find && x.replace === r.replace))
         list.push(r as TranscriptRule);
     if (rules?.length) await checkRules(ctx.db, list);
     if (list.length > MAX_TRANSCRIPT_RULES)
       throw badRequest(`A show keeps at most ${MAX_TRANSCRIPT_RULES} transcript rules.`);
-    await ctx.db
-      .update(shows)
-      .set({ keyTerms: terms, transcriptRules: list })
-      .where(eq(shows.id, session.showId));
+    await host().setTranscriptionSettings(ctx, session.showId, {
+      keyTerms: terms,
+      transcriptRules: list,
+    });
     // Undoable: changes.revert puts the show's previous lists back.
     await ctx.record({
       entity: 'show_transcription',
@@ -1440,13 +1453,8 @@ defineOp({
         .join(' and ')}`,
       showId: session.showId,
       sessionId: null,
-      before: { keyTerms: show!.keyTerms, transcriptRules: show!.transcriptRules },
+      before: { keyTerms: show.keyTerms, transcriptRules: show.transcriptRules },
       after: { keyTerms: terms, transcriptRules: list },
-    });
-    ctx.publish(`scope:show:${session.showId}`, {
-      type: 'show_changed',
-      showId: session.showId,
-      entity: 'show',
     });
     return { keyTerms: terms, transcriptRules: list };
   },
@@ -1469,49 +1477,11 @@ defineOp({
   kind: 'write',
   surfaces: ['web', 'mcp'],
   async run(ctx, { sessionId, audioSegmentId, format, content, mode }) {
-    const { session } = await requireSession(ctx, sessionId, 'write');
+    const session = await requireSource(ctx, sessionId, 'write');
     await ensureMigrated(ctx.db, sessionId);
     await lockTranscript(ctx.db, sessionId);
-    const { audioSegments, jobs } = schema;
-    let offset = 0;
-    let prev: { ordinal: number; status: string; error: string | null } | undefined;
-    if (audioSegmentId) {
-      const [audio] = await ctx.db
-        .select()
-        .from(audioSegments)
-        .where(and(eq(audioSegments.id, audioSegmentId), eq(audioSegments.sessionId, sessionId)));
-      if (!audio) throw notFound('Audio segment');
-      if (audio.status === 'uploading')
-        throw badRequest('This audio segment has not finished uploading.');
-      offset = audio.startSec;
-      prev = { ordinal: audio.ordinal, status: audio.status, error: audio.error };
-    }
-    const [busy] = await ctx.db
-      .select({ id: jobs.id, kind: jobs.kind })
-      .from(jobs)
-      .where(
-        and(
-          eq(jobs.sessionId, sessionId),
-          inArray(jobs.status, ['queued', 'running']),
-          audioSegmentId
-            ? and(
-                eq(jobs.kind, 'transcribe'),
-                sql`${jobs.payload}->>'segmentId' = ${audioSegmentId}`,
-              )
-            : or(
-                eq(jobs.kind, 'transcribe'),
-                and(
-                  eq(jobs.kind, 'youtube_import'),
-                  sql`coalesce(${jobs.payload}->>'transcribe', 'true') <> 'false'`,
-                ),
-              ),
-        ),
-      )
-      .limit(1);
-    if (busy)
-      throw conflict(
-        `A ${busy.kind} job (${busy.id}) will write this transcript; wait for it with jobs_list, then import.`,
-      );
+    const target = await host().prepareImport(ctx, session, audioSegmentId ?? null);
+    const offset = target.offsetSec;
 
     const parsed = parseTranscript(format, content);
     const current = await activeRun(ctx.db, sessionId, audioSegmentId ?? null);
@@ -1524,19 +1494,6 @@ defineOp({
       run,
       createdBy: ctx.actor.user.id,
     });
-    // The recording's status is part of the import, so undoing it puts the status back (#294).
-    // First, so the group's newest change (its headline) is the transcript.
-    if (prev)
-      await ctx.record({
-        entity: 'audio_segment',
-        entityId: audioSegmentId!,
-        kind: 'update',
-        summary: `Transcript import marked recording ${prev.ordinal} transcribed`,
-        showId: session.showId,
-        sessionId,
-        before: { status: prev.status, error: prev.error },
-        after: { status: 'transcribed', error: null },
-      });
     const res = await activateRun(ctx.db, row);
     await recordRunSwitch(
       ctx,
@@ -1544,22 +1501,10 @@ defineOp({
       row,
       res.previousRunId,
       'create',
-      `Imported a transcript (${format}, ${parsed.length} lines)${audioSegmentId ? ` for recording ${prev!.ordinal}` : ''}`,
+      `Imported a transcript (${format}, ${parsed.length} lines)${target.label ? ` for ${target.label}` : ''}`,
     );
-    if (audioSegmentId) {
-      const [audio] = await ctx.db
-        .update(audioSegments)
-        .set({ status: 'transcribed', error: null })
-        .where(eq(audioSegments.id, audioSegmentId))
-        .returning();
-      const out = toAudioSegment(audio!);
-      ctx.publish(
-        `scope:session:${sessionId}`,
-        changeMessage('audio_segment', 'upsert', out.id, out),
-      );
-    }
     publishTranscript(ctx, sessionId);
-    const updated = await publishSession(ctx, sessionId);
+    const transcriptStatus = await host().importDone(ctx, sessionId, audioSegmentId ?? null);
     return {
       mode,
       imported: parsed.length,
@@ -1569,7 +1514,7 @@ defineOp({
       endSec: Math.max(...parsed.map((r) => r.endSec)) + offset,
       speakers: [...new Set(parsed.map((r) => r.speaker).filter(Boolean))],
       groupId: ctx.groupId,
-      transcriptStatus: updated.transcriptStatus,
+      transcriptStatus,
     };
   },
 });

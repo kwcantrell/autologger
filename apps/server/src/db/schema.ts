@@ -1,6 +1,5 @@
 import type { TranscriptRule } from '@autologger/contract';
 import { EMBED_DIMS, teams, users } from '@autologger/kernel';
-import { wikiPages } from '@autologger/knowledge/schema';
 import { sql } from 'drizzle-orm';
 import {
   bigint,

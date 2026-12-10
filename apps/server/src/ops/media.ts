@@ -26,6 +26,12 @@ import {
   PermanentError,
   unavailable,
 } from '@autologger/kernel';
+import {
+  deleteRecordingTranscripts,
+  ensureMigrated,
+  lockTranscript,
+  reanchorSession,
+} from '@autologger/transcripts';
 import { and, asc, desc, eq, inArray, isNotNull, isNull, sql } from 'drizzle-orm';
 import { requireSession, requireShow, requireTeamRole } from '../core/authz.ts';
 import { type BusMessage, changeMessage, subscribeAll, type Topic } from '../core/bus.ts';
@@ -70,9 +76,6 @@ import {
   SIGNED_OUT_MESSAGE,
   youtubeCookiesForShow,
 } from '../media/youtubeCookies.ts';
-import { lockTranscript } from '../transcript/lock.ts';
-import { ensureMigrated } from '../transcript/migrateV2.ts';
-import { reanchorSession } from '../transcript/resolve.ts';
 import { toAudioSegment } from './map.ts';
 import { insertSession, publishSession, reserveEpisodes } from './sessions.ts';
 
@@ -239,6 +242,10 @@ async function dropUnfinishedYoutubeUploads(ctx: Ctx, sessionId: string): Promis
       ),
     )
     .returning();
+  await deleteRecordingTranscripts(
+    ctx.db,
+    stale.map((r) => r.id),
+  );
   for (const r of stale)
     ctx.publish(`scope:session:${sessionId}`, changeMessage('audio_segment', 'delete', r.id));
   if (stale.length && storageConfigured)
@@ -1065,11 +1072,12 @@ defineOp({
   surfaces: ['web'],
   async run(ctx, { segmentId }) {
     const { row, session } = await loadSegment(ctx, segmentId, 'write');
-    // Its transcription runs and turns cascade with the segment; edits stay (anchored by time)
+    // Its transcription runs and turns go with the segment; edits stay (anchored by time)
     // and are re-anchored onto what is left (those over its words become conflicts).
     await ensureMigrated(ctx.db, session.id);
     await lockTranscript(ctx.db, session.id);
     await ctx.db.delete(audioSegments).where(eq(audioSegments.id, segmentId));
+    await deleteRecordingTranscripts(ctx.db, [segmentId]);
     await reanchorSession(ctx.db, session.id);
     // The segment's jobs can't run or be retried any more: cancel the queued ones and dismiss
     // them and earlier failures, so they aren't reported as open failures (hideDismissed).

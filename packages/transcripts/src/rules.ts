@@ -2,10 +2,10 @@
 // regexp_count) under a statement timeout, never in Node: a user's regular expression cannot
 // stall the API or the worker. Word timings are then realigned in JS.
 
-import type { TranscriptRule, TranscriptRuleCount, TranscriptWord } from '@autologger/contract';
-import { badRequest } from '@autologger/kernel';
+import { badRequest, type DbOrTx, db } from '@autologger/kernel';
 import { sql } from 'drizzle-orm';
-import { type DbOrTx, db } from '../db/client.ts';
+import type { TranscriptRule, TranscriptRuleCount } from './contract/transcriptRules.ts';
+import type { TranscriptWord } from './contract/types.ts';
 import { alignWordTimings } from './words.ts';
 
 /** Longest a single rule may run over a batch of segments. */

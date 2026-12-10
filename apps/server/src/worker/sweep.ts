@@ -9,6 +9,7 @@
 //   crash, an S3 outage or a job still uploading for a deleted session leaves them behind.
 // - Objects under a live session's prefix that no `audio_segments.object_key` / `peaks_key` of
 //   that session points at (an import that crashed between upload and insert, a failed
+
 //   best-effort delete in media.deleteSegment, peaks stored for a segment deleted meanwhile).
 //   Listing every live session is a full bucket scan, so each run checks at most
 //   MEDIA_SWEEP_LIVE_SESSIONS of them, continuing after the last session the previous run of this
@@ -22,6 +23,7 @@
 // older than the grace period, so an in-flight import or compile is not hit. Workers run it on an
 // interval (src/worker/main.ts); a transaction-level advisory lock lets only one at a time sweep.
 
+import { deleteRecordingTranscripts } from '@autologger/transcripts';
 import { and, eq, inArray, isNotNull, lt, sql } from 'drizzle-orm';
 import { changeMessage, publish } from '../core/bus.ts';
 import { db, schema } from '../db/client.ts';
@@ -148,6 +150,7 @@ export async function sweepMedia(opts: SweepOptions = {}): Promise<SweepResult> 
           continue; // keep the row so the next sweep retries
         }
         await tx.delete(audioSegments).where(eq(audioSegments.id, seg.id));
+        await deleteRecordingTranscripts(tx, [seg.id]);
         removed.push(seg);
       }
       result.uploads.push(seg.id);

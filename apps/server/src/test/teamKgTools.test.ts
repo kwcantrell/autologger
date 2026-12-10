@@ -1,10 +1,10 @@
 // Tool fixes from the team knowledge-graph test (#407–#415).
 
 import { newId } from '@autologger/kernel';
+import { inWebAddress } from '@autologger/transcripts';
 import { beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { db, schema } from '../db/client.ts';
 import { createApp } from '../http/app.ts';
-import { inWebAddress } from '../media/rules.ts';
 import {
   asAgent,
   call,

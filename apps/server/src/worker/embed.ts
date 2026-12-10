@@ -3,6 +3,7 @@
 // unchanged window or an already embedded comment is not sent again.
 
 import { newId, setProgress } from '@autologger/kernel';
+import { ensureMigrated } from '@autologger/transcripts';
 import { and, eq, inArray, isNull, or, sql } from 'drizzle-orm';
 import { db, schema } from '../db/client.ts';
 import { env } from '../env.ts';
@@ -15,7 +16,6 @@ import {
   MATCH_SKIP_START_SEC,
 } from '../media/embeddings.ts';
 import type { JobRow } from '../media/jobs.ts';
-import { ensureMigrated } from '../transcript/migrateV2.ts';
 
 const {
   transcriptTurns,
