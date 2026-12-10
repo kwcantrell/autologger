@@ -9,12 +9,17 @@ on its own branch, in the commits below, so a reviewer can read each one alone.
 
 Save to a scratch folder, to diff against at the end:
 
-- the op catalog: a short script under the app's server that imports its `ops/index.ts` and prints
-  `listOps()` as JSON (name, surfaces, kind, description, input JSON schema) — or MCP `tools/list`
-  from a running dev server (`autologger-dev:mcp-check`);
-- `npm test` results per workspace, `npm run typecheck`, `npx biome check .`;
+- the op catalog: a short script copied into the app's `server/scripts/` (delete it before any
+  commit) that imports `../src/ops/index.ts` and `../src/mcp/server.ts` and prints `listOps()`
+  (name, kind, surfaces, description), each op's input as `z.toJSONSchema(opInputs[name], { io:
+  'input' })` (`OpDef` holds no schema: it comes from the contract's `opInputs`), and the host's
+  `mcpTools().tools`, `mcpInstructions()` and `mcpServerVersion()`. Run it with a dummy
+  `DATABASE_URL` (the client connects lazily). Diff its output byte for byte after every commit;
+- `npm test` results per workspace with your own `TEST_DATABASE_URL` (package harnesses —
+  documents, knowledge — apply the app's migrations to it too), `npm run typecheck`,
+  `npx biome check .`;
 - `sha256sum` of every file under the app's `drizzle/` folders;
-- `npm run build` output file list of each web app.
+- `npm run build` output file list of each web app (strip Vite's content hashes before diffing).
 
 Note any check that already fails on main: it is not yours to fix here, but say so.
 
@@ -33,7 +38,11 @@ Apply the test in anatomy.md ("would a second app copy it unchanged?"). Strong s
 For each platform or mixed file decide: move to an existing package (kernel, host, ui, a module),
 split it (generic part to a package, app part stays), or keep it in the app with a reason (moving
 it needs a design change — then file an issue with `autologger-dev:file-issue` and list it in the
-PR). Put the table in the PR description. Ask the user before creating a **new** package.
+PR). Put the table in the PR description. Ask the user before creating a **new** package; until
+they answer (or when no one can), mark it "proposed" in the table and move the code with the app.
+The same goes for code that two apps both have but in different shapes (Study's `tokens.*` and
+`me.get` differ from AutoLogger's): sharing it changes one app's wire format, which is a product
+decision, not part of a move.
 
 ## 2. Extract platform code (one commit per package touched)
 
@@ -43,7 +52,14 @@ skill (`autologger-dev:kernel`, `knowledge-module`, `ui-package`…). Add or mov
 code (package tests use a fake host). Don't switch the other apps over in the same commit unless
 it's a one-line import change with identical behaviour; otherwise file an issue for it.
 
-After each commit: typecheck, Biome, the package's tests, the app's tests, op catalog diff = empty.
+Code that pulls in a dependency other apps don't need (e.g. `ws`) goes behind a subpath entry
+(`@autologger/host/ws`, like `@autologger/kernel/storage`) so the other apps don't load it. Move
+behaviour exactly, bugs included: a package test that pins the old behaviour may expose one (the
+immutable `Cache-Control` AutoLogger asked serveStatic for was never sent); keep it, say so in
+the test and the PR, and fix it in a separate change.
+
+After each commit: typecheck, Biome, the package's tests, the app's tests (and the other apps'
+when they import the package), op catalog diff = empty.
 
 ## 3. Move (one commit: renames only)
 
@@ -53,8 +69,14 @@ shows them as 100% renames), then fix paths in the next commit:
 
 - relative paths inside the moved files (touchpoints.md, "Relative paths"): a folder one level
   deeper adds one `../` to every path that leaves the app;
-- `package.json` workspaces, then `npm install` to relink and refresh the lockfile;
-- everything in touchpoints.md, then the sweep.
+- `package.json` workspaces (add `"apps/<name>/*"`; `apps/*` still matches the app folder, which
+  has no package.json, harmlessly), then `npm install` to relink and refresh the lockfile;
+- everything in touchpoints.md, then the sweep and the path-existence check;
+- `apps/<name>/CLAUDE.md` (layout, rules, testing; model `apps/study/CLAUDE.md`) and a line in the
+  root `CLAUDE.md` saying where each app lives.
+
+Split the fixes so each commit reads alone: build (workspaces, relative paths, Biome), run and ship
+(Dockerfile, compose, CI, hooks), docs and agent notes (bump the plugin version).
 
 ## 4. Verify against the baseline
 
@@ -62,3 +84,11 @@ Everything in SKILL.md §5, plus: op catalog JSON identical; `drizzle/` checksum
 renamed, not changed); test counts equal (nothing silently skipped); web build file lists match;
 Docker images build and the container starts (`/healthz`); the dev stack boots following the docs
 as written. Any difference is either explained in the PR or fixed.
+
+Booting a second stack beside a running one (another agent's, or the user's): a worktree has no
+`.env` (`--env-file-if-exists` finds nothing), so export the main checkout's `.env` in the shell
+and override `DATABASE_URL` (your own database), `PORT`, `PUBLIC_URL` (your Vite origin) and
+`DEV_LOGIN=1`; start Vite with `API_URL=http://localhost:<port> npx vite --port <port>` in the
+web folder. Clear `S3_BUCKET` and `S3_ENDPOINT` for that stack: its worker's media sweep deletes
+objects its own database doesn't know, and the dev bucket is shared. Then compare MCP
+`tools/list` over HTTP (a PAT from `tokens.createPat`) with the baseline's `mcpTools()`.

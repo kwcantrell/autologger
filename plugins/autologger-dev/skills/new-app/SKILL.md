@@ -26,7 +26,8 @@ not from memory. Read `docs/developers/platform-modules.md` and `apps/study/CLAU
 Two modes — pick one and say which:
 
 - **New app** (§1–§6): a product that doesn't exist yet.
-- **Move an app** into this layout (an app spread over several top-level folders): follow
+- **Move an app** into this layout (an app spread over several top-level folders): skip §1 (a
+  move keeps the name, package names, schema, cookie prefix, ports and ops), follow
   [move.md](move.md) instead of §2–§3, then §4–§6 here.
 
 ## 1. Decide, then write the brief

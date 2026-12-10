@@ -17,13 +17,21 @@ the existing apps' entries; for a move, rewrite the old paths. Then sweep with `
   forbidding other apps' packages and paths), and every package's block that forbids importing apps
   (paths like `**/apps/server/**` and package names like `@autologger/server`).
 - `tsconfig.base.json` / project references, if any name app paths.
+- Packages that read an app's files: `packages/documents/test/db.ts` and
+  `packages/knowledge/test/db.ts` apply AutoLogger's migrations (`apps/autologger/server/drizzle`)
+  through a relative `new URL('../../../apps/…')`. Lint does not catch these (not an import).
 
 ## Run and ship
 
 - `compose.<name>.yaml` (own project name, ports, volumes) or the app's services in
   `compose.dev.yaml` (`working_dir`, bind mounts, build targets).
 - `Dockerfile`: `COPY <app>/package.json` lines in the deps stage (every workspace!), the web build
-  stage, `WEB_DIST`, `WORKDIR`, files the server reads at runtime (e.g. the import helper).
+  stage, `WEB_DIST`, `WORKDIR`, files the server reads at runtime (e.g. the import helper). Also
+  check every **package** the server imports is copied (the AutoLogger image lacked
+  `packages/host` until the move); build the `runtime` target and start it (`/healthz`).
+- Running dev containers keep the old paths: the compose dev `worker` mounts the checkout with
+  `working_dir` set, so after the merge it must be recreated
+  (`docker compose -f compose.dev.yaml --profile worker up -d`). Say so in the PR.
 - `.github/workflows/*.yml`: build/test steps (by workspace name), path filters, and the
   `plugins.yml` hook tests that create fake `apps/…/drizzle` trees.
 - `.gitignore`: the app's local data folders (`apps/<name>/server/data/`).
@@ -37,11 +45,17 @@ the existing apps' entries; for a move, rewrite the old paths. Then sweep with `
   paths.
 - Every `packages/*/CLAUDE.md` that names the app's files as the host implementation.
 - Plugins: `plugins/*/skills/**` and `plugins/*/agents/*` that name app paths;
-  `plugins/autologger-dev/hooks/` (`guard-edits.mjs` protects every `drizzle/` output folder;
-  check its patterns), `.mcp.json` `--cwd` paths, `.claude-plugin/marketplace.json` descriptions;
+  `plugins/autologger-dev/scripts/guard-edits.mjs` (protects every `drizzle/` output folder, and
+  **finds the repo root by an app's schema file** — `apps/autologger/server/src/db/schema.ts`, or
+  the pre-move path: move it and the guard silently stops guarding) and the `plugins.yml` test
+  trees, `.mcp.json` `--cwd` paths, `.claude-plugin/marketplace.json` descriptions;
   bump the plugin version (`autologger-dev:change-plugins`).
 - `.claude/settings.json` permission rules that name paths.
-- Links to the repo tree in the web app (`links.ts`, landing page) and in docs (`/tree/main/apps/…`).
+- Links to the repo tree in the web app (`links.ts`, landing page) and in docs (`/tree/main/apps/…`):
+  they point at GitHub's `main`, so they are broken until the move merges.
+- Code comments in packages and `apps/stt` that name the app's files as the example host.
+- Markdown tables: Biome formats `.md`, so a longer path in a table fails `biome check` until
+  `npx biome format --write <files>` realigns it.
 
 ## The sweep
 
@@ -53,4 +67,14 @@ git grep -n -i "apps/study\|study-server\|study-web" -- . ':!apps/study' ':!pack
 ```
 
 Replace the paths in the first command with the ones you moved. Each hit is either fixed or
-explained in the PR (historical notes may keep old paths if they say "was").
+explained in the PR (historical notes may keep old paths if they say "was"). Leave out this
+skill's own files and eval prompts (they describe the move) when you rewrite hits with `sed`.
+
+Then check that every rewritten path exists: old comments may name files that moved to a module
+long ago (AutoLogger's pointed at `apps/server/src/media/youtube.ts`, now
+`packages/media/src/youtube.ts`), and a blind rewrite keeps them wrong.
+
+```bash
+git grep -h -o -E "apps/<name>/[A-Za-z0-9_./-]*[A-Za-z0-9_]" -- . ':!package-lock.json' > /tmp/paths
+sort -u /tmp/paths | while read p; do [ -e "$p" ] || echo "missing: $p"; done
+```
