@@ -165,7 +165,11 @@ function emptyTranscriptText(counts: { totalSegments?: number; transcriptStatus?
 
 function resultContent(op: OpName, data: unknown): CallToolResult {
   // The transcript is meant to be read as text; everything else is JSON.
-  if (op === 'transcript.text' && data && typeof (data as { text?: unknown }).text === 'string') {
+  if (
+    (op as string) === 'transcript.text' &&
+    data &&
+    typeof (data as { text?: unknown }).text === 'string'
+  ) {
     const { text, ...counts } = data as {
       text: string;
       totalSegments?: number;

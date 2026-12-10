@@ -43,12 +43,19 @@ export interface GitExportOptions {
   remote: string;
   /** Commit author (default "AutoLogger export"). */
   author?: { name: string; email: string };
+  /**
+   * Extra environment for git, resolved per push (e.g. `GIT_CONFIG_COUNT`/`KEY_0`/`VALUE_0` for
+   * an `http.extraHeader` carrying a short-lived token, so the token never reaches the command
+   * line or a config file).
+   */
+  env?: () => Promise<Record<string, string>> | Record<string, string>;
 }
 
 /** pushExport for a variant whose spaces all export to one remote (tests, self-hosting). */
 export function gitPushExport(opts: GitExportOptions) {
   return async (_spaceId: string, release: ExportRelease): Promise<ExportPushResult> => {
     if (!SEMVER.test(release.version)) throw badRequest('version must be semver, e.g. 1.4.0');
+    const extraEnv = opts.env ? await opts.env() : {};
     const branch = `release/${release.version}`;
     const tag = `v${release.version}`;
     // No user or system config, no hooks, no signing: the push does only what is written here.
@@ -71,6 +78,7 @@ export function gitPushExport(opts: GitExportOptions) {
             GIT_TERMINAL_PROMPT: '0',
             GIT_CONFIG_GLOBAL: '/dev/null',
             GIT_CONFIG_NOSYSTEM: '1',
+            ...extraEnv,
           },
         },
       );

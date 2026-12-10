@@ -1,0 +1,296 @@
+// Study's ops against real Postgres (its own migration set, never AutoLogger's database): tenancy
+// and space scopes, then the research flow end to end — allowlist → propose (auto-approved on a
+// primary domain) → fetch from a local fixture server → read → cite in a page → claims lint →
+// skill gates → approval → export to a local bare repository.
+
+import { execFileSync } from 'node:child_process';
+import { generateKeyPairSync } from 'node:crypto';
+import { readFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { configureDocuments } from '@autologger/documents';
+import { upsertUser } from '@autologger/host';
+import { type Actor, claimJob, executeOp, type Surface } from '@autologger/kernel';
+import { sql } from 'drizzle-orm';
+import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import {
+  type FixtureServer,
+  fakeResolver,
+  fixtureOnly,
+  startFixtureServer,
+} from '../../../../packages/documents/test/server.ts';
+import { createApp } from './app.ts';
+import { db, sqlClient } from './db.ts';
+import { appJwt, tokenEnv } from './github.ts';
+import { studyDocumentsHost } from './hosts.ts';
+import { runMigrations } from './migrate.ts';
+import { codeFrom } from './ops/study.ts';
+import { runJob } from './worker.ts';
+
+const ARTICLE = readFileSync(
+  new URL('../../../../packages/documents/test/fixtures/article.html', import.meta.url),
+  'utf8',
+);
+
+let fixtures: FixtureServer;
+
+async function signUp(email: string, via: Actor['via'] = 'web'): Promise<Actor> {
+  const u = await upsertUser({ email, name: email.split('@')[0]! });
+  return {
+    user: {
+      id: u.id,
+      email: u.email,
+      name: u.name,
+      isSuperadmin: u.isSuperadmin,
+      status: u.status,
+    },
+    via,
+    clientName: via === 'mcp' ? 'Test Agent' : null,
+    tokenId: null,
+    device: null,
+  };
+}
+
+// biome-ignore lint/suspicious/noExplicitAny: test helper over every op's output
+const call = (actor: Actor, op: string, input: unknown, surface: Surface = 'web'): Promise<any> =>
+  executeOp(op as never, input, actor, surface);
+
+const codeOf = (p: Promise<unknown>) =>
+  p.then(
+    () => 'ok',
+    (e: { code?: string }) => e.code ?? String(e),
+  );
+
+async function drainJobs(): Promise<void> {
+  for (let i = 0; i < 20; i++) {
+    const job = await claimJob();
+    if (!job) return;
+    await runJob(job);
+  }
+}
+
+beforeAll(async () => {
+  await runMigrations();
+  await db.execute(
+    sql`truncate kernel.users, kernel.teams, kernel.jobs, kernel.changes, study.spaces, documents.doc_sources, documents.documents, documents.doc_snapshots, documents.feed_items, knowledge.wiki_pages restart identity cascade`,
+  );
+  createApp();
+  await import('./ops/index.ts');
+  fixtures = await startFixtureServer();
+  configureDocuments(studyDocumentsHost, () => ({
+    resolver: fakeResolver(),
+    allowAddress: fixtureOnly,
+  }));
+});
+
+afterAll(async () => {
+  await fixtures?.close();
+  await sqlClient.end();
+});
+
+describe('tenancy', () => {
+  it('gives every new account a personal team and keeps spaces to their team', async () => {
+    const ana = await signUp('ana@example.test');
+    const bo = await signUp('bo@example.test');
+    const me = await call(ana, 'me.get', {});
+    expect(me.personalTeamId).toBeTruthy();
+    const teams = await call(ana, 'teams.list', {});
+    expect(teams).toEqual([
+      expect.objectContaining({ id: me.personalTeamId, role: 'owner', personal: true }),
+    ]);
+    const space = await call(ana, 'spaces.create', { name: 'Distributed systems reading' });
+    expect(space).toMatchObject({ teamId: me.personalTeamId, code: 'DSR', access: 'manage' });
+    expect(await call(bo, 'spaces.list', {})).toEqual([]);
+    expect(await codeOf(call(bo, 'spaces.get', { spaceId: space.id }))).toBe('not_found');
+    expect(await codeOf(call(bo, 'documents.list', { spaceId: space.id }))).toBe('not_found');
+    expect(await codeOf(call(bo, 'wiki.list', { showId: space.id }))).toBe('not_found');
+    // Agents suggest allowlist entries; only a person saves them.
+    const agent = { ...ana, via: 'mcp' as const, clientName: 'Test Agent' };
+    const after = await call(
+      agent,
+      'spaces.proposeSource',
+      {
+        spaceId: space.id,
+        kind: 'domain',
+        value: 'owasp.org',
+        trust: 'reputable',
+        notes: 'Standards body.',
+      },
+      'mcp',
+    );
+    expect(after.proposedSources).toEqual([
+      expect.objectContaining({ value: 'owasp.org', proposedBy: 'Test Agent' }),
+    ]);
+    expect(
+      await codeOf(call(agent, 'sources.save', { spaceId: space.id, sources: [] }, 'mcp')),
+    ).toBe('not_found');
+    expect(codeFrom('Building distributed applications with Claude')).toBe('BDAWC');
+  });
+});
+
+describe('research flow', () => {
+  it('goes from an allowlisted source to an exported, cited skill', async () => {
+    const owner = await signUp('owner@example.test');
+    const agent = { ...owner, via: 'mcp' as const, clientName: 'Research Agent' };
+    const space = await call(owner, 'spaces.create', {
+      name: 'Agents research',
+      code: 'AGENTS',
+      exportPluginName: undefined,
+    });
+    await call(owner, 'sources.save', {
+      spaceId: space.id,
+      sources: [{ kind: 'domain', value: 'docs.test', trust: 'primary' }],
+    });
+    fixtures.routes.set('docs.test/agents', () => ({
+      headers: { 'content-type': 'text/html; charset=utf-8' },
+      body: ARTICLE,
+    }));
+
+    // An agent proposes a page on a primary domain: approved at once and fetched.
+    const proposed = await call(
+      agent,
+      'documents.propose',
+      { spaceId: space.id, url: fixtures.url('docs.test', '/agents') },
+      'mcp',
+    );
+    expect(proposed.document.status).toBe('approved');
+    await drainJobs();
+    const jobs = await call(agent, 'jobs.list', { spaceId: space.id }, 'mcp');
+    expect(jobs.map((j: { status: string }) => j.status)).not.toContain('failed');
+    const doc = await call(agent, 'documents.read', { documentId: proposed.document.id }, 'mcp');
+    expect(doc.outline.length).toBeGreaterThan(2);
+    expect(JSON.stringify(doc.sections)).toContain('simple, composable patterns');
+
+    // Cite it in a practice page with a claim; lint finds the quote.
+    const today = new Date().toISOString().slice(0, 10);
+    const docId = proposed.document.id;
+    await call(
+      agent,
+      'wiki.upsert',
+      {
+        showId: space.id,
+        kind: 'practice',
+        title: 'Start simple',
+        bodyMd: [
+          '## Summary',
+          'Prefer simple, composable patterns before agent frameworks.',
+          '## Claims',
+          `- Prefer simple composable patterns over complex frameworks — status: consensus; applies: any; checked: ${today}; [lab](@doc:${docId}#"simple, composable patterns rather than complex frameworks")`,
+        ].join('\n'),
+      },
+      'mcp',
+    );
+    const lint = await call(agent, 'wiki.lint', { showId: space.id }, 'mcp');
+    expect(lint.study.docCitations.filter((c: { status: string }) => c.status !== 'same')).toEqual(
+      [],
+    );
+
+    // A skill traced to that claim, its gates recorded by the agent, approved by the owner.
+    const skillPage = await call(
+      agent,
+      'wiki.upsert',
+      {
+        showId: space.id,
+        kind: 'skill',
+        title: 'Start simple skill',
+        bodyMd: [
+          '---',
+          'name: start-simple',
+          'description: Use when designing an LLM application, before reaching for an agent framework.',
+          'allowed-tools: Read',
+          '---',
+          '## Instructions',
+          '- Start with the simplest composable pattern that works [[Start simple#claim-1]].',
+          '## Evals',
+          '- Asked to design a FAQ bot, it proposes a single prompt, not an agent.',
+          '## Security review',
+          '- Read only.',
+          '## Versions',
+          '- Any Claude model, December 2026',
+          '## Notes',
+          '- None.',
+        ].join('\n'),
+      },
+      'mcp',
+    );
+    for (const gate of ['evals', 'trigger', 'security', 'validation'] as const)
+      await call(
+        agent,
+        'wiki.recordGate',
+        { pageId: skillPage.id, gate, result: 'pass', runId: `run-${gate}` },
+        'mcp',
+      );
+    // Agents cannot approve or export.
+    expect(
+      await codeOf(
+        call(agent, 'wiki.approve', { pageId: skillPage.id, revision: skillPage.revision }, 'mcp'),
+      ),
+    ).toBe('not_found');
+    await call(owner, 'wiki.approve', { pageId: skillPage.id, revision: skillPage.revision });
+    const dry = await call(owner, 'knowledge.export', {
+      showId: space.id,
+      version: '0.1.0',
+      dryRun: true,
+    });
+    expect(dry.ok).toBe(true);
+    const res = await call(owner, 'knowledge.export', { showId: space.id, version: '0.1.0' });
+    expect(res.jobId).toBeTruthy();
+    await drainJobs();
+    const bare = join(process.env.STUDY_EXPORT_DIR!, `${space.id}.git`);
+    const refs = execFileSync('git', ['ls-remote', bare], { encoding: 'utf8' });
+    expect(refs).toContain('refs/tags/v0.1.0');
+    const skillMd = execFileSync(
+      'git',
+      ['--git-dir', bare, 'show', 'v0.1.0:skills/start-simple/SKILL.md'],
+      {
+        encoding: 'utf8',
+      },
+    );
+    expect(skillMd).toContain('Start with the simplest composable pattern');
+    expect(skillMd).not.toContain('@doc:');
+    const changes = await call(owner, 'changes.list', { spaceId: space.id });
+    expect(changes.length).toBeGreaterThan(3);
+  });
+});
+
+describe('GitHub App push', () => {
+  it('signs an RS256 app JWT and passes the token to git only through the environment', () => {
+    const { privateKey } = generateKeyPairSync('rsa', {
+      modulusLength: 2048,
+      privateKeyEncoding: { type: 'pkcs8', format: 'pem' },
+      publicKeyEncoding: { type: 'spki', format: 'pem' },
+    });
+    const jwt = appJwt('12345', privateKey, Date.UTC(2026, 11, 10));
+    const [, body] = jwt.split('.');
+    const claims = JSON.parse(Buffer.from(body!, 'base64url').toString());
+    expect(claims).toMatchObject({ iss: '12345' });
+    expect(claims.exp - claims.iat).toBe(540);
+    const e = tokenEnv('ghs_secret');
+    expect(e.GIT_CONFIG_KEY_0).toBe('http.https://github.com/.extraHeader');
+    expect(Buffer.from(e.GIT_CONFIG_VALUE_0!.split(' ').at(-1)!, 'base64').toString()).toBe(
+      'x-access-token:ghs_secret',
+    );
+    expect(tmpdir()).toBeTruthy();
+  });
+});
+
+describe('seed', () => {
+  it('creates the first space once: hub, Anthropic domains allowlisted, the rest proposed', async () => {
+    const { seed, SEED_PROPOSED } = await import('./seed.ts');
+    const first = await seed('seed@example.test');
+    const again = await seed('seed@example.test');
+    expect(again.spaceId).toBe(first.spaceId);
+    const actor = await signUp('seed@example.test');
+    const space = await call(actor, 'spaces.get', { spaceId: first.spaceId });
+    expect(space).toMatchObject({ code: 'CLAUDEDEV', access: 'manage' });
+    expect(space.topicMap).toHaveLength(12);
+    expect(space.proposedSources).toHaveLength(SEED_PROPOSED.length);
+    const { sources } = await call(actor, 'sources.list', { spaceId: first.spaceId });
+    expect(sources.map((s: { value: string; trust: string }) => [s.value, s.trust])).toEqual([
+      ['anthropic.com', 'primary'],
+      ['claude.com', 'primary'],
+    ]);
+    const { pages } = await call(actor, 'wiki.list', { showId: first.spaceId });
+    expect(pages.map((p: { kind: string }) => p.kind)).toEqual(['hub']);
+  });
+});
