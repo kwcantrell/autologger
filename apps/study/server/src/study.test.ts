@@ -692,6 +692,59 @@ describe('ops for the web app', () => {
     expect(docs[0]).toMatchObject({ fetchError: null, latestSnapshotId: expect.any(String) });
   });
 
+  it("lists a document's jobs and long-polls them with waitSec", async () => {
+    const owner = await signUp('jobwait@example.test');
+    const agent = { ...owner, via: 'mcp' as const, clientName: 'Agent' };
+    const space = await call(owner, 'spaces.create', { name: 'Waits', code: 'WTS' });
+    await call(owner, 'sources.save', {
+      spaceId: space.id,
+      add: [{ kind: 'domain', value: 'docs.test', trust: 'primary' }],
+    });
+    fixtures.routes.set('docs.test/wait', () => ({ body: ARTICLE }));
+    const { document } = await call(agent, 'documents.propose', {
+      spaceId: space.id,
+      url: fixtures.url('docs.test', '/wait'),
+    });
+    const other = await call(agent, 'documents.propose', {
+      spaceId: space.id,
+      url: fixtures.url('docs.test', '/other'),
+    });
+    const list = (input: Record<string, unknown> = {}) =>
+      call(
+        agent,
+        'jobs.list',
+        { spaceId: space.id, documentId: document.id, status: ['queued', 'running'], ...input },
+        'mcp',
+      );
+    const queued = await list();
+    expect(queued).toEqual([
+      expect.objectContaining({ kind: 'doc_fetch', documentId: document.id, status: 'queued' }),
+    ]);
+    expect(other.document.id).not.toBe(document.id);
+
+    const t0 = Date.now();
+    // The agent's loop: wait until nothing of this document is pending. Each call is woken by a
+    // status change (the claim, then the finish), long before waitSec.
+    const waitLoop = (async () => {
+      for (let i = 0; i < 5; i++) {
+        const pending = await list({ waitSec: 30 });
+        if (!pending.length) return i;
+      }
+      return -1;
+    })();
+    await new Promise((r) => setTimeout(r, 50));
+    await drainJobs();
+    expect(await waitLoop).toBeGreaterThanOrEqual(0);
+    expect(Date.now() - t0).toBeLessThan(10_000);
+    // Nothing pending: answers at once.
+    const t1 = Date.now();
+    expect(await list({ waitSec: 30 })).toEqual([]);
+    expect(Date.now() - t1).toBeLessThan(2_000);
+    const all = await list({ status: undefined });
+    expect(all.map((j: { kind: string }) => j.kind)).toEqual(['doc_fetch']);
+    expect(all[0]).toMatchObject({ documentId: document.id, status: 'done' });
+  });
+
   it('adds, updates and removes single allowlist entries (people only)', async () => {
     const owner = await signUp('addremove@example.test');
     const stranger = await signUp('addremove2@example.test');

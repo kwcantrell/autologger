@@ -443,7 +443,11 @@ same as before, and its suite passes).
   (wraps `transcript.text`), `findInTranscript` (`recordingId` or `spaceId`),
   `editTranscript`, `reviewTranscript`; web only: `transcriptTurns` (word timings),
   `playbackUrl`, and the human decisions `approve`, `reject`, `delete`. `jobs.list` takes
-  `recordingId` and the `youtube_import` / `transcribe` kinds. The transcript ops are the
+  `recordingId` and the `youtube_import` / `transcribe` kinds, and `documentId` (doc_fetch /
+  doc_extract jobs carry it in their payload and summary). `waitSec` long-polls like AutoLogger's:
+  the worker announces job status on the space topic (`useJobAnnouncer`, through Postgres NOTIFY;
+  the API listens with `listenForRemote`), and a waiting call wakes when a listed unfinished job
+  changes status. The transcript ops are the
   module's definitions run with the recording as `sessionId`; their descriptions are the
   module's in Study's words, while output field names stay the module's (`sessionId`, `show`).
   `transcript.import`, `replace`, `runs`, `setActiveRun` and `promote` are not mounted.

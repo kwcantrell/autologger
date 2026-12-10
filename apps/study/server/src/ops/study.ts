@@ -15,16 +15,19 @@ import {
   jobs,
   newId,
   notFound,
+  type OpWatch,
   pickFields,
   registerChangeEntity,
   revertChange,
+  scopeTopic,
   snapshot,
+  subscribe,
   teamMembers,
   teams,
   users,
 } from '@autologger/kernel';
 import { and, desc, eq, inArray, isNull, not, sql } from 'drizzle-orm';
-import type { Space, TeamSummary } from '../contract.ts';
+import type { JobSummary, Space, TeamSummary } from '../contract.ts';
 import { personalTeams, spaces } from '../schema.ts';
 import { requireSpace, requireTeam, type SpaceRow, teamRole } from '../scopes.ts';
 
@@ -500,12 +503,70 @@ defineOp({
   },
 });
 
+/**
+ * jobs.list waitSec: subscribe to the space's topic before the op runs (so a change committed
+ * meanwhile isn't missed); `wait` resolves when a listed queued/running job changes status (the
+ * worker's claims and outcomes arrive through Postgres NOTIFY, see useJobAnnouncer in
+ * kernel.ts), on timeout or abort. Nothing unfinished in the list: answer at once. Waiting holds
+ * no database connection.
+ */
+function watchSpaceJobs(spaceId: string, ms: number, signal?: AbortSignal): OpWatch<JobSummary[]> {
+  type Seen = { id?: string; status?: string };
+  const seen: Seen[] = [];
+  let onMessage = (m: Seen) => void seen.push(m);
+  const unsubscribe = subscribe(scopeTopic('space', spaceId), (m) => {
+    if (m.type === 'invalidate' && m.entity === 'job')
+      onMessage({ id: m.id, status: m.job?.status });
+  });
+  let finish = () => {};
+  const onAbort = () => finish();
+  let timer: NodeJS.Timeout | undefined;
+  const cancel = () => {
+    unsubscribe();
+    clearTimeout(timer);
+    signal?.removeEventListener('abort', onAbort);
+    finish();
+  };
+  return {
+    cancel,
+    wait(list) {
+      const pending = new Map(
+        list
+          .filter((j) => j.status === 'queued' || j.status === 'running')
+          .map((j) => [j.id, j.status]),
+      );
+      if (!pending.size || signal?.aborted) return null;
+      // A progress update of a listed job doesn't count; a status change does.
+      const relevant = (m: Seen) => !!m.id && pending.has(m.id) && m.status !== pending.get(m.id);
+      return new Promise<void>((resolve) => {
+        finish = () => {
+          finish = () => {};
+          resolve();
+          cancel();
+        };
+        if (seen.some(relevant)) return finish();
+        onMessage = (m) => {
+          if (relevant(m)) finish();
+        };
+        timer = setTimeout(() => finish(), ms);
+        timer.unref();
+        signal?.addEventListener('abort', onAbort, { once: true });
+      });
+    },
+  };
+}
+
 defineOp({
   name: 'jobs.list',
   description:
-    'Background work of a space, newest first: document fetches and extraction, feed polls, exports, YouTube downloads (youtube_import) and transcriptions (transcribe), with status (queued, running, done, failed), progress and error. Poll it to wait for a fetch, or for a recording\'s transcript (recordingId, kinds ["youtube_import","transcribe"], status ["queued","running"]: empty when done; a failed job\'s error says why). recordingId is set on recording jobs. Export jobs (kind knowledge_export) carry `release`: the version exported and, once done, the git branch, tag and commit sha pushed (null before); other kinds have release null.',
+    'Background work of a space, newest first: document fetches and extraction (doc_fetch, doc_extract), feed polls, exports, YouTube downloads (youtube_import) and transcriptions (transcribe), with status (queued, running, done, failed), progress and error. ' +
+    'documentId is set on doc_fetch/doc_extract jobs and recordingId on recording jobs; filter with documentId (one document\'s fetch and extraction) or recordingId (with kinds ["youtube_import","transcribe"] for a transcript). ' +
+    'To wait, pass status ["queued","running"] and waitSec (1–55): while any listed job is unfinished the call holds until one of them changes status (starts, finishes, fails), then returns the fresh list — or returns after waitSec when nothing changed. Call it again until the list is empty (empty = nothing pending; a failed job\'s error says why — documents_refetch retries a document). No sleep loop is needed; without waitSec the call answers at once. ' +
+    'Export jobs (kind knowledge_export) carry `release`: the version exported and, once done, the git branch, tag and commit sha pushed (null before); other kinds have release null.',
   kind: 'read',
   surfaces: ['web', 'mcp'],
+  watch: ({ spaceId, waitSec }, signal) =>
+    waitSec ? watchSpaceJobs(spaceId, waitSec * 1000, signal) : null,
   async run(ctx, input) {
     await requireSpace(ctx, input.spaceId, 'read');
     // Never the payload itself: an export's holds the whole plugin tree.
@@ -514,6 +575,7 @@ defineOp({
         id: jobs.id,
         kind: jobs.kind,
         recordingId: jobs.sessionId,
+        documentId: sql<string | null>`${jobs.payload}->>'documentId'`,
         status: jobs.status,
         progress: jobs.progress,
         error: jobs.error,
@@ -531,6 +593,7 @@ defineOp({
         and(
           eq(jobs.showId, input.spaceId),
           input.recordingId ? eq(jobs.sessionId, input.recordingId) : undefined,
+          input.documentId ? sql`${jobs.payload}->>'documentId' = ${input.documentId}` : undefined,
           input.status?.length ? inArray(jobs.status, input.status) : undefined,
           input.kinds?.length ? inArray(jobs.kind, input.kinds) : undefined,
         ),
@@ -541,6 +604,7 @@ defineOp({
       id: j.id,
       kind: j.kind,
       recordingId: j.recordingId,
+      documentId: j.kind === 'doc_fetch' || j.kind === 'doc_extract' ? j.documentId : null,
       status: j.status,
       progress: j.progress,
       error: j.error,

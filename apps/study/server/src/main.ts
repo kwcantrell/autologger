@@ -1,4 +1,5 @@
 // Study's API server: migrate, register the ops, serve HTTP.
+import { listenForRemote } from '@autologger/kernel';
 import { backfillWikiLinks } from '@autologger/knowledge';
 import { serve } from '@hono/node-server';
 import { createApp } from './app.ts';
@@ -9,6 +10,8 @@ import { runMigrations } from './migrate.ts';
 await runMigrations();
 await import('./ops/index.ts');
 await backfillWikiLinks(db);
+// Other processes' messages (the worker's job updates) reach this process's jobs.list waits.
+await listenForRemote();
 
 const app = createApp();
 const server = serve({ fetch: app.fetch, port: env.port }, (info) => {
