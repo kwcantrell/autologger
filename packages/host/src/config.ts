@@ -32,7 +32,28 @@ export interface HostConfig {
 
 let config: HostConfig | null = null;
 
+/** Hosts the password-less dev sign-in may run on. */
+const LOCAL_HOSTS = new Set(['localhost', '127.0.0.1']);
+
+/**
+ * Why `c` must not start, or null. DEV_LOGIN signs anyone in by email alone, so it is refused
+ * unless the public URL is this machine (it is also never offered when isProd).
+ */
+export function hostConfigProblem(c: Pick<HostConfig, 'devLogin' | 'publicUrl'>): string | null {
+  if (!c.devLogin) return null;
+  let host = '';
+  try {
+    host = new URL(c.publicUrl).hostname;
+  } catch {}
+  return LOCAL_HOSTS.has(host)
+    ? null
+    : `DEV_LOGIN=1 signs anyone in by email alone; it is allowed only when the public URL is localhost or 127.0.0.1 (it is ${c.publicUrl}). Unset DEV_LOGIN.`;
+}
+
+/** Set the host's configuration; throws (refusing to start) when it is unsafe. */
 export function configureHost(c: HostConfig): void {
+  const problem = hostConfigProblem(c);
+  if (problem) throw new Error(problem);
   config = c;
 }
 

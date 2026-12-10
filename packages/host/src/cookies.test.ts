@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { authRoutes, hostCookie, sessionCookie, sessionTokenFromCookieHeader } from './auth.ts';
-import { configureHost } from './config.ts';
+import { configureHost, hostConfigProblem } from './config.ts';
 
 const configure = (cookiePrefix: string) =>
   configureHost({
@@ -44,5 +44,32 @@ describe('cookie names', () => {
     expect(hostCookie('return')).toBe('study_return');
     expect(sessionTokenFromCookieHeader('al_session=a')).toBeUndefined();
     expect(sessionTokenFromCookieHeader('al_session=a; study_session=s')).toBe('s');
+  });
+});
+
+describe('DEV_LOGIN', () => {
+  it('refuses to start unless the public URL is localhost or 127.0.0.1', () => {
+    for (const publicUrl of ['http://localhost:5173', 'http://127.0.0.1:8080', 'http://localhost'])
+      expect(hostConfigProblem({ devLogin: true, publicUrl })).toBeNull();
+    for (const publicUrl of [
+      'https://autologger.example.com',
+      'http://192.168.1.5:5173',
+      'http://localhost.evil.test',
+      'not a url',
+    ])
+      expect(hostConfigProblem({ devLogin: true, publicUrl })).toMatch(/DEV_LOGIN/);
+    expect(hostConfigProblem({ devLogin: false, publicUrl: 'https://x.example' })).toBeNull();
+    expect(() =>
+      configureHost({
+        publicUrl: 'https://study.example.com',
+        isProd: false,
+        devLogin: true,
+        google: null,
+        superadminEmails: [],
+        newUserStatus: 'pending',
+        oauthScope: 'test',
+        cookiePrefix: 'x_',
+      }),
+    ).toThrow(/DEV_LOGIN/);
   });
 });
