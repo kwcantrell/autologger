@@ -1,0 +1,179 @@
+# Study variant — design
+
+Status: proposal (2026-12-10). The second app built on the platform modules
+([platform-modules.md](platform-modules.md)). A **space** (a course or a research topic) collects
+**sources** — documents (papers, blog posts, docs pages) and recordings (lectures, talks,
+YouTube playlists) — and agents turn them into a cited **wiki** and, from it, **Claude Code skills
+and agents** exported as a plugin.
+
+First test application: a research wiki on **developing distributed applications with Claude**
+(architecture, the Claude API, MCP, agents, security, reliability, evals, cost…), built from
+trusted lab publications and other reliable sources, and turned into a plugin of skills and
+agents for building such applications.
+
+## Decisions
+
+| Area        | Decision                                                                                                                                                                                                                                            |
+| ----------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Variant     | One "Study" app; a space can hold documents, recordings or both. Separate deployment from AutoLogger (own DB and users); a personal team per user                                                                                                   |
+| Sources     | A curated **allowlist** per space (domains and feeds) with a trust tier per entry. The server fetches URLs and PDFs and keeps dated text **snapshots**. Agents may _propose_ sources; a human approves them                                         |
+| Freshness   | The worker watches allowlisted feeds (RSS/Atom, arXiv queries, changelogs) and ingests new items. Pages record what version/date they cite; lint flags pages whose sources changed or were superseded                                               |
+| Citations   | Quote anchors tied to a snapshot: `[label](@doc:<docId>#"exact quote")`, stored as a W3C TextQuoteSelector (exact + prefix/suffix) + section path + snapshot id; re-anchored on new snapshots like transcript edits; flagged when the quote is gone |
+| Copyright   | Full-text snapshots are private to the space (members and their agents), never served publicly. Pages and exports carry paraphrase, short quotes (≤ 2 sentences) and links; export lint blocks long verbatim passages                               |
+| Evidence    | Claim-level: practice pages list claims, each with citations, status (`consensus`, `contested`, `superseded`), the model/product versions it applies to and the date checked                                                                        |
+| Topic map   | A seed set of hubs; agents propose new hubs, a human approves                                                                                                                                                                                       |
+| Output      | `skill` and `agent` are wiki page kinds that cite the claims behind each instruction; the app exports them as a Claude Code plugin to a **new marketplace repo** (e.g. `kwcantrell/claude-dev-practices`) as versioned releases                     |
+| Export gate | Traceability lint, plugin eval suite, human approval, security review, version pinning, least-privilege tools, description/trigger check, cost and latency notes, regression evals on claim changes (below)                                         |
+| Runs        | A `research-wiki` pipeline skill, run on demand and on a schedule (cloud scheduled task)                                                                                                                                                            |
+| LLM rule    | Unchanged: the app never calls an LLM. Agents read, write pages, draft skills and run evals over MCP                                                                                                                                                |
+
+## Modules
+
+```
+packages/kernel       (exists)
+packages/media        recordings (step 4 of the platform plan)
+packages/transcripts  (exists) transcripts of recordings
+packages/documents    NEW: document sources — fetch, snapshot, extract, sections, anchors, feeds, allowlist
+packages/knowledge    (exists) + doc citation kind, claims, configurable page kinds, skill/agent export
+apps/study            NEW: the Study variant (thin): spaces, onboarding, its MCP surface and UI
+```
+
+Modules never import each other; `apps/study` (like `apps/server` for AutoLogger) implements their
+hosts and wires them together.
+
+### packages/documents
+
+- **Tables** (schema `documents`): `doc_sources` (allowlist entries: domain or feed URL, kind
+  `domain` / `rss` / `atom` / `arxiv_query` / `changelog`, trust tier `primary` (the vendor's own
+  docs and research) / `reputable` (peer-reviewed, standards bodies, major labs) / `community`,
+  approved by, notes); `documents` (canonical URL, title, authors, published/updated dates,
+  source entry, status `proposed` / `approved` / `rejected`); `doc_snapshots` (document, fetched
+  at, content hash, ETag/Last-Modified, S3 key of the raw bytes, extracted text, licence if
+  stated); `doc_sections` (snapshot, path like `3.2`, heading, character range) for agents to read
+  by section; `feed_items` (feed, item URL, seen at, document once ingested).
+- **Fetching** (worker jobs): `doc_fetch` (HTTP with conditional requests, size and type limits,
+  robots.txt respected, allowlisted domains only, SSRF guard); `doc_extract` (HTML → readable
+  text with headings; PDF → text with page numbers and sections; arXiv: prefer the HTML/LaTeX
+  version when present); `feed_poll` (per feed, on its interval).
+- **Ops** (MCP): `documents.propose` (agent suggests a URL; needs approval unless its domain is
+  allowlisted at `primary`/`reputable`), `documents.approve` / `reject` (human, web),
+  `documents.list`, `documents.read` (by section, paged like `transcript.text`, with the snapshot
+  id), `documents.find` (full text across a space), `documents.diff` (what changed between two
+  snapshots, by section), `sources.list` / `sources.save` (the allowlist; owner/admin).
+- **Anchors**: `resolveQuote(snapshotId, selector) → { sectionPath, start, end } | null` and
+  `reanchor(selector, newSnapshotId)` using the same normalized-text matching as transcript
+  re-anchoring (exact, then fuzzy within the section, then the whole document).
+- **Host**: scope resolution (space), storage (kernel S3), publishing.
+
+### Knowledge additions
+
+1. **Citation kinds become pluggable** (planned in the platform doc): `source` (recordings,
+   `@session:start-end`, unchanged) and `doc` (`@doc:<docId>#"quote"`). Each kind provides parse,
+   resolve (via host), lint and render. The `wiki_citations` table gains `kind` and a JSON
+   `selector`.
+2. **Configurable page kinds** from the variant config, with their required sections. Study:
+   `hub`, `concept`, `practice`, `pattern`, `risk` (threats and failure modes), `decision`
+   (trade-off records), `source` (one per important document: summary, credibility, what it
+   covers), `question`, `skill`, `agent`.
+3. **Claims.** A `## Claims` section in practice/pattern/risk pages, written as a list the
+   linter parses: `- <claim> — status: consensus|contested|superseded; applies: <versions>;
+   checked: <date>; [cite](@doc:…) [cite](@doc:…)`. Indexed into a `wiki_claims` table (page,
+   ordinal, text hash, status, applies, checked, citations) so skills can cite claims and lint
+   can follow them.
+4. **Skill and agent pages.** Body = the SKILL.md / agent .md that will be exported (frontmatter
+   included), where every instruction line ends with a claim reference (`[[Page#claim-3]]`).
+   Sections: `Instructions`, `Evals`, `Security review`, `Versions`, `Notes`.
+5. **Export** (`knowledge.export` op + worker job): assembles approved skill/agent pages of a space
+   into a plugin tree (`.claude-plugin/plugin.json`, `skills/<name>/SKILL.md`,
+   `agents/<name>.md`, eval files, a `SOURCES.md` listing cited documents with links), runs the
+   app-side gates, and pushes a release branch/tag to the configured git repo (a GitHub App or a
+   deploy key held by the space; the push is the only outward action and needs owner/admin).
+
+## Export gate
+
+App-side checks (lint, run on every save and again at export):
+
+- **Traceability**: every instruction line cites a claim; every cited claim exists, is not
+  `superseded`, and has ≥ 1 citation from a `primary` or `reputable` source (or two `community`).
+- **Version pinning**: the skill's `Versions` section names the models, SDKs and APIs it targets;
+  it is flagged when a cited source about those changes (new snapshot with a changed section) or
+  when a claim it cites changes status.
+- **Least privilege**: agent/skill `allowed-tools` must be listed explicitly; wildcard or
+  write-capable tools need a justification line that cites a claim.
+- **Copyright**: no quote over 2 sentences / ~50 words; no snapshot text copied into exports.
+- **Cost and latency**: practices tagged as affecting cost or latency must carry a note in the
+  skills that use them.
+
+Agent-side checks (recorded on the page as results, with the run that produced them; export
+requires them to be current — newer than the last change to the skill or its claims):
+
+- **Evals**: each skill has eval cases (`claude plugin eval` format) written from its claims;
+  they must pass. **Regression**: when a cited claim changes, its skills' evals re-run.
+- **Description / trigger check**: the skill-reviewer agent confirms the description makes
+  Claude pick the skill up when it should (and not otherwise).
+- **Security review**: a checklist driven by the wiki's own `risk` pages — prompt-injection
+  exposure (untrusted input reaching tool calls), secrets handling, tool permissions,
+  data exfiltration paths, supply chain (pinned dependencies) — result `pass` / `pass with notes`.
+- **Plugin validation**: the plugin-validator agent on the assembled tree.
+
+Human gate: a space owner/admin approves each skill/agent **version** in the web app (diff vs
+the last exported version, gate results inline). Export ships only approved versions.
+
+## Seed topic map
+
+Hubs to start with (agents propose more; a human approves):
+architecture and orchestration of multi-agent systems · the Claude API and model selection ·
+prompt and context engineering · tools and MCP · agents and the Agent SDK · security (prompt
+injection, secrets, permissions, sandboxing) · reliability (retries, idempotency, rate limits,
+fallbacks) · evals and testing · observability and tracing · cost and latency · data, privacy and
+compliance · deployment and operations.
+
+Seed allowlist (to confirm when the space is created): Anthropic (docs, engineering blog,
+research, news), Claude Code docs, MCP specification and docs; arXiv (cs.CL, cs.AI, cs.CR
+queries); OWASP (LLM Top 10, ASVS), NIST (AI RMF); peer labs' research blogs as `reputable`.
+
+## The research-wiki pipeline (plugin skill for the Study variant)
+
+Like `knowledge-graph`, one skill with stages, run on demand or on a schedule:
+
+1. **Intake**: process new feed items and proposals (summaries for triage; humans approve
+   non-allowlisted ones).
+2. **Read**: for each new or changed document (by snapshot diff), one agent reads it by section
+   and writes/updates the `source` page and the claims it supports or contradicts.
+3. **Synthesize**: update practice/pattern/risk/decision pages and hubs; set claim statuses
+   (contested when sources disagree; superseded when a newer primary source replaces advice).
+4. **Lint**: `wiki.lint` for the space (citations, claims, staleness, copyright).
+5. **Skills**: create or revise skill/agent pages whose claims changed; write evals; run evals,
+   the trigger check, the security review and plugin validation; record results.
+6. **Report**: what changed, what needs human approval (sources, hubs, skill versions).
+
+## Build order
+
+1. **Media module** (platform step 4; in progress).
+2. **`packages/documents`** with fetch/extract/feeds/anchors and its ops, plus a fake-host test
+   variant.
+3. **Knowledge additions**: pluggable citation kinds (`doc`), configurable page kinds, claims,
+   skill/agent pages, export with app-side gates.
+   4a. **`packages/ui`**: shared design system and the wiki/transcript views, extracted from
+   `apps/web` with no visible change to AutoLogger.
+4. **`apps/study`**: spaces (course/topic), personal team per user, allowlist and approval
+   screens, the wiki (reusing knowledge's screens once a shared UI package exists — see the
+   platform doc's step 2 notes), skill version approval, its MCP endpoint.
+5. **`research-wiki` skill** and agents in a Study plugin; the first run on the seed map;
+   the export repo created.
+
+Each step is its own PR, reviewed like steps 1–3 of the platform plan.
+
+## Decided after review (2026-12-10)
+
+- **Shared UI package.** Extract `packages/ui` (the design system primitives, the wiki page view
+  and editor, the transcript view, the RPC/query hooks they need behind a small provider) from
+  `apps/web` before building `apps/study`; both apps mount it. Build-order step 4a below.
+- **Export credentials: a GitHub App.** One app installed on the export repo (contents write on
+  that repo only); the Study deployment holds its private key; the space stores the installation
+  and repo. Pushes are release branches/tags, never force-pushes to the default branch.
+- **First test includes recordings.** Documents _and_ conference talks (YouTube) from the start,
+  so the space exercises both citation kinds (`@doc:` and `@session:` ranges) and the media and
+  transcripts modules in the Study variant.
+- **Hosting: this machine.** A separate compose project (own Postgres database, S3 bucket, ports
+  and `.env`) beside the AutoLogger dev stack; `apps/stt` and the embedding service are shared.
