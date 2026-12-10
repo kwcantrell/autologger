@@ -53,8 +53,13 @@ can't delete sessions, so always:
 
 Session dates come from the YouTube upload date when the audio arrives.
 
-**Single video:** `sessions_create` (clear `title`, session `keyTerms`; omit `episode` to use the
-show counter), then `media_importYoutube({ sessionId, url })`.
+**Single video:** `sessions_create` (session `keyTerms`; `title` = the video's title if the user
+gave it, else a placeholder such as the video id; omit `episode` to use the show counter), then
+`media_importYoutube({ sessionId, url })`. Never invent a title from what the user said about the
+guest. Once the download job is done, `media_list({ sessionId })` gives the video's YouTube title
+as the segment's `fileName`: if the session still has the placeholder, `sessions_update` the title
+to it, and the episode to the number in the title (e.g. "Ep17") when the show numbers episodes
+that way.
 
 **Options on both imports:**
 - `transcribe: false` stores the audio without transcribing it (later: `media_retranscribe`).
