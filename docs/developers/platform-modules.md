@@ -1,0 +1,223 @@
+# Platform modules — design
+
+Status: proposal (2026-12-10). Splits AutoLogger into a small **kernel**, reusable **modules**
+(media, transcripts, knowledge) and thin **variant apps** (AutoLogger for productions; later
+a Student variant for class recordings, study guides and note videos). Each module is
+self-contained for agents (own `CLAUDE.md`, `.claude/`, Postgres schema, tests) and is
+**process-ready**: in-process today, movable to its own service later without a redesign.
+
+Companion to [transcripts-v2.md](transcripts-v2.md), which becomes the transcripts module.
+
+## Decisions (from the design review)
+
+| Area | Decision |
+| --- | --- |
+| Variants | Separate apps (own domain words, UI, skills, MCP tool list) built on shared modules; may share one deployment or run their own |
+| Boundary | In-process modules with RPC-shaped ops and an async host interface; a separate process later is a deployment change |
+| Knowledge vocabulary | Generic core (spaces, pages, links, revisions, source citations); page kinds and their required sections come from the variant |
+| Extent | Whole platform, mapped now; extracted in order kernel → knowledge → transcripts (after phase 1 merges) → media |
+| Exception | `apps/stt` stays a separate Python process (GPU, other language) |
+
+## Why the boundaries are where they are
+
+Today every op imports `core/authz.ts` (shows/sessions/teams), `core/bus.ts` (topics are
+`session:` / `show:` / `user:` literals), `core/op.ts` (`OpName` is one union in
+`packages/contract/src/ops.ts`) and `db/schema.ts` (one file; `changes.entity` is a fixed enum).
+The wiki reaches sessions through citations, `graph.ts` imports wiki, comments and embeddings,
+and `moments.search` joins events, topics, transcripts, comments and wiki citations. So the
+kernel must stop knowing AutoLogger's nouns, and cross-module features need a home that is
+not any one module.
+
+## Module map
+
+```
+packages/kernel        identity, tenancy (teams), generic scopes + authz hooks, ops registry,
+                       change log + undo, realtime bus, jobs queue, ids, errors, MCP/RPC surfaces
+packages/media         recordings (sources): upload, YouTube/playlists, S3, waveform,
+                       comments, compilations; talks to nothing but kernel
+packages/transcripts   runs, edits, read model, speakers, STT client (apps/stt), embeddings of
+                       transcript windows; depends on media (a run belongs to a recording)
+packages/knowledge     wiki spaces, pages, revisions, links, uploads, citations, lint, graph;
+                       depends on kernel only — reaches sources via its host interface
+apps/stt               Python STT service (separate process)
+
+apps/server + apps/web the AutoLogger variant (kept at these paths for now): shows, sessions,
+                       events, categories/hotkeys, transport, topics, dashboards, Companion;
+                       wires modules together; owns cross-module features (search, moments)
+apps/study (later)     the Student variant: courses, lectures, study guides, note videos
+```
+
+Dependency rule (enforced by lint, see Enforcement): `kernel ← media ← transcripts`,
+`kernel ← knowledge`; variants depend on any module; **modules never import a variant or a
+sibling they don't list**. Knowledge does not import transcripts: it asks its host.
+
+## Kernel
+
+What every module needs, with AutoLogger's nouns removed:
+
+- **Scopes instead of shows/sessions.** A scope is `{ kind, id }` registered by the variant
+  (AutoLogger: `team`, `show`, `session`; Student: `team`, `course`, `lecture`). The variant
+  supplies `resolveScope(kind, id) → { teamId, parent? }` and
+  `access(actor, scope) → 'read' | 'write' | null`. The kernel's `requireScope(ctx, scope, level)`
+  replaces `requireShow` / `requireSession` inside modules; variants keep their own helpers.
+  Missing access still answers `not_found`.
+- **Ops registry.** `defineOp` takes a module-namespaced name (`knowledge.wiki.upsert` →
+  MCP tool `wiki_upsert` by the variant's naming map). Each module ships its op inputs/outputs in
+  its own contract entry (`@autologger/knowledge/contract`); the variant composes the
+  registry and the typed RPC client from the modules it uses, so `OpName` becomes a union the
+  variant builds, not one hand-kept file.
+- **Change log.** `ctx.record({ module, entity, id, scope, before, after })`; `entity` is a
+  string owned by the module, and each module registers a `revert(entity, before, after)`
+  handler. `changes.*` ops (list, revert, revertGroup) live in the kernel and dispatch to it.
+  Groups still span modules in one transaction.
+- **Realtime.** Topics become `scope:<kind>:<id>` and `user:<id>`; messages are
+  `{ module, entity, op, id, data? }`. Variants map scopes to their WebSocket endpoints.
+- **Jobs.** The queue table and runner are kernel; modules register handlers by job kind.
+- **Schema.** Kernel tables (users, teams, members, tokens, OAuth, changes, jobs) in the
+  `kernel` Postgres schema; each module has its own (`media`, `transcripts`, `knowledge`) via
+  Drizzle `pgSchema`, with its own migrations folder. Cross-schema foreign keys only point
+  **down** the dependency graph (knowledge → kernel, transcripts → media); everything else is an
+  id plus a host lookup.
+
+## Module anatomy
+
+```
+packages/<module>/
+  CLAUDE.md            rules for agents working here (lean; points to this doc)
+  .claude/skills/      workflows specific to the module (e.g. knowledge: add a page kind)
+  .claude/agents/      only if one clearly earns its place (e.g. a module reviewer)
+  src/contract/        Zod inputs/outputs + entity types (published as ./contract)
+  src/schema.ts        pgSchema('<module>') tables; drizzle.config for its migrations
+  src/ops/             defineOp files
+  src/host.ts          the HostInterface the variant must implement
+  src/config.ts        what the variant configures (e.g. page kinds)
+  src/jobs/            job handlers
+  src/web/             React components/hooks the variants mount (optional)
+  test/                ops-level tests against real Postgres, with a fake host
+```
+
+**Process-ready rules** (what keeps "move to its own service" a deployment change):
+
+1. Ops take and return JSON only (already true).
+2. A module calls its host only through `host.ts`, whose functions are `async` and take plain
+   ids — never a Drizzle row, never `ctx.db` of another module.
+3. No module reads another module's tables. Shared reads go through the owner's ops or host
+   functions.
+4. Accept the trade-off explicitly: in-process, host calls share the transaction; out of process
+   they are RPC and lose atomicity. Nothing may *depend* on cross-module atomicity for
+   correctness except the change-log group, which is kernel.
+
+## Knowledge module
+
+Generic core: **spaces** (a layer of pages bound to a scope: AutoLogger's show wiki and team
+wiki; Student's course wiki and personal notes), **pages** (title, kind, body, sections),
+**revisions**, **links** (`[[Title]]`), **uploads**, **citations**, **lint**, **graph**.
+
+Configured by the variant (`config.ts`):
+
+- `spaces`: which scope kinds own a space and how layers stack (show over team today).
+- `pageKinds`: `{ kind, requiredSections, linkRules, citationRules }` — today person, bit,
+  topic, session, question, hub; Student would add concept, study-guide, question, lecture.
+- `citationKinds`: today one, `source` (`@<sourceId>:<start>-<end>`); the syntax stays as
+  wiki bodies write it now.
+
+Host interface (`host.ts`):
+
+```ts
+export interface KnowledgeHost {
+  /** Does this cited source/range exist and may the actor read it? For lint and save checks. */
+  resolveSources(actor: Actor, refs: { sourceId: string; startSec: number; endSec?: number }[]):
+    Promise<{ ok: boolean; title?: string; durationSec?: number; reason?: string }[]>;
+  /** Text under a cited range (for moments and lint "does the quote match"). */
+  sourceText(actor: Actor, sourceId: string, startSec: number, endSec: number): Promise<string>;
+  /** Facts the graph shows next to a page (appearances, talk time) — variant-defined. */
+  entityFacts(actor: Actor, pageIds: string[]): Promise<Record<string, unknown>>;
+}
+```
+
+Graph and `graph.export` move with knowledge; their session data (appearances, talk time)
+comes from `entityFacts`, which AutoLogger implements from transcripts' speakers and events.
+
+## Transcripts module
+
+Phase 1 of transcripts v2 already reshapes it into runs, edits, read model and speakers.
+After it merges, move it under `packages/transcripts` with:
+
+- Scope: a transcript belongs to a **source** (media's recording) placed on a scope's
+  timeline (`session` in AutoLogger, `lecture` in Student) at an offset.
+- Public ops: `transcript.*`, `speakers.*`.
+- Host interface: `speakerPage(speakerId)` (link to a knowledge page, provided by the variant
+  so transcripts never imports knowledge), `profileTerms(scope)` (vocabulary for the STT
+  profile, which AutoLogger fills from show key terms and wiki titles).
+
+## Media module
+
+Recordings, uploads, YouTube import and playlists, waveform, comments, compilations. No host
+needs beyond scopes. Extracted last, when the Student variant starts (it needs playlist and file
+import on day one).
+
+## Cross-module features live in the variant
+
+`search`, `moments.search`, `moments.highlights` and dashboards join events, topics,
+transcripts, comments and wiki. They stay in the variant and are built from **providers** each
+module exposes:
+
+```ts
+interface MomentProvider {   // transcripts: windows; knowledge: citation sentences; media: comment hotspots
+  search(actor, scope, query, opts): Promise<{ sourceId, startSec, endSec, score, text, kind }[]>;
+}
+```
+
+The variant ranks and merges them (today's blend logic moves here unchanged). Student composes
+the same providers into its own "find in lectures" without AutoLogger's events.
+
+## MCP and the web app
+
+- Each variant serves its own MCP endpoint with the tools of the modules it mounts, its own
+  server instructions and its own naming (AutoLogger keeps today's tool names so plugins don't
+  break).
+- Modules may ship React components (`src/web`) for their screens (wiki page view, transcript
+  view); variants own routing, layout and the design system.
+- Plugins/skills: module-level skills (generic wiki writing, transcript cleanup) and
+  variant-level skills (AutoLogger knowledge-graph pipeline, Student study-guide builder).
+
+## Enforcement
+
+- Each module is an npm workspace with `exports` limited to `.`, `./contract`, `./web`; deep
+  imports fail to resolve.
+- Biome `noRestrictedImports` (or dependency-cruiser in CI) encodes the dependency rule.
+- Each module's tests run against a **fake host**, which proves the host interface is enough.
+
+## Migration plan
+
+1. **Kernel** (`packages/kernel`): move `core/*`, ids, errors, jobs runner, change log, bus,
+   MCP/RPC dispatch. Generalize authz to scopes with AutoLogger's show/session resolver
+   registered by `apps/server`; `changes.entity` becomes text with module-registered revert
+   handlers; bus topics become scope topics (the WebSocket wire format stays). Wide but
+   mechanical diff; no behaviour change. Postgres: tables move to `kernel` with
+   `ALTER TABLE … SET SCHEMA` (generated migration).
+2. **Knowledge** (`packages/knowledge`): wiki ops, graph, `wikiLinks.ts`/`knowledge.ts`
+   contract, the five wiki tables (to `knowledge`), web wiki components. AutoLogger implements
+   `KnowledgeHost`. Its own `CLAUDE.md` and `.claude/`. This is the template for the rest.
+3. **Transcripts** (after transcripts-v2 phase 1 merges): as above.
+4. **Media**: when the Student variant starts.
+5. **Student variant**: `apps/study` composing kernel + media + transcripts + knowledge.
+
+Each step is its own PR; tests pass at every step; MCP tool names unchanged throughout.
+
+## Decided after review (2026-12-10)
+
+- **Deployments:** each variant is its own deployment with its own database and users. Kernel
+  *code* is shared; kernel *data* is not. No app column on teams/tokens. (Separate → shared later
+  stays possible.)
+- **Personal use:** every user gets a hidden one-person team at sign-up; solo UIs hide "team".
+  Authorization keeps a single (team) path. Moving a course to a shared team is a team move.
+- **Timing:** kernel extraction starts after transcripts-v2 phase 1 merges, on a clean main.
+  Until then: review phase 1 and apps/stt, and refine the knowledge config and host interface.
+- **Embeddings:** one kernel embedding client and text-hash cache used by all modules; each
+  module stores its own vectors in its own schema. `EMBED_URL` points at Ollama today and may
+  point at `apps/stt` `/v1/embed` later (a config change).
+
+## Open questions
+
+- **Rename** `apps/server` + `apps/web` to `apps/autologger-*`? Cosmetic; defer.
