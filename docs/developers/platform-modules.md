@@ -39,6 +39,9 @@ packages/transcripts   runs, edits, read model, speakers, STT client (apps/stt),
                        transcript windows; depends on media (a run belongs to a recording)
 packages/knowledge     wiki spaces, pages, revisions, links, uploads, citations, lint, graph;
                        depends on kernel only — reaches sources via its host interface
+packages/documents     document sources (papers, posts, docs pages): allowlist, fetch + snapshot,
+                       extraction into sections, feeds, quote anchors; depends on kernel only,
+                       own migrations folder (see study-variant.md, "Documents as built")
 apps/stt               Python STT service (separate process)
 
 apps/server + apps/web the AutoLogger variant (kept at these paths for now): shows, sessions,

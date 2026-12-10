@@ -306,7 +306,11 @@ export async function runFeedPoll(payload: { sourceId?: string }): Promise<strin
   const feedUrl = source.kind === 'arxiv_query' ? arxivQueryUrl(source.value) : source.value;
   let res: Awaited<ReturnType<typeof guardedFetch>>;
   try {
-    if (!(await robotsAllows(feedUrl, settings.userAgent, policy)))
+    // The arXiv API is exempt: export.arxiv.org's robots.txt addresses crawlers, while API access
+    // is governed by arXiv's API terms (at most one request every 3 s; feeds poll hourly or less).
+    // Every other feed, and every document fetch including arXiv papers, honours robots.txt.
+    const apiExempt = source.kind === 'arxiv_query';
+    if (!apiExempt && !(await robotsAllows(feedUrl, settings.userAgent, policy)))
       throw new FetchRefused('robots', `robots.txt disallows ${feedUrl}`);
     res = await guardedFetch(feedUrl, {
       ...policy,
