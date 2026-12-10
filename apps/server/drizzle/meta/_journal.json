@@ -239,6 +239,13 @@
       "when": 1796021194261,
       "tag": "0033_comment_reactions",
       "breakpoints": true
+    },
+    {
+      "idx": 34,
+      "version": "7",
+      "when": 1796863361298,
+      "tag": "0034_transcripts_v2",
+      "breakpoints": true
     }
   ]
 }

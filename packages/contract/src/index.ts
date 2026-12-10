@@ -5,5 +5,6 @@ export * from './knowledge.ts';
 export * from './ops.ts';
 export * from './timecode.ts';
 export * from './transcriptRules.ts';
+export * from './transcriptRun.ts';
 export * from './wikiLinks.ts';
 export * from './ws.ts';
