@@ -55,6 +55,8 @@ export const transcriptSegments = transcripts.table(
   },
   (t) => [
     index('transcript_session').on(t.sessionId, t.startSec),
+    // Recording deletes and the orphan sweep look segments up by recording.
+    index('transcript_segments_recording').on(t.audioSegmentId),
     index('transcript_search').using('gin', t.search),
   ],
 );
@@ -98,6 +100,7 @@ export const sttRuns = transcripts.table(
   },
   (t) => [
     index('stt_runs_session').on(t.sessionId, t.createdAt),
+    index('stt_runs_recording').on(t.audioSegmentId),
     uniqueIndex('stt_runs_active')
       .on(t.sessionId, sql`coalesce(${t.audioSegmentId}, '')`)
       .where(sql`${t.active}`),
@@ -226,6 +229,7 @@ export const transcriptTurns = transcripts.table(
   },
   (t) => [
     index('transcript_turns_session').on(t.sessionId, t.startSec),
+    index('transcript_turns_recording').on(t.audioSegmentId),
     index('transcript_turns_search').using('gin', t.search),
   ],
 );

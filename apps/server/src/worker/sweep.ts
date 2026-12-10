@@ -2,7 +2,7 @@
 //
 // - Uploads stuck in `uploading` (media.createUpload without media.completeUpload): the row and
 //   any partial object or multipart upload.
-// - Multipart uploads (files over 32 MiB, media/s3.ts) started longer ago than the upload age and
+// - Multipart uploads (files over 32 MiB, @autologger/kernel/storage) started longer ago than the upload age and
 //   never completed or aborted: their parts are not objects, so nothing else would remove them.
 // - `sessions/<id>/` prefixes whose session no longer exists, and `shows/<id>/` objects whose show
 //   or compilation no longer exists. Deletes remove these after commit, best effort (#124); a
@@ -17,17 +17,14 @@
 //
 // - Wiki body uploads (wiki.createUpload) no save used within the upload age, under a show or
 //   under `teams/<id>/` (team wiki); a deleted team's whole prefix; expired upload slots.
+// - Rows of the kernel and the modules that name a deleted session, show or recording
+//   (worker/orphans.ts, #452).
 //
 // Under an existing session, only objects no segment row points at; under an existing show, only
 // compilation MP4s whose compilation row is gone and unused wiki uploads. Orphans are removed only when the newest object under them is
 // older than the grace period, so an in-flight import or compile is not hit. Workers run it on an
 // interval (src/worker/main.ts); a transaction-level advisory lock lets only one at a time sweep.
 
-import { deleteRecordingTranscripts, runBlobKeys } from '@autologger/transcripts';
-import { and, eq, inArray, lt, sql } from 'drizzle-orm';
-import { changeMessage, publish } from '../core/bus.ts';
-import { db, schema } from '../db/client.ts';
-import { env } from '../env.ts';
 import {
   abortStaleUploads,
   abortUploads,
@@ -35,7 +32,14 @@ import {
   deletePrefix,
   listChildPrefixes,
   listObjects,
-} from '../media/s3.ts';
+} from '@autologger/kernel/storage';
+import { deleteRecordings } from '@autologger/media';
+import { runBlobKeys } from '@autologger/transcripts';
+import { and, eq, inArray, lt, sql } from 'drizzle-orm';
+import { changeMessage, publish } from '../core/bus.ts';
+import { db, schema } from '../db/client.ts';
+import { env } from '../env.ts';
+import { type OrphanRows, sweepOrphanRows } from './orphans.ts';
 
 const { audioSegments, compilations, sessions, shows, teams, wikiUploads } = schema;
 
@@ -84,6 +88,8 @@ export interface SweepResult {
   withinGrace: number;
   /** Live sessions there were to check (the rotation's length). */
   liveSessionsTotal: number;
+  /** Rows naming a deleted session, show or recording (worker/orphans.ts), removed or found. */
+  orphanRows: OrphanRows;
 }
 
 /** Where the previous run of this process stopped in the live-session rotation. */
@@ -114,6 +120,7 @@ export async function sweepMedia(opts: SweepOptions = {}): Promise<SweepResult> 
     liveCursor: opts.liveCursor ?? lastLiveCursor,
     liveSessionsTotal: 0,
     withinGrace: 0,
+    orphanRows: { sessionIds: [], showIds: [], recordingIds: [], scanMs: {} },
   };
   const started = Date.now();
   const removed: { id: string; sessionId: string }[] = [];
@@ -124,6 +131,21 @@ export async function sweepMedia(opts: SweepOptions = {}): Promise<SweepResult> 
     );
     if (!lock?.ok) return;
     result.ran = true;
+
+    // 0. Rows of other modules naming a deleted session, show or recording (#452): a write that
+    // raced a delete. Its own short transaction (this one only holds the sweep lock meanwhile), so
+    // its row and transcript locks are not held through the storage phase below, and a later
+    // storage failure does not roll the cleanup back.
+    result.orphanRows = await db.transaction((otx) => sweepOrphanRows(otx, dryRun));
+    const o = result.orphanRows;
+    const slow = Object.entries(o.scanMs)
+      .sort((a, b) => b[1] - a[1])
+      .slice(0, 3)
+      .map(([k, ms]) => `${k} ${ms} ms`)
+      .join(', ');
+    console.log(
+      `${dryRun ? 'media sweep (dry run)' : 'media sweep'}: orphan rows of ${o.sessionIds.length} deleted session(s), ${o.showIds.length} show(s), ${o.recordingIds.length} recording(s); scan ${Object.values(o.scanMs).reduce((a, b) => a + b, 0)} ms (slowest: ${slow})`,
+    );
 
     // 1. Abandoned uploads. Row locks keep a late media.completeUpload from racing the delete.
     const stuck = await tx
@@ -149,8 +171,7 @@ export async function sweepMedia(opts: SweepOptions = {}): Promise<SweepResult> 
           console.warn(`media sweep: could not delete ${seg.objectKey}: ${(e as Error).message}`);
           continue; // keep the row so the next sweep retries
         }
-        await tx.delete(audioSegments).where(eq(audioSegments.id, seg.id));
-        await deleteRecordingTranscripts(tx, [seg.id]);
+        await deleteRecordings(tx, [seg.id]);
         removed.push(seg);
       }
       result.uploads.push(seg.id);

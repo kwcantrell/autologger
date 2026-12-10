@@ -75,6 +75,9 @@ export const wikiPages = knowledge.table(
       .on(t.teamId, t.titleNorm)
       .where(sql`deleted_at is null and team_id is not null`),
     index('wiki_pages_search').using('gin', t.search),
+    // The orphan sweep (AutoLogger) finds pages of deleted shows and sessions by these.
+    index('wiki_pages_show').on(t.showId),
+    index('wiki_pages_session').on(t.sessionId),
     // One hub (a space's main page) per space wiki.
     uniqueIndex('wiki_pages_one_hub').on(t.showId).where(sql`kind = 'hub' and deleted_at is null`),
     check('wiki_pages_layer', sql`(show_id is null) <> (team_id is null)`),

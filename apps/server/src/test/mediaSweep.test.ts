@@ -9,8 +9,8 @@ vi.hoisted(() => {
   process.env.S3_ENDPOINT = 'http://127.0.0.1:9';
 });
 const bucket = vi.hoisted(() => new Map<string, Date>());
-vi.mock('../media/s3.ts', async (importOriginal) => ({
-  ...(await importOriginal<typeof import('../media/s3.ts')>()),
+vi.mock('@autologger/kernel/storage', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('@autologger/kernel/storage')>()),
   presignUpload: async () => 'http://upload.invalid/put',
   abortUploads: async () => {},
   abortStaleUploads: async () => [],

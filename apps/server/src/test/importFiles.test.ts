@@ -12,8 +12,8 @@ vi.hoisted(() => {
 });
 /** What finishUpload answers per object key (default: nothing arrived). */
 const stored = vi.hoisted(() => new Map<string, { size: number } | { missing: number[] }>());
-vi.mock('../media/s3.ts', async (importOriginal) => {
-  const real = await importOriginal<typeof import('../media/s3.ts')>();
+vi.mock('@autologger/kernel/storage', async (importOriginal) => {
+  const real = await importOriginal<typeof import('@autologger/kernel/storage')>();
   return {
     ...real,
     // The real plan, without signing or listing anything.

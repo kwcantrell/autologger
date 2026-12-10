@@ -53,6 +53,13 @@ packages/transcripts the transcripts module (transcripts v2): STT runs, time-anc
                     validates against). Reaches sessions, shows, audio segments, jobs and
                     realtime only through its host (src/host.ts); imports only
                     @autologger/kernel
+packages/media      the media module: recordings (audio_segments) and their waveform peaks,
+                    object key layout, yt-dlp and the team YouTube sign-in, YouTube comment
+                    parsing and hotspots, the compilation builder, recording deletes and
+                    cleanup; its tables in the `media` schema. Registers no ops (the media,
+                    comments and compilations ops and the worker jobs are AutoLogger's).
+                    Reaches sessions and shows only through its host (src/host.ts); imports
+                    only @autologger/kernel (storage: @autologger/kernel/storage)
 packages/contract   Zod schemas + types shared by server, web and companion:
                     entities, op inputs, dashboard spec, WS messages, timecode math
 apps/server         HTTP/WS/MCP server and the worker (same codebase, two entrypoints): the
@@ -63,6 +70,9 @@ apps/server         HTTP/WS/MCP server and the worker (same codebase, two entryp
                     sources, topics/events = tagged moments, S3 = wiki uploads)
   src/transcripts.ts AutoLogger as the transcripts module's host (sessions = sources, shows =
                     spaces, audio segments = recordings, show key terms/rules = settings)
+  src/media.ts      AutoLogger as the media module's host (a show's team, a session's video,
+                    recordings deleted → transcripts) and its yt-dlp/ffmpeg settings
+  src/storageKeys.ts the bucket layout above the modules (session/show prefixes, wiki uploads)
   src/core          AutoLogger authz (team/show/session scope kinds) and realtime messages
   src/ops           one file per domain: teams, shows, sessions, events, transport,
                     topics, dashboards, moments, media, search, changes, admin, tokens

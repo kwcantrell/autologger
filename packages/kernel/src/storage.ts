@@ -1,12 +1,13 @@
-// S3-compatible object storage (MinIO in compose). Server-side calls go to S3_ENDPOINT; presigned
-// URLs handed to browsers are signed against S3_PUBLIC_ENDPOINT when set, because the host name
-// must match the one the browser connects to.
+// S3-compatible object storage (SeaweedFS/MinIO in compose). Server-side calls go to `endpoint`;
+// presigned URLs handed to browsers are signed against `publicEndpoint` when set, because the host
+// name must match the one the browser connects to. Infrastructure every module uses (media
+// recordings, transcript run blobs, wiki body uploads): the variant configures it once with
+// `configureStorage`. Where each module puts its objects (the key layout) is the module's or the
+// variant's business, not the kernel's.
 
 import { createReadStream } from 'node:fs';
 import { stat } from 'node:fs/promises';
 import type { Readable } from 'node:stream';
-import type { UploadPart, UploadTarget } from '@autologger/contract';
-import { unavailable } from '@autologger/kernel';
 import {
   AbortMultipartUploadCommand,
   CompleteMultipartUploadCommand,
@@ -25,18 +26,40 @@ import {
   UploadPartCommand,
 } from '@aws-sdk/client-s3';
 import { getSignedUrl } from '@aws-sdk/s3-request-presigner';
-import { env, storageConfigured } from '../env.ts';
+import type { UploadPart, UploadTarget } from './contract.ts';
+import { unavailable } from './errors.ts';
+
+export interface StorageConfig {
+  endpoint?: string;
+  /** Endpoint browsers use for presigned URLs, when different from the server's. */
+  publicEndpoint?: string;
+  region: string;
+  bucket: string;
+  accessKeyId: string;
+  secretAccessKey: string;
+  forcePathStyle: boolean;
+}
+
+let config: (() => StorageConfig | null) | null = null;
+
+/** Wire storage to the variant's settings, read on each use (null: storage is off). */
+export function configureStorage(get: () => StorageConfig | null): void {
+  config = get;
+  serverClient = null;
+  publicClient = null;
+  bucketReady = null;
+}
+
+/** Whether object storage is configured. */
+export const storageAvailable = (): boolean => Boolean(config?.());
+
+function cfg(): StorageConfig {
+  const c = config?.();
+  if (!c) throw unavailable('Media storage is not configured.');
+  return c;
+}
 
 export const UPLOAD_URL_TTL_SEC = 15 * 60;
-/**
- * Wiki body uploads (wiki.createUpload) are small text files, but agents often draft many pages
- * first and upload them later, so their URLs last longer.
- */
-export const WIKI_UPLOAD_URL_TTL_SEC = 2 * 60 * 60;
-/** Bytes a wiki body upload may hold: 100000 characters of UTF-8 at worst. */
-export const WIKI_UPLOAD_MAX_BYTES = 400_000;
-/** The short PUT URL of a wiki body upload: `<PUBLIC_URL>/api/wiki-uploads/<uploadId>` (http/uploads.ts). */
-export const WIKI_UPLOAD_ROUTE = '/api/wiki-uploads';
 export const PLAYBACK_URL_TTL_SEC = 60 * 60;
 /**
  * Files larger than this go up as a multipart upload in parts of this size (the last one smaller).
@@ -49,12 +72,12 @@ export const UPLOAD_PART_URL_TTL_SEC = 12 * 60 * 60;
 
 function makeClient(endpoint: string | undefined): S3Client {
   return new S3Client({
-    region: env.s3.region,
+    region: cfg().region,
     ...(endpoint ? { endpoint } : {}),
-    forcePathStyle: env.s3.forcePathStyle,
+    forcePathStyle: cfg().forcePathStyle,
     credentials: {
-      accessKeyId: env.s3.accessKeyId ?? '',
-      secretAccessKey: env.s3.secretAccessKey ?? '',
+      accessKeyId: cfg().accessKeyId,
+      secretAccessKey: cfg().secretAccessKey,
     },
     // Newer SDKs add CRC32 checksum params to presigned PUTs, which browsers can't satisfy
     // and some S3-compatible servers reject. Only send checksums when the API requires them.
@@ -67,96 +90,31 @@ let serverClient: S3Client | null = null;
 let publicClient: S3Client | null = null;
 
 function server(): S3Client {
-  serverClient ??= makeClient(env.s3.endpoint);
+  serverClient ??= makeClient(cfg().endpoint);
   return serverClient;
 }
 
 function browser(): S3Client {
-  if (!env.s3.publicEndpoint || env.s3.publicEndpoint === env.s3.endpoint) return server();
-  publicClient ??= makeClient(env.s3.publicEndpoint);
+  if (!cfg().publicEndpoint || cfg().publicEndpoint === cfg().endpoint) return server();
+  publicClient ??= makeClient(cfg().publicEndpoint);
   return publicClient;
 }
 
-const bucket = () => env.s3.bucket!;
+const bucket = () => cfg().bucket;
 
 export function requireStorage(): void {
-  if (!storageConfigured) {
+  if (!config?.()) {
     throw unavailable(
       'Media storage is not configured. Set S3_BUCKET, S3_ACCESS_KEY_ID and S3_SECRET_ACCESS_KEY (and S3_ENDPOINT for MinIO).',
     );
   }
 }
 
-const EXT_BY_MIME: Record<string, string> = {
-  'audio/webm': 'webm',
-  'video/webm': 'webm',
-  'audio/ogg': 'ogg',
-  'audio/opus': 'opus',
-  'audio/mp4': 'm4a',
-  'audio/x-m4a': 'm4a',
-  'audio/m4a': 'm4a',
-  'audio/aac': 'aac',
-  'video/mp4': 'mp4',
-  'audio/mpeg': 'mp3',
-  'audio/mp3': 'mp3',
-  'audio/wav': 'wav',
-  'audio/x-wav': 'wav',
-  'audio/wave': 'wav',
-  'audio/flac': 'flac',
-  'audio/x-flac': 'flac',
-  'video/quicktime': 'mov',
-};
-
-export function extForMime(mime: string, fileName?: string | null): string {
-  const base = mime.split(';')[0]!.trim().toLowerCase();
-  const known = EXT_BY_MIME[base];
-  if (known) return known;
-  const fromName = fileName?.match(/\.([a-z0-9]{1,8})$/i)?.[1];
-  return fromName ? fromName.toLowerCase() : 'bin';
-}
-
-export function objectKeyFor(sessionId: string, segmentId: string, ext: string): string {
-  return `sessions/${sessionId}/${segmentId}.${ext}`;
-}
-
-/** The waveform peaks object of a segment, next to its audio (see media/waveform.ts). */
-export function peaksKeyFor(sessionId: string, segmentId: string): string {
-  return `sessions/${sessionId}/${segmentId}.peaks.json`;
-}
-
-/** Every stored object of a session (audio, peaks) lives under this prefix. */
-export function sessionPrefix(sessionId: string): string {
-  return `sessions/${sessionId}/`;
-}
-
-/** The MP4 of a video compilation (compilations.*). */
-export function compilationKeyFor(showId: string, compilationId: string): string {
-  return `shows/${showId}/compilations/${compilationId}.mp4`;
-}
-
-/**
- * A page body uploaded for wiki.upsert / wiki.patch (wiki.createUpload); removed once used. Show
- * wikis keep them under the show, the team wiki under `teams/<teamId>/`.
- */
-export function wikiUploadKeyFor(
-  wiki: { showId: string } | { teamId: string },
-  uploadId: string,
-): string {
-  return 'showId' in wiki
-    ? `shows/${wiki.showId}/wiki-uploads/${uploadId}.md`
-    : `teams/${wiki.teamId}/wiki-uploads/${uploadId}.md`;
-}
-
-/** Every stored object of a show itself (compilations, wiki uploads) lives under this prefix. */
-export function showPrefix(showId: string): string {
-  return `shows/${showId}/`;
-}
-
 let bucketReady: Promise<void> | null = null;
 
 /** Create the bucket if it is missing. Errors (e.g. no permission) are logged and ignored. */
 export function ensureBucket(): Promise<void> {
-  if (!storageConfigured) return Promise.resolve();
+  if (!config?.()) return Promise.resolve();
   bucketReady ??= (async () => {
     try {
       await server().send(new HeadBucketCommand({ Bucket: bucket() }));

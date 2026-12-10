@@ -2,6 +2,7 @@
 // The server implements each op once; HTTP RPC, MCP tools and the Companion socket all
 // dispatch through it. Descriptions live with the server implementation.
 
+import type { UploadTarget } from '@autologger/kernel/contract';
 import {
   type KnowledgeCompactOpOutputs,
   type KnowledgeOpOutputs,
@@ -851,29 +852,7 @@ export interface PlaylistImport {
   downloadCheck: { status: 'ok' | 'blocked' | 'skipped'; message: string };
 }
 
-/** One part of a multipart upload: PUT bytes [offset, offset + sizeBytes) of the file to url. */
-export interface UploadPart {
-  partNumber: number;
-  offset: number;
-  sizeBytes: number;
-  /** Presigned PUT; absent when the part is already stored (`uploaded`). */
-  url?: string;
-  /** Stored by an earlier attempt: skip it. */
-  uploaded?: true;
-}
-
-/**
- * Where to PUT a file: `uploadUrl` (one PUT with exactly `headers`) for files up to 32 MiB or of
- * unknown size, else `parts` (one PUT per part, no headers needed). The server assembles the
- * parts when the upload is completed.
- */
-export interface UploadTarget {
-  uploadUrl?: string;
-  headers: Record<string, string>;
-  parts?: UploadPart[];
-  /** When the URLs stop working (ISO time). */
-  expiresAt: string;
-}
+export type { UploadPart, UploadTarget } from '@autologger/kernel/contract';
 
 /** compilations.createUpload: what the local import helper downloads, and where it PUTs the MP4. */
 export interface CompilationUpload extends UploadTarget {

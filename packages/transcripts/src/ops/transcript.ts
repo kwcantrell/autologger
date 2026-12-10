@@ -34,7 +34,7 @@ import { flatLanes, mid, normTokens, type RWord, tokens, wordsIn } from '../core
 import { EditWriter, speakerTarget } from '../edits.ts';
 import { inSources, labelled } from '../find.ts';
 import type { SourceRef } from '../host.ts';
-import { lockTranscript } from '../lock.ts';
+import { lockLiveTranscript } from '../lock.ts';
 import { ensureMigrated } from '../migrateV2.ts';
 import {
   loadEdits,
@@ -750,7 +750,7 @@ defineOp({
   async run(ctx, { sessionId, rules: given, fromSec, toSec, dryRun, compact }) {
     const session = await requireSource(ctx, sessionId, 'write');
     await ensureMigrated(ctx.db, sessionId);
-    if (!dryRun) await lockTranscript(ctx.db, sessionId);
+    if (!dryRun) await lockLiveTranscript(ctx.db, sessionId);
     let rules = given;
     if (!rules) {
       rules = (await host().transcriptionSettings(ctx.db, session.showId)).transcriptRules;
@@ -1023,7 +1023,7 @@ defineOp({
   async run(ctx, { sessionId, edits: items, compact }) {
     const session = await requireSource(ctx, sessionId, 'write', 'share');
     await ensureMigrated(ctx.db, sessionId);
-    await lockTranscript(ctx.db, sessionId);
+    await lockLiveTranscript(ctx.db, sessionId);
     const turns = await ctx.db
       .select()
       .from(ts)
@@ -1362,7 +1362,7 @@ defineOp({
     if (!run) throw notFound('Run');
     const session = await requireSource(ctx, run.sessionId, 'write');
     if (run.status !== 'done') throw conflict('That run has not finished.');
-    await lockTranscript(ctx.db, session.id);
+    await lockLiveTranscript(ctx.db, session.id);
     const res = await activateRun(ctx.db, run);
     if (res.previousRunId !== run.id)
       await recordRunSwitch(
@@ -1452,7 +1452,7 @@ defineOp({
   async run(ctx, { sessionId, audioSegmentId, format, content, mode }) {
     const session = await requireSource(ctx, sessionId, 'write');
     await ensureMigrated(ctx.db, sessionId);
-    await lockTranscript(ctx.db, sessionId);
+    await lockLiveTranscript(ctx.db, sessionId);
     const target = await host().prepareImport(ctx, session, audioSegmentId ?? null);
     const offset = target.offsetSec;
 

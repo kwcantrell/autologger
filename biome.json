@@ -153,6 +153,45 @@
           }
         }
       }
+    },
+    {
+      "includes": ["packages/media/**"],
+      "linter": {
+        "rules": {
+          "style": {
+            "noRestrictedImports": {
+              "level": "error",
+              "options": {
+                "paths": {
+                  "@autologger/contract": "A module knows no variant: its wire types go in packages/media/src/contract.",
+                  "@autologger/server": "A module never imports a variant (it asks its host, src/host.ts).",
+                  "@autologger/web": "A module never imports a variant.",
+                  "@autologger/knowledge": "Media never imports another module: the variant links them through its hosts.",
+                  "@autologger/transcripts": "Media never imports another module: tell the host (recordingsDeleted) instead."
+                },
+                "patterns": [
+                  {
+                    "group": [
+                      "@autologger/knowledge/*",
+                      "@autologger/transcripts/*",
+                      "@autologger/contract/*"
+                    ],
+                    "message": "Media never imports another module or the variant's contract: ask the host (src/host.ts)."
+                  },
+                  {
+                    "group": ["**/apps/**"],
+                    "message": "A module never imports from apps/* (the variant implements src/host.ts instead)."
+                  },
+                  {
+                    "group": ["../../../**"],
+                    "message": "A module imports only its own files, @autologger/kernel and libraries."
+                  }
+                ]
+              }
+            }
+          }
+        }
+      }
     }
   ]
 }

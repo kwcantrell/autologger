@@ -54,6 +54,7 @@ registerScopeKind<{ course: string }>('lecture', {
 const calls: string[] = [];
 const host = {
   spaceTeam: async (_db: unknown, id: string) => courses[id]?.team ?? null,
+  lockSpace: async (_db: unknown, id: string) => Boolean(courses[id]),
   sourceRefs: async (_ctx: unknown, teamId: string) => {
     calls.push(`sourceRefs ${teamId}`);
     return new Map([['BIO-1', 'l1']]);

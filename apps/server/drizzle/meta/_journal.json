@@ -288,6 +288,27 @@
       "when": 1796874318490,
       "tag": "0040_transcripts_schema",
       "breakpoints": true
+    },
+    {
+      "idx": 41,
+      "version": "7",
+      "when": 1796877298630,
+      "tag": "0041_media_scope_ids",
+      "breakpoints": true
+    },
+    {
+      "idx": 42,
+      "version": "7",
+      "when": 1796877354593,
+      "tag": "0042_media_schema",
+      "breakpoints": true
+    },
+    {
+      "idx": 43,
+      "version": "7",
+      "when": 1796879335376,
+      "tag": "0043_orphan_scan_indexes",
+      "breakpoints": true
     }
   ]
 }

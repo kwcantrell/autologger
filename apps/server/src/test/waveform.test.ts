@@ -13,8 +13,8 @@ vi.hoisted(() => {
   process.env.S3_SECRET_ACCESS_KEY = 'test';
   process.env.S3_ENDPOINT = 'http://127.0.0.1:9';
 });
-vi.mock('../media/s3.ts', async (importOriginal) => ({
-  ...(await importOriginal<typeof import('../media/s3.ts')>()),
+vi.mock('@autologger/kernel/storage', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('@autologger/kernel/storage')>()),
   presignUploadTarget: async (_key: string, contentType: string) => ({
     uploadUrl: 'http://upload.invalid/put',
     headers: { 'Content-Type': contentType },
@@ -36,7 +36,7 @@ const {
   decodePeaks,
   encodePeaks,
   redactUrls,
-} = await import('../media/waveform.ts');
+} = await import('@autologger/media');
 const { claimJob } = await import('@autologger/kernel');
 const { backfillWaveforms, handlers } = await import('../worker/handlers.ts');
 const { asAgent, call, failsWith, makeUser, resetDb, setupDb, studio } = await import(

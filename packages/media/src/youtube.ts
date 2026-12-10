@@ -5,7 +5,7 @@ import { chmod, copyFile, mkdtemp, readdir, readFile, rm, writeFile } from 'node
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { PermanentError } from '@autologger/kernel';
-import { env } from '../env.ts';
+import { mediaSettings } from './config.ts';
 
 const YT_HOSTS = new Set([
   'youtube.com',
@@ -165,7 +165,11 @@ async function run(
   let cookieDir: string | null = null;
   let copy = '';
   let secrets: string[] = [];
-  const source: CookieSource = cookies ? 'show' : env.ytDlpCookiesFile ? 'server' : null;
+  const source: CookieSource = cookies
+    ? 'show'
+    : mediaSettings().ytDlpCookiesFile
+      ? 'server'
+      : null;
   if (source) {
     // yt-dlp saves cookies back on exit: give each run a private copy, so a read-only mount
     // works and concurrent runs never write the same file.
@@ -174,7 +178,7 @@ async function run(
     try {
       if (cookies) await writeFile(copy, cookies.text, { mode: 0o600 });
       else {
-        await copyFile(env.ytDlpCookiesFile!, copy);
+        await copyFile(mediaSettings().ytDlpCookiesFile!, copy);
         await chmod(copy, 0o600);
       }
     } catch (e) {
@@ -182,15 +186,16 @@ async function run(
       throw new PermanentError(
         cookies
           ? `Cannot write the team's YouTube cookies to a temp file: ${(e as NodeJS.ErrnoException).code ?? 'error'}.`
-          : `Cannot read YTDLP_COOKIES_FILE (${env.ytDlpCookiesFile}): ${(e as NodeJS.ErrnoException).code ?? (e as Error).message}.`,
+          : `Cannot read YTDLP_COOKIES_FILE (${mediaSettings().ytDlpCookiesFile}): ${(e as NodeJS.ErrnoException).code ?? (e as Error).message}.`,
       );
     }
     pre.push('--cookies', copy);
     secrets = cookieValues(await readFile(copy, 'utf8').catch(() => ''));
   }
-  if (env.ytDlpProxy) pre.push('--proxy', env.ytDlpProxy);
-  if (env.ytDlpJsRuntime) pre.push('--js-runtimes', env.ytDlpJsRuntime);
-  pre.push(...env.ytDlpExtraArgs);
+  const { ytDlpProxy, ytDlpJsRuntime, ytDlpExtraArgs } = mediaSettings();
+  if (ytDlpProxy) pre.push('--proxy', ytDlpProxy);
+  if (ytDlpJsRuntime) pre.push('--js-runtimes', ytDlpJsRuntime);
+  pre.push(...ytDlpExtraArgs);
   let ok = false;
   let authError: YoutubeAuthError | null = null;
   try {

@@ -4,6 +4,7 @@
 // before any op runs; the worker imports it too.
 
 import { badRequest, type Ctx, conflict, notFound, type ScopeCtx } from '@autologger/kernel';
+import { recordingStarts } from '@autologger/media';
 import { configureTranscripts, type TranscriptsHost } from '@autologger/transcripts';
 import { and, eq, inArray, or, sql } from 'drizzle-orm';
 import {
@@ -77,14 +78,7 @@ export const autologgerTranscriptsHost: TranscriptsHost = {
     return row ?? null;
   },
 
-  async recordingStarts(db, ids) {
-    if (!ids.length) return new Map();
-    const rows = await db
-      .select({ id: audioSegments.id, startSec: audioSegments.startSec })
-      .from(audioSegments)
-      .where(inArray(audioSegments.id, ids));
-    return new Map(rows.map((a) => [a.id, a.startSec]));
-  },
+  recordingStarts: (db, ids) => recordingStarts(db, ids),
 
   async sourceStatus(ctx, sessionId) {
     return (await sessionOps()).sessionTranscriptStatus(asCtx(ctx), sessionId);

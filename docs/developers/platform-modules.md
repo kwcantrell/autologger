@@ -412,6 +412,101 @@ its host. What differs from the plan above, and why:
 - Check module evaluation order before and after (`listOps` diff): moving an op file into a
   package changes ESM evaluation order; make the order explicit in `ops/index.ts`.
 
+## Step 4 as built (media)
+
+`packages/media` holds recordings, YouTube download and sign-in, comments and compilations;
+`apps/server/src/media.ts` is AutoLogger as its host. What differs from the plan above, and why:
+
+- **Object storage moved to the kernel** (`@autologger/kernel/storage`: the S3 client, presign,
+  multipart, get/put/delete/list, `configureStorage`). Every module stores objects (media
+  recordings, transcript run blobs, wiki body uploads), so storage is infrastructure like jobs
+  and embeddings, not media's. A separate entry point keeps it out of the kernel root and gives
+  tests one specifier to mock (`vi.mock('@autologger/kernel/storage')`). **Key layout** stays with
+  its owners: media's `keys.ts` (`recordingKeyFor`, `peaksKeyFor`, `compilationKeyFor`) and
+  AutoLogger's `storageKeys.ts` (the `sessions/<id>/` and `shows/<id>/` prefixes its deletes and
+  the sweep remove, wiki upload keys). Stored keys did not change. `UploadPart`/`UploadTarget`
+  moved to the kernel contract (re-exported by `@autologger/contract`).
+- **The module registers no ops, and the jobs stay in the variant.** Every media op and job also
+  does AutoLogger things: `media.importPlaylist` creates sessions and episode numbers,
+  `media.importYoutube`/`completeUpload` set a session's source and queue transcription,
+  `compilations.create` logs a "Compilation" event in each session, `comments.list` ranks across
+  sessions and shows (and checks wiki citations for `covered`) in single SQL joins, the
+  `youtube_import`/`waveform`/`compile`/`youtube_comments` handlers update sessions and chain
+  jobs, `media.delete` re-anchors transcripts. Moving them would mean host functions for most of
+  AutoLogger, or splitting indexed joins (the step 2/3 lesson about moments and search). So the
+  module owns the tables, the tools and the rules (`deleteRecordings`, clip resolution, cookie
+  rotation, slots), and `apps/server/src/ops/{media,comments,compilations}.ts` and
+  `worker/handlers.ts` call it. The op lists are byte-identical to main's (names, order, kinds,
+  descriptions, surfaces, input JSON Schemas).
+- **Host** (`src/host.ts`) is small because the ops stayed:
+
+  ```ts
+  interface MediaHost {
+    spaceTeam(db, spaceId): Promise<string | null>;        // whose YouTube sign-in yt-dlp uses
+    sourceVideos(db, sourceIds): Promise<SourceVideo[]>;   // clip resolution: space, title, video
+    recordingsDeleted(db, recordingIds): Promise<void>;     // → deleteRecordingTranscripts
+  }
+  configureMedia(host, () => MediaSettings)               // yt-dlp/ffmpeg, read on each use
+  ```
+
+  Media took over the recording reads of `TranscriptsHost`: AutoLogger's `recordingStarts` is
+  now media's `recordingStarts`. `prepareImport` and `importDone` stay in AutoLogger's
+  transcripts host because they also check jobs and publish the session; they use media's table.
+- **Recording deletes go through `deleteRecordings`**, which calls `host.recordingsDeleted`
+  (AutoLogger forwards to `deleteRecordingTranscripts`). `media.delete`, unfinished YouTube
+  uploads and the sweep use it; `deleteSourceMedia` / `deleteSpaceMedia` are called from
+  `deleteScopeRows` for sessions, shows and teams.
+- **Naming.** Media's concept is the **recording**; "source" (what a citation points at, what a
+  recording is placed on) stays a host-level notion. Columns keep AutoLogger's names.
+- **Foreign keys**: 0041 dropped the six to `sessions` and `shows` (audio segments, comments,
+  anchors, fetches, vectors, compilations); 0042 moved the seven tables (`SET SCHEMA media`, no
+  foreign key re-validated). Kept: to kernel `users`/`teams` and within the module.
+- **Orphan rows (#452).** With steps 1–4 every module holds AutoLogger ids without foreign keys,
+  so a write racing a delete can leave rows behind. `apps/server/src/worker/orphans.ts` runs in
+  the media sweep: it finds ids of deleted sessions, shows and recordings still named by the
+  kernel's jobs and changes (once an hour old), wiki pages, transcript and media rows, and
+  removes them with the delete ops' own cleanup. `deleteSourceTranscripts` now takes each
+  session's transcript lock first, so a transcribe or import commits before its rows are deleted.
+  It runs in its own short transaction (the sweep's transaction only holds the sweep lock
+  meanwhile), reads each table with a loose index scan (a recursive CTE hopping from one
+  distinct id to the next through the column's index; migration 0043 adds the missing ones on
+  `audio_segment_id` and `wiki_pages.show_id`/`session_id`), removes at most `ORPHAN_BATCH`
+  ids of each kind per sweep, and logs the scan time. Recordings' transcript rows go through
+  `removeRecordingTranscripts` (apps/server/src/media.ts), which re-anchors each live session as
+  `media.delete` does — for every recording delete and for orphans. `deleteScopeRows` deletes in
+  chunks of 1000 ids.
+- **Closing the races, not only sweeping them.** Transcript write ops (`edit`, `replace`,
+  `import`, `setActiveRun`) take `lockLiveTranscript`: the transcript lock, then a check that the
+  session still exists (`not_found` if a delete committed while they waited). Knowledge's
+  `requireSpace` for writes locks the show row (`KnowledgeHost.lockSpace`, `FOR KEY SHARE`), so
+  `wiki.upsert`/`wiki.move` and `shows.delete` serialize. `wiki.lint` reports `goneSessions`:
+  pages linked to a session that no longer exists.
+- **Boundary smell, kept on purpose:** `packages/media/src/keys.ts` hard-codes AutoLogger's
+  `sessions/<id>/` and `shows/<id>/` key prefixes, so existing objects keep byte-identical keys.
+  A second variant with another layout would pass the prefix through `MediaHost` instead.
+- **Not moved**: `transcript_windows` and `session_embeddings` (the embed job's state, AutoLogger's
+  search by meaning) and `jobMessages`/`jobs.ts` (AutoLogger's job kinds and messages).
+
+### For a document-sources module
+
+A research or Student variant wants papers and posts beside recordings. As a sibling module
+(`packages/documents`), not a kind of recording:
+
+- **Its own tables and key layout**: documents (URL, title, authors, published date, license,
+  fetched content hash), their text in sections with character offsets, and the stored original
+  (PDF/HTML) under the variant's source prefix through `@autologger/kernel/storage`.
+- **From the host**: the same three shapes as media — which space and team a source belongs to,
+  access via kernel scopes, and a "documents deleted" hook the variant forwards.
+- **Knowledge citations** need a second citation kind: today a citation is a time range of a
+  session (`@<sessionId>:<start>-<end>`). A document citation is a character or section range
+  (e.g. `@<documentId>#<section>:<from>-<to>`). Knowledge's `citationKinds` config and
+  `KnowledgeHost.sourceText`/`sourceEnds` already take plain source ids; they need a range type
+  that is not seconds, and lint must ask the host which kind a source is.
+- **Transcripts** do not apply to text documents. A variant that treats a talk's slides and its
+  recording as one source links them in the variant, not by making documents a recording.
+- **Search by meaning** reuses the kernel embedding client; the variant decides how document
+  chunks rank against transcript windows (moments stay variant-owned).
+
 ## Open questions
 
 - **Rename** `apps/server` + `apps/web` to `apps/autologger-*`? Cosmetic; defer.
