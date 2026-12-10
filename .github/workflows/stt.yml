@@ -1,0 +1,28 @@
+# apps/stt (Python): CPU only — lint, unit/API tests and run-schema checks. GPU tests (pytest -m gpu)
+# and evaluations run on demand on a GPU machine.
+name: stt
+on:
+  pull_request:
+    paths: ["apps/stt/**", "packages/contract/**", "docs/developers/transcripts-v2.md"]
+  push:
+    branches: [main]
+    paths: ["apps/stt/**"]
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: apps/stt
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v6
+        with:
+          version: "0.9.5"
+      - name: Install (no GPU group)
+        run: uv sync --frozen --python 3.12 --no-group gpu
+      - name: Lint
+        run: uv run --no-sync ruff check src tests scripts
+      - name: Tests (CPU)
+        run: uv run --no-sync pytest -q
+      # TODO after packages/contract exports JSON Schema: generate it here and diff against
+      # schema/transcript-run.v1.json (or point the tests at the generated file).

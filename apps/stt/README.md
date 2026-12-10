@@ -1,0 +1,94 @@
+# stt
+
+Self-hosted speech-to-text for AutoLogger. AutoLogger submits a job with a presigned audio URL;
+`stt` transcribes it on the GPU (words with times and confidence, speaker clusters with
+embeddings and voiceprint matches, non-speech spans), PUTs a `TranscriptRun` JSON to a presigned
+URL and sends an HMAC-signed callback. A Deepgram adapter returns the same format as a fallback.
+
+- Contract: AutoLogger `docs/developers/transcripts-v2.md` ("Run format", "`~/stt` API").
+  Schema: `schema/transcript-run.v1.json`. Open questions and proposed changes:
+  `CONTRACT-NOTES.md`.
+- Models and why: `docs/models.md`.
+
+All paths below are relative to this directory.
+
+## Run
+
+```sh
+python3 -m venv .tools && .tools/bin/pip install uv      # or use an existing uv
+.tools/bin/uv sync                                       # Python 3.12 env in .venv, incl. GPU deps
+STT_TOKEN=change-me .venv/bin/python -m stt              # http://0.0.0.0:8090
+```
+
+The first job downloads the models from Hugging Face (~3 GB, cached in
+`~/.cache/huggingface`); `STT_PRELOAD=1` loads them at startup instead.
+
+| env | default | |
+| --- | --- | --- |
+| `STT_TOKEN` | (empty: no auth, dev only) | bearer token AutoLogger sends |
+| `STT_PORT` / `STT_HOST` | `8090` / `0.0.0.0` | |
+| `STT_DATA_DIR` | `./data` | SQLite (jobs, profiles) and per-job scratch files |
+| `STT_BACKEND` | `auto` | `local`, `deepgram`, or `auto` (local, else Deepgram) |
+| `DEEPGRAM_API_KEY` | | enables the Deepgram backend |
+| `STT_DEVICE` | `cuda` | |
+| `STT_ASR_MODEL` | `nvidia/parakeet-tdt-0.6b-v2` | any NeMo transducer/CTC ASR model |
+| `STT_ASR_CHUNK_SEC` | `60` | long audio is cut at quiet points into pieces this long |
+| `STT_SPEAKER_MODEL` | `nvidia/speakerverification_en_titanet_large` | |
+| `STT_TAGGER_MODEL` | `MIT/ast-finetuned-audioset-10-10-0.4593` | laughter/applause/music |
+| `STT_ENABLE_TAGGER` | `1` | |
+
+Docker (build context = this directory; GPU needs the NVIDIA Container Toolkit on the host):
+
+```sh
+docker build -t stt .
+docker run --gpus all -p 8090:8090 -e STT_TOKEN=change-me -v stt-data:/data \
+  -v hf-cache:/root/.cache/huggingface stt
+```
+
+## API
+
+```
+PUT    /v1/profiles/{id}       body: {vocabulary, speakers, corrections, rules} → {version}
+GET    /v1/profiles/{id}       → {version, adapterStatus, counts}
+DELETE /v1/profiles/{id}       → 204 (purges prints, corrections, adapters)
+POST   /v1/jobs                → 202 {jobId, etaSec}
+GET    /v1/jobs/{id}           → {status, progress, etaSec?, stage?, error?, stats?}
+POST   /v1/jobs/{id}/cancel
+POST   /v1/embed               → 501 for now
+GET    /healthz
+```
+
+Example (a local file served over HTTP stands in for presigned S3 URLs):
+
+```sh
+curl -s -X POST localhost:8090/v1/jobs -H "Authorization: Bearer change-me" -H 'Content-Type: application/json' -d '{
+  "mode": "final",
+  "audio": {"url": "http://127.0.0.1:8000/episode.m4a", "mimeType": "audio/mp4"},
+  "sessionTerms": ["Kevin O'\''Leary"],
+  "outputs": ["words", "speakers", "spans", "cutPoints", "energy"],
+  "result": {"putUrl": "http://127.0.0.1:8000/run.json"},
+  "callback": {"url": "http://127.0.0.1:8000/hook", "secret": "per-job-secret"}
+}'
+```
+
+Offline, without the server: `.venv/bin/python -m stt.cli FILE --out run.json [--terms "A,B"]
+[--profile profile.json] [--backend local|deepgram]`.
+
+## Test
+
+```sh
+.venv/bin/python -m pytest -m "not gpu"     # CPU only: format, schema, mappings, API flow (seconds)
+.venv/bin/python -m pytest -m gpu -s        # end to end on the GPU models (fixture clip, prints RTF)
+.venv/bin/ruff check src tests scripts
+```
+
+`tests/fixtures/dialog3.webm` is a 65 s, three-speaker clip stitched from LibriSpeech test-clean
+(CC BY 4.0; public-domain LibriVox audio) by `scripts/make_dialog.py`, with its ground truth in
+`dialog3.json`.
+
+## Evaluate on real episodes
+
+`scripts/fetch_eval.py` copies audio and transcripts out of a local AutoLogger dev stack
+(read-only) into `data/eval/<name>/`; `scripts/evaluate.py` scores a run against the raw Deepgram
+transcript or the agent-corrected copy of the same episode. See
+`.claude/skills/stt-eval/SKILL.md` for the full procedure. Never commit `data/`.

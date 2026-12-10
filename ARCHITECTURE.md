@@ -49,6 +49,8 @@ apps/server         HTTP/WS/MCP server and the worker (same codebase, two entryp
   src/worker        job runner: transcribe, youtube import
 apps/web            the SPA
 apps/companion      Bitfocus Companion module (WebSocket client)
+apps/stt            speech-to-text service (Python, GPU; own image): jobs + profiles API,
+                    see docs/developers/transcripts-v2.md
 ```
 
 ## The ops registry (the core idea)

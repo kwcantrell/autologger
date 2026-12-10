@@ -5,3 +5,5 @@
 .env
 .env.*
 !.env.example
+# Python STT service: its own image, built from apps/stt
+apps/stt

@@ -1,0 +1,82 @@
+"""CPU tests for the pure parts of the local pipeline (no models)."""
+
+import numpy as np
+
+from stt.audio import Audio, quiet_regions, split_points
+from stt.backends.asr_nemo import AsrWord, calibrate, collect_alternatives, speech_gaps
+from stt.backends.diarize import match_speakers, phrase_vote, smooth_labels, speech_regions, windows
+from stt.backends.spans import silence_spans
+from stt.run_format import SpeakerCluster, Word, encode_f16
+
+
+def tone(sec, amp=0.3, sr=16000):
+    t = np.arange(int(sec * sr)) / sr
+    return (amp * np.sin(2 * np.pi * 220 * t)).astype(np.float32)
+
+
+def test_alternatives_from_nbest():
+    words = [Word("vales", 0, 0.5, 0.9), Word("of", 0.5, 0.6, 0.9), Word("Har", 0.6, 1.0, 0.3)]
+    nbest = [("vales of Har", -1.0), ("vales of Harr", -2.0), ("vales of Harry", -3.0)]
+    alts = collect_alternatives(words, [0, 1, 2], [2], nbest)
+    assert [a for a, _ in alts[2]] == ["Harr", "Harry"]
+    assert sum(p for _, p in alts[2]) <= 0.7 + 1e-6  # capped by 1 - conf
+    assert collect_alternatives(words, [0, 1, 2], [2], [("vales of Har", -1.0)]) == {}
+
+
+def test_speech_gaps_find_loud_stretches_without_words():
+    x = np.concatenate([tone(5), tone(10), np.zeros(16000 * 5, np.float32)])
+    a = Audio(x)
+    words = [AsrWord("a", 0.5, 4.5, 1.0)]
+    gaps = speech_gaps(a, words)
+    assert len(gaps) == 1 and abs(gaps[0][0] - 4.5) < 0.01 and abs(gaps[0][1] - 20.0) < 0.01
+    assert speech_gaps(a, [AsrWord("a", 0.5, 4.5, 1.0), AsrWord("b", 5, 14.9, 1.0)]) == []
+
+
+def test_quiet_regions_and_silence_spans():
+    x = np.concatenate([tone(3), np.zeros(16000 * 2, np.float32), tone(3), np.zeros(16000 * 6, np.float32), tone(1)])
+    a = Audio(x)
+    q = quiet_regions(a)
+    assert len(q) == 2
+    spans = silence_spans(a, [Word("x", 0.5, 2.9), Word("y", 5.1, 7.9), Word("z", 14.1, 14.9)])
+    assert [s.kind for s in spans] == ["silence", "dead_air"]
+
+
+def test_split_points_land_in_quiet():
+    x = np.concatenate([tone(55), np.zeros(8000, np.float32), tone(55)])
+    cuts = split_points(Audio(x), 50.0)
+    assert len(cuts) == 1 and 55.0 <= cuts[0] <= 55.5
+
+
+def test_calibration_is_monotonic():
+    xs = np.linspace(0, 1, 101)
+    ys = [calibrate(x) for x in xs]
+    assert all(b >= a for a, b in zip(ys, ys[1:])) and 0 <= ys[0] and ys[-1] <= 1
+
+
+def test_regions_and_windows():
+    ws = [Word("a", 0, 0.5), Word("b", 0.6, 1.0), Word("c", 5.0, 5.2)]
+    regs = speech_regions(ws)
+    assert regs == [(0, 1.0), (5.0, 5.2)]
+    wins = windows([(0.0, 4.0)], 1.5, 0.75)
+    assert wins[0] == (0.0, 1.5) and wins[-1] == (2.5, 4.0)
+
+
+def test_phrase_vote_and_smoothing():
+    ws = [Word("Yes.", 0, 0.3), Word("I", 1.0, 1.1), Word("think", 1.1, 1.4), Word("so.", 1.4, 1.6)]
+    sims = np.array([[0.9, 0.1], [0.4, 0.5], [0.8, 0.2], [0.9, 0.1]], np.float32)
+    assert phrase_vote(ws, sims, [0, 1, 0, 0]) == [0, 0, 0, 0]
+    ws2 = [Word(t, i * 0.2, i * 0.2 + 0.15) for i, t in enumerate("a b c d e".split())]
+    assert smooth_labels(ws2, [0, 0, 1, 0, 0]) == [0, 0, 0, 0, 0]
+
+
+def test_voiceprint_matching_one_to_one():
+    rng = np.random.default_rng(0)
+    a, b = rng.normal(size=192), rng.normal(size=192)
+    a, b = a / np.linalg.norm(a), b / np.linalg.norm(b)
+    cl = [SpeakerCluster(0, 10, a.astype(np.float32)), SpeakerCluster(1, 5, b.astype(np.float32))]
+    prof = {"speakers": [{"id": "spk_b", "embeddings": [encode_f16(b)]},
+                         {"id": "spk_a", "embeddings": [encode_f16(a), encode_f16(a)]},
+                         {"id": "spk_bad", "embeddings": [encode_f16(np.ones(10))]}]}
+    match_speakers(cl, prof)
+    assert cl[0].match[0] == "spk_a" and cl[0].match[1] > 0.99
+    assert cl[1].match[0] == "spk_b"
