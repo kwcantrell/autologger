@@ -1,3 +1,5 @@
+import { Button } from '@autologger/ui';
+import { showToast } from '@autologger/ui/patterns';
 import { useEffect } from 'react';
 import { useLocation } from 'wouter';
 import { useLiveSession } from '@/api/live';
@@ -6,8 +8,6 @@ import { errorMessage } from '@/api/rpc';
 import { useSessionMutation } from '@/api/session/writes';
 import { selectShow } from '@/app/useActive';
 import { RouteLoadingState, RouteState } from '@/components/RouteState';
-import { showToast } from '@/shared/components/Toast';
-import { Button } from '@/shared/components/ui/button';
 import { Workspace } from './Workspace';
 
 function BackToSessions() {

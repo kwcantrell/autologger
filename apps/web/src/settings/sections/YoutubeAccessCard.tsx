@@ -3,18 +3,23 @@
 // doesn't block them.
 
 import type { Team, YoutubeAccess } from '@autologger/contract';
+import {
+  Alert,
+  AlertDescription,
+  Button,
+  Card,
+  CardContent,
+  FieldDescription,
+  FieldGroup,
+  FieldSeparator,
+  Spinner,
+  Textarea,
+} from '@autologger/ui';
+import { showToast, useConfirm } from '@autologger/ui/patterns';
 import { CircleCheckIcon, TriangleAlertIcon, UploadIcon } from 'lucide-react';
 import { useRef, useState } from 'react';
 import { qk, useCapabilities, useOpMutation, useOpQuery } from '@/api/queries';
 import { errorMessage } from '@/api/rpc';
-import { showToast } from '@/shared/components/Toast';
-import { Alert, AlertDescription } from '@/shared/components/ui/alert';
-import { Button } from '@/shared/components/ui/button';
-import { Card, CardContent } from '@/shared/components/ui/card';
-import { FieldDescription, FieldGroup, FieldSeparator } from '@/shared/components/ui/field';
-import { Spinner } from '@/shared/components/ui/spinner';
-import { Textarea } from '@/shared/components/ui/textarea';
-import { useConfirm } from '@/shared/ui/ConfirmDialog';
 import { YOUTUBE_ACCESS_ANCHOR } from '../openSettingsAt';
 import { SettingRow } from '../parts';
 

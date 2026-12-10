@@ -1,4 +1,21 @@
 import type { Team, TeamMember } from '@autologger/contract';
+import {
+  Button,
+  Card,
+  CardContent,
+  CardDescription,
+  CardHeader,
+  CardTitle,
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuGroup,
+  DropdownMenuItem,
+  DropdownMenuTrigger,
+  FieldGroup,
+  FieldSeparator,
+  Input,
+} from '@autologger/ui';
+import { showToast, useConfirm } from '@autologger/ui/patterns';
 import { useQueryClient } from '@tanstack/react-query';
 import { ChevronDownIcon } from 'lucide-react';
 import { useState } from 'react';
@@ -7,25 +24,6 @@ import { qk, useOpMutation, useTeam } from '@/api/queries';
 import { errorMessage, rpc } from '@/api/rpc';
 import { CreateTeamForm } from '@/app/Onboarding';
 import { selectTeam, useActive } from '@/app/useActive';
-import { showToast } from '@/shared/components/Toast';
-import { Button } from '@/shared/components/ui/button';
-import {
-  Card,
-  CardContent,
-  CardDescription,
-  CardHeader,
-  CardTitle,
-} from '@/shared/components/ui/card';
-import {
-  DropdownMenu,
-  DropdownMenuContent,
-  DropdownMenuGroup,
-  DropdownMenuItem,
-  DropdownMenuTrigger,
-} from '@/shared/components/ui/dropdown-menu';
-import { FieldGroup, FieldSeparator } from '@/shared/components/ui/field';
-import { Input } from '@/shared/components/ui/input';
-import { useConfirm } from '@/shared/ui/ConfirmDialog';
 import { useInlineDraft, useSectionGuard } from '../guard';
 import {
   ErrorAlert,

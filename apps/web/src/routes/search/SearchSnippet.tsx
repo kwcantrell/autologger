@@ -1,4 +1,4 @@
-import { cn } from '@/shared/lib/utils';
+import { cn } from '@autologger/ui';
 
 // The server's ts_headline wraps each hit in « … ». Each run becomes a text node or a <mark>;
 // the snippet is never handed to the DOM as HTML.

@@ -1,14 +1,11 @@
 import type { Session, TranscriptTurn } from '@autologger/contract';
+import { Badge, Button, Spinner } from '@autologger/ui';
+import { showToast, useTextPrompt } from '@autologger/ui/patterns';
 import { FileUpIcon } from 'lucide-react';
 import { memo, useCallback, useMemo, useState, useSyncExternalStore } from 'react';
 import { useJobs, useMedia, useTranscript } from '@/api/queries';
 import { errorMessage } from '@/api/rpc';
 import { useSessionWrite } from '@/api/session/writes';
-import { showToast } from '@/shared/components/Toast';
-import { Badge } from '@/shared/components/ui/badge';
-import { Button } from '@/shared/components/ui/button';
-import { Spinner } from '@/shared/components/ui/spinner';
-import { useTextPrompt } from '@/shared/ui/PromptDialog';
 import type { Player } from '../audio/usePlayer';
 import { indexAt, useSessionSlice, useWorkspace } from '../context';
 import { FeedShell, FeedTable, ToolbarCaption } from '../feed';

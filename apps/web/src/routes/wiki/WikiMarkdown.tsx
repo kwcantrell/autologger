@@ -18,15 +18,14 @@ import {
   shortCitationRef,
   WIKI_LINK,
 } from '@autologger/contract';
+import { cn } from '@autologger/ui';
+import { markdownTableComponents, Tooltip } from '@autologger/ui/patterns';
 import { PlayIcon } from 'lucide-react';
 import type { ReactNode } from 'react';
 import Markdown, { type Components, type UrlTransform } from 'react-markdown';
 import remarkGfm from 'remark-gfm';
 import { Link } from 'wouter';
 import { fmtSec } from '@/lib/timecode';
-import { cn } from '@/shared/lib/utils';
-import { markdownTableComponents } from '@/shared/ui/markdownTable';
-import { Tooltip } from '@/shared/ui/Tooltip';
 import { type SessionTitle, type WikiResolver, wikiHref } from './wikiShared';
 
 const WIKI_SCHEME = 'wikititle:';

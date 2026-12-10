@@ -1,23 +1,17 @@
 import type { Show, Team, TeamInvite, TeamMember, TeamRole } from '@autologger/contract';
-import { useQueryClient } from '@tanstack/react-query';
-import { ChevronRightIcon, TriangleAlertIcon } from 'lucide-react';
-import { type FormEvent, Fragment, useState } from 'react';
-import { qk, useMe, useOpMutation, useTeam } from '@/api/queries';
-import { errorMessage, rpc } from '@/api/rpc';
-import { useActive } from '@/app/useActive';
-import { showToast } from '@/shared/components/Toast';
-import { Alert, AlertDescription } from '@/shared/components/ui/alert';
-import { Avatar, AvatarFallback, AvatarImage } from '@/shared/components/ui/avatar';
-import { Badge } from '@/shared/components/ui/badge';
-import { Button } from '@/shared/components/ui/button';
 import {
+  Alert,
+  AlertDescription,
+  Avatar,
+  AvatarFallback,
+  AvatarImage,
+  Badge,
+  Button,
   Card,
   CardContent,
   CardDescription,
   CardHeader,
   CardTitle,
-} from '@/shared/components/ui/card';
-import {
   Field,
   FieldContent,
   FieldDescription,
@@ -26,9 +20,7 @@ import {
   FieldLegend,
   FieldSet,
   FieldTitle,
-} from '@/shared/components/ui/field';
-import { Input } from '@/shared/components/ui/input';
-import {
+  Input,
   Item,
   ItemActions,
   ItemContent,
@@ -37,10 +29,17 @@ import {
   ItemMedia,
   ItemSeparator,
   ItemTitle,
-} from '@/shared/components/ui/item';
-import { Spinner } from '@/shared/components/ui/spinner';
-import { ToggleGroup, ToggleGroupItem } from '@/shared/components/ui/toggle-group';
-import { useConfirm } from '@/shared/ui/ConfirmDialog';
+  Spinner,
+  ToggleGroup,
+  ToggleGroupItem,
+} from '@autologger/ui';
+import { showToast, useConfirm } from '@autologger/ui/patterns';
+import { useQueryClient } from '@tanstack/react-query';
+import { ChevronRightIcon, TriangleAlertIcon } from 'lucide-react';
+import { type FormEvent, Fragment, useState } from 'react';
+import { qk, useMe, useOpMutation, useTeam } from '@/api/queries';
+import { errorMessage, rpc } from '@/api/rpc';
+import { useActive } from '@/app/useActive';
 import { useSettingsNav } from '../guard';
 import {
   EmptyState,

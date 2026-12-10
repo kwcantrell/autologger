@@ -2,15 +2,10 @@
 // and the landing page mock renders the same row with sample data.
 
 import type { OpInput, Topic } from '@autologger/contract';
+import { Badge, Button, cn, Input, TableCell, TableRow, Textarea, TOUCH_HIT } from '@autologger/ui';
+import { Tooltip } from '@autologger/ui/patterns';
 import { Trash2 } from 'lucide-react';
 import { fmtSec } from '@/lib/timecode';
-import { Badge } from '@/shared/components/ui/badge';
-import { Button } from '@/shared/components/ui/button';
-import { Input } from '@/shared/components/ui/input';
-import { TableCell, TableRow } from '@/shared/components/ui/table';
-import { Textarea } from '@/shared/components/ui/textarea';
-import { cn, TOUCH_HIT } from '@/shared/lib/utils';
-import { Tooltip } from '@/shared/ui/Tooltip';
 import {
   type Column,
   FEED_CELL,

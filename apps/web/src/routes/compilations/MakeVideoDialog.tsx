@@ -5,24 +5,24 @@
 // editing beyond that: agents build finer compilations over MCP.
 
 import { MAX_CLIP_SEC } from '@autologger/contract';
+import {
+  Button,
+  Checkbox,
+  Collapsible,
+  CollapsibleContent,
+  CollapsibleSummary,
+  Field,
+  FieldLabel,
+  Input,
+  Spinner,
+} from '@autologger/ui';
+import { Dialog, DialogActions, showToast } from '@autologger/ui/patterns';
 import { type FormEvent, useId, useMemo, useState } from 'react';
 import { useLocation } from 'wouter';
 import { qk, useCapabilities, useOpMutation, useSessions } from '@/api/queries';
 import { errorMessage } from '@/api/rpc';
 import { selectShow, useActive } from '@/app/useActive';
 import { fmtShort } from '@/lib/timecode';
-import { showToast } from '@/shared/components/Toast';
-import { Button } from '@/shared/components/ui/button';
-import { Checkbox } from '@/shared/components/ui/checkbox';
-import {
-  Collapsible,
-  CollapsibleContent,
-  CollapsibleSummary,
-} from '@/shared/components/ui/collapsible';
-import { Field, FieldLabel } from '@/shared/components/ui/field';
-import { Input } from '@/shared/components/ui/input';
-import { Spinner } from '@/shared/components/ui/spinner';
-import { Dialog, DialogActions } from '@/shared/ui/Dialog';
 import {
   type ClipCandidate,
   DEFAULT_CLIP_SEC,

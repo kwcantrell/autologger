@@ -2,8 +2,8 @@
 // renders it too: `hrefFor` gives each format's download link; without it the buttons are plain
 // spans (the mock, which downloads nothing).
 
+import { Button } from '@autologger/ui';
 import type { ExportFormat } from '@/api/rpc';
-import { Button } from '@/shared/components/ui/button';
 import { IconDownload } from '../feed';
 
 const FORMATS: { format: ExportFormat; label: string; primary?: boolean; hint: string }[] = [

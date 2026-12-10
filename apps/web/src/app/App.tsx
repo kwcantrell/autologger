@@ -1,11 +1,10 @@
+import { TooltipProvider } from '@autologger/ui';
+import { Toast, TooltipHost } from '@autologger/ui/patterns';
 import { lazy, Suspense } from 'react';
 import { Route, Switch } from 'wouter';
 import { GATE_PAGE, LoadingVideo } from '@/components/RouteState';
 import { ConsentPage } from '@/routes/ConsentPage';
 import { LoginPage } from '@/routes/LoginPage';
-import { Toast } from '@/shared/components/Toast';
-import { TooltipProvider } from '@/shared/components/ui/tooltip';
-import { TooltipHost } from '@/shared/ui/Tooltip';
 import { RootGate } from './RootGate';
 
 // The documentation is public: it renders for signed-out and signed-in visitors alike, outside

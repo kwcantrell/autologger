@@ -1,4 +1,33 @@
 import type { ApiToken } from '@autologger/contract';
+import {
+  Badge,
+  Button,
+  Card,
+  CardContent,
+  CardDescription,
+  CardHeader,
+  CardTitle,
+  Field,
+  FieldDescription,
+  FieldGroup,
+  FieldLabel,
+  FieldSeparator,
+  Input,
+  Item,
+  ItemActions,
+  ItemContent,
+  ItemDescription,
+  ItemGroup,
+  ItemSeparator,
+  ItemTitle,
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+  Spinner,
+} from '@autologger/ui';
+import { showToast, useConfirm } from '@autologger/ui/patterns';
 import { BotIcon, DownloadIcon } from 'lucide-react';
 import { type FormEvent, Fragment, useState } from 'react';
 import { qk, useCapabilities, useOpMutation, useTokens } from '@/api/queries';
@@ -7,42 +36,6 @@ import { useActive } from '@/app/useActive';
 import { DocsLink } from '@/components/DocsLink';
 import { DOC_PAGES } from '@/lib/docsLinks';
 import { CopyRow } from '@/session/tabs/CopyRow';
-import { showToast } from '@/shared/components/Toast';
-import { Badge } from '@/shared/components/ui/badge';
-import { Button } from '@/shared/components/ui/button';
-import {
-  Card,
-  CardContent,
-  CardDescription,
-  CardHeader,
-  CardTitle,
-} from '@/shared/components/ui/card';
-import {
-  Field,
-  FieldDescription,
-  FieldGroup,
-  FieldLabel,
-  FieldSeparator,
-} from '@/shared/components/ui/field';
-import { Input } from '@/shared/components/ui/input';
-import {
-  Item,
-  ItemActions,
-  ItemContent,
-  ItemDescription,
-  ItemGroup,
-  ItemSeparator,
-  ItemTitle,
-} from '@/shared/components/ui/item';
-import {
-  Select,
-  SelectContent,
-  SelectItem,
-  SelectTrigger,
-  SelectValue,
-} from '@/shared/components/ui/select';
-import { Spinner } from '@/shared/components/ui/spinner';
-import { useConfirm } from '@/shared/ui/ConfirmDialog';
 import { IMPORT_HELPER_ANCHOR } from '../openSettingsAt';
 import {
   CopyField,

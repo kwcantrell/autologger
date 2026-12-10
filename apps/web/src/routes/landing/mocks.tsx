@@ -13,6 +13,7 @@
 // wikiMocks.tsx lazily, as their rows near the viewport, so the first paint needs only the hero.
 
 import type { Change, PlaylistImport, Topic, TranscriptTurn, Widget } from '@autologger/contract';
+import { Badge, cn, Input } from '@autologger/ui';
 import type { CSSProperties } from 'react';
 import { PlaylistResult } from '@/routes/PlaylistResult';
 import {
@@ -27,9 +28,6 @@ import { CopyRow } from '@/session/tabs/CopyRow';
 import { ExportOptions } from '@/session/tabs/ExportOptions';
 import { SEGMENT_COLUMNS, SegmentRow } from '@/session/tabs/SegmentRow';
 import { TOPIC_COLUMNS, TopicRow } from '@/session/tabs/TopicRow';
-import { Badge } from '@/shared/components/ui/badge';
-import { Input } from '@/shared/components/ui/input';
-import { cn } from '@/shared/lib/utils';
 import {
   CATS,
   HOST,

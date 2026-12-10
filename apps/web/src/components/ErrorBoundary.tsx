@@ -1,5 +1,5 @@
+import { Button } from '@autologger/ui';
 import { Component, type ReactNode } from 'react';
-import { Button } from '@/shared/components/ui/button';
 import { RouteState } from './RouteState';
 
 interface State {

@@ -1,3 +1,5 @@
+import { Button, SidebarProvider, useSidebar } from '@autologger/ui';
+import { isOverlayOpen } from '@autologger/ui/patterns';
 import { lazy, Suspense, useEffect } from 'react';
 import { Route, Switch, useLocation, useRoute } from 'wouter';
 import { ErrorBoundary } from '@/components/ErrorBoundary';
@@ -12,9 +14,6 @@ import {
 } from '@/lib/store';
 import { HomeRoute } from '@/routes/HomeRoute';
 import { ShortcutsDialog } from '@/session/ShortcutsDialog';
-import { Button } from '@/shared/components/ui/button';
-import { SidebarProvider, useSidebar } from '@/shared/components/ui/sidebar';
-import { isOverlayOpen } from '@/shared/ui/overlayOpen';
 import { Rail } from './Rail';
 import { TopBar } from './TopBar';
 

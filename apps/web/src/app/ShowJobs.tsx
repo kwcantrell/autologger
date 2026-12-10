@@ -5,18 +5,13 @@
 // link to the Compilations page.
 
 import type { Job, Session } from '@autologger/contract';
+import { Badge, Button, cn, Spinner } from '@autologger/ui';
+import { Dialog, showToast, Tooltip } from '@autologger/ui/patterns';
 import { CheckIcon, Loader2Icon, RefreshCwIcon, TriangleAlertIcon } from 'lucide-react';
 import { useState } from 'react';
 import { qk, useCapabilities, useOpMutation, useRetryCompilation } from '@/api/queries';
 import { errorMessage } from '@/api/rpc';
 import type { ShowJobs } from '@/api/showJobs';
-import { showToast } from '@/shared/components/Toast';
-import { Badge } from '@/shared/components/ui/badge';
-import { Button } from '@/shared/components/ui/button';
-import { Spinner } from '@/shared/components/ui/spinner';
-import { cn } from '@/shared/lib/utils';
-import { Dialog } from '@/shared/ui/Dialog';
-import { Tooltip } from '@/shared/ui/Tooltip';
 import { isYoutubeAuthError, YoutubeAuthHelp } from './YoutubeAuthHelp';
 
 const KIND_LABEL: Record<string, string> = {

@@ -1,15 +1,10 @@
+import { Alert, AlertDescription, Button, Card, Input, Separator, Spinner } from '@autologger/ui';
 import { useQueryClient } from '@tanstack/react-query';
 import { type FormEvent, useState } from 'react';
 import { Link, Redirect } from 'wouter';
 import { qk, useCapabilities, useMe } from '@/api/queries';
 import { auth, errorMessage } from '@/api/rpc';
 import { GATE_PAGE } from '@/components/RouteState';
-import { Alert, AlertDescription } from '@/shared/components/ui/alert';
-import { Button } from '@/shared/components/ui/button';
-import { Card } from '@/shared/components/ui/card';
-import { Input } from '@/shared/components/ui/input';
-import { Separator } from '@/shared/components/ui/separator';
-import { Spinner } from '@/shared/components/ui/spinner';
 
 const LOGIN_ERRORS: Record<string, string> = {
   state: 'This sign-in attempt expired.',

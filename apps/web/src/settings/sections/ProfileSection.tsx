@@ -1,12 +1,16 @@
+import {
+  Button,
+  Card,
+  CardContent,
+  FieldGroup,
+  FieldSeparator,
+  Input,
+  Spinner,
+} from '@autologger/ui';
+import { showToast } from '@autologger/ui/patterns';
 import { useState } from 'react';
 import { qk, useMe, useOpMutation } from '@/api/queries';
 import { auth, errorMessage } from '@/api/rpc';
-import { showToast } from '@/shared/components/Toast';
-import { Button } from '@/shared/components/ui/button';
-import { Card, CardContent } from '@/shared/components/ui/card';
-import { FieldGroup, FieldSeparator } from '@/shared/components/ui/field';
-import { Input } from '@/shared/components/ui/input';
-import { Spinner } from '@/shared/components/ui/spinner';
 import { useInlineDraft, useSectionGuard } from '../guard';
 import {
   EmptyState,

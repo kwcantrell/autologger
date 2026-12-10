@@ -3,10 +3,10 @@
 // until shortly before they expire.
 
 import type { AudioSegment } from '@autologger/contract';
+import { showToast } from '@autologger/ui/patterns';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { errorMessage, rpc } from '@/api/rpc';
 import { createStore } from '@/lib/store';
-import { showToast } from '@/shared/components/Toast';
 
 const PLAYABLE = new Set<AudioSegment['status']>(['ready', 'transcribing', 'transcribed']);
 

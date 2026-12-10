@@ -2,20 +2,21 @@
 // a table (the shared Table parts) with sticky label-type headers, cell faces, and the leading
 // jump-to-time button.
 
-import { Check, Clock, Download, Filter, Pencil, Play, Plus, Trash2 } from 'lucide-react';
-import type { ComponentProps, ReactNode } from 'react';
-import { createStore, useStore } from '@/lib/store';
-import { Button } from '@/shared/components/ui/button';
 import {
+  Button,
+  cn,
   Table,
   TableBody,
   TableCell,
   TableHead,
   TableHeader,
   TableRow,
-} from '@/shared/components/ui/table';
-import { cn, TOUCH_HIT } from '@/shared/lib/utils';
-import { Tooltip } from '@/shared/ui/Tooltip';
+  TOUCH_HIT,
+} from '@autologger/ui';
+import { Tooltip } from '@autologger/ui/patterns';
+import { Check, Clock, Download, Filter, Pencil, Play, Plus, Trash2 } from 'lucide-react';
+import type { ComponentProps, ReactNode } from 'react';
+import { createStore, useStore } from '@/lib/store';
 
 export function feedCountLabel(count: number, noun: string) {
   return `${count} ${noun}${count === 1 ? '' : 's'}`;

@@ -4,25 +4,23 @@
 // sections; on the docs pages it goes back to them on `/`, and is left out for signed-in readers
 // (whose `/` is the app, not the landing page).
 
-import { ChevronDown, ExternalLink, Menu } from 'lucide-react';
-import { createContext, type ReactNode, useContext, useState } from 'react';
-import { Link } from 'wouter';
-import { Button } from '@/shared/components/ui/button';
 import {
+  Button,
+  cn,
   DropdownMenu,
   DropdownMenuContent,
   DropdownMenuLinkItem,
   DropdownMenuTrigger,
-} from '@/shared/components/ui/dropdown-menu';
-import {
   Sheet,
   SheetContent,
   SheetDescription,
   SheetHeader,
   SheetTitle,
   SheetTrigger,
-} from '@/shared/components/ui/sheet';
-import { cn } from '@/shared/lib/utils';
+} from '@autologger/ui';
+import { ChevronDown, ExternalLink, Menu } from 'lucide-react';
+import { createContext, type ReactNode, useContext, useState } from 'react';
+import { Link } from 'wouter';
 import { type LandingLinks, landingLinks, PRODUCT_LINKS, SIGN_IN_HREF } from './links';
 
 export const WRAP = 'mx-auto w-full max-w-[72rem] px-4 sm:px-6 lg:px-8';

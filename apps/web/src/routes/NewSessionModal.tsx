@@ -1,3 +1,21 @@
+import {
+  Alert,
+  AlertDescription,
+  Button,
+  Collapsible,
+  CollapsibleContent,
+  CollapsibleTrigger,
+  Field,
+  FieldDescription,
+  FieldLabel,
+  Input,
+  NativeSelect,
+  NativeSelectOption,
+  Textarea,
+  ToggleGroup,
+  ToggleGroupItem,
+} from '@autologger/ui';
+import { Dialog, DialogActions, showToast } from '@autologger/ui/patterns';
 import { useQueryClient } from '@tanstack/react-query';
 import { ChevronRight, ListVideo, Plus } from 'lucide-react';
 import { type FormEvent, useMemo, useState } from 'react';
@@ -14,20 +32,6 @@ import {
   openSettingsAt,
   YOUTUBE_ACCESS_ANCHOR,
 } from '@/settings/openSettingsAt';
-import { showToast } from '@/shared/components/Toast';
-import { Alert, AlertDescription } from '@/shared/components/ui/alert';
-import { Button } from '@/shared/components/ui/button';
-import {
-  Collapsible,
-  CollapsibleContent,
-  CollapsibleTrigger,
-} from '@/shared/components/ui/collapsible';
-import { Field, FieldDescription, FieldLabel } from '@/shared/components/ui/field';
-import { Input } from '@/shared/components/ui/input';
-import { NativeSelect, NativeSelectOption } from '@/shared/components/ui/native-select';
-import { Textarea } from '@/shared/components/ui/textarea';
-import { ToggleGroup, ToggleGroupItem } from '@/shared/components/ui/toggle-group';
-import { Dialog, DialogActions } from '@/shared/ui/Dialog';
 import { PlaylistImportForm } from './PlaylistImportForm';
 
 // The disclosure chevron turns a quarter while its section is open.

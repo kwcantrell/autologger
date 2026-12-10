@@ -4,20 +4,20 @@
 // widgets (bar, line, pie) stay in widgets.tsx so the landing page doesn't load recharts.
 
 import type { ValueFormat, Widget } from '@autologger/contract';
-import type { ReactNode } from 'react';
-import { fmtShort } from '@/lib/timecode';
-import { FEED_CELL, FEED_TABLE, FEED_TH } from '@/session/feed';
-import { Button } from '@/shared/components/ui/button';
 import {
+  Button,
+  cn,
   Table,
   TableBody,
   TableCell,
   TableHead,
   TableHeader,
   TableRow,
-} from '@/shared/components/ui/table';
-import { cn } from '@/shared/lib/utils';
-import { Tooltip } from '@/shared/ui/Tooltip';
+} from '@autologger/ui';
+import { Tooltip } from '@autologger/ui/patterns';
+import type { ReactNode } from 'react';
+import { fmtShort } from '@/lib/timecode';
+import { FEED_CELL, FEED_TABLE, FEED_TH } from '@/session/feed';
 import { fmtField, fmtFormat, fmtNum, fmtValue, type Row, safeColor, toNum } from './data';
 
 // Resolved --si-* values (dark only): recharts writes these as SVG presentation attributes; the

@@ -3,21 +3,25 @@
 // (KeyTermsDialog), opened from here.
 
 import type { Session } from '@autologger/contract';
+import {
+  Alert,
+  AlertDescription,
+  Button,
+  Field,
+  FieldDescription,
+  FieldLabel,
+  Input,
+  NativeSelect,
+  NativeSelectOption,
+  Textarea,
+} from '@autologger/ui';
+import { Dialog, DialogActions, showToast, useConfirm } from '@autologger/ui/patterns';
 import { InfoIcon, TagsIcon } from 'lucide-react';
 import { type FormEvent, useState } from 'react';
 import { useCapabilities, useJobs, useMedia } from '@/api/queries';
 import { errorMessage } from '@/api/rpc';
 import { useSessionMutation } from '@/api/session/writes';
 import { FRAME_RATES, parseTimecode } from '@/lib/timecode';
-import { showToast } from '@/shared/components/Toast';
-import { Alert, AlertDescription } from '@/shared/components/ui/alert';
-import { Button } from '@/shared/components/ui/button';
-import { Field, FieldDescription, FieldLabel } from '@/shared/components/ui/field';
-import { Input } from '@/shared/components/ui/input';
-import { NativeSelect, NativeSelectOption } from '@/shared/components/ui/native-select';
-import { Textarea } from '@/shared/components/ui/textarea';
-import { useConfirm } from '@/shared/ui/ConfirmDialog';
-import { Dialog, DialogActions } from '@/shared/ui/Dialog';
 import { KeyTermsDialog } from './KeyTermsDialog';
 import {
   buildPatch,

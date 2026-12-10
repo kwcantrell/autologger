@@ -1,16 +1,11 @@
 import type { OpInput, Show, Team, TeamMember } from '@autologger/contract';
-import { useQueryClient } from '@tanstack/react-query';
-import { PlusIcon, TvIcon } from 'lucide-react';
-import { Fragment, useRef, useState } from 'react';
-import { qk, useTeam } from '@/api/queries';
-import { errorMessage, rpc } from '@/api/rpc';
-import { useActive } from '@/app/useActive';
-import { showToast } from '@/shared/components/Toast';
-import { Avatar, AvatarFallback } from '@/shared/components/ui/avatar';
-import { Badge } from '@/shared/components/ui/badge';
-import { Button } from '@/shared/components/ui/button';
-import { Card, CardContent } from '@/shared/components/ui/card';
 import {
+  Avatar,
+  AvatarFallback,
+  Badge,
+  Button,
+  Card,
+  CardContent,
   Field,
   FieldContent,
   FieldDescription,
@@ -19,9 +14,7 @@ import {
   FieldLegend,
   FieldSet,
   FieldTitle,
-} from '@/shared/components/ui/field';
-import { Input } from '@/shared/components/ui/input';
-import {
+  Input,
   Item,
   ItemActions,
   ItemContent,
@@ -29,9 +22,15 @@ import {
   ItemGroup,
   ItemSeparator,
   ItemTitle,
-} from '@/shared/components/ui/item';
-import { Spinner } from '@/shared/components/ui/spinner';
-import { useConfirm } from '@/shared/ui/ConfirmDialog';
+  Spinner,
+} from '@autologger/ui';
+import { showToast, useConfirm } from '@autologger/ui/patterns';
+import { useQueryClient } from '@tanstack/react-query';
+import { PlusIcon, TvIcon } from 'lucide-react';
+import { Fragment, useRef, useState } from 'react';
+import { qk, useTeam } from '@/api/queries';
+import { errorMessage, rpc } from '@/api/rpc';
+import { useActive } from '@/app/useActive';
 import { useSettingsNav } from '../guard';
 import {
   EmptyState,

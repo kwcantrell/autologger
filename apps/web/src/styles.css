@@ -1,0 +1,8 @@
+/*
+ * AutoLogger's CSS entry: the shared theme from packages/ui, plus the two places Tailwind scans for
+ * class names. The theme imports Tailwind's utilities with source(none), so each app names its own
+ * sources: this app's src and the shared components in packages/ui/src.
+ */
+@import "@autologger/ui/styles.css";
+@source "./";
+@source "../../../packages/ui/src";

@@ -2,16 +2,20 @@
 // landing page mock renders the same row with sample data.
 
 import type { Category, OpInput, Session, SessionEvent } from '@autologger/contract';
+import {
+  Badge,
+  Button,
+  cn,
+  Input,
+  NativeSelect,
+  NativeSelectOption,
+  TableCell,
+  TableRow,
+  TOUCH_HIT,
+} from '@autologger/ui';
+import { showToast, Tooltip } from '@autologger/ui/patterns';
 import { Trash2 } from 'lucide-react';
 import { eventSec, formatFrames, parseTimecode } from '@/lib/timecode';
-import { showToast } from '@/shared/components/Toast';
-import { Badge } from '@/shared/components/ui/badge';
-import { Button } from '@/shared/components/ui/button';
-import { Input } from '@/shared/components/ui/input';
-import { NativeSelect, NativeSelectOption } from '@/shared/components/ui/native-select';
-import { TableCell, TableRow } from '@/shared/components/ui/table';
-import { cn, TOUCH_HIT } from '@/shared/lib/utils';
-import { Tooltip } from '@/shared/ui/Tooltip';
 import { formatWallUtcYmdHms } from '@/shared/utils/timecode';
 import {
   type Column,

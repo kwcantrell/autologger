@@ -2,21 +2,21 @@
 // offers Restore (`wiki.restore`, which appends a new revision).
 
 import type { WikiPage } from '@autologger/contract';
-import { useState } from 'react';
-import { useWikiRevisions } from '@/api/queries';
-import { errorMessage } from '@/api/rpc';
-import { showToast } from '@/shared/components/Toast';
-import { Badge } from '@/shared/components/ui/badge';
-import { Button } from '@/shared/components/ui/button';
 import {
+  Badge,
+  Button,
+  cn,
   Sheet,
   SheetContent,
   SheetDescription,
   SheetHeader,
   SheetTitle,
-} from '@/shared/components/ui/sheet';
-import { Spinner } from '@/shared/components/ui/spinner';
-import { cn } from '@/shared/lib/utils';
+  Spinner,
+} from '@autologger/ui';
+import { showToast } from '@autologger/ui/patterns';
+import { useState } from 'react';
+import { useWikiRevisions } from '@/api/queries';
+import { errorMessage } from '@/api/rpc';
 import { DiffFigure } from './wikiDiff';
 import { fmtWhen, useWikiRestore } from './wikiShared';
 

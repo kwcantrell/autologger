@@ -2,9 +2,9 @@
 // list. Presentational (props in, markup out), so the landing page mocks render them too.
 
 import type { WikiPage } from '@autologger/contract';
+import { Badge } from '@autologger/ui';
 import type { ReactNode } from 'react';
 import { Link } from 'wouter';
-import { Badge } from '@/shared/components/ui/badge';
 import { fmtWhen, WIKI_KIND_LABEL, wikiHref } from './wikiShared';
 
 /** Kind, title, aliases and who changed it last (with the session, for a recap). */

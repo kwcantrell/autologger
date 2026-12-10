@@ -1,10 +1,9 @@
+import { Button, Card } from '@autologger/ui';
 import { ArrowRight, Plus } from 'lucide-react';
 import { Link } from 'wouter';
 import { useSessions } from '@/api/queries';
 import { useActive } from '@/app/useActive';
 import { newSessionOpen, settingsOpen } from '@/lib/store';
-import { Button } from '@/shared/components/ui/button';
-import { Card } from '@/shared/components/ui/card';
 import { fmtDateOnly } from '@/shared/utils/fmtDateOnly';
 
 const RESUME_CARD =

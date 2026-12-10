@@ -1,15 +1,20 @@
 // The page editor: title, alias chips (not on session pages), Write / Preview tabs over the
 // Markdown body. Controlled: the page view owns the draft.
 
+import {
+  Badge,
+  Button,
+  Input,
+  Label,
+  Tabs,
+  TabsContent,
+  TabsList,
+  TabsTrigger,
+  Textarea,
+} from '@autologger/ui';
 import { XIcon } from 'lucide-react';
 import { useId, useState } from 'react';
 import type { WikiScope } from '@/api/queries';
-import { Badge } from '@/shared/components/ui/badge';
-import { Button } from '@/shared/components/ui/button';
-import { Input } from '@/shared/components/ui/input';
-import { Label } from '@/shared/components/ui/label';
-import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/shared/components/ui/tabs';
-import { Textarea } from '@/shared/components/ui/textarea';
 import { WikiMarkdown } from './WikiMarkdown';
 import { useSessionTitles, type WikiResolver } from './wikiShared';
 

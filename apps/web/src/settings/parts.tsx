@@ -2,32 +2,34 @@
 // save bar, the role lock notice, the loading/error/empty states and a few small controls.
 
 import type { TeamRole } from '@autologger/contract';
-import { CopyIcon, LockIcon, TriangleAlertIcon } from 'lucide-react';
-import type { ReactNode } from 'react';
-import { showToast } from '@/shared/components/Toast';
-import { Alert, AlertDescription } from '@/shared/components/ui/alert';
-import { Button } from '@/shared/components/ui/button';
-import { CardFooter } from '@/shared/components/ui/card';
 import {
+  Alert,
+  AlertDescription,
+  Button,
+  CardFooter,
   Empty,
   EmptyContent,
   EmptyDescription,
   EmptyHeader,
   EmptyMedia,
   EmptyTitle,
-} from '@/shared/components/ui/empty';
-import { Field, FieldContent, FieldDescription, FieldTitle } from '@/shared/components/ui/field';
-import { Input } from '@/shared/components/ui/input';
-import {
+  Field,
+  FieldContent,
+  FieldDescription,
+  FieldTitle,
+  Input,
   Select,
   SelectContent,
   SelectItem,
   SelectTrigger,
   SelectValue,
-} from '@/shared/components/ui/select';
-import { Spinner } from '@/shared/components/ui/spinner';
-import { ToggleGroup, ToggleGroupItem } from '@/shared/components/ui/toggle-group';
-import { Dialog, DialogActions } from '@/shared/ui/Dialog';
+  Spinner,
+  ToggleGroup,
+  ToggleGroupItem,
+} from '@autologger/ui';
+import { Dialog, DialogActions, showToast } from '@autologger/ui/patterns';
+import { CopyIcon, LockIcon, TriangleAlertIcon } from 'lucide-react';
+import type { ReactNode } from 'react';
 
 export function SettingsSectionHeader({
   title,

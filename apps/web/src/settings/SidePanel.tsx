@@ -3,20 +3,21 @@
 // Save runs the caller's `onSave` and closes on success; on failure the sheet stays open and names
 // the step that did not apply.
 
-import { type ReactNode, useCallback, useState } from 'react';
-import { errorMessage } from '@/api/rpc';
-import { Alert, AlertDescription } from '@/shared/components/ui/alert';
-import { Button } from '@/shared/components/ui/button';
 import {
+  Alert,
+  AlertDescription,
+  Button,
   Sheet,
   SheetContent,
   SheetDescription,
   SheetFooter,
   SheetHeader,
   SheetTitle,
-} from '@/shared/components/ui/sheet';
-import { Spinner } from '@/shared/components/ui/spinner';
-import { useConfirm } from '@/shared/ui/ConfirmDialog';
+  Spinner,
+} from '@autologger/ui';
+import { useConfirm } from '@autologger/ui/patterns';
+import { type ReactNode, useCallback, useState } from 'react';
+import { errorMessage } from '@/api/rpc';
 
 export class SaveStepError extends Error {
   constructor(step: string, detail: string) {

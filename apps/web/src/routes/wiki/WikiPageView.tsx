@@ -7,6 +7,8 @@
 // the switch. Show pages can move to the team wiki and team pages into a show (wiki.move).
 
 import type { WikiPage } from '@autologger/contract';
+import { Alert, AlertDescription, AlertTitle, Button, Spinner } from '@autologger/ui';
+import { LoadErrorAlert, showToast, Tooltip, useConfirm } from '@autologger/ui/patterns';
 import {
   ArrowLeftIcon,
   ArrowRightLeftIcon,
@@ -27,13 +29,6 @@ import {
 import { errorMessage } from '@/api/rpc';
 import { selectShow, useActive } from '@/app/useActive';
 import { PageFrame } from '@/components/RouteState';
-import { showToast } from '@/shared/components/Toast';
-import { Alert, AlertDescription, AlertTitle } from '@/shared/components/ui/alert';
-import { Button } from '@/shared/components/ui/button';
-import { Spinner } from '@/shared/components/ui/spinner';
-import { useConfirm } from '@/shared/ui/ConfirmDialog';
-import { LoadErrorAlert } from '@/shared/ui/LoadErrorAlert';
-import { Tooltip } from '@/shared/ui/Tooltip';
 import { citationCandidates, planClips } from '../compilations/clipPlan';
 import { MakeVideoDialog, useMakeVideoBlocked } from '../compilations/MakeVideoDialog';
 import { MoveWikiPageDialog } from './MoveWikiPageDialog';

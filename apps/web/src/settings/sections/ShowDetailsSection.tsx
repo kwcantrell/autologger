@@ -10,20 +10,26 @@ import {
   type Show,
   type TranscriptRule,
 } from '@autologger/contract';
+import {
+  Button,
+  Card,
+  CardContent,
+  Field,
+  FieldDescription,
+  FieldGroup,
+  FieldSeparator,
+  Input,
+  Textarea,
+  Toggle,
+  ToggleGroup,
+  ToggleGroupItem,
+} from '@autologger/ui';
+import { showToast, Tooltip } from '@autologger/ui/patterns';
 import { ArrowRightIcon, PlusIcon, TvIcon, XIcon } from 'lucide-react';
 import { useState } from 'react';
 import { qk, useOpMutation } from '@/api/queries';
 import { errorMessage } from '@/api/rpc';
 import { useActive } from '@/app/useActive';
-import { showToast } from '@/shared/components/Toast';
-import { Button } from '@/shared/components/ui/button';
-import { Card, CardContent } from '@/shared/components/ui/card';
-import { Field, FieldDescription, FieldGroup, FieldSeparator } from '@/shared/components/ui/field';
-import { Input } from '@/shared/components/ui/input';
-import { Textarea } from '@/shared/components/ui/textarea';
-import { Toggle } from '@/shared/components/ui/toggle';
-import { ToggleGroup, ToggleGroupItem } from '@/shared/components/ui/toggle-group';
-import { Tooltip } from '@/shared/ui/Tooltip';
 import { useInlineDraft, useSectionGuard, useSettingsNav } from '../guard';
 import {
   EmptyState,

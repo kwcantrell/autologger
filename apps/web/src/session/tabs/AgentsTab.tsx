@@ -1,6 +1,17 @@
 // Agents tab: how to connect an MCP agent, and the session's change log with undo.
 
 import type { Change, Session } from '@autologger/contract';
+import {
+  Button,
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuGroup,
+  DropdownMenuLabel,
+  DropdownMenuRadioGroup,
+  DropdownMenuRadioItem,
+  DropdownMenuTrigger,
+} from '@autologger/ui';
+import { showToast, Tooltip, useConfirm } from '@autologger/ui/patterns';
 import { memo, useEffect, useMemo, useState } from 'react';
 import { useCapabilities, useChanges, useEvents, useTopics } from '@/api/queries';
 import { errorMessage } from '@/api/rpc';
@@ -9,19 +20,6 @@ import { settingsOpen } from '@/lib/store';
 import { eventSec } from '@/lib/timecode';
 import { useSessionSlice, useWorkspace } from '@/session/context';
 import { FeedShell, FeedTable, IconFilter, ToolbarCaption } from '@/session/feed';
-import { showToast } from '@/shared/components/Toast';
-import { Button } from '@/shared/components/ui/button';
-import {
-  DropdownMenu,
-  DropdownMenuContent,
-  DropdownMenuGroup,
-  DropdownMenuLabel,
-  DropdownMenuRadioGroup,
-  DropdownMenuRadioItem,
-  DropdownMenuTrigger,
-} from '@/shared/components/ui/dropdown-menu';
-import { useConfirm } from '@/shared/ui/ConfirmDialog';
-import { Tooltip } from '@/shared/ui/Tooltip';
 import { CHANGE_COLUMNS, CHANGE_STACK, ChangeRow } from './ChangeRow';
 import { CopyRow } from './CopyRow';
 import { useRowErrors } from './rowErrors';
