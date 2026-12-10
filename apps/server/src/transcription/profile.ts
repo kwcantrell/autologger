@@ -38,6 +38,8 @@ const COMMON = new Set(
   ).split(/\s+/),
 );
 
+const capitals = (s: string) => s.replace(/[^\p{Lu}]/gu, '').length;
+
 /** Keep terms ≤ 50 characters; de-duplicate case-insensitively, keeping the highest weight. */
 export function mergeTerms(terms: Term[]): Term[] {
   const best = new Map<string, Term>();
@@ -49,8 +51,12 @@ export function mergeTerms(terms: Term[]): Term[] {
     if (!prev || (t.weight ?? 1) > (prev.weight ?? 1)) {
       const soundsLike = [...new Set([...(prev?.soundsLike ?? []), ...(t.soundsLike ?? [])])];
       best.set(k, { term, weight: t.weight ?? 1, ...(soundsLike.length ? { soundsLike } : {}) });
-    } else if (t.soundsLike?.length) {
-      prev.soundsLike = [...new Set([...(prev.soundsLike ?? []), ...t.soundsLike])].slice(0, 20);
+    } else {
+      if (t.soundsLike?.length)
+        prev.soundsLike = [...new Set([...(prev.soundsLike ?? []), ...t.soundsLike])].slice(0, 20);
+      // Same weight: keep the more specific casing ("ExpressVPN" over "Expressvpn").
+      if ((t.weight ?? 1) === (prev.weight ?? 1) && capitals(term) > capitals(prev.term))
+        prev.term = term;
     }
   }
   return [...best.values()].sort((a, b) => (b.weight ?? 1) - (a.weight ?? 1));
