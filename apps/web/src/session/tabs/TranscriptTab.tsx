@@ -1,4 +1,4 @@
-import type { Session, TranscriptSegment } from '@autologger/contract';
+import type { Session, TranscriptTurn } from '@autologger/contract';
 import { FileUpIcon } from 'lucide-react';
 import { memo, useCallback, useMemo, useState, useSyncExternalStore } from 'react';
 import { useJobs, useMedia, useTranscript } from '@/api/queries';
@@ -37,13 +37,13 @@ const TranscriptRow = memo(function TranscriptRow({
   onRenameSpeaker,
   onSaveText,
 }: {
-  s: TranscriptSegment;
+  s: TranscriptTurn;
   /** The player's position store while this row is under the playhead, else null. */
   position: Player['position'] | null;
   canWrite: boolean;
   onSeek: (sec: number) => void;
   onRenameSpeaker: (speaker: string) => void;
-  onSaveText: (segmentId: string, text: string) => Promise<unknown>;
+  onSaveText: (turn: TranscriptTurn, text: string) => Promise<unknown>;
 }) {
   const playheadSec = useSyncExternalStore(
     position?.subscribe ?? noSubscribe,
@@ -57,7 +57,7 @@ const TranscriptRow = memo(function TranscriptRow({
       canWrite={canWrite}
       onSeek={onSeek}
       onRenameSpeaker={() => onRenameSpeaker(s.speaker)}
-      onSaveText={(text) => onSaveText(s.id, text)}
+      onSaveText={(text) => onSaveText(s, text)}
     />
   );
 });
@@ -99,12 +99,15 @@ export const TranscriptTab = memo(function TranscriptTab() {
   const seekAndPlay = useCallback((sec: number) => seek(sec, true), [seek]);
   const write = useSessionWrite(session.id);
   const saveSegmentText = useCallback(
-    (segmentId: string, text: string) =>
-      write('transcript.updateSegment', { segmentId, text }).catch((e) => {
-        showToast(`Saving the segment failed. ${errorMessage(e)}`, true);
+    (turn: TranscriptTurn, text: string) =>
+      write('transcript.edit', {
+        sessionId: session.id,
+        edits: [{ fromSec: turn.startSec, toSec: turn.endSec, text, force: true }],
+      }).catch((e) => {
+        showToast(`Saving the line failed. ${errorMessage(e)}`, true);
         throw e;
       }),
-    [write],
+    [session.id, write],
   );
 
   const renameSpeaker = useCallback(
@@ -112,18 +115,17 @@ export const TranscriptTab = memo(function TranscriptTab() {
       const to = await requestText({
         title: 'Rename speaker',
         label: 'Speaker name',
-        description: `Renames “${from}” in every segment of this session.`,
+        description: `Renames “${from}” everywhere in this session.`,
         initialValue: from,
         submitLabel: 'Rename',
       });
       if (!to || to.trim() === from) return;
       try {
-        const r = await write('transcript.renameSpeaker', {
+        await write('transcript.edit', {
           sessionId: session.id,
-          from,
-          to: to.trim(),
+          edits: [{ speakerLabel: from, speaker: to.trim() }],
         });
-        showToast(`Renamed in ${r.updated} segment${r.updated === 1 ? '' : 's'}.`);
+        showToast(`Renamed “${from}” to “${to.trim()}”.`);
       } catch (e) {
         showToast(errorMessage(e), true);
       }

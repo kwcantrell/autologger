@@ -223,7 +223,7 @@ In production: `node src/worker/main.ts` with the same environment as the app (c
   becomes one row per speaker run (`speakerRuns`, ≤ 2-word blips under 0.3 s absorbed). Each
   word keeps its speaker in `words[].sp`; transcripts made before that have none, so they can only
   be re-segmented by re-transcribing (`media.retranscribe`). Agents spot likely merged turns with
-  `transcript.find` `suspect: true` and split them with `transcript.splitSegment`.
+  `transcript.find` `suspect: true` and fix them with `transcript.edit` (`speaker` with `fromText`).
   `src/media/deepgram.live.test.ts` checks this end to end on a synthetic two-speaker clip: word
   speakers change at the turn, rows split there, and `metadata.diarize_info.arch` is not `v1`. It
   runs against a sample response by default and against Deepgram only with `DEEPGRAM_LIVE_TEST=1`

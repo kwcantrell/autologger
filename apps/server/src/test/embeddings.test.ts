@@ -7,7 +7,7 @@ import { newId } from '../core/ids.ts';
 import { db, schema } from '../db/client.ts';
 import { env } from '../env.ts';
 import { buildWindows } from '../media/embeddings.ts';
-import { call, failsWith, makeUser, resetDb, setupDb, studio } from './harness.ts';
+import { call, failsWith, makeUser, resetDb, seedSegments, setupDb, studio } from './harness.ts';
 
 // Embeddings on, against a fake OpenAI-compatible endpoint (no GPU, no network).
 vi.mock('../env.ts', async (orig) => {
@@ -75,7 +75,6 @@ beforeEach(resetDb);
 async function indexedSession() {
   const s = await studio();
   const line = (startSec: number, speaker: string, text: string) => ({
-    id: newId('seg'),
     sessionId: s.session.id,
     startSec,
     endSec: startSec + 8,
@@ -83,14 +82,12 @@ async function indexedSession() {
     text,
     words: [],
   });
-  await db
-    .insert(schema.transcriptSegments)
-    .values([
-      line(10, 'Tom', 'Welcome back to the show, everybody.'),
-      line(400, 'Sam', 'The same hooker came back and robbed me twice in one day.'),
-      line(410, 'Sam', 'She took my wallet, man.'),
-      line(800, 'Sam', 'I want a taser league, a pro league where you zap each other.'),
-    ]);
+  await seedSegments([
+    line(10, 'Tom', 'Welcome back to the show, everybody.'),
+    line(400, 'Sam', 'The same hooker came back and robbed me twice in one day.'),
+    line(410, 'Sam', 'She took my wallet, man.'),
+    line(800, 'Sam', 'I want a taser league, a pro league where you zap each other.'),
+  ]);
   const comment = (id: string, text: string, likes: number) => ({
     id: newId('ycm'),
     sessionId: s.session.id,
@@ -219,12 +216,10 @@ describe('search by meaning', () => {
       text,
       words: [],
     });
-    await db
-      .insert(schema.transcriptSegments)
-      .values([
-        sponsor(600, 'This episode is brought to you by Helix Sleep.'),
-        sponsor(610, 'Go to helixsleep.com/ymh for 20 percent off.'),
-      ]);
+    await seedSegments([
+      sponsor(600, 'This episode is brought to you by Helix Sleep.'),
+      sponsor(610, 'Go to helixsleep.com/ymh for 20 percent off.'),
+    ]);
     const stamped = async (id: string, text: string, atSec: number) => {
       const rowId = newId('ycm');
       await db.insert(schema.youtubeComments).values({
@@ -288,10 +283,10 @@ describe('search by meaning', () => {
       .select({ id: schema.transcriptWindows.id })
       .from(schema.transcriptWindows)
       .where(eq(schema.transcriptWindows.sessionId, session.id));
-    await db
-      .update(schema.transcriptSegments)
-      .set({ text: 'I want a stun gun league.', updatedAt: new Date() })
-      .where(eq(schema.transcriptSegments.startSec, 800));
+    await call(owner, 'transcript.edit', {
+      sessionId: session.id,
+      edits: [{ at: 800, text: 'I want a stun gun league.', force: true }],
+    });
     const jobs = await call(owner, 'media.embed', { sessionId: session.id });
     const [job] = await db.select().from(schema.jobs).where(eq(schema.jobs.id, jobs[0]!.id));
     const note = await runEmbed(job!);

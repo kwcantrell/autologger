@@ -31,6 +31,10 @@ const ENTITY_LABEL: Record<Change['entity'], string> = {
   event: 'event',
   topic: 'topic',
   transcript_segment: 'transcript',
+  transcript_edit: 'transcript',
+  session_speaker: 'speaker',
+  stt_run: 'transcription',
+  show_transcription: 'transcription settings',
   dashboard: 'dashboard',
   wiki_page: 'wiki page',
   category: 'category',
@@ -192,6 +196,14 @@ export function ChangeRow({
         {c.revertedAt ? (
           <span className="text-[0.75rem] text-si-dim" title={c.revertedAt}>
             Undone {fmtRelative(c.revertedAt, now)}
+          </span>
+        ) : c.entity === 'transcript_segment' ? (
+          // Edits from before transcripts were stored as edits: history only, nothing to undo.
+          <span
+            className="text-[0.75rem] text-si-dim"
+            title="Made before transcript edits were kept as edits; it can't be undone here"
+          >
+            History
           </span>
         ) : (
           // The wrapper carries the reason: a disabled button gets no pointer events (no title).

@@ -27,7 +27,9 @@ const REVERTIBLE: ChangeEntity[] = [
   'dashboard',
   'event',
   'topic',
-  'transcript_segment',
+  'transcript_edit',
+  'session_speaker',
+  'stt_run',
   'audio_segment',
   'session',
 ];
@@ -45,10 +47,9 @@ const WRITES = {
   'topics.create': (t) => [upsert('topic', t)],
   'topics.update': (t) => [upsert('topic', t)],
   'topics.delete': (_r, i) => [del('topic', i.topicId)],
-  'transcript.updateSegment': (s) => [upsert('transcript_segment', s)],
-  'transcript.renameSpeaker': () => [{ invalidate: 'transcript_segment' }],
+  'transcript.edit': () => [{ invalidate: 'transcript' }, { invalidate: 'change' }],
   'transcript.import': () => [
-    { invalidate: 'transcript_segment' },
+    { invalidate: 'transcript' },
     { invalidate: 'audio_segment' },
     { invalidate: 'change' },
   ],

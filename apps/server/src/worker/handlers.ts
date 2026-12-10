@@ -4,12 +4,13 @@
 import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { gzipSync } from 'node:zlib';
 import type { TranscriptRule } from '@autologger/contract';
 import { and, eq, inArray, isNull, sql } from 'drizzle-orm';
 import { changeMessage, publish } from '../core/bus.ts';
 import { newId } from '../core/ids.ts';
 import { db, schema } from '../db/client.ts';
-import { embeddingsConfigured, env, transcriptionConfigured } from '../env.ts';
+import { embeddingsConfigured, env, storageConfigured, transcriptionConfigured } from '../env.ts';
 import { commentsUnchanged, toCommentRows } from '../media/comments.ts';
 import {
   type ClipSource,
@@ -26,7 +27,6 @@ import {
   describeKeyTermCounts,
   describeTranscriber,
   gluedKeyTerms,
-  mapDeepgram,
   PermanentError,
   selectKeyTerms,
   type TranscriptionOptions,
@@ -39,7 +39,7 @@ import {
   type JobRow,
   toJob,
 } from '../media/jobs.ts';
-import { applyShowRules, describeRuleCounts } from '../media/rules.ts';
+import { describeRuleCounts, JOB_RULES_BUDGET_MS, ruleCounts, runRules } from '../media/rules.ts';
 import {
   compilationKeyFor,
   deleteObject,
@@ -63,6 +63,11 @@ import {
 } from '../media/youtube.ts';
 import { youtubeCookiesForShow } from '../media/youtubeCookies.ts';
 import { toAudioSegment } from '../ops/map.ts';
+import { EditWriter, recordWorkerEdits } from '../transcript/edits.ts';
+import { lockTranscript } from '../transcript/lock.ts';
+import { ensureMigrated } from '../transcript/migrateV2.ts';
+import { resolvedWords, resolveTranscript } from '../transcript/resolve.ts';
+import { activateRun, deepgramToRun, insertRun, runBlobKey } from '../transcript/runs.ts';
 import { runEmbed } from './embed.ts';
 import { setProgress } from './queue.ts';
 
@@ -70,7 +75,7 @@ const {
   audioSegments,
   compilations,
   jobs,
-  transcriptSegments,
+  transcriptTurns,
   sessions,
   shows,
   youtubeComments: commentsTable,
@@ -154,34 +159,92 @@ const transcribe: Handler = {
     const opts = await transcriptionOptionsFor(seg.sessionId, keyTermsOf(job));
     const { body, size } = await getObjectStream(seg.objectKey);
     const resp = await transcribeAudio(env.deepgramApiKey!, body, seg.mimeType, size, opts);
+    const runId = newId('run');
+    const run = deepgramToRun(resp);
+    // The full run (all it says, beyond the words the database keeps) next to the audio. Losing
+    // it only loses what the database does not keep, so a failed upload doesn't fail the job.
+    let blobKey: string | null = storageConfigured ? runBlobKey(seg.sessionId, runId) : null;
+    if (blobKey)
+      await putObjectBody(blobKey, gzipSync(JSON.stringify(run)), 'application/gzip').catch((e) => {
+        console.warn(`transcribe: could not store run ${runId}: ${(e as Error).message}`);
+        blobKey = null;
+      });
     const rules = await transcriptRulesFor(seg.sessionId);
     if (rules.length) await setProgress(job, 'Applying replacement rules');
-    const {
-      segments: mapped,
-      counts,
-      skipped,
-    } = await applyShowRules(mapDeepgram(resp, seg.startSec), rules);
 
-    const updated = await db.transaction(async (tx) => {
+    const done = await db.transaction(async (tx) => {
+      // A pre-v2 transcript becomes runs + edits first, so its edits re-anchor onto this run.
+      await ensureMigrated(tx, seg.sessionId);
+      await lockTranscript(tx, seg.sessionId);
       const [still] = await tx
-        .select({ id: audioSegments.id })
+        .select()
         .from(audioSegments)
         .where(eq(audioSegments.id, seg.id))
         .for('update');
       if (!still) return null;
-      await tx.delete(transcriptSegments).where(eq(transcriptSegments.audioSegmentId, seg.id));
-      if (mapped.length) {
-        await tx.insert(transcriptSegments).values(
-          mapped.map((m) => ({
-            id: newId('trs'),
-            sessionId: seg.sessionId,
-            audioSegmentId: seg.id,
-            ...m,
-          })),
+      const row = await insertRun(tx, {
+        id: runId,
+        sessionId: seg.sessionId,
+        audioSegmentId: seg.id,
+        kind: 'final',
+        run,
+        blobKey,
+        createdBy: job.actorId,
+      });
+      // Becomes the recording's transcript; earlier edits are re-anchored onto it (never lost).
+      const anchored = await activateRun(tx, row);
+      // The show's replacement rules, as edits on this recording's turns (undoable one by one).
+      const turns = await tx
+        .select()
+        .from(transcriptTurns)
+        .where(eq(transcriptTurns.audioSegmentId, seg.id))
+        .orderBy(transcriptTurns.startSec);
+      let counts = ruleCounts(rules, []);
+      let skipped: TranscriptRule[] = [];
+      if (rules.length && turns.length) {
+        const ran = await runRules(
+          tx,
+          turns.map((t) => t.text),
+          rules,
+          { budgetMs: JOB_RULES_BUDGET_MS, onError: 'skip' },
         );
+        counts = ruleCounts(rules, ran.counts);
+        skipped = ran.skipped.map((x) => rules[x.index]!);
+        const { lanes } = await resolvedWords(tx, seg.sessionId);
+        const writer = new EditWriter(
+          tx,
+          seg.sessionId,
+          lanes,
+          { userId: job.actorId, via: 'worker' },
+          () => '',
+        );
+        for (const [i, t] of turns.entries()) {
+          const text = ran.texts[i]!.trim();
+          if (!text || text === t.text || !t.words.length) continue;
+          const [i0, i1] = writer.range(
+            t.lane,
+            (t.words[0]!.s + t.words[0]!.e) / 2,
+            (t.words.at(-1)!.s + t.words.at(-1)!.e) / 2,
+          );
+          await writer.text(t.lane, i0, i1, text.split(/\s+/).filter(Boolean));
+        }
+        if (writer.rows.length) {
+          await resolveTranscript(tx, seg.sessionId);
+          // In the change log as the worker's (one group per job), so each can be undone.
+          await recordWorkerEdits(tx, writer.rows, {
+            sessionId: seg.sessionId,
+            actorId: job.actorId,
+          });
+        }
       }
+      const texts = (
+        await tx
+          .select({ text: transcriptTurns.text })
+          .from(transcriptTurns)
+          .where(eq(transcriptTurns.audioSegmentId, seg.id))
+      ).map((t) => t.text);
       const duration = resp.metadata?.duration;
-      const [row] = await tx
+      const [updated] = await tx
         .update(audioSegments)
         .set({
           status: 'transcribed',
@@ -192,32 +255,30 @@ const transcribe: Handler = {
         })
         .where(eq(audioSegments.id, seg.id))
         .returning();
-      return row ?? null;
+      return { updated: updated!, anchored, counts, skipped, texts, words: row.stats.words };
     });
-    if (!updated) return 'Audio segment was deleted';
+    if (!done) {
+      if (blobKey) await deleteObject(blobKey).catch(() => {});
+      return 'Audio segment was deleted';
+    }
     // New words to search by meaning (and comments to match against them).
     if (embeddingsConfigured) await enqueueEmbedJob(db, seg.sessionId, job.actorId);
     const topic = `session:${seg.sessionId}` as const;
-    publishSegment(updated);
-    publish(topic, { type: 'invalidate', entity: 'transcript_segment' });
+    publishSegment(done.updated);
+    publish(topic, { type: 'invalidate', entity: 'transcript' });
     publish(topic, { type: 'invalidate', entity: 'session' });
+    publish(topic, { type: 'invalidate', entity: 'change' });
+    const { applied, conflict, satisfied } = done.anchored;
     const notes = [
-      describeRuleCounts(counts, skipped),
-      describeKeyTermCounts(
-        countKeyTerms(
-          mapped.map((m) => m.text),
-          selectKeyTerms(opts.keyTerms),
-        ),
-      ),
-      describeGluedKeyTerms(
-        gluedKeyTerms(
-          mapped.map((m) => m.text),
-          selectKeyTerms(opts.keyTerms),
-        ),
-      ),
+      describeRuleCounts(done.counts, done.skipped),
+      applied + conflict + satisfied
+        ? `edits kept: ${applied} re-applied, ${satisfied} already right${conflict ? `, ${conflict} in conflict (transcript_review)` : ''}`
+        : null,
+      describeKeyTermCounts(countKeyTerms(done.texts, selectKeyTerms(opts.keyTerms))),
+      describeGluedKeyTerms(gluedKeyTerms(done.texts, selectKeyTerms(opts.keyTerms))),
       describeTranscriber(resp),
     ].filter(Boolean);
-    return `Transcribed ${mapped.length} segment${mapped.length === 1 ? '' : 's'}${notes.map((n) => `; ${n}`).join('')}`;
+    return `Transcribed ${done.words} word${done.words === 1 ? '' : 's'} in ${done.texts.length} turn${done.texts.length === 1 ? '' : 's'}${notes.map((n) => `; ${n}`).join('')}`;
   },
   async onFinalFailure(job, message) {
     const segmentId = segmentIdOf(job);

@@ -62,7 +62,7 @@ defineOp({
     if (want.has('transcript'))
       parts.push(sql`select 'transcript', t.id, t.session_id, s.show_id, s.title, ${sessionDate}, sh.name,
         coalesce(nullif(t.speaker,''),'Speaker'), ${hl(sql`t.text`)}, t.start_sec, t.end_sec, ts_rank(t.search, ${q}), null::text
-        from transcript_segments t join sessions s on s.id = t.session_id join shows sh on sh.id = s.show_id
+        from transcript_turns t join sessions s on s.id = t.session_id join shows sh on sh.id = s.show_id
         where t.search @@ ${q} and ${scope(sql`s.show_id`, sql`t.session_id`)}`);
     if (want.has('topic'))
       parts.push(sql`select 'topic', p.id, p.session_id, s.show_id, s.title, ${sessionDate}, sh.name,

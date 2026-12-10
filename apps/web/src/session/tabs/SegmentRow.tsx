@@ -1,7 +1,7 @@
 // One Transcript tab row (a speaker turn). Presentational: TranscriptTab owns the data and
 // saving, and the landing page mock renders the same row with sample data.
 
-import type { TranscriptSegment } from '@autologger/contract';
+import type { TranscriptTurn } from '@autologger/contract';
 import { PencilIcon } from 'lucide-react';
 import { memo, useEffect, useRef, useState } from 'react';
 import { fmtSec } from '@/lib/timecode';
@@ -42,7 +42,7 @@ export const SegmentRow = memo(function SegmentRow({
   onRenameSpeaker,
   onSaveText,
 }: {
-  s: TranscriptSegment;
+  s: TranscriptTurn;
   active: boolean;
   playheadSec: number | null;
   canWrite: boolean;

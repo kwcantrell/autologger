@@ -33,7 +33,7 @@ const aggregates = {
   segDone: sql<number>`(select count(*)::int from audio_segments a where a.session_id = ${sessions.id} and a.status = 'transcribed')`,
   segFailed: sql<number>`(select count(*)::int from audio_segments a where a.session_id = ${sessions.id} and a.status = 'failed')`,
   /** A session-level transcript (transcript.import without an audio segment) exists. */
-  imported: sql<boolean>`exists (select 1 from transcript_segments t where t.session_id = ${sessions.id} and t.audio_segment_id is null)`,
+  imported: sql<boolean>`exists (select 1 from stt_runs r where r.session_id = ${sessions.id} and r.audio_segment_id is null and r.active)`,
 };
 
 function transcriptStatus(
@@ -61,7 +61,7 @@ export async function sessionTranscriptStatus(
       segTotal: sql<number>`count(*)::int`,
       segDone: sql<number>`(count(*) filter (where ${a.status} = 'transcribed'))::int`,
       segFailed: sql<number>`(count(*) filter (where ${a.status} = 'failed'))::int`,
-      imported: sql<boolean>`exists (select 1 from transcript_segments t where t.session_id = ${sessionId} and t.audio_segment_id is null)`,
+      imported: sql<boolean>`exists (select 1 from stt_runs r where r.session_id = ${sessionId} and r.audio_segment_id is null and r.active)`,
     })
     .from(a)
     .where(eq(a.sessionId, sessionId));

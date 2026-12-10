@@ -1,9 +1,16 @@
 import type { OpInput, TranscriptFindLine } from '@autologger/contract';
 import { beforeAll, beforeEach, describe, expect, it } from 'vitest';
-import { newId } from '../core/ids.ts';
 import type { Actor } from '../core/op.ts';
-import { db, schema } from '../db/client.ts';
-import { asAgent, call, failsWith, makeUser, resetDb, setupDb, studio } from './harness.ts';
+import {
+  asAgent,
+  call,
+  failsWith,
+  makeUser,
+  resetDb,
+  seedTranscript as seed,
+  setupDb,
+  studio,
+} from './harness.ts';
 
 beforeAll(setupDb);
 beforeEach(resetDb);
@@ -15,18 +22,17 @@ async function findLines(actor: Actor, input: OpInput<'transcript.find'>) {
   return res.lines as TranscriptFindLine[];
 }
 
-async function seedTranscript(sessionId: string, lines: string[]) {
-  const rows = lines.map((text, i) => ({
-    id: newId('seg'),
+/** One turn per line, 10 s apart; returns their refs ("@0.0", "@10.0", …). */
+function seedTranscript(sessionId: string, lines: string[]) {
+  return seed(
     sessionId,
-    startSec: i * 10,
-    endSec: i * 10 + 9,
-    speaker: 'Speaker 1',
-    text,
-    words: text.split(' ').map((w, j) => ({ w, s: i * 10 + j, e: i * 10 + j + 1 })),
-  }));
-  await db.insert(schema.transcriptSegments).values(rows);
-  return rows.map((r) => r.id);
+    lines.map((text, i) => ({
+      startSec: i * 10,
+      endSec: i * 10 + 9,
+      text,
+      words: text.split(' ').map((w, j) => ({ w, s: i * 10 + j, e: i * 10 + j + 1 })),
+    })),
+  );
 }
 
 describe('transcript find and batch update', () => {
@@ -43,7 +49,7 @@ describe('transcript find and batch update', () => {
       sessionId: session.id,
       pattern: 'DOCTOR',
     });
-    expect(plain.map((l) => l.id)).toEqual([a, c]);
+    expect(plain.map((l) => l.ref)).toEqual([a, c]);
     expect(plain[0]).not.toHaveProperty('words');
     expect(await findLines(agent, { sessionId: session.id, pattern: '50%' })).toHaveLength(1);
     expect(
@@ -53,26 +59,32 @@ describe('transcript find and batch update', () => {
           pattern: '\\mx2\\M',
           regex: true,
         })
-      ).map((l) => l.id),
+      ).map((l) => l.ref),
     ).toEqual([a]);
     await failsWith(
       call(agent, 'transcript.find', { sessionId: session.id, pattern: '(', regex: true }),
       'bad_request',
     );
 
-    const res = await call(agent, 'transcript.updateSegments', {
+    const res = await call(agent, 'transcript.edit', {
       sessionId: session.id,
-      updates: [
-        { segmentId: a!, text: 'Ask Dr Smith about x squared' },
-        { segmentId: b!, text: 'nothing to see here' }, // no-op: skipped
-        { segmentId: c!, text: 'the dr said 50% off', speaker: 'Dana' },
+      edits: [
+        { at: a!, find: 'Doctor', replace: 'Dr' },
+        { at: a!, find: 'x2', replace: 'x squared' },
+        { at: b!, text: 'nothing to see here' }, // no-op: nothing stored
+        { at: c!, text: 'the dr said 50% off', speaker: 'Dana' },
       ],
       compact: false,
     });
-    expect(res.updated).toBe(2);
-    if (!('segments' in res)) throw new Error('expected the full response');
-    expect(res.segments.map((s) => s.edited)).toEqual([true, false, true]);
-    expect(res.segments[2]).toMatchObject({ speaker: 'Dana', text: 'the dr said 50% off' });
+    if (!('lines' in res)) throw new Error('expected the full response');
+    expect(res.edits.map((e) => [e.kind, e.fromText, e.toText ?? e.speaker])).toEqual([
+      ['text', 'Doctor', 'Dr'],
+      ['text', 'x2', 'x squared'],
+      ['text', 'doctor', 'dr'],
+      ['speaker', 'the dr said 50% off', 'Dana'],
+    ]);
+    expect(res.lines.map((l) => l.edited)).toEqual([true, true]);
+    expect(res.lines[1]).toMatchObject({ speaker: 'Dana', text: 'the dr said 50% off' });
     // Batch edits keep the recorded timings of unchanged words too.
     const [first] = await call(agent, 'transcript.get', { sessionId: session.id, toSec: 9 });
     expect(first!.words.slice(0, 4)).toEqual([
@@ -83,13 +95,15 @@ describe('transcript find and batch update', () => {
     ]);
 
     const changes = await call(owner, 'changes.list', { sessionId: session.id, via: 'mcp' });
-    expect(changes).toHaveLength(2);
+    expect(changes).toHaveLength(4);
+    // Undo the speaker, then the text fix of the third line.
     await call(owner, 'changes.revert', { changeId: changes[0]!.id });
+    await call(owner, 'changes.revert', { changeId: changes[1]!.id });
     const after = await call(owner, 'transcript.get', { sessionId: session.id });
-    expect(after.map((s) => s.text)).toEqual([
-      'Ask Dr Smith about x squared',
-      'nothing to see here',
-      'the doctor said 50% off',
+    expect(after.map((s) => [s.speaker, s.text])).toEqual([
+      ['Speaker 1', 'Ask Dr Smith about x squared'],
+      ['Speaker 1', 'nothing to see here'],
+      ['Speaker 1', 'the doctor said 50% off'],
     ]);
   });
 
@@ -108,7 +122,7 @@ describe('transcript find and batch update', () => {
       patterns: ['\\mdoctor\\M', '\\mm\\M', '^-one'],
       regex: true,
     });
-    expect(many.map((l) => [l.id, l.matches, l.patternIndexes])).toEqual([
+    expect(many.map((l) => [l.ref, l.matches, l.patternIndexes])).toEqual([
       [a, ['Doctor', 'm'], [0, 1]],
       [c, ['doctor', '-one'], [0, 2]],
     ]);
@@ -118,23 +132,23 @@ describe('transcript find and batch update', () => {
       patterns: ['z*', 'x+'],
       regex: true,
     });
-    expect(empties.map((l) => [l.id, l.matches, l.patternIndexes])).toEqual([[b, ['x'], [1]]]);
+    expect(empties.map((l) => [l.ref, l.matches, l.patternIndexes])).toEqual([[b, ['x'], [1]]]);
     // Plain text: literal metacharacters, each distinct matched substring once.
     const [plain] = await findLines(owner, { sessionId: session.id, pattern: 'X' });
-    expect(plain).toMatchObject({ id: b, matches: ['x'], patternIndexes: [0] });
+    expect(plain).toMatchObject({ ref: b, matches: ['x'], patternIndexes: [0] });
 
     const withContext = await findLines(owner, {
       sessionId: session.id,
       pattern: '-one',
       context: 1,
     });
-    expect(withContext.map((l) => [l.id, l.context ?? false])).toEqual([
+    expect(withContext.map((l) => [l.ref, l.context ?? false])).toEqual([
       [b, true],
       [c, false],
       [d, true],
     ]);
     expect(withContext[0]).not.toHaveProperty('matches');
-    expect(withContext.some((l) => l.id === e)).toBe(false);
+    expect(withContext.some((l) => l.ref === e)).toBe(false);
 
     await failsWith(
       call(owner, 'transcript.find', { sessionId: session.id, pattern: 'a', patterns: ['b'] }),
@@ -143,11 +157,9 @@ describe('transcript find and batch update', () => {
     await failsWith(call(owner, 'transcript.find', { sessionId: session.id }), 'bad_request');
   });
 
-  it('rejects readers, outsiders, and a batch naming a segment from another session', async () => {
+  it('rejects readers, outsiders, and a batch with a bad item (nothing applied)', async () => {
     const { owner, team, show, session } = await studio();
     const [a] = await seedTranscript(session.id, ['hello there']);
-    const other = await call(owner, 'sessions.create', { showId: show.id });
-    const [foreign] = await seedTranscript(other.id, ['elsewhere']);
 
     const reader = await makeUser('reader@example.com');
     await call(owner, 'teams.invite', { teamId: team.id, email: reader.user.email });
@@ -159,9 +171,9 @@ describe('transcript find and batch update', () => {
     });
     expect(await findLines(reader, { sessionId: session.id, pattern: 'hello' })).toHaveLength(1);
     await failsWith(
-      call(reader, 'transcript.updateSegments', {
+      call(reader, 'transcript.edit', {
         sessionId: session.id,
-        updates: [{ segmentId: a!, text: 'hi' }],
+        edits: [{ at: a!, text: 'hi' }],
       }),
       'forbidden',
     );
@@ -173,16 +185,16 @@ describe('transcript find and batch update', () => {
     );
 
     await failsWith(
-      call(owner, 'transcript.updateSegments', {
+      call(owner, 'transcript.edit', {
         sessionId: session.id,
-        updates: [
-          { segmentId: a!, text: 'hi' },
-          { segmentId: foreign!, text: 'nope' },
+        edits: [
+          { at: a!, find: 'hello', replace: 'hi' },
+          { at: '@500', find: 'x', replace: 'y' },
         ],
       }),
-      'not_found',
+      'bad_request',
     );
-    // The foreign id is rejected up front; the valid entry in the same batch is not applied.
+    // The bad item fails the call; the valid one before it is not applied.
     const [unchanged] = await call(owner, 'transcript.get', { sessionId: session.id });
     expect(unchanged?.text).toBe('hello there');
   });
@@ -196,37 +208,34 @@ const words = [
   { w: 'it.', s: 11.6, e: 12 },
 ];
 
-describe('transcript.updateSegment', () => {
+describe('transcript.edit word timings', () => {
   it('keeps real word timings for unchanged words, and undo restores the original', async () => {
     const { owner, session } = await studio();
-    const segmentId = newId('seg');
-    await db.insert(schema.transcriptSegments).values({
-      id: segmentId,
-      sessionId: session.id,
-      startSec: 10,
-      endSec: 12,
-      speaker: 'Speaker 1',
-      text: 'Ask the doctor about it.',
-      words,
-    });
-
+    await seed(session.id, [{ startSec: 10, endSec: 12, text: 'Ask the doctor about it.', words }]);
     const outsider = await makeUser('outsider@example.com');
     await failsWith(
-      call(outsider, 'transcript.updateSegment', { segmentId, text: 'Ask the dr about it.' }),
+      call(outsider, 'transcript.edit', {
+        sessionId: session.id,
+        edits: [{ at: 10, text: 'Ask the dr about it.' }],
+      }),
       'not_found',
     );
-
-    const edited = await call(owner, 'transcript.updateSegment', {
-      segmentId,
-      text: 'Ask the dr about it.',
+    await call(owner, 'transcript.edit', {
+      sessionId: session.id,
+      edits: [{ at: 10, text: 'Ask the dr about it.' }],
     });
-    expect(edited.words).toEqual([words[0], words[1], { ...words[2], w: 'dr' }, ...words.slice(3)]);
-
+    const [edited] = await call(owner, 'transcript.get', { sessionId: session.id });
+    expect(edited!.words).toEqual([
+      words[0],
+      words[1],
+      { ...words[2], w: 'dr' },
+      ...words.slice(3),
+    ]);
     const change = (await call(owner, 'changes.list', { sessionId: session.id })).find(
-      (c) => c.entity === 'transcript_segment' && c.entityId === segmentId,
+      (c) => c.entity === 'transcript_edit',
     );
     await call(owner, 'changes.revert', { changeId: change!.id });
     const [restored] = await call(owner, 'transcript.get', { sessionId: session.id });
-    expect(restored).toMatchObject({ text: 'Ask the doctor about it.', words });
+    expect(restored).toMatchObject({ text: 'Ask the doctor about it.', words, edited: false });
   });
 });
