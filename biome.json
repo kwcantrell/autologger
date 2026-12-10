@@ -77,6 +77,40 @@
       }
     },
     {
+      "includes": ["packages/host/**"],
+      "linter": {
+        "rules": {
+          "style": {
+            "noRestrictedImports": {
+              "level": "error",
+              "options": {
+                "paths": {
+                  "@autologger/contract": "The host knows no variant: a variant passes its op inputs, instructions and prompts to configureMcp.",
+                  "@autologger/server": "The host never imports a variant.",
+                  "@autologger/web": "The host never imports a variant.",
+                  "@autologger/study": "The host never imports a variant.",
+                  "@autologger/knowledge": "The host knows no module: it serves the ops registry, whatever registered.",
+                  "@autologger/transcripts": "The host knows no module.",
+                  "@autologger/media": "The host knows no module.",
+                  "@autologger/documents": "The host knows no module."
+                },
+                "patterns": [
+                  {
+                    "group": ["**/apps/**"],
+                    "message": "The kernel never imports from apps/* (variants register hooks instead)."
+                  },
+                  {
+                    "group": ["../../**"],
+                    "message": "The kernel imports only its own files and packages."
+                  }
+                ]
+              }
+            }
+          }
+        }
+      }
+    },
+    {
       "includes": ["packages/knowledge/**"],
       "linter": {
         "rules": {
