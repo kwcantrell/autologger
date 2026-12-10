@@ -550,6 +550,15 @@ describe('profile builder', () => {
       message: 'ExpressVPN — expressvpn.com/cave',
       source: 'operator',
     });
+    // Not an ad read ("Bad Take" holds "ad" only inside a word): its URL stays out.
+    await db.insert(schema.events).values({
+      id: newId('evt'),
+      sessionId: session.id,
+      category: 'Bad Take',
+      color: '#fff',
+      message: 'misread zorblax.com/oops',
+      source: 'operator',
+    });
     const audId = await seedRecording(session.id);
     await handlers.transcribe.run(await transcribeJob(session.id, { segmentId: audId }));
     const vocab = profilePuts[0]!.body.vocabulary as { term: string; soundsLike?: string[] }[];
@@ -557,6 +566,7 @@ describe('profile builder', () => {
     expect(terms).toEqual(
       expect.arrayContaining(['LeeAnn Kreischer', 'expressvpn.com/cave', 'ExpressVPN']),
     );
+    expect(terms).not.toContain('zorblax.com/oops');
     expect(vocab.find((t) => t.term === 'expressvpn.com/cave')!.soundsLike).toEqual([
       'expressvpn dot com slash cave',
     ]);

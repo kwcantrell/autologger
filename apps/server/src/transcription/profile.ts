@@ -16,8 +16,12 @@ const MAX_TERM = 50;
 /** Labels that are roles, not names ("Speaker 3", "Crew"). */
 const ROLE_LABEL =
   /^(speaker\s*\d*|unknown|crew|clip|music|producer|host|guest|audience|caller|announcer|narrator|video|ad|sponsor)$/i;
-/** Event categories that mark ad reads. */
-const AD_CATEGORY = /\b(ads?|sponsors?|sponsored|sponsorship|promos?|ad[\s-]?reads?|plugs?)\b/i;
+/**
+ * Event categories that mark ad reads ("Ad", "Ad Read", "Sponsor", "Promo", "Plug"), as a
+ * Postgres regex (`~*`, \m and \M are word boundaries), filtered in SQL before the limit.
+ */
+const AD_CATEGORY_RE =
+  '\\m(ads?|sponsors?|sponsored|sponsorship|promos?|ad[[:space:]-]?reads?|plugs?)\\M';
 /** Domains as they appear in ad reads, optionally with a path ("hims.com/yannis"). */
 const URL_RE =
   /\b((?:[a-z0-9][a-z0-9-]{0,62}\.)+(?:com|net|org|co|io|tv|app|ly|fm|me|us|shop|store|ai))(\/[a-z0-9][a-z0-9_-]{0,40})?\b/gi;
@@ -262,13 +266,13 @@ export async function buildTeamProfile(db: Db, teamId: string): Promise<SttProfi
   for (const r of [...urlRows.map((x) => x.text), ...edits.map((e) => e.to_text)])
     for (const u of urlsIn(r)) urlCounts.set(u, (urlCounts.get(u) ?? 0) + 1);
   for (const [u, n] of urlCounts) if (n >= 2) terms.push(...urlTerms(u, 2));
-  const ads = rowsOf<{ category: string; message: string; value: string | null }>(
+  const ads = rowsOf<{ message: string; value: string | null }>(
     await db.execute(sql`
-      select e.category, e.message, e.value from events e
+      select e.message, e.value from events e
       join sessions se on se.id = e.session_id join shows s on s.id = se.show_id
-      where s.team_id = ${teamId}
+      where s.team_id = ${teamId} and e.category ~* ${AD_CATEGORY_RE}
       order by e.created_at desc, e.id limit 5000`),
-  ).filter((e) => AD_CATEGORY.test(e.category));
+  );
   for (const e of ads) {
     const text = `${e.message} ${e.value ?? ''}`;
     for (const u of urlsIn(text)) terms.push(...urlTerms(u, 2));
