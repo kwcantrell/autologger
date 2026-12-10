@@ -19,7 +19,7 @@ import { STUDY_KINDS } from './contract.ts';
 import { env } from './env.ts';
 import { pushExportFor } from './github.ts';
 import type { JobKind } from './kernel.ts';
-import { recordingEnds, sourceInfos } from './recordings.ts';
+import { recordingEnds, sourceInfos, untranscribedRecordings } from './recordings.ts';
 import { spaces } from './schema.ts';
 import { requireSpace, teamRole } from './scopes.ts';
 
@@ -213,6 +213,7 @@ export const studyKnowledgeHost: KnowledgeHost = {
     return out;
   },
 
+  untranscribedSources: (db, spaceId, ids) => untranscribedRecordings(db, spaceId, ids),
   pushExport: (spaceId, release) => pushExportFor(spaceId, release),
 
   async enqueueExport(db, job) {

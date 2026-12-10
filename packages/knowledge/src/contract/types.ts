@@ -179,6 +179,22 @@ export interface StudyLint {
   }[];
   /** Quotes over 50 words or 2 sentences (export refuses them). */
   longQuotes: { pageId: string; title: string; kind: string; excerpts: string[] }[];
+  /**
+   * Source citations (`@<sourceId>:t-to`) of sources that have no transcript to cite, e.g. a
+   * recording a person has not approved (KnowledgeHost.untranscribedSources), with the reason.
+   */
+  untranscribedCitations: {
+    pageId: string;
+    title: string;
+    kind: string;
+    items: {
+      sessionId: string;
+      startSec: number;
+      endSec?: number;
+      label: string;
+      reason: string;
+    }[];
+  }[];
   counts: {
     docCitations: number;
     docCitationIssues: number;
@@ -186,6 +202,7 @@ export interface StudyLint {
     claimIssues: number;
     skillIssues: number;
     longQuotes: number;
+    untranscribedCitations: number;
   };
 }
 

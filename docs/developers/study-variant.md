@@ -475,6 +475,11 @@ same as before, and its suite passes).
   `sourceEnds` (the audio's end) and `sourceText` (the transcripts module's `rangeTexts`), so
   `wiki.lint` reports `past_end`, `unknown_session` (a deleted recording) and unheard links on
   recording citations. Recordings have no episode numbers, so there are no `@CODE-12:` refs.
+  A citation of a proposed or rejected recording (which has no transcript until a person
+  approves it) is listed under `wiki.lint`'s `study.untranscribedCitations` with a reason
+  ("no transcript (recording not approved)" / "… rejected"), through the optional knowledge
+  host function `untranscribedSources`; AutoLogger does not implement it and its lint output
+  is unchanged. Only space pages are checked (a team page has no space to resolve the team).
 - **Web.** A Recordings tab (import a video, preview and import a playlist, the list with
   trust and transcription status, approve/reject) and a recording page (audio player from a
   presigned URL, the shared `SegmentRow` transcript with seek, line edit and speaker rename),

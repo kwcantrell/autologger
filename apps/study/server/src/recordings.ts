@@ -491,6 +491,38 @@ export async function recordingEnds(db: DbOrTx, ids: string[]) {
   return out;
 }
 
+/**
+ * Recordings among `ids`, in spaces of `spaceId`'s team, that have no transcript to cite until a
+ * person acts: proposed or rejected (wiki.lint study.untranscribedCitations).
+ */
+export async function untranscribedRecordings(
+  db: DbOrTx,
+  spaceId: string,
+  ids: string[],
+): Promise<Map<string, string>> {
+  const out = new Map<string, string>();
+  if (!ids.length) return out;
+  const [space] = await db
+    .select({ teamId: spaces.teamId })
+    .from(spaces)
+    .where(eq(spaces.id, spaceId));
+  if (!space) return out;
+  const rows = await db
+    .select({ id: recordings.id, status: recordings.status })
+    .from(recordings)
+    .innerJoin(spaces, eq(spaces.id, recordings.spaceId))
+    .where(and(inArray(recordings.id, ids), eq(spaces.teamId, space.teamId)));
+  for (const r of rows)
+    if (r.status !== 'approved')
+      out.set(
+        r.id,
+        r.status === 'rejected'
+          ? 'no transcript (recording rejected)'
+          : 'no transcript (recording not approved)',
+      );
+  return out;
+}
+
 /** The recording a job, op or citation names, or not_found. */
 export async function loadRecording(db: DbOrTx, id: string): Promise<RecordingRow> {
   const [r] = await db.select().from(recordings).where(eq(recordings.id, id));

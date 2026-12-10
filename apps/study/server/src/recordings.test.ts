@@ -553,6 +553,48 @@ describe('recordings', () => {
     expect(await codeOf(reject())).toBe('conflict'); // already rejected
   });
 
+  it('lints citations of proposed and rejected recordings as having no transcript', async () => {
+    const owner = await signUp('lint-owner@example.test');
+    const agent = asAgent(owner);
+    const space = await call(owner, 'spaces.create', { name: 'Lint' });
+    const proposed = await call(agent, 'recordings.importYoutube', {
+      spaceId: space.id,
+      url: 'https://youtu.be/otherVideo1',
+    });
+    const rejected = await call(agent, 'recordings.importYoutube', {
+      spaceId: space.id,
+      url: 'https://youtu.be/trustedVid2',
+    });
+    expect(rejected.recording.status).toBe('proposed');
+    await call(owner, 'recordings.reject', { recordingId: rejected.recording.id });
+    await call(agent, 'wiki.upsert', {
+      showId: space.id,
+      kind: 'concept',
+      title: 'Uncited',
+      bodyMd: `Said [here](@${proposed.recording.id}:10-20) and [there](@${rejected.recording.id}:5-8).`,
+    });
+    const lint = await call(agent, 'wiki.lint', { showId: space.id });
+    expect(lint.badCitations).toEqual([]);
+    expect(lint.study.counts.untranscribedCitations).toBe(2);
+    expect(lint.study.untranscribedCitations).toEqual([
+      expect.objectContaining({
+        title: 'Uncited',
+        items: [
+          expect.objectContaining({
+            sessionId: proposed.recording.id,
+            startSec: 10,
+            endSec: 20,
+            reason: 'no transcript (recording not approved)',
+          }),
+          expect.objectContaining({
+            sessionId: rejected.recording.id,
+            reason: 'no transcript (recording rejected)',
+          }),
+        ],
+      }),
+    ]);
+  });
+
   it('uploads a file: a person’s is transcribed, an agent’s waits for approval', async () => {
     const owner = await signUp('upload-owner@example.test');
     const space = await call(owner, 'spaces.create', { name: 'Lectures' });
