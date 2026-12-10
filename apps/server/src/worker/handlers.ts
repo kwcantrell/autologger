@@ -58,11 +58,7 @@ import {
   runBlobKey,
   runRules,
 } from '@autologger/transcripts';
-import {
-  SttJobRequest,
-  type SttJobStatus,
-  TranscriptRun,
-} from '@autologger/transcripts/contract';
+import { SttJobRequest, type SttJobStatus, TranscriptRun } from '@autologger/transcripts/contract';
 import { and, eq, inArray, isNull, sql } from 'drizzle-orm';
 import { changeMessage, publish } from '../core/bus.ts';
 import { db, schema } from '../db/client.ts';
@@ -102,8 +98,8 @@ import {
   submitSttJob,
 } from '../media/stt.ts';
 import { lockSession } from '../media.ts';
-import { sessionTermsFor, syncTeamProfile } from '../transcription/profile.ts';
 import { toAudioSegment } from '../ops/map.ts';
+import { sessionTermsFor, syncTeamProfile } from '../transcription/profile.ts';
 import { runEmbed } from './embed.ts';
 
 const {
@@ -396,12 +392,12 @@ const transcribe: Handler = {
     let quality: 'fast' | 'accurate' | null = null;
     if (settings.engine === 'stt') {
       keyTerms = await sessionTermsFor(db, seg.sessionId, keyTermsOf(job));
-      ({ run, runId, blobKey, note: transcriberNote } = await transcribeWithStt(
-        job,
-        seg,
-        settings,
-        keyTerms,
-      ));
+      ({
+        run,
+        runId,
+        blobKey,
+        note: transcriberNote,
+      } = await transcribeWithStt(job, seg, settings, keyTerms));
       quality = settings.quality;
     } else {
       if (!deepgramConfigured)

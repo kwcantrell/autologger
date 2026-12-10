@@ -28,6 +28,7 @@ import {
   FileUpIcon,
   LinkIcon,
   RefreshCwIcon,
+  SparklesIcon,
   TagsIcon,
   TriangleAlertIcon,
 } from 'lucide-react';
@@ -313,8 +314,8 @@ function SegmentsDialog({
           <Alert>
             <TriangleAlertIcon />
             <AlertDescription>
-              Transcription isn't configured on this server (DEEPGRAM_API_KEY), so audio is stored
-              and playable but not transcribed.
+              Transcription isn't configured on this server (DEEPGRAM_API_KEY or STT_URL), so audio
+              is stored and playable but not transcribed.
             </AlertDescription>
           </Alert>
         )}
@@ -368,6 +369,33 @@ function SegmentsDialog({
                       }
                     >
                       <RefreshCwIcon aria-hidden="true" />
+                    </Button>
+                  </Tooltip>
+                )}
+              {canWrite &&
+                caps?.stt &&
+                (s.status === 'failed' || s.status === 'transcribed' || s.status === 'ready') && (
+                  <Tooltip content="Transcribe again with stt, accurate (slower; better numbers and exact wording; corrections carry over)">
+                    <Button
+                      variant="ghost"
+                      size="icon-xs"
+                      aria-label="Transcribe again with stt, accurate"
+                      onClick={() =>
+                        retr.mutate(
+                          {
+                            sessionId: session.id,
+                            segmentId: s.id,
+                            engine: 'stt',
+                            quality: 'accurate',
+                          },
+                          {
+                            onSuccess: () => showToast('Accurate transcription queued.'),
+                            onError: (e) => showToast(errorMessage(e), true),
+                          },
+                        )
+                      }
+                    >
+                      <SparklesIcon aria-hidden="true" />
                     </Button>
                   </Tooltip>
                 )}

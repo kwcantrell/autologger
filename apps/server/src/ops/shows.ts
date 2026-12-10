@@ -1,6 +1,5 @@
 import type { Category, Show, ShowAccess } from '@autologger/contract';
 import { type Ctx, defineOp, newId, snapshot } from '@autologger/kernel';
-import { requireStt } from '../media/stt.ts';
 import { checkRules } from '@autologger/transcripts';
 import { and, asc, eq, notInArray, type SQL, sql } from 'drizzle-orm';
 import {
@@ -11,6 +10,7 @@ import {
 } from '../core/authz.ts';
 import { schema } from '../db/client.ts';
 import { deleteScopeRows } from '../db/scopeRows.ts';
+import { requireStt } from '../media/stt.ts';
 import { toCategory } from './map.ts';
 import { deleteSessionMedia, deleteShowMedia } from './sessions.ts';
 

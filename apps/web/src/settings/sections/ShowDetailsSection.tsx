@@ -8,6 +8,8 @@ import {
   MAX_TRANSCRIPT_RULES,
   type OpInput,
   type Show,
+  type TranscriptionEngine,
+  type TranscriptionQuality,
   type TranscriptRule,
 } from '@autologger/contract';
 import {
@@ -27,7 +29,7 @@ import {
 import { showToast, Tooltip } from '@autologger/ui/patterns';
 import { ArrowRightIcon, PlusIcon, TvIcon, XIcon } from 'lucide-react';
 import { useState } from 'react';
-import { qk, useOpMutation } from '@/api/queries';
+import { qk, useCapabilities, useOpMutation } from '@/api/queries';
 import { errorMessage } from '@/api/rpc';
 import { useActive } from '@/app/useActive';
 import { useInlineDraft, useSectionGuard, useSettingsNav } from '../guard';
@@ -52,6 +54,9 @@ interface ShowDetailsDraft {
   defaultFrameRate: number;
   nextEpisode: number;
   smartFormat: boolean;
+  transcriptionEngine: TranscriptionEngine;
+  transcriptionQuality: TranscriptionQuality;
+  accurateRerun: boolean;
   /** Key terms as typed: one per line. */
   keyTerms: string;
   transcriptRules: RuleDraft[];
@@ -109,6 +114,9 @@ const draftOf = (s: Show): ShowDetailsDraft => ({
   defaultFrameRate: s.defaultFrameRate,
   nextEpisode: s.nextEpisode,
   smartFormat: s.smartFormat,
+  transcriptionEngine: s.transcriptionEngine,
+  transcriptionQuality: s.transcriptionQuality,
+  accurateRerun: s.accurateRerun,
   keyTerms: s.keyTerms.join('\n'),
   transcriptRules: s.transcriptRules.map(ruleDraftOf),
 });
@@ -188,6 +196,7 @@ function ShowDetails({
   role: 'owner' | 'admin' | 'member';
 }) {
   const canEdit = show.access === 'manage';
+  const sttAvailable = useCapabilities().data?.stt ?? false;
   const update = useOpMutation('shows.update', { invalidate: (s) => [qk.shows, qk.show(s.id)] });
   const draft = useInlineDraft(show.id, draftOf(show));
   useSectionGuard('show-details', draft.dirty, draft.discard);
@@ -217,6 +226,11 @@ function ShowDetails({
       patch.defaultFrameRate = value.defaultFrameRate;
     if (value.nextEpisode !== show.nextEpisode) patch.nextEpisode = value.nextEpisode;
     if (value.smartFormat !== show.smartFormat) patch.smartFormat = value.smartFormat;
+    if (value.transcriptionEngine !== show.transcriptionEngine)
+      patch.transcriptionEngine = value.transcriptionEngine;
+    if (value.transcriptionQuality !== show.transcriptionQuality)
+      patch.transcriptionQuality = value.transcriptionQuality;
+    if (value.accurateRerun !== show.accurateRerun) patch.accurateRerun = value.accurateRerun;
     if (keyTerms.join('\n') !== show.keyTerms.join('\n')) patch.keyTerms = keyTerms;
     if (JSON.stringify(rules) !== JSON.stringify(normalizeRules(show.transcriptRules)))
       patch.transcriptRules = rules;
@@ -329,6 +343,80 @@ function ShowDetails({
                 onChange={(defaultFrameRate) => draft.update({ defaultFrameRate })}
               />
             </SettingRow>
+            <FieldSeparator />
+            <SettingRow
+              label="Transcriber"
+              labelId="settings-show-engine-label"
+              description={
+                sttAvailable || value.transcriptionEngine === 'stt'
+                  ? 'Who transcribes this show’s audio: Deepgram, or the self-hosted stt service, which also learns the team’s names, sponsors and corrections. Applies to new transcriptions; re-transcribe a session to update it.'
+                  : 'Deepgram transcribes this show’s audio. The self-hosted stt service is not set up on this server.'
+              }
+              disabled={!canEdit}
+            >
+              <ToggleGroup
+                variant="outline"
+                aria-labelledby="settings-show-engine-label"
+                disabled={!canEdit}
+                value={[value.transcriptionEngine]}
+                onValueChange={([v]) => {
+                  if (v === 'deepgram' || v === 'stt') draft.update({ transcriptionEngine: v });
+                }}
+              >
+                <ToggleGroupItem value="deepgram">Deepgram</ToggleGroupItem>
+                <ToggleGroupItem
+                  value="stt"
+                  disabled={!sttAvailable && value.transcriptionEngine !== 'stt'}
+                >
+                  stt
+                </ToggleGroupItem>
+              </ToggleGroup>
+            </SettingRow>
+            {value.transcriptionEngine === 'stt' && (
+              <>
+                <FieldSeparator />
+                <SettingRow
+                  label="Quality"
+                  labelId="settings-show-quality-label"
+                  description="Fast transcribes about 80× faster than real time. Accurate is a slower speech model (about 7×) that gets numbers and exact wording right more often and keeps fillers and repeats, for exact quotes."
+                  disabled={!canEdit}
+                >
+                  <ToggleGroup
+                    variant="outline"
+                    aria-labelledby="settings-show-quality-label"
+                    disabled={!canEdit}
+                    value={[value.transcriptionQuality]}
+                    onValueChange={([v]) => {
+                      if (v === 'fast' || v === 'accurate')
+                        draft.update({ transcriptionQuality: v });
+                    }}
+                  >
+                    <ToggleGroupItem value="fast">Fast</ToggleGroupItem>
+                    <ToggleGroupItem value="accurate">Accurate</ToggleGroupItem>
+                  </ToggleGroup>
+                </SettingRow>
+                <FieldSeparator />
+                <SettingRow
+                  label="Nightly upgrade"
+                  labelId="settings-show-rerun-label"
+                  description="Each night, re-transcribe this show’s fast transcripts in accurate mode. Corrections carry over; any that no longer fit are listed for review."
+                  disabled={!canEdit}
+                >
+                  <ToggleGroup
+                    variant="outline"
+                    aria-labelledby="settings-show-rerun-label"
+                    disabled={!canEdit}
+                    value={[value.accurateRerun ? 'on' : 'off']}
+                    onValueChange={([v]) => {
+                      if (v === 'on' || v === 'off') draft.update({ accurateRerun: v === 'on' });
+                    }}
+                  >
+                    <ToggleGroupItem value="on">On</ToggleGroupItem>
+                    <ToggleGroupItem value="off">Off</ToggleGroupItem>
+                  </ToggleGroup>
+                </SettingRow>
+              </>
+            )}
             <FieldSeparator />
             <SettingRow
               label="Smart formatting"

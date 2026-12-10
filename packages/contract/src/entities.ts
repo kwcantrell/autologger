@@ -571,6 +571,8 @@ export interface Capabilities {
   devLogin: boolean;
   storage: boolean;
   transcription: boolean;
+  /** The stt transcription service is configured (STT_URL): shows may choose the `stt` engine. */
+  stt: boolean;
   youtube: boolean;
   publicUrl: string;
   /** Signed-out visitors at `/` see the public landing page; false sends them to /login (LANDING_PAGE=0). */

@@ -450,3 +450,44 @@ Since platform step 3 the code lives in `packages/transcripts` (docs/developers/
 shows and audio segments only through `TranscriptsHost` (apps/server/src/transcripts.ts), and
 the TranscriptRun JSON Schema is `packages/transcripts/schema/transcript-run.v1.json`
 (`npm run schema -w @autologger/transcripts`).
+
+## Phase 2 as built (AutoLogger → apps/stt)
+
+- **Engine per show, overridable.** `shows.transcriptionEngine` (`deepgram` default | `stt`),
+  `transcriptionQuality` (`fast` | `accurate`), `transcriptionStyle` (`verbatim` | `clean` | null)
+  and `accurateRerun`; sessions carry nullable overrides of the first three, and
+  `media.retranscribe` takes one-off `engine`/`quality`/`style`. Choosing `stt` without `STT_URL`
+  answers `unavailable`. `stt_runs.quality` records what an stt run was asked for.
+- **Client** (`apps/server/src/media/stt.ts`), typed by `sttApi.ts`. The worker **polls**
+  `GET /v1/jobs/{id}` (2 s growing to 15 s); callbacks are not used yet (they would need a non-op
+  HTTP route). The service's job id and the run id are kept in the job payload, so a retried or
+  recovered job resumes polling the same service job.
+- **Errors**, per the contract: every job error code but `internal` is permanent
+  (`PermanentError`, no retry); `internal`, unknown codes, 5xx/429/408 and transport errors are
+  retried by the job queue (bounded attempts) with a fresh service job; `profile_not_found` /
+  `profile_stale` re-send the profile and resubmit (twice at most); a lost job (`not_found`) is
+  resubmitted; a result that fails `TranscriptRun` validation fails for good. A failure never
+  touches the active run.
+- **Result**: the service PUTs gzip JSON to a presigned URL at `runBlobKey(session, run)`
+  (`presignServerPut`, signed Content-Type and Content-Encoding, 12 h); the worker reads it,
+  validates it and feeds the same pipeline as Deepgram (activate, re-anchor edits, show rules as
+  edits, embed). The blob is the run's stored copy.
+- **Profile** (`apps/server/src/transcription/profile.ts`, one per team, id = team id), following
+  `apps/stt/docs/profiles.md`: weight 3 show key terms; weight 2 wiki people and aliases, team
+  speakers and named speaker labels, proper nouns in corrected text, **sponsors** (web addresses
+  said at least twice in the team's transcripts or corrections, plus names and URLs in messages
+  of ad-read events, each URL with a spoken `soundsLike`, "hims dot com slash yannis", and its
+  brand); weight 1 wiki bits/topics of ≤ 3 words and proper nouns in chapter titles. Corrections:
+  a short fix made at least twice whose `heard` is not ordinary for the team (common words, or
+  in ≥ 30 turns) nor a vocabulary term. Per job, `sessionTerms` = session terms, show terms,
+  title spans and proper nouns the session's YouTube comments name ≥ 3 times. Voiceprints are not
+  sent (phase 3). The profile is rebuilt per job and PUT only when its hash changed
+  (`stt_profiles`); deleting a team deletes it on the service.
+- **Nightly accurate re-run** (`apps/server/src/worker/rerun.ts`): every 15 min the worker checks
+  the `STT_RERUN_HOUR` window and queues up to `STT_RERUN_MAX` accurate jobs for recordings of
+  opted-in stt shows whose active run is not accurate, skipping ones with a queued/running
+  transcription or a failed re-run in the last week.
+- **Web**: Settings → Show details → Transcriber / Quality / Nightly upgrade; the audio list has
+  "Transcribe again with stt, accurate". `/api/capabilities` reports `stt`.
+- **Dev**: `compose.dev.yaml --profile stt` (GPU + NVIDIA Container Toolkit) or the venv; see
+  `docs/developers/self-hosting.md`.

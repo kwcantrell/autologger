@@ -20,8 +20,8 @@ import { changeMessage } from '../core/bus.ts';
 import { schema } from '../db/client.ts';
 import { deleteScopeRows } from '../db/scopeRows.ts';
 import { storageConfigured } from '../env.ts';
-import { requireStt } from '../media/stt.ts';
 import { toJob, withJobEstimates } from '../media/jobs.ts';
+import { requireStt } from '../media/stt.ts';
 import { sessionPrefix, showPrefix } from '../storageKeys.ts';
 import { iso, userRefs } from './map.ts';
 

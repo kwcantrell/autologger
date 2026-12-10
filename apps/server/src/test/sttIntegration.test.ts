@@ -145,16 +145,30 @@ beforeAll(async () => {
       const j = jobs.get(st[1]!);
       if (!j) return send(404, { error: { code: 'not_found', message: 'no such job' } });
       j.polls++;
-      if (j.polls < 2) return send(200, { jobId: st[1], status: 'running', progress: 0.5, stage: 'transcribing', etaSec: 3 });
+      if (j.polls < 2)
+        return send(200, {
+          jobId: st[1],
+          status: 'running',
+          progress: 0.5,
+          stage: 'transcribing',
+          etaSec: 3,
+        });
       const fail = (code: string) =>
-        send(200, { jobId: st[1], status: 'failed', progress: 1, error: { code, message: `${code} happened` } });
+        send(200, {
+          jobId: st[1],
+          status: 'failed',
+          progress: 1,
+          error: { code, message: `${code} happened` },
+        });
       if (scenario === 'internal') return fail('internal');
       if (scenario === 'audio_unreadable') return fail('audio_unreadable');
       if (scenario === 'profile_stale_once' && !staleServed) {
         staleServed = true;
         return fail('profile_stale');
       }
-      const put = decodeURIComponent(String((j.req.result as { putUrl: string }).putUrl).split('/put/')[1]!);
+      const put = decodeURIComponent(
+        String((j.req.result as { putUrl: string }).putUrl).split('/put/')[1]!,
+      );
       const quality = String(j.req.quality ?? 'fast');
       const run =
         scenario === 'invalid_run'
@@ -231,7 +245,9 @@ describe('stt transcription', () => {
     expect(show.transcriptionEngine).toBe('stt');
     expect(show.transcriptionQuality).toBe('fast');
     const audId = await seedRecording(session.id);
-    const note = await handlers.transcribe.run(await transcribeJob(session.id, { segmentId: audId }));
+    const note = await handlers.transcribe.run(
+      await transcribeJob(session.id, { segmentId: audId }),
+    );
     expect(note).toMatch(/stt stt-v1@parakeet-test \(fast\), profile v1/);
 
     expect(profilePuts).toHaveLength(1);
@@ -246,7 +262,9 @@ describe('stt transcription', () => {
       idempotencyKey: string;
     };
     expect(req.profile).toEqual({ id: team.id, version: 1 });
-    expect(req.sessionTerms).toEqual(expect.arrayContaining(['Shark Tank', 'Late Night', 'Daymond John']));
+    expect(req.sessionTerms).toEqual(
+      expect.arrayContaining(['Shark Tank', 'Late Night', 'Daymond John']),
+    );
     expect(req.quality).toBe('fast');
     expect(req.audio.url).toContain(`/get/sessions/${session.id}/audio/${audId}`);
     expect(req.result.putUrl).toContain('/put/');
@@ -335,9 +353,13 @@ describe('stt transcription', () => {
     const { owner, session, show } = await studio();
     expect(show.transcriptionEngine).toBe('deepgram');
     const audId = await seedRecording(session.id);
-    expect(await handlers.transcribe.run(await transcribeJob(session.id, { segmentId: audId }))).not.toMatch(/stt/);
+    expect(
+      await handlers.transcribe.run(await transcribeJob(session.id, { segmentId: audId })),
+    ).not.toMatch(/stt/);
     expect(jobRequests).toHaveLength(0);
-    await handlers.transcribe.run(await transcribeJob(session.id, { segmentId: audId, engine: 'stt' }));
+    await handlers.transcribe.run(
+      await transcribeJob(session.id, { segmentId: audId, engine: 'stt' }),
+    );
     expect(jobRequests).toHaveLength(1);
     const s = await call(owner, 'sessions.update', {
       sessionId: session.id,
@@ -404,9 +426,12 @@ describe('nightly accurate re-run', () => {
 
 describe('profile builder', () => {
   it('extracts title spans, names, speakers and spoken URLs', () => {
-    expect(titleSpans('Ep. 28 | The 2024 Paris Olympics w/ Tom Schaar | You Be Trippin', 'You Be Trippin')).toEqual(
-      expect.arrayContaining(['Paris Olympics', 'Tom Schaar']),
-    );
+    expect(
+      titleSpans(
+        'Ep. 28 | The 2024 Paris Olympics w/ Tom Schaar | You Be Trippin',
+        'You Be Trippin',
+      ),
+    ).toEqual(expect.arrayContaining(['Paris Olympics', 'Tom Schaar']));
     expect(spokenUrl('hims.com/yannis')).toBe('hims dot com slash yannis');
     expect(urlTerms('shopify.com/trippin', 2)).toEqual([
       { term: 'shopify.com/trippin', weight: 2, soundsLike: ['shopify dot com slash trippin'] },
@@ -414,9 +439,9 @@ describe('profile builder', () => {
     ]);
     expect(speakerName('Guest: Sam Tripoli')).toBe('Sam Tripoli');
     expect(speakerName('Speaker 3')).toBeNull();
-    expect(properNouns([' we called Michael Rapino.', ' ask Michael Rapino now', 'Yeah. So'], 2)).toEqual([
-      'Michael Rapino',
-    ]);
+    expect(
+      properNouns([' we called Michael Rapino.', ' ask Michael Rapino now', 'Yeah. So'], 2),
+    ).toEqual(['Michael Rapino']);
   });
 
   it('puts sponsors from ad-read events and wiki people in the team profile', async () => {
@@ -439,7 +464,9 @@ describe('profile builder', () => {
     await handlers.transcribe.run(await transcribeJob(session.id, { segmentId: audId }));
     const vocab = profilePuts[0]!.body.vocabulary as { term: string; soundsLike?: string[] }[];
     const terms = vocab.map((t) => t.term);
-    expect(terms).toEqual(expect.arrayContaining(['LeeAnn Kreischer', 'expressvpn.com/cave', 'ExpressVPN']));
+    expect(terms).toEqual(
+      expect.arrayContaining(['LeeAnn Kreischer', 'expressvpn.com/cave', 'ExpressVPN']),
+    );
     expect(vocab.find((t) => t.term === 'expressvpn.com/cave')!.soundsLike).toEqual([
       'expressvpn dot com slash cave',
     ]);

@@ -63,7 +63,6 @@ import { requireSession, requireShow, requireTeamRole } from '../core/authz.ts';
 import { type BusMessage, changeMessage, subscribeAll, type Topic } from '../core/bus.ts';
 import { db, schema } from '../db/client.ts';
 import { embeddingsConfigured, env, storageConfigured, transcriptionConfigured } from '../env.ts';
-import { requireStt } from '../media/stt.ts';
 import {
   enqueueCommentsJob,
   enqueueEmbedJob,
@@ -73,6 +72,7 @@ import {
   toJob,
   withJobEstimates,
 } from '../media/jobs.ts';
+import { requireStt } from '../media/stt.ts';
 import { lockSession } from '../media.ts';
 import { toAudioSegment } from './map.ts';
 import { insertSession, publishSession, reserveEpisodes } from './sessions.ts';

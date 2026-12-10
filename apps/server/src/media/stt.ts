@@ -2,16 +2,16 @@
 // in packages/transcripts (sttApi.ts). AutoLogger polls job status; it does not receive the
 // service's callbacks (that would need a non-op HTTP route; see transcripts-v2.md, phase 2).
 
+import { unavailable } from '@autologger/kernel';
 import {
-  type SttJobRequest,
+  STT_API_ERROR_CODES,
+  STT_ERROR_CODES,
   SttJobCreated,
+  type SttJobRequest,
   SttJobStatus,
   type SttProfile,
   SttProfilePutResponse,
-  STT_API_ERROR_CODES,
-  STT_ERROR_CODES,
 } from '@autologger/transcripts/contract';
-import { unavailable } from '@autologger/kernel';
 import { env, sttConfigured } from '../env.ts';
 
 /** Ops that pick the stt engine: fail with `unavailable` when this server has no stt service. */
@@ -52,7 +52,8 @@ export function sttRetryable(e: unknown): boolean {
 const TIMEOUT_MS = 30_000;
 
 async function call(path: string, init: { method: string; body?: unknown }): Promise<unknown> {
-  if (!env.stt.url) throw new SttError('no_backend', 'The stt service is not configured (STT_URL).');
+  if (!env.stt.url)
+    throw new SttError('no_backend', 'The stt service is not configured (STT_URL).');
   let res: Response;
   try {
     res = await fetch(`${env.stt.url}${path}`, {
