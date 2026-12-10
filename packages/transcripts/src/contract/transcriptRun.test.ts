@@ -5,7 +5,7 @@ import { TranscriptRun, transcriptRunJsonSchema } from './transcriptRun.ts';
 describe('TranscriptRun v1', () => {
   it('schema/transcript-run.v1.json is up to date (npm run schema)', () => {
     const file = JSON.parse(
-      readFileSync(new URL('../schema/transcript-run.v1.json', import.meta.url), 'utf8'),
+      readFileSync(new URL('../../schema/transcript-run.v1.json', import.meta.url), 'utf8'),
     );
     expect(file).toEqual(JSON.parse(JSON.stringify(transcriptRunJsonSchema())));
   });

@@ -5,17 +5,16 @@
   "type": "module",
   "sideEffects": false,
   "exports": {
-    ".": "./src/index.ts",
-    "./schema/transcript-run.v1.json": "./schema/transcript-run.v1.json"
+    ".": "./src/index.ts"
   },
   "scripts": {
     "typecheck": "tsc -p .",
-    "test": "vitest run --passWithNoTests",
-    "schema": "node scripts/schema.ts"
+    "test": "vitest run --passWithNoTests"
   },
   "dependencies": {
     "@autologger/kernel": "*",
     "@autologger/knowledge": "*",
+    "@autologger/transcripts": "*",
     "zod": "^4.1.0"
   }
 }
