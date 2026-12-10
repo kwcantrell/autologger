@@ -364,7 +364,7 @@ async function transcribeWithStt(
       await savePayload(job, { stt: { runId: newId('run') } });
       if (st.status === 'cancelled')
         throw new PermanentError('The stt job was cancelled on the service.');
-      throw sttFailure(new SttError(code, `stt: ${st.error?.message ?? code}`));
+      throw sttFailure(new SttError(code, `stt ${code}: ${st.error?.message ?? code}`));
     }
     const pct = Math.round(st.progress * 100);
     const progress = `stt ${settings.quality}: ${st.stage ?? st.status} ${pct}%${st.etaSec ? `, about ${Math.ceil(st.etaSec / 60)} min left` : ''}`;

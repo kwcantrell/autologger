@@ -10,6 +10,7 @@ import { eq } from 'drizzle-orm';
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { db, schema } from '../db/client.ts';
 import { env } from '../env.ts';
+import { scrubSecrets } from '../media/stt.ts';
 import {
   correctionCandidates,
   forgetCachedProfiles,
@@ -41,7 +42,7 @@ vi.mock('../env.ts', async (orig) => {
 vi.mock('@autologger/kernel/storage', async (orig) => ({
   ...(await orig<typeof import('@autologger/kernel/storage')>()),
   presignServerGet: async (key: string, opts?: { ttlSec?: number }) =>
-    `http://s3.test/get/${key}?ttl=${opts?.ttlSec ?? 3600}`,
+    `http://s3.test/get/${key}?ttl=${opts?.ttlSec ?? 3600}&X-Amz-Signature=s3cr3tsig`,
   presignServerPut: async (key: string) => `http://s3.test/put/${encodeURIComponent(key)}`,
   getObjectBytes: async (key: string) => objects.get(key) ?? null,
   getObjectStream: async () => ({ body: null, size: 0 }),
@@ -88,6 +89,7 @@ type Scenario =
   | 'profile_stale_once'
   | 'invalid_run'
   | 'running'
+  | 'leaky'
   | 'accurate';
 let scenario: Scenario = 'ok';
 const profilePuts: { id: string; body: { vocabulary: { term: string }[] } }[] = [];
@@ -174,6 +176,16 @@ beforeAll(async () => {
         });
       if (scenario === 'internal') return fail('internal');
       if (scenario === 'audio_unreadable') return fail('audio_unreadable');
+      if (scenario === 'leaky')
+        return send(200, {
+          jobId: st[1],
+          status: 'failed',
+          progress: 1,
+          error: {
+            code: 'audio_fetch_failed',
+            message: `GET ${(j.req.audio as { url: string }).url} answered 403; X-Amz-Credential%3DAKIA123`,
+          },
+        });
       if (scenario === 'profile_stale_once' && !staleServed) {
         staleServed = true;
         return fail('profile_stale');
@@ -395,6 +407,41 @@ describe('stt transcription', () => {
     expect(err).toBeInstanceOf(PermanentError);
     expect(String(err.message)).toContain('audio_unreadable');
     expect((await activeRuns(session.id))[0]!.id).toBe(before);
+  });
+
+  it('scrubs presigned URLs out of service errors before they are thrown or stored', async () => {
+    const { session } = await sttStudio();
+    scenario = 'leaky';
+    const audId = await seedRecording(session.id);
+    const err = await handlers.transcribe
+      .run(await transcribeJob(session.id, { segmentId: audId }))
+      .catch((e) => e);
+    expect(err).toBeInstanceOf(PermanentError);
+    expect(String(err.message)).toContain('audio_fetch_failed');
+    expect(String(err.message)).toContain('http://s3.test/get/');
+    expect(String(err.message)).not.toMatch(/s3cr3tsig|AKIA123|ttl=/);
+    expect(
+      scrubSecrets(
+        'fetch https://s3.example.com/b/k?X-Amz-Algorithm=AWS4&X-Amz-Signature=abc failed; X-Amz-Signature=def',
+      ),
+    ).toBe('fetch https://s3.example.com/b/k?[redacted] failed; X-Amz-Signature=[redacted]');
+  });
+
+  it('says in the server log that STT_TOKEN is wrong on a 401', async () => {
+    const { session } = await sttStudio();
+    const audId = await seedRecording(session.id);
+    const logged = vi.spyOn(console, 'error').mockImplementation(() => {});
+    (env.stt as { token?: string }).token = 'wrong';
+    try {
+      const err = await handlers.transcribe
+        .run(await transcribeJob(session.id, { segmentId: audId }))
+        .catch((e) => e);
+      expect(err).toBeInstanceOf(Error);
+      expect(logged.mock.calls.flat().join(' ')).toMatch(/401.*STT_TOKEN/);
+    } finally {
+      (env.stt as { token?: string }).token = 't0ken';
+      logged.mockRestore();
+    }
   });
 
   it('lets the queue retry `internal`, starting a fresh service job next time', async () => {

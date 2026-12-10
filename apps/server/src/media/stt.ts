@@ -22,12 +22,28 @@ export function requireStt(): void {
     );
 }
 
-/** An error from the service, with its code (`STT_ERROR_CODES`, API codes, or `http_<status>`). */
+/**
+ * Text without URL query strings or signature parameters. The service's errors may echo the
+ * presigned audio/result URLs it was given; their signatures must not reach logs or `jobs.error`.
+ */
+export function scrubSecrets(text: string): string {
+  return text
+    .replace(/\b(https?:\/\/[^\s"'<>?#]+)\?[^\s"'<>]*/gi, '$1?[redacted]')
+    .replace(
+      /\b(X-Amz-[A-Za-z-]+|X-Goog-[A-Za-z-]+|Signature|AWSAccessKeyId|Expires|sig|se|sp|sv)(=|%3D)[^&\s"'<>\\]+/gi,
+      '$1$2[redacted]',
+    );
+}
+
+/**
+ * An error from the service, with its code (`STT_ERROR_CODES`, API codes, or `http_<status>`).
+ * Its message is scrubbed of presigned URLs' query strings (`scrubSecrets`).
+ */
 export class SttError extends Error {
   code: string;
   status: number | null;
   constructor(code: string, message: string, status: number | null = null) {
-    super(message);
+    super(scrubSecrets(message));
     this.code = code;
     this.status = status;
   }
@@ -79,6 +95,10 @@ async function call(path: string, init: { method: string; body?: unknown }): Pro
     const err = (body as { error?: { code?: string; message?: string }; detail?: unknown } | null)
       ?.error;
     const code = res.status === 401 ? 'unauthorized' : (err?.code ?? `http_${res.status}`);
+    if (res.status === 401)
+      console.error(
+        `stt: ${env.stt.url} answered 401 Unauthorized: STT_TOKEN on this server is wrong or missing (it must equal the service's STT_TOKEN).`,
+      );
     throw new SttError(
       code,
       `stt ${init.method} ${path}: ${err?.message ?? (text.slice(0, 300) || res.statusText)}`,
