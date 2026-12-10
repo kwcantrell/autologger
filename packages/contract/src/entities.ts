@@ -8,7 +8,7 @@ export type TeamRole = 'owner' | 'admin' | 'member';
 export type UserStatus = 'pending' | 'active' | 'disabled';
 
 import type { Via } from '@autologger/kernel/contract';
-import type { Moment, MomentEntity, WikiKind, WikiPage } from '@autologger/knowledge/contract';
+import type { Moment, MomentEntity } from '@autologger/knowledge/contract';
 
 export type { Via };
 export type ShowAccess = 'manage' | 'write' | 'read';
