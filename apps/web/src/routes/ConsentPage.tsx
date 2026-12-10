@@ -2,15 +2,12 @@
 // outside the app shell, in the gate frame with the login card's wordmark. Approve / Deny posts the
 // decision and follows the server's redirect back to the client.
 
+import { Alert, AlertDescription, Button, Card, Spinner } from '@autologger/ui';
 import { useQuery } from '@tanstack/react-query';
 import { type ReactNode, useEffect, useState } from 'react';
 import { useMe } from '@/api/queries';
 import { errorMessage, oauth } from '@/api/rpc';
 import { GATE_PAGE, RouteLoadingState } from '@/components/RouteState';
-import { Alert, AlertDescription } from '@/shared/components/ui/alert';
-import { Button } from '@/shared/components/ui/button';
-import { Card } from '@/shared/components/ui/card';
-import { Spinner } from '@/shared/components/ui/spinner';
 
 function ConsentCard({ children }: { children: ReactNode }) {
   return (

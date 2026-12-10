@@ -17,10 +17,17 @@ import { migrateAll, summarize } from '@autologger/transcripts';
 import { eq } from 'drizzle-orm';
 import { db, schema, sqlClient } from '../db/client.ts';
 import { waitForMigrations } from '../db/migrate.ts';
-import { embeddingsConfigured, env, storageConfigured, transcriptionConfigured } from '../env.ts';
+import {
+  embeddingsConfigured,
+  env,
+  storageConfigured,
+  sttConfigured,
+  transcriptionConfigured,
+} from '../env.ts';
 import { enqueueEmbedJob, JOBS_CHANNEL, type JobRow, WORKER_HEARTBEAT_SEC } from '../media/jobs.ts';
 import { staleEmbeddedSessions } from './embed.ts';
 import { backfillWaveforms, handlers } from './handlers.ts';
+import { queueAccurateReruns } from './rerun.ts';
 import { sweepMedia } from './sweep.ts';
 // Configures the transcripts module (its host) before any job uses it.
 import '../transcripts.ts';
@@ -209,6 +216,18 @@ if (embeddingsConfigured) {
   setInterval(
     () => !stopping && void restale().catch((e) => console.error('embed check failed', e)),
     EMBED_CHECK_MS,
+  ).unref();
+}
+// Nightly accurate re-run of stt shows that ask for it (worker/rerun.ts); checked every 15 min,
+// acts only inside the STT_RERUN_HOUR window.
+if (sttConfigured && env.stt.rerunMax > 0) {
+  setInterval(
+    () =>
+      !stopping &&
+      void queueAccurateReruns()
+        .then((n) => n && console.log(`stt: queued ${n} accurate re-run(s)`))
+        .catch((e) => console.error('accurate re-run check failed', e)),
+    15 * 60_000,
   ).unref();
 }
 await sqlClient.listen(JOBS_CHANNEL, () => wake?.());

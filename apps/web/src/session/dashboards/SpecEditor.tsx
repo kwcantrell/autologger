@@ -2,14 +2,11 @@
 // server errors are shown inline too.
 
 import { type Dashboard, DashboardSpec, formatIssues } from '@autologger/contract';
+import { Alert, AlertDescription, Button, Textarea } from '@autologger/ui';
+import { Dialog, DialogActions, showToast } from '@autologger/ui/patterns';
 import { useMemo, useState } from 'react';
 import { errorMessage } from '@/api/rpc';
 import { useSessionMutation } from '@/api/session/writes';
-import { showToast } from '@/shared/components/Toast';
-import { Alert, AlertDescription } from '@/shared/components/ui/alert';
-import { Button } from '@/shared/components/ui/button';
-import { Textarea } from '@/shared/components/ui/textarea';
-import { Dialog, DialogActions } from '@/shared/ui/Dialog';
 
 type Check =
   | { ok: true; spec: DashboardSpec }

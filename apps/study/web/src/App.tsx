@@ -1,0 +1,363 @@
+// Study's web app: sign-in, your spaces, and per space its home, wiki, sources, documents, skills
+// and exports. Built from @autologger/ui's primitives and wiki views with Study's adapter.
+
+import {
+  Badge,
+  Button,
+  Card,
+  CardContent,
+  CardHeader,
+  CardTitle,
+  Input,
+  UiProvider,
+  UiRoot,
+} from '@autologger/ui';
+import { BookOpen } from 'lucide-react';
+import { type FormEvent, lazy, type ReactNode, Suspense, useEffect, useRef, useState } from 'react';
+import { Link, Redirect, Route, Switch, useLocation, useParams } from 'wouter';
+import { studyUi, useSpaceUi } from './adapter.ts';
+import { errorMessage, qk, RpcError, useCapabilities, useOp, useWrite } from './api.ts';
+import { ConsentScreen } from './ConsentScreen.tsx';
+import { ErrorText, LabeledField, LoadError, Loading, Muted, QueryState } from './parts.tsx';
+import { DocumentsScreen } from './screens/documents.tsx';
+import { SpaceHome } from './screens/home.tsx';
+import { SourcesScreen } from './screens/sources.tsx';
+import { TokensScreen } from './screens/tokens.tsx';
+import { WikiList } from './screens/wikiList.tsx';
+
+// The heavy screens (Markdown, diffs, the reader) load on first visit.
+const WikiPageScreen = lazy(() =>
+  import('./screens/wikiPage.tsx').then((m) => ({ default: m.WikiPageScreen })),
+);
+const DocumentReader = lazy(() =>
+  import('./screens/reader.tsx').then((m) => ({ default: m.DocumentReader })),
+);
+const SkillsScreen = lazy(() =>
+  import('./screens/skills.tsx').then((m) => ({ default: m.SkillsScreen })),
+);
+const ExportsScreen = lazy(() =>
+  import('./screens/exports.tsx').then((m) => ({ default: m.ExportsScreen })),
+);
+
+export function App() {
+  return (
+    <UiRoot adapter={studyUi}>
+      <Gate>
+        <Switch>
+          <Route path="/" component={SpacesScreen} />
+          <Route path="/tokens" component={TokensScreen} />
+          <Route path="/oauth/consent" component={ConsentScreen} />
+          <Route path="/s/:spaceId" nest>
+            <SpaceLayout />
+          </Route>
+          <Route>
+            <Redirect to="/" />
+          </Route>
+        </Switch>
+      </Gate>
+    </UiRoot>
+  );
+}
+
+/** Shows the sign-in screen until the session cookie names an active account. */
+function Gate({ children }: { children: ReactNode }) {
+  const me = useOp(qk.me, 'me.get', {}, { retry: false });
+  if (me.isPending) return <Shell>{null}</Shell>;
+  if (me.error instanceof RpcError && me.error.code === 'unauthenticated') return <SignIn />;
+  if (me.error)
+    return (
+      <Shell>
+        <p role="alert" className="text-si-muted">
+          {errorMessage(me.error)}
+        </p>
+      </Shell>
+    );
+  if (me.data.user.status === 'pending')
+    return (
+      <Shell>
+        <p className="text-si-muted">Your account is waiting for an administrator to approve it.</p>
+      </Shell>
+    );
+  return <Shell user={me.data.user.name}>{children}</Shell>;
+}
+
+function Shell({ user, children }: { user?: string; children: ReactNode }) {
+  const signOut = async () => {
+    await fetch('/auth/logout', { method: 'POST' });
+    location.href = '/';
+  };
+  return (
+    <div className="min-h-dvh bg-si-bg text-si-fg">
+      <header className="sticky top-0 z-10 border-b border-si-line bg-si-panel/95 backdrop-blur">
+        <div className="mx-auto flex max-w-6xl items-center gap-3 px-4 py-3">
+          <Link href="/" className="flex items-center gap-2 font-semibold tracking-wide">
+            <BookOpen className="size-5 text-primary" aria-hidden />
+            <span>Study</span>
+          </Link>
+          <span className="text-sm text-si-muted max-sm:hidden">
+            Research wikis from trusted sources, shipped as Claude skills
+          </span>
+          {user && (
+            <nav className="ml-auto flex items-center gap-2 text-sm">
+              <Link href="/tokens" className="text-si-muted hover:text-si-fg">
+                Connect an agent
+              </Link>
+              <span className="text-si-muted max-sm:hidden">{user}</span>
+              <Button size="sm" variant="ghost" onClick={signOut}>
+                Sign out
+              </Button>
+            </nav>
+          )}
+        </div>
+      </header>
+      <main className="mx-auto max-w-6xl px-4 py-6">{children}</main>
+    </div>
+  );
+}
+
+function SignIn() {
+  const caps = useCapabilities();
+  const [email, setEmail] = useState('');
+  const [error, setError] = useState('');
+  const devLogin = async (e: FormEvent) => {
+    e.preventDefault();
+    const r = await fetch('/auth/dev-login', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ email }),
+    });
+    if (r.ok) location.reload();
+    else
+      setError(
+        ((await r.json()) as { error?: { message?: string } }).error?.message ?? 'Sign-in failed.',
+      );
+  };
+  return (
+    <Shell>
+      <Card className="mx-auto mt-10 max-w-md">
+        <CardHeader>
+          <CardTitle>Sign in to Study</CardTitle>
+        </CardHeader>
+        <CardContent className="flex flex-col gap-4">
+          <p className="text-sm text-si-muted">
+            Build a cited research wiki from sources you trust, and turn it into Claude Code skills
+            and agents.
+          </p>
+          {caps.data?.googleAuth && (
+            <Button
+              render={
+                <a
+                  href={`/auth/google/start?return=${encodeURIComponent(location.pathname + location.search)}`}
+                >
+                  Continue with Google
+                </a>
+              }
+            />
+          )}
+          {caps.data?.devLogin && (
+            <form onSubmit={devLogin} className="flex flex-col gap-2">
+              <label htmlFor="dev-email" className="text-sm">
+                Dev sign-in (local only)
+              </label>
+              <Input
+                id="dev-email"
+                type="email"
+                required
+                placeholder="you@example.com"
+                value={email}
+                onChange={(e) => setEmail(e.target.value)}
+              />
+              <Button type="submit">Sign in</Button>
+              {error && (
+                <p role="alert" className="text-sm text-destructive">
+                  {error}
+                </p>
+              )}
+            </form>
+          )}
+          {caps.data && !caps.data.googleAuth && !caps.data.devLogin && (
+            <p className="text-sm text-si-muted">
+              No sign-in method is configured on this server. Set GOOGLE_CLIENT_ID and
+              GOOGLE_CLIENT_SECRET (or DEV_LOGIN=1 for local development).
+            </p>
+          )}
+        </CardContent>
+      </Card>
+    </Shell>
+  );
+}
+
+function SpacesScreen() {
+  const spaces = useOp(qk.spaces, 'spaces.list', {});
+  const create = useWrite('spaces.create', () => [qk.spaces]);
+  const [name, setName] = useState('');
+  const submit = (e: FormEvent) => {
+    e.preventDefault();
+    if (name.trim()) create.mutate({ name }, { onSuccess: () => setName('') });
+  };
+  return (
+    <div className="flex flex-col gap-6">
+      <div>
+        <h1 className="text-2xl font-semibold text-balance">Your spaces</h1>
+        <p className="text-si-muted">
+          A space is a research topic or a course: its trusted sources, the documents read from
+          them, its wiki and the skills built from it.
+        </p>
+      </div>
+      {spaces.error ? (
+        <LoadError what="your spaces" query={spaces} />
+      ) : !spaces.data ? (
+        <Loading />
+      ) : spaces.data.length ? (
+        <ul className="grid gap-3 sm:grid-cols-2">
+          {spaces.data.map((s) => (
+            <li key={s.id}>
+              <Link
+                href={`/s/${s.id}`}
+                className="block h-full rounded-lg border border-si-line bg-si-panel p-4 hover:border-primary"
+              >
+                <div className="flex items-center gap-2">
+                  <span className="font-medium">{s.name}</span>
+                  <Badge variant="outline">{s.code}</Badge>
+                </div>
+                <p className="mt-1 line-clamp-2 text-sm text-si-muted">
+                  {s.description || `${s.topicMap.length} seed topics`}
+                </p>
+              </Link>
+            </li>
+          ))}
+        </ul>
+      ) : (
+        <p className="text-si-muted">No spaces yet. Create one below, or run the seed.</p>
+      )}
+      <form onSubmit={submit} className="flex max-w-xl flex-wrap items-end gap-2">
+        <LabeledField id="new-space" label="New space" className="min-w-0 flex-1">
+          <Input
+            id="new-space"
+            placeholder="e.g. Distributed systems reading"
+            value={name}
+            onChange={(e) => setName(e.target.value)}
+          />
+        </LabeledField>
+        <Button type="submit" disabled={create.isPending}>
+          {create.isPending ? 'Creating…' : 'Create space'}
+        </Button>
+      </form>
+      <ErrorText error={create.error} />
+    </div>
+  );
+}
+
+const TABS = [
+  ['/', 'Home'],
+  ['/wiki', 'Wiki'],
+  ['/sources', 'Sources'],
+  ['/documents', 'Documents'],
+  ['/skills', 'Skills'],
+  ['/exports', 'Exports'],
+] as const;
+
+/** Inside `nest`, wouter's location is relative to the space: "/", "/wiki/…". */
+function SpaceTabs() {
+  const [path] = useLocation();
+  const nav = useRef<HTMLElement>(null);
+  // At phone width the tabs scroll: keep the current one in view.
+  // biome-ignore lint/correctness/useExhaustiveDependencies: `path` changes which tab is current
+  useEffect(() => {
+    nav.current
+      ?.querySelector('[aria-current="page"]')
+      ?.scrollIntoView({ block: 'nearest', inline: 'nearest' });
+  }, [path]);
+  return (
+    <nav
+      ref={nav}
+      aria-label="Space"
+      className="-mx-1 flex gap-1 overflow-x-auto border-b border-si-line"
+    >
+      {TABS.map(([href, label]) => {
+        const active =
+          href === '/' ? path === '/' || path === '' : path === href || path.startsWith(`${href}/`);
+        return (
+          <Link
+            key={href}
+            href={href}
+            aria-current={active ? 'page' : undefined}
+            className={`shrink-0 border-b-2 px-3 py-2 text-sm ${active ? 'border-primary text-si-fg' : 'border-transparent text-si-muted hover:text-si-fg'}`}
+          >
+            {label}
+          </Link>
+        );
+      })}
+    </nav>
+  );
+}
+
+function SpaceLayout() {
+  const { spaceId } = useParams<{ spaceId: string }>();
+  const ui = useSpaceUi(spaceId);
+  const space = useOp(qk.space(spaceId), 'spaces.get', { spaceId });
+  return (
+    <QueryState what="this space" query={space}>
+      {(s) => (
+        <UiProvider adapter={ui}>
+          <div className="flex flex-col gap-5">
+            <div className="flex flex-wrap items-baseline gap-3">
+              <h1 className="text-2xl font-semibold text-balance">{s.name}</h1>
+              <Badge variant="outline">{s.code}</Badge>
+            </div>
+            <SpaceTabs />
+            <Suspense fallback={<Loading />}>
+              <Switch>
+                <Route path="/">
+                  <SpaceHome space={s} />
+                </Route>
+                <Route path="/wiki">
+                  <WikiList spaceId={spaceId} />
+                </Route>
+                <Route path="/wiki/:pageId">
+                  {(p) => <WikiPageScreen key={p.pageId} space={s} pageId={p.pageId} />}
+                </Route>
+                <Route path="/sources">
+                  <SourcesScreen space={s} />
+                </Route>
+                <Route path="/documents">
+                  <DocumentsScreen space={s} />
+                </Route>
+                <Route path="/documents/:documentId">
+                  {(p) => <DocumentReader key={p.documentId} space={s} documentId={p.documentId} />}
+                </Route>
+                <Route path="/skills">
+                  <SkillsScreen space={s} />
+                </Route>
+                <Route path="/exports">
+                  <ExportsScreen space={s} />
+                </Route>
+                <Route path="/recordings/*">
+                  <NotFound>
+                    Recordings (lectures, talks) are not part of Study yet, so citations of them
+                    have nowhere to open.
+                  </NotFound>
+                </Route>
+                <Route>
+                  <NotFound>There is no such page in this space.</NotFound>
+                </Route>
+              </Switch>
+            </Suspense>
+          </div>
+        </UiProvider>
+      )}
+    </QueryState>
+  );
+}
+
+function NotFound({ children }: { children: ReactNode }) {
+  return (
+    <div className="flex flex-col items-start gap-2">
+      <h2 className="text-lg font-semibold">Not found</h2>
+      <Muted>{children}</Muted>
+      <Link href="/" className="text-sm text-primary">
+        Back to the space
+      </Link>
+    </div>
+  );
+}

@@ -2,16 +2,9 @@
 // and the landing page mock renders the same row with sample data.
 
 import type { OpInput, Topic } from '@autologger/contract';
-import { Trash2 } from 'lucide-react';
-import { fmtSec } from '@/lib/timecode';
-import { Badge } from '@/shared/components/ui/badge';
-import { Button } from '@/shared/components/ui/button';
-import { Input } from '@/shared/components/ui/input';
-import { TableCell, TableRow } from '@/shared/components/ui/table';
-import { Textarea } from '@/shared/components/ui/textarea';
-import { cn, TOUCH_HIT } from '@/shared/lib/utils';
-import { Tooltip } from '@/shared/ui/Tooltip';
+import { Badge, Button, cn, Input, TableCell, TableRow, Textarea, TOUCH_HIT } from '@autologger/ui';
 import {
+  ChangedElsewhere,
   type Column,
   FEED_CELL,
   FEED_CELL_TEXT,
@@ -22,8 +15,12 @@ import {
   FEED_TEXTAREA,
   JUMP_COLUMN,
   JumpButton,
-} from '../feed';
-import { ChangedElsewhere, type ServerDraft, useServerDraft } from '../serverDraft';
+  type ServerDraft,
+  useServerDraft,
+} from '@autologger/ui/feed';
+import { Tooltip } from '@autologger/ui/patterns';
+import { Trash2 } from 'lucide-react';
+import { fmtSec } from '@/lib/timecode';
 
 export const TOPIC_COLUMNS: Column[] = [
   JUMP_COLUMN,

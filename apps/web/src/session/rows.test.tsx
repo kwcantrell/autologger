@@ -2,6 +2,7 @@
 // props alone (no query client, workspace context or socket), and the mocks stay decorative.
 
 import type { Change, SessionEvent, Topic, TranscriptTurn } from '@autologger/contract';
+import { SegmentRow } from '@autologger/ui/transcript';
 import type { ReactNode } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { describe, expect, it } from 'vitest';
@@ -10,7 +11,6 @@ import { AgentsMock, LoggingMock, TopicsMock, TranscriptMock } from '@/routes/la
 import { LogButton } from './LogButton';
 import { ChangeRow } from './tabs/ChangeRow';
 import { EventRow } from './tabs/EventRow';
-import { SegmentRow } from './tabs/SegmentRow';
 import { TopicRow } from './tabs/TopicRow';
 
 const html = (n: ReactNode) => renderToStaticMarkup(n);

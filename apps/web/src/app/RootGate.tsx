@@ -1,11 +1,10 @@
+import { Button, Card } from '@autologger/ui';
 import { useQueryClient } from '@tanstack/react-query';
 import { lazy, Suspense, useEffect } from 'react';
 import { Redirect, useLocation } from 'wouter';
 import { qk, useCapabilities, useMe } from '@/api/queries';
 import { auth } from '@/api/rpc';
 import { GATE_PAGE, LoadingVideo, PANEL, RouteState } from '@/components/RouteState';
-import { Button } from '@/shared/components/ui/button';
-import { Card } from '@/shared/components/ui/card';
 import { AppShell } from './AppShell';
 import { Onboarding } from './Onboarding';
 

@@ -11,20 +11,22 @@ import {
   MAX_KEY_TERMS_TOTAL_CHARS,
   type Session,
 } from '@autologger/contract';
+import {
+  Alert,
+  AlertDescription,
+  Badge,
+  Button,
+  Field,
+  FieldDescription,
+  FieldLabel,
+  Input,
+} from '@autologger/ui';
+import { Dialog, DialogActions, showToast, Tooltip, useConfirm } from '@autologger/ui/patterns';
 import { XIcon } from 'lucide-react';
 import { type FormEvent, useState } from 'react';
 import { useShow } from '@/api/queries';
 import { errorMessage } from '@/api/rpc';
 import { useSessionMutation } from '@/api/session/writes';
-import { showToast } from '@/shared/components/Toast';
-import { Alert, AlertDescription } from '@/shared/components/ui/alert';
-import { Badge } from '@/shared/components/ui/badge';
-import { Button } from '@/shared/components/ui/button';
-import { Field, FieldDescription, FieldLabel } from '@/shared/components/ui/field';
-import { Input } from '@/shared/components/ui/input';
-import { useConfirm } from '@/shared/ui/ConfirmDialog';
-import { Dialog, DialogActions } from '@/shared/ui/Dialog';
-import { Tooltip } from '@/shared/ui/Tooltip';
 
 const plural = (n: number, word: string) => `${n} ${word}${n === 1 ? '' : 's'}`;
 

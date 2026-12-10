@@ -2,6 +2,7 @@
 // a number; nothing from a spec is executed.
 
 import type { DashboardRows, ValueFormat, Widget } from '@autologger/contract';
+import { Skeleton } from '@autologger/ui';
 import { TriangleAlert } from 'lucide-react';
 import type { ReactNode } from 'react';
 import {
@@ -22,7 +23,6 @@ import { useDashboardQuery } from '@/api/queries';
 import { errorMessage } from '@/api/rpc';
 import { fmtShort } from '@/lib/timecode';
 import { useWorkspace } from '@/session/context';
-import { Skeleton } from '@/shared/components/ui/skeleton';
 import {
   fmtFormat,
   fmtNum,

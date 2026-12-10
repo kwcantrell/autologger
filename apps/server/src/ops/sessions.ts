@@ -19,8 +19,9 @@ import {
 import { changeMessage } from '../core/bus.ts';
 import { schema } from '../db/client.ts';
 import { deleteScopeRows } from '../db/scopeRows.ts';
-import { storageConfigured } from '../env.ts';
+import { storageConfigured, sttConfigured } from '../env.ts';
 import { toJob, withJobEstimates } from '../media/jobs.ts';
+import { cancelSttJob, requireStt } from '../media/stt.ts';
 import { sessionPrefix, showPrefix } from '../storageKeys.ts';
 import { iso, userRefs } from './map.ts';
 
@@ -109,6 +110,9 @@ export async function loadSessions(
       sourceKind: s.sourceKind,
       sourceUrl: s.sourceUrl,
       keyTerms: s.keyTerms,
+      transcriptionEngine: s.transcriptionEngine,
+      transcriptionQuality: s.transcriptionQuality,
+      transcriptionStyle: s.transcriptionStyle,
       archivedAt: iso(s.archivedAt),
       createdAt: s.createdAt.toISOString(),
       updatedAt: s.updatedAt.toISOString(),
@@ -318,7 +322,7 @@ export const rescaleElapsed = (frames: number, from: number, to: number) =>
 defineOp({
   name: 'sessions.update',
   description:
-    "Edit session metadata; only the fields you pass change. Returns the updated session. Frame rate and start timecode can only change while the transport is stopped (else conflict). `frameRate` is frames per second and may be fractional (e.g. 23.976, 29.97). Changing `frameRate` without `startTimecode` keeps the start timecode as written (01:00:00:00 stays 01:00:00:00); if its frames field does not exist at the new rate (e.g. :29 going to 24 fps) the call fails with bad_request, so pass `startTimecode` too. `retime` says what happens to logged events when the clock changes: 'keep_seconds' (default) keeps every event at the same atSec (seconds from the session start, lined up with audio and transcript) by converting its stored frames, so event timecodes are re-read on the new clock; 'keep_frames' keeps the stored frame counts and timecodes, so atSec shifts (use it only when event timecodes were typed from an external timecode source and the session clock was set wrong). A clock change that would leave any logged event before the new start timecode (negative atSec) fails with bad_request naming how many and the earliest; nothing is clamped, so move or delete those events or choose an earlier startTimecode. Either way the recorded clock (elapsed time) keeps its seconds; topics and transcript are in seconds and never move. A clock change is recorded in the change log together with each retimed event as one group: undo it with changes_revertGroup (groupId from changes_list), not event by event. `keyTerms` replaces this session's transcription key terms (same limits as in sessions_create; [] clears them); they apply to transcriptions that run from now on, so re-transcribe (media_retranscribe) to use them on audio already transcribed. Other metadata and key-term changes are not in the change log and cannot be undone from it.",
+    "Edit session metadata; only the fields you pass change. Returns the updated session. Frame rate and start timecode can only change while the transport is stopped (else conflict). `frameRate` is frames per second and may be fractional (e.g. 23.976, 29.97). Changing `frameRate` without `startTimecode` keeps the start timecode as written (01:00:00:00 stays 01:00:00:00); if its frames field does not exist at the new rate (e.g. :29 going to 24 fps) the call fails with bad_request, so pass `startTimecode` too. `retime` says what happens to logged events when the clock changes: 'keep_seconds' (default) keeps every event at the same atSec (seconds from the session start, lined up with audio and transcript) by converting its stored frames, so event timecodes are re-read on the new clock; 'keep_frames' keeps the stored frame counts and timecodes, so atSec shifts (use it only when event timecodes were typed from an external timecode source and the session clock was set wrong). A clock change that would leave any logged event before the new start timecode (negative atSec) fails with bad_request naming how many and the earliest; nothing is clamped, so move or delete those events or choose an earlier startTimecode. Either way the recorded clock (elapsed time) keeps its seconds; topics and transcript are in seconds and never move. A clock change is recorded in the change log together with each retimed event as one group: undo it with changes_revertGroup (groupId from changes_list), not event by event. `keyTerms` replaces this session's transcription key terms (same limits as in sessions_create; [] clears them); they apply to transcriptions that run from now on, so re-transcribe (media_retranscribe) to use them on audio already transcribed. `transcriptionEngine` (`deepgram` | `stt`), `transcriptionQuality` (`fast` | `accurate`, stt only) and `transcriptionStyle` (`verbatim` | `clean`, stt accurate only) override the show's transcription settings (shows_update) for this session; null goes back to the show's. They apply to transcriptions from now on (media_retranscribe also takes one-off engine/quality/style). Choosing `stt` fails with unavailable when the server has no stt service. Other metadata, key-term and transcription-setting changes are not in the change log and cannot be undone from it.",
   kind: 'write',
   surfaces: ['web', 'mcp'],
   async run(ctx, { sessionId, startTimecode, retime = 'keep_seconds', ...patch }) {
@@ -331,6 +335,7 @@ defineOp({
       throw conflict('Stop the transport before changing frame rate or start timecode.');
     }
     if (set.keyTerms) set.keyTerms = [...new Set(set.keyTerms)];
+    if (set.transcriptionEngine === 'stt') requireStt();
     if (startTimecode) {
       const f = parseTimecode(startTimecode, set.frameRate ?? session.frameRate);
       if (f === null) throw badRequest('Start timecode is not valid for this frame rate.');
@@ -492,6 +497,36 @@ export function deleteSessionMedia(ctx: Ctx, sessionIds: string[]): void {
   });
 }
 
+/**
+ * Cancel, once the deletion commits, the stt service jobs of transcriptions that are queued or
+ * running for these sessions (or only for one recording, `segmentId`): their worker would stop
+ * polling at its next check, but the service would keep transcribing deleted audio. Call it
+ * before the rows go (the job rows cascade with their session). The service job id is in the
+ * job's `payload.stt.jobId` (worker/handlers.ts).
+ */
+export async function cancelSttJobsOf(
+  ctx: Ctx,
+  scope: { sessionIds: string[]; segmentId?: string },
+): Promise<void> {
+  if (!sttConfigured || scope.sessionIds.length === 0) return;
+  const rows = await ctx.db
+    .select({ sttJobId: sql<string>`${jobs.payload}->'stt'->>'jobId'` })
+    .from(jobs)
+    .where(
+      and(
+        eq(jobs.kind, 'transcribe'),
+        inArray(jobs.status, ['queued', 'running']),
+        inArray(jobs.sessionId, scope.sessionIds),
+        sql`${jobs.payload}->'stt'->>'jobId' is not null`,
+        scope.segmentId ? sql`${jobs.payload}->>'segmentId' = ${scope.segmentId}` : undefined,
+      ),
+    );
+  if (!rows.length) return;
+  ctx.afterCommit(async () => {
+    await Promise.all(rows.map((r) => cancelSttJob(r.sttJobId)));
+  });
+}
+
 /** Like deleteSessionMedia, for show-level objects (video compilations) of deleted shows. */
 export function deleteShowMedia(ctx: Ctx, showIds: string[]): void {
   if (!storageConfigured || showIds.length === 0) return;
@@ -514,6 +549,7 @@ defineOp({
   surfaces: ['web'],
   async run(ctx, { sessionId }) {
     const { session } = await requireSession(ctx, sessionId, 'manage');
+    await cancelSttJobsOf(ctx, { sessionIds: [sessionId] });
     await deleteScopeRows(ctx.db, { sessionIds: [sessionId] });
     await ctx.db.delete(sessions).where(eq(sessions.id, sessionId));
     deleteSessionMedia(ctx, [sessionId]);

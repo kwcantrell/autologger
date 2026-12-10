@@ -8,7 +8,8 @@
   },
   "workspaces": [
     "packages/*",
-    "apps/*"
+    "apps/*",
+    "apps/study/*"
   ],
   "scripts": {
     "dev:server": "npm run dev -w @autologger/server",

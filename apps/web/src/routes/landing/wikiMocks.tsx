@@ -3,10 +3,14 @@
 // when one of these rows nears the viewport.
 
 import type { Compilation } from '@autologger/contract';
+import {
+  BacklinksSection,
+  WikiMarkdown,
+  WikiPageHeader,
+  type WikiResolver,
+} from '@autologger/ui/wiki';
 import { CompilationCard } from '@/routes/compilations/CompilationCard';
-import { WikiMarkdown } from '@/routes/wiki/WikiMarkdown';
-import { BacklinksSection, WikiPageHeader } from '@/routes/wiki/WikiPageParts';
-import type { WikiResolver } from '@/routes/wiki/wikiShared';
+
 import { HOST, MOCK_AT, MockFrame, noop, TC } from './heroMock';
 
 // Sample wiki: the pages [[links]] resolve to and the sessions citations name.

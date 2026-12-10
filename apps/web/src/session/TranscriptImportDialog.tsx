@@ -8,18 +8,26 @@ import {
   type OpOutputs,
   type Session,
 } from '@autologger/contract';
+import {
+  Alert,
+  AlertDescription,
+  AlertTitle,
+  Button,
+  Field,
+  FieldDescription,
+  FieldLabel,
+  NativeSelect,
+  NativeSelectOption,
+  RadioGroup,
+  RadioGroupItem,
+} from '@autologger/ui';
+import { Dialog, DialogActions } from '@autologger/ui/patterns';
 import { FileTextIcon, TriangleAlertIcon } from 'lucide-react';
 import { useId, useRef, useState } from 'react';
 import { useTranscript } from '@/api/queries';
 import { errorMessage } from '@/api/rpc';
 import { useSessionMutation } from '@/api/session/writes';
 import { fmtSec } from '@/lib/timecode';
-import { Alert, AlertDescription, AlertTitle } from '@/shared/components/ui/alert';
-import { Button } from '@/shared/components/ui/button';
-import { Field, FieldDescription, FieldLabel } from '@/shared/components/ui/field';
-import { NativeSelect, NativeSelectOption } from '@/shared/components/ui/native-select';
-import { RadioGroup, RadioGroupItem } from '@/shared/components/ui/radio-group';
-import { Dialog, DialogActions } from '@/shared/ui/Dialog';
 import { useWorkspace } from './context';
 
 type Format = 'srt' | 'vtt' | 'json';

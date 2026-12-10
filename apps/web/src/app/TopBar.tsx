@@ -1,10 +1,7 @@
-import { BookOpenIcon, ChevronDownIcon, ChevronRightIcon, FilmIcon } from 'lucide-react';
-import { Link, useLocation } from 'wouter';
-import { settingsOpen, TRANSPORT_LABEL, transportStatus, useStore } from '@/lib/store';
-import { SearchPalette } from '@/routes/search/SearchPalette';
-import { Badge } from '@/shared/components/ui/badge';
-import { Button } from '@/shared/components/ui/button';
 import {
+  Badge,
+  Button,
+  cn,
   DropdownMenu,
   DropdownMenuContent,
   DropdownMenuGroup,
@@ -12,10 +9,14 @@ import {
   DropdownMenuRadioGroup,
   DropdownMenuRadioItem,
   DropdownMenuTrigger,
-} from '@/shared/components/ui/dropdown-menu';
-import { SidebarTrigger } from '@/shared/components/ui/sidebar';
-import { cn } from '@/shared/lib/utils';
-import { Tooltip } from '@/shared/ui/Tooltip';
+  SidebarTrigger,
+  useStore,
+} from '@autologger/ui';
+import { Tooltip } from '@autologger/ui/patterns';
+import { BookOpenIcon, ChevronDownIcon, ChevronRightIcon, FilmIcon } from 'lucide-react';
+import { Link, useLocation } from 'wouter';
+import { settingsOpen, TRANSPORT_LABEL, transportStatus } from '@/app/uiState';
+import { SearchPalette } from '@/routes/search/SearchPalette';
 import { ROLE_LABEL, useActive } from './useActive';
 
 const CRUMB = 'min-w-0 shrink px-2 max-md:gap-0.5 max-md:px-1!';

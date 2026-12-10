@@ -1,0 +1,711 @@
+// Study's ops against real Postgres (its own migration set, never AutoLogger's database): tenancy
+// and space scopes, then the research flow end to end — allowlist → propose (auto-approved on a
+// primary domain) → fetch from a local fixture server → read → cite in a page → claims lint →
+// skill gates → approval → export to a local bare repository.
+
+import { execFileSync } from 'node:child_process';
+import { createHash, generateKeyPairSync, randomBytes } from 'node:crypto';
+import { readFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { configureDocuments } from '@autologger/documents';
+import { createAuthSession, upsertUser } from '@autologger/host';
+import { type Actor, claimJob, executeOp, type Surface } from '@autologger/kernel';
+import { sql } from 'drizzle-orm';
+import postgres from 'postgres';
+import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import {
+  type FixtureServer,
+  fakeResolver,
+  fixtureOnly,
+  startFixtureServer,
+} from '../../../../packages/documents/test/server.ts';
+import { createApp } from './app.ts';
+import { db, sqlClient } from './db.ts';
+import { appJwt, tokenEnv } from './github.ts';
+import { studyDocumentsHost } from './hosts.ts';
+import { runMigrations } from './migrate.ts';
+import { codeFrom } from './ops/study.ts';
+import { runJob } from './worker.ts';
+
+const ARTICLE = readFileSync(
+  new URL('../../../../packages/documents/test/fixtures/article.html', import.meta.url),
+  'utf8',
+);
+
+let fixtures: FixtureServer;
+
+async function signUp(email: string, via: Actor['via'] = 'web'): Promise<Actor> {
+  const u = await upsertUser({ email, name: email.split('@')[0]! });
+  return {
+    user: {
+      id: u.id,
+      email: u.email,
+      name: u.name,
+      isSuperadmin: u.isSuperadmin,
+      status: u.status,
+    },
+    via,
+    clientName: via === 'mcp' ? 'Test Agent' : null,
+    tokenId: null,
+    device: null,
+  };
+}
+
+// biome-ignore lint/suspicious/noExplicitAny: test helper over every op's output
+const call = (actor: Actor, op: string, input: unknown, surface: Surface = 'web'): Promise<any> =>
+  executeOp(op as never, input, actor, surface);
+
+const codeOf = (p: Promise<unknown>) =>
+  p.then(
+    () => 'ok',
+    (e: { code?: string }) => e.code ?? String(e),
+  );
+
+async function drainJobs(): Promise<void> {
+  for (let i = 0; i < 20; i++) {
+    const job = await claimJob();
+    if (!job) return;
+    await runJob(job);
+  }
+}
+
+/** Create Study's test database beside AutoLogger's when it is missing (CI has only one). */
+async function ensureDatabase(): Promise<void> {
+  const url = new URL(process.env.STUDY_DATABASE_URL!);
+  const name = url.pathname.slice(1);
+  url.pathname = '/postgres';
+  const admin = postgres(url.toString(), { max: 1, onnotice: () => {} });
+  try {
+    const [row] = await admin`select 1 from pg_database where datname = ${name}`;
+    if (!row) await admin.unsafe(`create database "${name.replace(/"/g, '')}"`);
+  } finally {
+    await admin.end();
+  }
+}
+
+beforeAll(async () => {
+  await ensureDatabase();
+  await runMigrations();
+  await db.execute(
+    sql`truncate kernel.users, kernel.teams, kernel.jobs, kernel.changes, study.spaces, documents.doc_sources, documents.documents, documents.doc_snapshots, documents.feed_items, knowledge.wiki_pages restart identity cascade`,
+  );
+  createApp();
+  await import('./ops/index.ts');
+  fixtures = await startFixtureServer();
+  configureDocuments(studyDocumentsHost, () => ({
+    resolver: fakeResolver(),
+    allowAddress: fixtureOnly,
+  }));
+});
+
+afterAll(async () => {
+  await fixtures?.close();
+  await sqlClient.end();
+});
+
+describe('tenancy', () => {
+  it('gives every new account a personal team and keeps spaces to their team', async () => {
+    const ana = await signUp('ana@example.test');
+    const bo = await signUp('bo@example.test');
+    const me = await call(ana, 'me.get', {});
+    expect(me.personalTeamId).toBeTruthy();
+    const teams = await call(ana, 'teams.list', {});
+    expect(teams).toEqual([
+      expect.objectContaining({ id: me.personalTeamId, role: 'owner', personal: true }),
+    ]);
+    const space = await call(ana, 'spaces.create', { name: 'Distributed systems reading' });
+    expect(space).toMatchObject({ teamId: me.personalTeamId, code: 'DSR', access: 'manage' });
+    expect(await call(bo, 'spaces.list', {})).toEqual([]);
+    expect(await codeOf(call(bo, 'spaces.get', { spaceId: space.id }))).toBe('not_found');
+    expect(await codeOf(call(bo, 'documents.list', { spaceId: space.id }))).toBe('not_found');
+    expect(await codeOf(call(bo, 'wiki.list', { showId: space.id }))).toBe('not_found');
+    // Agents suggest allowlist entries; only a person saves them.
+    const agent = { ...ana, via: 'mcp' as const, clientName: 'Test Agent' };
+    const after = await call(
+      agent,
+      'spaces.proposeSource',
+      {
+        spaceId: space.id,
+        kind: 'domain',
+        value: 'owasp.org',
+        trust: 'reputable',
+        notes: 'Standards body.',
+      },
+      'mcp',
+    );
+    expect(after.proposedSources).toEqual([
+      expect.objectContaining({ value: 'owasp.org', proposedBy: 'Test Agent' }),
+    ]);
+    expect(
+      await codeOf(call(agent, 'sources.save', { spaceId: space.id, sources: [] }, 'mcp')),
+    ).toBe('not_found');
+    // Resolving a proposal is a person's call, one atomic step.
+    const pick = { spaceId: space.id, kind: 'domain', value: 'owasp.org' } as const;
+    expect(
+      await codeOf(call(agent, 'spaces.resolveProposal', { ...pick, accept: true }, 'mcp')),
+    ).toBe('not_found');
+    expect(await codeOf(call(bo, 'spaces.resolveProposal', { ...pick, accept: true }))).toBe(
+      'not_found',
+    );
+    const resolved = await call(ana, 'spaces.resolveProposal', { ...pick, accept: true });
+    expect(resolved.proposedSources).toEqual([]);
+    const { sources } = await call(ana, 'sources.list', { spaceId: space.id });
+    expect(sources.map((s: { value: string }) => s.value)).toEqual(['owasp.org']);
+    expect(await codeOf(call(ana, 'spaces.resolveProposal', { ...pick, accept: false }))).toBe(
+      'not_found',
+    );
+    expect(codeFrom('Building distributed applications with Claude')).toBe('BDAWC');
+  });
+});
+
+describe('research flow', () => {
+  it('goes from an allowlisted source to an exported, cited skill', async () => {
+    const owner = await signUp('owner@example.test');
+    const agent = { ...owner, via: 'mcp' as const, clientName: 'Research Agent' };
+    const space = await call(owner, 'spaces.create', {
+      name: 'Agents research',
+      code: 'AGENTS',
+      exportPluginName: undefined,
+    });
+    await call(owner, 'sources.save', {
+      spaceId: space.id,
+      sources: [{ kind: 'domain', value: 'docs.test', trust: 'primary' }],
+    });
+    fixtures.routes.set('docs.test/agents', () => ({
+      headers: { 'content-type': 'text/html; charset=utf-8' },
+      body: ARTICLE,
+    }));
+
+    // An agent proposes a page on a primary domain: approved at once and fetched.
+    const proposed = await call(
+      agent,
+      'documents.propose',
+      { spaceId: space.id, url: fixtures.url('docs.test', '/agents') },
+      'mcp',
+    );
+    expect(proposed.document.status).toBe('approved');
+    await drainJobs();
+    const jobs = await call(agent, 'jobs.list', { spaceId: space.id }, 'mcp');
+    expect(jobs.map((j: { status: string }) => j.status)).not.toContain('failed');
+    const doc = await call(agent, 'documents.read', { documentId: proposed.document.id }, 'mcp');
+    expect(doc.outline.length).toBeGreaterThan(2);
+    expect(JSON.stringify(doc.sections)).toContain('simple, composable patterns');
+
+    // Cite it in a practice page with a claim; lint finds the quote.
+    const today = new Date().toISOString().slice(0, 10);
+    const docId = proposed.document.id;
+    await call(
+      agent,
+      'wiki.upsert',
+      {
+        showId: space.id,
+        kind: 'practice',
+        title: 'Start simple',
+        bodyMd: [
+          '## Summary',
+          'Prefer simple, composable patterns before agent frameworks.',
+          '## Claims',
+          `- Prefer simple composable patterns over complex frameworks — status: consensus; applies: any; checked: ${today}; [lab](@doc:${docId}#"simple, composable patterns rather than complex frameworks")`,
+        ].join('\n'),
+      },
+      'mcp',
+    );
+    const lint = await call(agent, 'wiki.lint', { showId: space.id }, 'mcp');
+    expect(lint.study.docCitations.filter((c: { status: string }) => c.status !== 'same')).toEqual(
+      [],
+    );
+
+    // A skill traced to that claim, its gates recorded by the agent, approved by the owner.
+    const skillPage = await call(
+      agent,
+      'wiki.upsert',
+      {
+        showId: space.id,
+        kind: 'skill',
+        title: 'Start simple skill',
+        bodyMd: [
+          '---',
+          'name: start-simple',
+          'description: Use when designing an LLM application, before reaching for an agent framework.',
+          'allowed-tools: Read',
+          '---',
+          '## Instructions',
+          '- Start with the simplest composable pattern that works [[Start simple#claim-1]].',
+          '## Evals',
+          '- Asked to design a FAQ bot, it proposes a single prompt, not an agent.',
+          '## Security review',
+          '- Read only.',
+          '## Versions',
+          '- Any Claude model, December 2026',
+          '## Notes',
+          '- None.',
+        ].join('\n'),
+      },
+      'mcp',
+    );
+    for (const gate of ['evals', 'trigger', 'security', 'validation'] as const)
+      await call(
+        agent,
+        'wiki.recordGate',
+        { pageId: skillPage.id, gate, result: 'pass', runId: `run-${gate}` },
+        'mcp',
+      );
+    // Agents cannot approve or export.
+    expect(
+      await codeOf(
+        call(agent, 'wiki.approve', { pageId: skillPage.id, revision: skillPage.revision }, 'mcp'),
+      ),
+    ).toBe('not_found');
+    await call(owner, 'wiki.approve', { pageId: skillPage.id, revision: skillPage.revision });
+    const dry = await call(owner, 'knowledge.export', {
+      showId: space.id,
+      version: '0.1.0',
+      dryRun: true,
+    });
+    expect(dry.ok).toBe(true);
+    const res = await call(owner, 'knowledge.export', { showId: space.id, version: '0.1.0' });
+    expect(res.jobId).toBeTruthy();
+    await drainJobs();
+    const bare = join(process.env.STUDY_EXPORT_DIR!, `${space.id}.git`);
+    const refs = execFileSync('git', ['ls-remote', bare], { encoding: 'utf8' });
+    expect(refs).toContain('refs/tags/v0.1.0');
+    // The export job reports what it pushed (the web app's export history).
+    const exports = await call(owner, 'jobs.list', {
+      spaceId: space.id,
+      kinds: ['knowledge_export'],
+    });
+    const commit = refs.match(/^([0-9a-f]{40})\trefs\/heads\/release\/0\.1\.0$/m)?.[1];
+    expect(exports).toEqual([
+      expect.objectContaining({
+        status: 'done',
+        release: { version: '0.1.0', branch: 'release/0.1.0', tag: 'v0.1.0', commit },
+      }),
+    ]);
+    expect(commit).toBeTruthy();
+    const others = await call(owner, 'jobs.list', { spaceId: space.id, kinds: ['doc_fetch'] });
+    expect(others[0].release).toBeNull();
+    const skillMd = execFileSync(
+      'git',
+      ['--git-dir', bare, 'show', 'v0.1.0:skills/start-simple/SKILL.md'],
+      {
+        encoding: 'utf8',
+      },
+    );
+    expect(skillMd).toContain('Start with the simplest composable pattern');
+    expect(skillMd).not.toContain('@doc:');
+    const changes = await call(owner, 'changes.list', { spaceId: space.id });
+    expect(changes.length).toBeGreaterThan(3);
+  });
+});
+
+describe('GitHub App push', () => {
+  it('signs an RS256 app JWT and passes the token to git only through the environment', () => {
+    const { privateKey } = generateKeyPairSync('rsa', {
+      modulusLength: 2048,
+      privateKeyEncoding: { type: 'pkcs8', format: 'pem' },
+      publicKeyEncoding: { type: 'spki', format: 'pem' },
+    });
+    const jwt = appJwt('12345', privateKey, Date.UTC(2026, 11, 10));
+    const [, body] = jwt.split('.');
+    const claims = JSON.parse(Buffer.from(body!, 'base64url').toString());
+    expect(claims).toMatchObject({ iss: '12345' });
+    expect(claims.exp - claims.iat).toBe(540);
+    const e = tokenEnv('ghs_secret');
+    expect(e.GIT_CONFIG_KEY_0).toBe('http.https://github.com/.extraHeader');
+    expect(Buffer.from(e.GIT_CONFIG_VALUE_0!.split(' ').at(-1)!, 'base64').toString()).toBe(
+      'x-access-token:ghs_secret',
+    );
+    expect(tmpdir()).toBeTruthy();
+  });
+
+  it('exports only to allowlisted owners, through their own installation', async () => {
+    const { checkInstallation } = await import('./github.ts');
+    const answer = (login: string) =>
+      (async () => new Response(JSON.stringify({ account: { login } }))) as typeof fetch;
+    const jwt = () => 'jwt';
+    // Owner not on STUDY_EXPORT_OWNERS (the test config allows only "octo").
+    expect(await codeOf(checkInstallation('1', 'evil/plugin', answer('evil'), jwt))).toBe(
+      'bad_request',
+    );
+    // An installation belonging to someone else.
+    expect(await codeOf(checkInstallation('1', 'octo/plugin', answer('mallory'), jwt))).toBe(
+      'bad_request',
+    );
+    expect(await codeOf(checkInstallation('1', 'OCTO/plugin', answer('octo'), jwt))).toBe('ok');
+    // Repository names are GitHub names: no traversal.
+    const owner = await signUp('gh@example.test');
+    const space = await call(owner, 'spaces.create', { name: 'Exports', code: 'EXP' });
+    for (const exportRepo of ['octo/..', 'octo/a..b', '../octo/x', 'octo/x/y'])
+      expect(
+        await codeOf(call(owner, 'spaces.update', { spaceId: space.id, exportRepo })),
+      ).not.toBe('ok');
+  });
+});
+
+describe('seed', () => {
+  it('creates the first space once: hub, Anthropic domains allowlisted, the rest proposed', async () => {
+    const { seed, SEED_PROPOSED } = await import('./seed.ts');
+    const first = await seed('seed@example.test');
+    const again = await seed('seed@example.test');
+    expect(again.spaceId).toBe(first.spaceId);
+    const actor = await signUp('seed@example.test');
+    const space = await call(actor, 'spaces.get', { spaceId: first.spaceId });
+    expect(space).toMatchObject({ code: 'CLAUDEDEV', access: 'manage' });
+    expect(space.topicMap).toHaveLength(12);
+    expect(space.proposedSources).toHaveLength(SEED_PROPOSED.length);
+    const { sources } = await call(actor, 'sources.list', { spaceId: first.spaceId });
+    expect(sources.map((s: { value: string; trust: string }) => [s.value, s.trust])).toEqual([
+      ['anthropic.com', 'primary'],
+      ['claude.com', 'primary'],
+    ]);
+    const { pages } = await call(actor, 'wiki.list', { showId: first.spaceId });
+    expect(pages.map((p: { kind: string }) => p.kind)).toEqual(['hub']);
+  });
+});
+
+describe('undo rules', () => {
+  it('lets an agent undo only agents’ changes, and only an item’s latest change', async () => {
+    const owner = await signUp('undo@example.test');
+    const agent = { ...owner, via: 'mcp' as const, clientName: 'Agent' };
+    const space = await call(owner, 'spaces.create', { name: 'Undo rules', code: 'UNDO' });
+    await call(owner, 'sources.save', {
+      spaceId: space.id,
+      sources: [{ kind: 'domain', value: 'docs.test', trust: 'primary' }],
+    });
+    await call(owner, 'spaces.update', { spaceId: space.id, description: 'first' });
+    await call(owner, 'spaces.update', { spaceId: space.id, description: 'second' });
+    const log = await call(owner, 'changes.list', { spaceId: space.id });
+    const byOp = (op: string) => log.filter((c: { op: string }) => c.op === op);
+    // A person's allowlist and settings changes: an agent may not undo them.
+    for (const c of [...byOp('sources.save'), ...byOp('spaces.update')])
+      expect(await codeOf(call(agent, 'changes.revert', { changeId: c.id }, 'mcp'))).toBe(
+        'forbidden',
+      );
+    // Only the latest change of an item can be undone.
+    const [newer, older] = byOp('spaces.update');
+    expect(await codeOf(call(owner, 'changes.revert', { changeId: older.id }))).toBe('conflict');
+    await call(owner, 'changes.revert', { changeId: newer.id });
+    expect((await call(owner, 'spaces.get', { spaceId: space.id })).description).toBe('first');
+    // An agent's own proposal can be undone by the agent.
+    await call(
+      agent,
+      'spaces.proposeSource',
+      { spaceId: space.id, kind: 'domain', value: 'nist.gov', trust: 'reputable', notes: 'x' },
+      'mcp',
+    );
+    const [mine] = (await call(agent, 'changes.list', { spaceId: space.id }, 'mcp')).filter(
+      (c: { op: string }) => c.op === 'spaces.proposeSource',
+    );
+    expect(await codeOf(call(agent, 'changes.revert', { changeId: mine.id }, 'mcp'))).toBe('ok');
+  });
+});
+
+describe('revert safety', () => {
+  const opChanges = async (actor: Actor, spaceId: string, op: string) =>
+    (await call(actor, 'changes.list', { spaceId })).filter((c: { op: string }) => c.op === op);
+
+  it('never lets an agent re-approve a document a person rejected', async () => {
+    const owner = await signUp('reject@example.test');
+    const agent = { ...owner, via: 'mcp' as const, clientName: 'Agent' };
+    const space = await call(owner, 'spaces.create', { name: 'Rejections', code: 'REJ' });
+    const { document } = await call(
+      agent,
+      'documents.propose',
+      { spaceId: space.id, url: 'https://elsewhere.test/post' },
+      'mcp',
+    );
+    expect(document.status).toBe('proposed');
+    await call(owner, 'documents.reject', { documentId: document.id, note: 'Not trusted.' });
+    const [rejection] = await opChanges(owner, space.id, 'documents.reject');
+    const [proposal] = await opChanges(owner, space.id, 'documents.propose');
+    // Undoing the rejection is a person's call; undoing the proposal would skip the rejection.
+    expect(await codeOf(call(agent, 'changes.revert', { changeId: rejection.id }, 'mcp'))).toBe(
+      'forbidden',
+    );
+    expect(await codeOf(call(agent, 'changes.revert', { changeId: proposal.id }, 'mcp'))).toBe(
+      'conflict',
+    );
+    expect(await codeOf(call(agent, 'documents.approve', { documentId: document.id }, 'mcp'))).toBe(
+      'not_found',
+    );
+    const again = await call(
+      agent,
+      'documents.propose',
+      { spaceId: space.id, url: 'https://elsewhere.test/post' },
+      'mcp',
+    );
+    expect(again).toMatchObject({ created: false, document: { status: 'rejected' } });
+    // Undo writes back only the decision, and refuses when it moved on outside the change log.
+    await db.execute(
+      sql`update documents.documents set status = 'approved', latest_snapshot_id = 'snp_x' where id = ${document.id}`,
+    );
+    expect(await codeOf(call(owner, 'changes.revert', { changeId: rejection.id }))).toBe(
+      'conflict',
+    );
+    await db.execute(
+      sql`update documents.documents set status = 'rejected' where id = ${document.id}`,
+    );
+    await call(owner, 'changes.revert', { changeId: rejection.id });
+    const [row] = await db.execute<{ status: string; latest_snapshot_id: string }>(
+      sql`select status, latest_snapshot_id from documents.documents where id = ${document.id}`,
+    );
+    expect(row).toMatchObject({ status: 'proposed', latest_snapshot_id: 'snp_x' });
+  });
+
+  it('never lets an agent restore a removed or downgraded allowlist source', async () => {
+    const owner = await signUp('allow@example.test');
+    const agent = { ...owner, via: 'mcp' as const, clientName: 'Agent' };
+    const space = await call(owner, 'spaces.create', { name: 'Allowlist', code: 'ALW' });
+    const { sources } = await call(owner, 'sources.save', {
+      spaceId: space.id,
+      sources: [
+        { kind: 'domain', value: 'keep.test', trust: 'primary' },
+        { kind: 'domain', value: 'gone.test', trust: 'primary' },
+      ],
+    });
+    const keep = sources.find((s: { value: string }) => s.value === 'keep.test');
+    await call(owner, 'sources.save', {
+      spaceId: space.id,
+      sources: [{ id: keep.id, kind: 'domain', value: 'keep.test', trust: 'community' }],
+    });
+    const changed = (await opChanges(owner, space.id, 'sources.save')).filter(
+      (c: { kind: string }) => c.kind !== 'create',
+    );
+    expect(changed.map((c: { kind: string }) => c.kind).sort()).toEqual(['delete', 'update']);
+    for (const c of changed)
+      expect(await codeOf(call(agent, 'changes.revert', { changeId: c.id }, 'mcp'))).toBe(
+        'forbidden',
+      );
+    // A person's undo of the downgrade restores the trust tier, not the worker's poll state.
+    await db.execute(
+      sql`update documents.doc_sources set poll_error = 'later' where id = ${keep.id}`,
+    );
+    const downgrade = changed.find((c: { kind: string }) => c.kind === 'update');
+    await call(owner, 'changes.revert', { changeId: downgrade.id });
+    const after = await call(owner, 'sources.list', { spaceId: space.id });
+    expect(after.sources).toEqual([
+      expect.objectContaining({ value: 'keep.test', trust: 'primary', pollError: 'later' }),
+    ]);
+  });
+
+  it('undoes a proposal without touching the space’s settings, and an accepted one source and all', async () => {
+    const owner = await signUp('proposals@example.test');
+    const agent = { ...owner, via: 'mcp' as const, clientName: 'Agent' };
+    const space = await call(owner, 'spaces.create', { name: 'Proposals', code: 'PRP' });
+    const propose = (value: string) =>
+      call(
+        agent,
+        'spaces.proposeSource',
+        { spaceId: space.id, kind: 'domain', value, trust: 'reputable', notes: 'x' },
+        'mcp',
+      );
+    await propose('one.test');
+    await call(owner, 'spaces.update', { spaceId: space.id, name: 'Renamed' });
+    const [mine] = await opChanges(owner, space.id, 'spaces.proposeSource');
+    await call(agent, 'changes.revert', { changeId: mine.id }, 'mcp');
+    const now = await call(owner, 'spaces.get', { spaceId: space.id });
+    expect(now).toMatchObject({ name: 'Renamed', proposedSources: [] });
+
+    // Accepted: the agent can no longer take its proposal back; a person's undo of the
+    // allowlist row removes the source.
+    await propose('two.test');
+    await call(owner, 'spaces.resolveProposal', {
+      spaceId: space.id,
+      kind: 'domain',
+      value: 'two.test',
+      accept: true,
+    });
+    const [second] = await opChanges(owner, space.id, 'spaces.proposeSource');
+    expect(await codeOf(call(agent, 'changes.revert', { changeId: second.id }, 'mcp'))).toBe(
+      'conflict',
+    );
+    const resolved = await opChanges(owner, space.id, 'spaces.resolveProposal');
+    expect(resolved.map((c: { entity: string }) => c.entity).sort()).toEqual([
+      'doc_source',
+      'space_proposals',
+    ]);
+    const added = resolved.find((c: { entity: string }) => c.entity === 'doc_source');
+    expect(await codeOf(call(agent, 'changes.revert', { changeId: added.id }, 'mcp'))).toBe(
+      'forbidden',
+    );
+    await call(owner, 'changes.revert', { changeId: added.id });
+    expect((await call(owner, 'sources.list', { spaceId: space.id })).sources).toEqual([]);
+  });
+});
+
+describe('OAuth connectors', () => {
+  it('connects an agent through the consent page, with Study’s own session cookie', async () => {
+    const app = createApp();
+    const base = 'http://localhost:5183';
+    const user = await signUp('oauth@example.test');
+    const space = await call(user, 'spaces.create', { name: 'OAuth', code: 'OAU' });
+    const json = { 'content-type': 'application/json' };
+    const reg = await app.request('/oauth/register', {
+      method: 'POST',
+      headers: json,
+      body: JSON.stringify({ client_name: 'Claude', redirect_uris: ['https://claude.ai/cb'] }),
+    });
+    const client = (await reg.json()) as { client_id: string };
+    expect(reg.status).toBe(201);
+    const verifier = randomBytes(32).toString('base64url');
+    const authorize = new URL(`${base}/oauth/authorize`);
+    for (const [k, v] of Object.entries({
+      response_type: 'code',
+      client_id: client.client_id,
+      redirect_uri: 'https://claude.ai/cb',
+      code_challenge: createHash('sha256').update(verifier).digest('base64url'),
+      code_challenge_method: 'S256',
+      state: 'st',
+      scope: 'study',
+      resource: `${base}/mcp`,
+    }))
+      authorize.searchParams.set(k, v);
+    const auth = await app.request(authorize.pathname + authorize.search);
+    const consent = new URL(auth.headers.get('location')!);
+    expect(`${consent.origin}${consent.pathname}`).toBe(`${base}/oauth/consent`);
+    const requestId = consent.searchParams.get('request')!;
+
+    // What the consent page reads and posts. AutoLogger's cookie name is not Study's.
+    const token = await createAuthSession(user.user.id);
+    const wrongCookie = { cookie: `al_session=${token}` };
+    const cookie = { cookie: `study_session=${token}` };
+    expect(
+      (await app.request(`/api/oauth/requests/${requestId}`, { headers: wrongCookie })).status,
+    ).toBe(401);
+    const info = await app.request(`/api/oauth/requests/${requestId}`, { headers: cookie });
+    expect(await info.json()).toMatchObject({
+      ok: true,
+      data: { clientName: 'Claude', redirectHost: 'claude.ai', scope: 'study' },
+    });
+    const decision = await app.request(`/api/oauth/requests/${requestId}/decision`, {
+      method: 'POST',
+      headers: { ...cookie, ...json },
+      body: JSON.stringify({ approve: true }),
+    });
+    const back = new URL(
+      ((await decision.json()) as { data: { redirectTo: string } }).data.redirectTo,
+    );
+    expect(back.searchParams.get('state')).toBe('st');
+
+    const tok = await app.request('/oauth/token', {
+      method: 'POST',
+      headers: { 'content-type': 'application/x-www-form-urlencoded' },
+      body: new URLSearchParams({
+        grant_type: 'authorization_code',
+        code: back.searchParams.get('code')!,
+        code_verifier: verifier,
+        redirect_uri: 'https://claude.ai/cb',
+        client_id: client.client_id,
+        resource: `${base}/mcp`,
+      }),
+    });
+    const { access_token } = (await tok.json()) as { access_token: string };
+    expect(tok.status).toBe(200);
+    const mcp = await app.request('/mcp', {
+      method: 'POST',
+      headers: {
+        ...json,
+        accept: 'application/json, text/event-stream',
+        authorization: `Bearer ${access_token}`,
+      },
+      body: JSON.stringify({
+        jsonrpc: '2.0',
+        id: 1,
+        method: 'tools/call',
+        params: { name: 'spaces_get', arguments: { spaceId: space.id } },
+      }),
+    });
+    expect(await mcp.text()).toContain(space.id);
+  });
+});
+
+describe('ops for the web app', () => {
+  it('locates a cited quote in the latest snapshot, with documents.read’s access', async () => {
+    const owner = await signUp('locate@example.test');
+    const stranger = await signUp('stranger@example.test');
+    const agent = { ...owner, via: 'mcp' as const, clientName: 'Agent' };
+    const space = await call(owner, 'spaces.create', { name: 'Locate', code: 'LOC' });
+    await call(owner, 'sources.save', {
+      spaceId: space.id,
+      add: [{ kind: 'domain', value: 'docs.test', trust: 'primary' }],
+    });
+    fixtures.routes.set('docs.test/locate', () => ({
+      headers: { 'content-type': 'text/html; charset=utf-8' },
+      body: ARTICLE,
+    }));
+    const { document } = await call(owner, 'documents.propose', {
+      spaceId: space.id,
+      url: fixtures.url('docs.test', '/locate'),
+    });
+    const exact = 'simple, composable patterns rather than complex frameworks';
+    const locate = (input: Record<string, unknown>, actor = owner, surface: Surface = 'web') =>
+      call(actor, 'documents.locate', { documentId: document.id, ...input }, surface);
+    expect(await locate({ exact })).toMatchObject({ status: 'gone', snapshotId: null });
+    await drainJobs();
+
+    const found = await locate({ exact }, agent, 'mcp');
+    expect(found).toMatchObject({ status: 'same', snapshotId: expect.any(String) });
+    expect(found.end - found.start).toBe(exact.length);
+    expect(await locate({ exact, sectionPath: found.sectionPath })).toMatchObject({
+      status: 'same',
+    });
+    expect(await locate({ exact, sectionPath: 'no-such-section' })).toMatchObject({
+      status: 'moved',
+      sectionPath: found.sectionPath,
+    });
+    expect(
+      await locate({ exact: 'simple, composable patterns rather than complicated frameworks' }),
+    ).toMatchObject({ status: 'changed', sectionPath: found.sectionPath });
+    expect(await locate({ exact: 'a sentence this article never contains anywhere' })).toEqual({
+      status: 'gone',
+      snapshotId: found.snapshotId,
+      sectionPath: null,
+      start: null,
+      end: null,
+    });
+    expect(await codeOf(locate({ exact }, stranger))).toBe('not_found');
+  });
+
+  it('adds, updates and removes single allowlist entries (people only)', async () => {
+    const owner = await signUp('addremove@example.test');
+    const stranger = await signUp('addremove2@example.test');
+    const agent = { ...owner, via: 'mcp' as const, clientName: 'Agent' };
+    const space = await call(owner, 'spaces.create', { name: 'Add remove', code: 'ADR' });
+    const save = (input: Record<string, unknown>, actor = owner, surface: Surface = 'web') =>
+      call(actor, 'sources.save', { spaceId: space.id, ...input }, surface);
+    const values = (r: { sources: { value: string; trust: string }[] }) =>
+      r.sources.map((s) => `${s.value}:${s.trust}`);
+    await save({ sources: [{ kind: 'domain', value: 'a.test', trust: 'primary' }] });
+    const added = await save({
+      add: [{ kind: 'domain', value: 'https://www.b.test/', trust: 'community' }],
+    });
+    expect(values(added)).toEqual(['a.test:primary', 'b.test:community']);
+    const b = added.sources.find((s: { value: string }) => s.value === 'b.test');
+    const a = added.sources.find((s: { value: string }) => s.value === 'a.test');
+    const entry = { id: b.id, kind: b.kind, value: b.value, trust: b.trust };
+    const updated = await save({ add: [{ ...entry, trust: 'reputable' }] });
+    expect(values(updated)).toEqual(['a.test:primary', 'b.test:reputable']);
+    expect(values(await save({ remove: [a.id] }))).toEqual(['b.test:reputable']);
+    // One change per entry touched, nothing for the entries left alone.
+    const log = (await call(owner, 'changes.list', { spaceId: space.id })).filter(
+      (c: { op: string }) => c.op === 'sources.save',
+    );
+    expect(log.map((c: { kind: string }) => c.kind)).toEqual([
+      'delete',
+      'update',
+      'create',
+      'create',
+    ]);
+
+    expect(await codeOf(save({ remove: ['dsr_missing'] }))).toBe('not_found');
+    expect(await codeOf(save({ add: [entry], remove: [b.id] }))).toBe('bad_request');
+    // Input validation (the RPC and MCP layers answer bad_request).
+    await expect(save({ sources: [], remove: [b.id] })).rejects.toThrow(/either sources/);
+    expect(await codeOf(save({ remove: [b.id] }, agent, 'mcp'))).toBe('not_found');
+    expect(await codeOf(save({ remove: [b.id] }, stranger))).toBe('not_found');
+    expect(values(await call(owner, 'sources.list', { spaceId: space.id }))).toEqual([
+      'b.test:reputable',
+    ]);
+  });
+});

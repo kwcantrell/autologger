@@ -5,6 +5,16 @@
 // callbacks), so the landing page mock renders it too.
 
 import type { Compilation } from '@autologger/contract';
+import {
+  Badge,
+  Button,
+  Card,
+  Collapsible,
+  CollapsibleContent,
+  CollapsibleSummary,
+  Spinner,
+} from '@autologger/ui';
+import { Tooltip } from '@autologger/ui/patterns';
 import { DownloadIcon, LaptopIcon, RefreshCwIcon, Trash2Icon } from 'lucide-react';
 import type { ReactNode } from 'react';
 import { Link } from 'wouter';
@@ -12,16 +22,6 @@ import { fmtEta } from '@/app/ShowJobs';
 import { isYoutubeAuthError } from '@/app/YoutubeAuthHelp';
 import { fmtShort } from '@/lib/timecode';
 import { CopyRow } from '@/session/tabs/CopyRow';
-import { Badge } from '@/shared/components/ui/badge';
-import { Button } from '@/shared/components/ui/button';
-import { Card } from '@/shared/components/ui/card';
-import {
-  Collapsible,
-  CollapsibleContent,
-  CollapsibleSummary,
-} from '@/shared/components/ui/collapsible';
-import { Spinner } from '@/shared/components/ui/spinner';
-import { Tooltip } from '@/shared/ui/Tooltip';
 
 function fmtSize(bytes: number): string {
   return bytes >= 1024 ** 3

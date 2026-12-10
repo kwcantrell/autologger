@@ -64,6 +64,26 @@ Key terms apply to transcriptions that run after you save them. To use them on a
 transcribed, choose **Save & re-transcribe** in the Key terms dialog. Re-transcribing replaces the
 machine transcript, and manual edits to it are lost.
 
+## Choose the transcriber
+
+When your server runs the self-hosted transcription service, **Settings › Show details** has three
+more settings. They apply to new transcriptions; transcribe a session again to update it.
+
+| Setting         | Choices        | What it does                                                                                                                                                                         |
+| --------------- | -------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| Transcriber     | Deepgram, stt  | Who transcribes the show. stt runs on your own server and learns your team's names, sponsors and corrections.                                                                        |
+| Quality         | Fast, Accurate | stt only. Fast is about 80× real time. Accurate is about 7× real time (a 3-hour episode takes about 35 minutes) and gets numbers and exact wording right more often.                 |
+| Nightly upgrade | On, Off        | stt only. Each night the server transcribes recordings that only have a fast transcript again with Accurate. Your corrections carry over. Work you start yourself always goes first. |
+
+To upgrade one recording now, choose **Transcribe again with stt, accurate** next to it in
+**Audio › Audio segments**. Agents can do the same with `media_retranscribe`, and can set the
+transcriber for one session with `sessions_update`.
+
+With stt, AutoLogger sends your server's transcription service the team's names and terms so it
+can spell them: show key terms, wiki titles, speaker names, corrections, chapter titles, names
+from YouTube comments and the text of ad-read events. That service runs on your own server;
+nothing goes to a third party.
+
 ## Turn smart formatting off
 
 **Settings › Show details › Smart formatting** writes numbers, dates and money as digits and

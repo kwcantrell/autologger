@@ -1,11 +1,7 @@
 // Wiki labels, formatting, link resolution and the write hooks shared by the wiki screens.
 
-import {
-  normTitle,
-  type WikiKind,
-  type WikiPageSummary,
-  wikiCitations,
-} from '@autologger/contract';
+import { normTitle, type WikiPageSummary, wikiCitations } from '@autologger/contract';
+import { buildResolver, type SessionTitle, type WikiResolver } from '@autologger/ui/wiki';
 import { useMemo } from 'react';
 import {
   qk,
@@ -18,15 +14,6 @@ import {
   wikiScopeOf,
 } from '@/api/queries';
 import { useActive } from '@/app/useActive';
-
-export const WIKI_KIND_LABEL: Record<WikiKind, string> = {
-  person: 'Person',
-  topic: 'Topic',
-  bit: 'Running bit',
-  session: 'Session',
-  question: 'Question',
-  hub: 'Show hub',
-};
 
 /** Any page, show or team wiki: the page itself says which wiki holds it. */
 export const wikiHref = (pageId: string) => `/wiki/${encodeURIComponent(pageId)}`;
@@ -48,29 +35,6 @@ export function fmtDate(iso: string): string {
   const d = new Date(iso);
   // Medium date ("Nov 22, 2026"), like the session meta lines and the wiki page header.
   return Number.isNaN(d.getTime()) ? '' : d.toLocaleDateString(undefined, { dateStyle: 'medium' });
-}
-
-export function fmtWhen(iso: string): string {
-  const d = new Date(iso);
-  return Number.isNaN(d.getTime())
-    ? ''
-    : d.toLocaleString(undefined, { dateStyle: 'medium', timeStyle: 'short' });
-}
-
-export interface ResolvedPage {
-  id: string;
-  title: string;
-}
-export type WikiResolver = (title: string) => ResolvedPage | null;
-
-/** Normalised title or alias → page, titles winning over aliases. */
-function namesOf(pages: WikiPageSummary[]): Map<string, ResolvedPage> {
-  const map = new Map<string, ResolvedPage>();
-  for (const p of pages) map.set(normTitle(p.title), { id: p.id, title: p.title });
-  for (const p of pages)
-    for (const a of p.aliases)
-      if (!map.has(normTitle(a))) map.set(normTitle(a), { id: p.id, title: p.title });
-  return map;
 }
 
 /** The team whose shared wiki a page of this scope can link (a show's team, or the team itself). */
@@ -108,20 +72,9 @@ export function useWikiResolver(scope: WikiScope | undefined): {
     const pages = own.data ?? [];
     const teamPages = team.data ?? [];
     // On a team page: names exactly one show uses link down to that show's page.
-    const down = new Map<string, ResolvedPage | null>();
-    for (const list of shows.data ?? [])
-      for (const [n, p] of namesOf(list)) down.set(n, down.has(n) ? null : p);
-    const map = new Map([
-      ...[...down].filter((e): e is [string, ResolvedPage] => e[1] !== null),
-      ...namesOf(teamPages),
-      ...namesOf(pages),
-    ]);
-    return { pages, teamPages, resolve: (title: string) => map.get(normTitle(title)) ?? null };
+    return { pages, teamPages, resolve: buildResolver(pages, teamPages, shows.data ?? []) };
   }, [own.data, team.data, shows.data]);
 }
-
-/** Title of a cited session: null when the show has no such session, undefined while loading. */
-export type SessionTitle = (sessionId: string) => string | null | undefined;
 
 /**
  * Names the sessions a body cites from the cached sessions.list of its show (for a team page, of

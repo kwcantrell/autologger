@@ -7,6 +7,17 @@
 // the switch. Show pages can move to the team wiki and team pages into a show (wiki.move).
 
 import type { WikiPage } from '@autologger/contract';
+import { Alert, AlertDescription, AlertTitle, Button, Spinner } from '@autologger/ui';
+import { LoadErrorAlert, showToast, Tooltip, useConfirm } from '@autologger/ui/patterns';
+import {
+  BacklinksSection,
+  WikiConflictNotice,
+  type WikiDraft,
+  WikiEditor,
+  WikiKeptText,
+  WikiMarkdown,
+  WikiPageHeader,
+} from '@autologger/ui/wiki';
 import {
   ArrowLeftIcon,
   ArrowRightLeftIcon,
@@ -27,21 +38,10 @@ import {
 import { errorMessage } from '@/api/rpc';
 import { selectShow, useActive } from '@/app/useActive';
 import { PageFrame } from '@/components/RouteState';
-import { showToast } from '@/shared/components/Toast';
-import { Alert, AlertDescription, AlertTitle } from '@/shared/components/ui/alert';
-import { Button } from '@/shared/components/ui/button';
-import { Spinner } from '@/shared/components/ui/spinner';
-import { useConfirm } from '@/shared/ui/ConfirmDialog';
-import { LoadErrorAlert } from '@/shared/ui/LoadErrorAlert';
-import { Tooltip } from '@/shared/ui/Tooltip';
 import { citationCandidates, planClips } from '../compilations/clipPlan';
 import { MakeVideoDialog, useMakeVideoBlocked } from '../compilations/MakeVideoDialog';
 import { MoveWikiPageDialog } from './MoveWikiPageDialog';
-import { WikiConflictNotice, WikiKeptText } from './WikiConflictNotice';
-import { type WikiDraft, WikiEditor } from './WikiEditor';
 import { WikiHistorySheet } from './WikiHistorySheet';
-import { WikiMarkdown } from './WikiMarkdown';
-import { BacklinksSection, WikiPageHeader } from './WikiPageParts';
 import {
   teamWikiHref,
   useSessionTitles,
@@ -144,7 +144,6 @@ function PageBody({ page }: { page: WikiPage }) {
   const otherShow = !isTeamPage && !!activeShow && activeShow.id !== page.showId;
   const isSession = page.kind === 'session';
   const { resolve } = useWikiResolver(scope);
-  const sessionTitle = useSessionTitles(scope, page.bodyMd, page.sessionId);
   const upsert = useWikiUpsert();
   // The same cached wiki.get as the route: refetched to learn the latest revision on a conflict.
   const { refetch: refetchPage } = useWikiPage(page.id);
@@ -170,6 +169,12 @@ function PageBody({ page }: { page: WikiPage }) {
   // `?edit=1` (a page just created) opens straight in edit mode.
   const [edit, setEdit] = useState<EditState | null>(() =>
     new URLSearchParams(search).get('edit') === '1' && canWrite ? startEdit(page) : null,
+  );
+  // Names the sessions the page cites, or the draft while editing.
+  const sessionTitle = useSessionTitles(
+    scope,
+    edit ? edit.draft.body : page.bodyMd,
+    page.sessionId,
   );
 
   const readOnlyWhy = isTeamPage
@@ -322,7 +327,7 @@ function PageBody({ page }: { page: WikiPage }) {
             onChange={(draft) => setEdit({ ...edit, draft, error: null })}
             showAliases={!isSession}
             resolve={resolve}
-            scope={scope}
+            sessionTitle={sessionTitle}
             sessionId={page.sessionId}
           />
           {edit.error && (

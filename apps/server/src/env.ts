@@ -71,6 +71,37 @@ export const env = {
   },
   deepgramApiKey: str('DEEPGRAM_API_KEY'),
   /**
+   * The transcription service (apps/stt), used by shows whose transcriptionEngine is `stt`.
+   * STT_URL is its base URL (e.g. http://localhost:8090), STT_TOKEN its bearer token. The worker
+   * hands it presigned S3 URLs on the server's endpoint (S3_ENDPOINT), so the service must reach
+   * that endpoint too. Unset: `stt` is unavailable and Deepgram works as before.
+   */
+  stt: {
+    url: str('STT_URL')?.replace(/\/$/, ''),
+    token: str('STT_TOKEN'),
+    /** Give up on a job the service hasn't finished after this many minutes (default 6 h). */
+    jobTimeoutMin: nonNegative('STT_JOB_TIMEOUT_MIN', 360),
+    /**
+     * Nightly accurate re-run (shows with accurateRerun): the hour (0–23, server local time) the
+     * window opens, how many hours it lasts and how many recordings it queues per window.
+     * STT_RERUN_MAX=0 turns it off for this worker.
+     */
+    rerunHour: nonNegative('STT_RERUN_HOUR', 2),
+    rerunHours: nonNegative('STT_RERUN_HOURS', 4),
+    rerunMax: nonNegative('STT_RERUN_MAX', 20),
+    /**
+     * Re-runs that may run at once across all workers (STT_RERUN_CONCURRENCY), default one less
+     * than a worker's transcribe slots (at least 1): each holds its slot for the whole stt job,
+     * and the rest stay free for user transcriptions. They are also claimed after user jobs.
+     */
+    rerunConcurrency: Math.max(
+      1,
+      Math.floor(
+        nonNegative('STT_RERUN_CONCURRENCY', kindConcurrency('WORKER_CONCURRENCY_TRANSCRIBE') - 1),
+      ),
+    ),
+  },
+  /**
    * Embeddings (transcript windows and comments, for moments.search by meaning and comment
    * matching): an OpenAI-compatible embeddings endpoint's base URL, e.g. Ollama's
    * http://localhost:11434/v1. Unset: the feature is off. Not an LLM: it only turns text into
@@ -162,4 +193,9 @@ export const storageConfigured = Boolean(
   env.s3.bucket && env.s3.accessKeyId && env.s3.secretAccessKey,
 );
 export const embeddingsConfigured = Boolean(env.embed.url);
-export const transcriptionConfigured = Boolean(env.deepgramApiKey) && storageConfigured;
+/** Deepgram can transcribe (key + storage). */
+export const deepgramConfigured = Boolean(env.deepgramApiKey) && storageConfigured;
+/** The stt service can transcribe (URL + storage: it reads and writes through presigned URLs). */
+export const sttConfigured = Boolean(env.stt.url) && storageConfigured;
+/** Some engine can transcribe; which one a session uses is its show's (or its own) setting. */
+export const transcriptionConfigured = deepgramConfigured || sttConfigured;

@@ -6,22 +6,22 @@
 // page is its own scroll container, as the landing page is.
 
 import { loaders, pages } from 'virtual:docs';
-import { useQuery } from '@tanstack/react-query';
-import { ArrowLeft, ArrowRight, Menu, Pencil } from 'lucide-react';
-import { type ReactNode, useEffect, useMemo, useRef, useState } from 'react';
-import { Link, useLocation } from 'wouter';
-import { useCapabilities, useMe } from '@/api/queries';
-import { Button } from '@/shared/components/ui/button';
 import {
+  Button,
+  cn,
   Sheet,
   SheetContent,
   SheetDescription,
   SheetHeader,
   SheetTitle,
   SheetTrigger,
-} from '@/shared/components/ui/sheet';
-import { cn } from '@/shared/lib/utils';
-import { LoadErrorAlert } from '@/shared/ui/LoadErrorAlert';
+} from '@autologger/ui';
+import { LoadErrorAlert } from '@autologger/ui/patterns';
+import { useQuery } from '@tanstack/react-query';
+import { ArrowLeft, ArrowRight, Menu, Pencil } from 'lucide-react';
+import { type ReactNode, useEffect, useMemo, useRef, useState } from 'react';
+import { Link, useLocation } from 'wouter';
+import { useCapabilities, useMe } from '@/api/queries';
 import { ChromeProvider, FOCUS, Footer, Header, WRAP } from '../landing/chrome';
 import { landingLinks, REPO_URL } from '../landing/links';
 import { DocsMarkdown } from './DocsMarkdown';

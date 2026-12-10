@@ -6,6 +6,22 @@
 // (changes.list atSec). New entries arrive as show-socket hints (liveShow.ts).
 
 import type { Change, ChangeEntity, Session } from '@autologger/contract';
+import {
+  Button,
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuGroup,
+  DropdownMenuLabel,
+  DropdownMenuRadioGroup,
+  DropdownMenuRadioItem,
+  DropdownMenuTrigger,
+  Empty,
+  EmptyDescription,
+  EmptyHeader,
+  EmptyTitle,
+} from '@autologger/ui';
+import { FeedShell, FeedTable, IconFilter } from '@autologger/ui/feed';
+import { LoadErrorAlert, showToast, Tooltip, useConfirm } from '@autologger/ui/patterns';
 import { useEffect, useMemo, useState } from 'react';
 import { Link, useLocation, useSearch as useLocationSearch } from 'wouter';
 import {
@@ -16,27 +32,11 @@ import {
   useShowChanges,
 } from '@/api/queries';
 import { errorMessage } from '@/api/rpc';
+import { settingsOpen } from '@/app/uiState';
 import { useActive } from '@/app/useActive';
 import { PageFrame, RouteLoadingState } from '@/components/RouteState';
-import { settingsOpen } from '@/lib/store';
-import { FeedShell, FeedTable, IconFilter } from '@/session/feed';
 import { CHANGE_COLUMNS, CHANGE_STACK, ChangeRow } from '@/session/tabs/ChangeRow';
 import { useRowErrors } from '@/session/tabs/rowErrors';
-import { showToast } from '@/shared/components/Toast';
-import { Button } from '@/shared/components/ui/button';
-import {
-  DropdownMenu,
-  DropdownMenuContent,
-  DropdownMenuGroup,
-  DropdownMenuLabel,
-  DropdownMenuRadioGroup,
-  DropdownMenuRadioItem,
-  DropdownMenuTrigger,
-} from '@/shared/components/ui/dropdown-menu';
-import { Empty, EmptyDescription, EmptyHeader, EmptyTitle } from '@/shared/components/ui/empty';
-import { useConfirm } from '@/shared/ui/ConfirmDialog';
-import { LoadErrorAlert } from '@/shared/ui/LoadErrorAlert';
-import { Tooltip } from '@/shared/ui/Tooltip';
 import { wikiHref } from '../wiki/wikiShared';
 
 const LIMIT = 300;

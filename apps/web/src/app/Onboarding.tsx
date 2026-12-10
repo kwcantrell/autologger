@@ -1,14 +1,18 @@
+import {
+  Alert,
+  AlertDescription,
+  Button,
+  Card,
+  Field,
+  FieldLabel,
+  Input,
+  Spinner,
+} from '@autologger/ui';
 import { useQueryClient } from '@tanstack/react-query';
 import { type FormEvent, useState } from 'react';
 import { qk } from '@/api/queries';
 import { auth, errorMessage, rpc } from '@/api/rpc';
 import { GATE_PAGE } from '@/components/RouteState';
-import { Alert, AlertDescription } from '@/shared/components/ui/alert';
-import { Button } from '@/shared/components/ui/button';
-import { Card } from '@/shared/components/ui/card';
-import { Field, FieldLabel } from '@/shared/components/ui/field';
-import { Input } from '@/shared/components/ui/input';
-import { Spinner } from '@/shared/components/ui/spinner';
 
 /** Create-team form, shared by onboarding and Settings → Team. */
 export function CreateTeamForm({ onCreated }: { onCreated?: (teamId: string) => void }) {

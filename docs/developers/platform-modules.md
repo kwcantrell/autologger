@@ -42,6 +42,9 @@ packages/knowledge     wiki spaces, pages, revisions, links, uploads, citations,
 packages/documents     document sources (papers, posts, docs pages): allowlist, fetch + snapshot,
                        extraction into sections, feeds, quote anchors; depends on kernel only,
                        own migrations folder (see study-variant.md, "Documents as built")
+packages/ui            browser code variants share: design system, theme, patterns, the feed
+                       table, wiki and transcript views; links and URLs come from the variant
+                       through UiProvider (see study-variant.md, "UI as built")
 apps/stt               Python STT service (separate process)
 
 apps/server + apps/web the AutoLogger variant (kept at these paths for now): shows, sessions,

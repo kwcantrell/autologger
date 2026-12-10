@@ -3,7 +3,7 @@
 // changes?" before a section switch or a close. Mounting a section reports nothing until dirty.
 
 import { createContext, useCallback, useContext, useEffect, useRef, useState } from 'react';
-import type { SettingsSection } from '@/lib/store';
+import type { SettingsSection } from '@/app/uiState';
 
 export interface SectionGuardState {
   dirty: boolean;

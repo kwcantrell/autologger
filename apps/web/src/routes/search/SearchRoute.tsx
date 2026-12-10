@@ -8,6 +8,19 @@
 // the dialog's count once it has been opened.
 
 import type { SearchHit } from '@autologger/contract';
+import {
+  Button,
+  InputGroup,
+  InputGroupAddon,
+  InputGroupInput,
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+  Spinner,
+} from '@autologger/ui';
+import { LoadErrorAlert, Tooltip } from '@autologger/ui/patterns';
 import { BookOpenIcon, FilmIcon, SearchIcon } from 'lucide-react';
 import { type ReactNode, useEffect, useId, useMemo, useState } from 'react';
 import { Link, useLocation, useSearch as useLocationSearch } from 'wouter';
@@ -17,18 +30,6 @@ import { useActive } from '@/app/useActive';
 import { PageFrame } from '@/components/RouteState';
 import { planClips } from '@/routes/compilations/clipPlan';
 import { MakeVideoDialog, useMakeVideoBlocked } from '@/routes/compilations/MakeVideoDialog';
-import { Button } from '@/shared/components/ui/button';
-import { InputGroup, InputGroupAddon, InputGroupInput } from '@/shared/components/ui/input-group';
-import {
-  Select,
-  SelectContent,
-  SelectItem,
-  SelectTrigger,
-  SelectValue,
-} from '@/shared/components/ui/select';
-import { Spinner } from '@/shared/components/ui/spinner';
-import { LoadErrorAlert } from '@/shared/ui/LoadErrorAlert';
-import { Tooltip } from '@/shared/ui/Tooltip';
 import { fmtDateOnly } from '@/shared/utils/fmtDateOnly';
 import { SearchSnippet } from './SearchSnippet';
 import { momentsByShow, type ShowMoments, searchClipCandidates, WINDOW_NOTE } from './searchClips';

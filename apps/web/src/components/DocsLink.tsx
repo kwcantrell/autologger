@@ -1,9 +1,9 @@
 // An inline link from the app to a documentation page (see lib/docsLinks). It opens in a new tab,
 // so reading the docs never closes the dialog or panel the link sits in.
 
+import { cn } from '@autologger/ui';
 import type { ReactNode } from 'react';
 import { useDocsHref } from '@/lib/docsLinks';
-import { cn } from '@/shared/lib/utils';
 
 export function DocsLink({
   page,

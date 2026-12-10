@@ -3,6 +3,10 @@
   "version": "3.0.0",
   "private": true,
   "type": "module",
+  "sideEffects": [
+    "./src/*.ts",
+    "./src/ops/**"
+  ],
   "exports": {
     ".": "./src/index.ts",
     "./contract": "./src/contract/index.ts",

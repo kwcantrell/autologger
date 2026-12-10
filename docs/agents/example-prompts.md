@@ -23,6 +23,7 @@ show's Changes page) and can be undone; see
 | "Create a show called Morning Coffee in my team, with buttons for Laugh, Ad read and Guest intro." | `shows_create`, `categories_save`    |
 | "Add a dropdown button Camera with options A, B and C to Morning Coffee."                          | `categories_list`, `categories_save` |
 | "Add Dana Reyes and Morning Coffee as key terms for the show."                                     | `shows_update`                       |
+| "Transcribe Morning Coffee with our own stt service and upgrade episodes to accurate overnight."   | `shows_update`                       |
 
 ## Import
 
@@ -38,6 +39,7 @@ show's Changes page) and can be undone; see
 | Prompt                                                                                              | Uses                             |
 | --------------------------------------------------------------------------------------------------- | -------------------------------- |
 | "Clean up the transcript of episode 12: it keeps writing 'doctor' for 'dr', and Speaker 1 is Dana." | `/autologger:transcript-cleanup` |
+| "Transcribe episode 12 again with the accurate stt model; keep my corrections."                     | `media_retranscribe`             |
 | "Rename Speaker 2 to Tom in the last session, but only after the first five minutes."               | `transcript_edit`                |
 | "Import this SRT file as the transcript of today's session, replacing what's there."                | `transcript_import`              |
 | "Apply the show's replacement rules to every session transcribed before we added them."             | `transcript_replace`             |

@@ -1,0 +1,34 @@
+# Study on this machine, beside the AutoLogger dev stack (docs/developers/study.md):
+#   docker compose -f compose.study.yaml --env-file .env.study up -d
+# Its own Postgres (port 54339) and S3 bucket (port 9010); it shares the dev stack's stt service
+# and embedding endpoint by URL. Run the server, worker and web app from the repo (npm run
+# dev/worker -w @autologger/study-server, npm run dev -w @autologger/study-web) or uncomment the
+# app services below once you build an image.
+name: study
+services:
+  postgres:
+    # postgres:17 with pgvector, the same image AutoLogger's compose builds (deploy/postgres).
+    build: deploy/postgres
+    image: autologger-postgres:17-pgvector
+    environment:
+      POSTGRES_USER: study
+      POSTGRES_PASSWORD: ${STUDY_POSTGRES_PASSWORD:-study}
+      POSTGRES_DB: study
+    ports: ["127.0.0.1:54339:5432"]
+    volumes: [studydata:/var/lib/postgresql/data]
+
+  s3:
+    image: chrislusf/seaweedfs:latest
+    environment:
+      S3_SECRET: ${S3_SECRET_ACCESS_KEY:-study-secret}
+    entrypoint: ["/bin/sh", "-c"]
+    command:
+      - >-
+        printf '{"identities":[{"name":"study","credentials":[{"accessKey":"study","secretKey":"%s"}],"actions":["Admin","Read","Write","List","Tagging"]}]}' "$$S3_SECRET" > /tmp/s3.json
+        && exec /entrypoint.sh server -s3 -s3.config=/tmp/s3.json -dir=/data
+    ports: ["127.0.0.1:9010:8333"]
+    volumes: [studymedia:/data]
+
+volumes:
+  studydata:
+  studymedia:

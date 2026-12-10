@@ -1,0 +1,10 @@
+/*
+ * Study's CSS entry: the shared theme from @autologger/ui (which scans its own package) plus this
+ * app's sources, with Study's own accent: a library green instead of AutoLogger's broadcast blue.
+ */
+@import "@autologger/ui/styles.css";
+@source "./";
+
+:root {
+  --si-accent: #2fa37a;
+}

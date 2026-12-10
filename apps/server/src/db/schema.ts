@@ -95,6 +95,18 @@ export const shows = pgTable(
     keyTerms: text('key_terms').array().notNull().default(sql`'{}'::text[]`),
     /** Find/replace rules applied, in order, to every new transcription of this show. */
     transcriptRules: jsonb('transcript_rules').$type<TranscriptRule[]>().notNull().default([]),
+    /** Who transcribes this show's audio: Deepgram (default) or the stt service (apps/stt). */
+    transcriptionEngine: text('transcription_engine', { enum: ['deepgram', 'stt'] })
+      .notNull()
+      .default('deepgram'),
+    /** stt only: `fast` (default) or `accurate` (speech LLM, slower, verbatim by default). */
+    transcriptionQuality: text('transcription_quality', { enum: ['fast', 'accurate'] })
+      .notNull()
+      .default('fast'),
+    /** stt accurate only: `verbatim` (fillers and repeats kept) or `clean`; null = the model's default. */
+    transcriptionStyle: text('transcription_style', { enum: ['verbatim', 'clean'] }),
+    /** stt only: re-run this show's fast transcripts in accurate mode in the nightly window. */
+    accurateRerun: boolean('accurate_rerun').notNull().default(false),
     createdAt: created(),
   },
   (t) => [index('shows_team').on(t.teamId)],
@@ -157,6 +169,10 @@ export const sessions = pgTable(
     sourceKind: text('source_kind', { enum: ['recorded', 'file', 'youtube'] }),
     sourceUrl: text('source_url'),
     keyTerms: text('key_terms').array().notNull().default(sql`'{}'::text[]`),
+    /** Overrides of the show's transcription settings for this session; null = the show's. */
+    transcriptionEngine: text('transcription_engine', { enum: ['deepgram', 'stt'] }),
+    transcriptionQuality: text('transcription_quality', { enum: ['fast', 'accurate'] }),
+    transcriptionStyle: text('transcription_style', { enum: ['verbatim', 'clean'] }),
     archivedAt: ts('archived_at'),
     createdBy: text('created_by').references(() => users.id, { onDelete: 'set null' }),
     createdAt: created(),
@@ -334,3 +350,18 @@ export const companionDevices = pgTable(
   },
   (t) => [index('companion_devices_show').on(t.showId)],
 );
+
+/**
+ * The team's transcription profile as last sent to the stt service (PUT /v1/profiles/{teamId}):
+ * the service's version and a hash of what was sent, so a job re-sends it only when it changed.
+ * AutoLogger is the source of the profile; the service only caches it.
+ */
+export const sttProfiles = pgTable('stt_profiles', {
+  teamId: text('team_id')
+    .primaryKey()
+    .references(() => teams.id, { onDelete: 'cascade' }),
+  version: integer('version').notNull(),
+  hash: text('hash').notNull(),
+  terms: integer('terms').notNull().default(0),
+  syncedAt: ts('synced_at').notNull().defaultNow(),
+});

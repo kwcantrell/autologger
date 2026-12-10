@@ -3,7 +3,7 @@ import type { AddressInfo } from 'node:net';
 import type { Session, SessionServerMessage } from '@autologger/contract';
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { WebSocket } from 'ws';
-import { createAuthSession, SESSION_COOKIE } from '../http/auth.ts';
+import { createAuthSession, sessionCookie } from '../http/auth.ts';
 import { withViewerAccess } from '../ws/session.ts';
 import { attachWebSockets } from '../ws/upgrade.ts';
 import { call, makeUser, resetDb, setupDb, studio } from './harness.ts';
@@ -23,7 +23,7 @@ beforeEach(resetDb);
 
 /** Opens /ws/session/:id as the user and waits for hello. */
 async function connect(userId: string, sessionId: string) {
-  const cookie = `${SESSION_COOKIE}=${await createAuthSession(userId)}`;
+  const cookie = `${sessionCookie()}=${await createAuthSession(userId)}`;
   const ws = new WebSocket(`${base}/ws/session/${sessionId}`, { headers: { cookie } });
   const got: SessionServerMessage[] = [];
   const waiters: (() => void)[] = [];

@@ -45,6 +45,27 @@ services:
     ports: ["127.0.0.1:9000:8333"]
     volumes: [media:/data]
 
+  # The self-hosted transcription service (apps/stt), for shows whose transcriber is `stt`.
+  #   docker compose -f compose.dev.yaml --profile stt up -d --build
+  # Needs an NVIDIA GPU and the NVIDIA Container Toolkit on the host (`gpus: all`). Without them,
+  # run it from its venv instead: `cd apps/stt && .tools/bin/uv sync && .venv/bin/python -m stt`
+  # (port 8090). Then set STT_URL=http://localhost:8090 and STT_TOKEN in .env for the server and
+  # worker. The worker hands it presigned URLs on S3_ENDPOINT (localhost:9000 here), so in the
+  # container it reaches S3 through the host network.
+  stt:
+    profiles: [stt]
+    build: { context: apps/stt }
+    network_mode: host
+    gpus: all
+    environment:
+      STT_TOKEN: ${STT_TOKEN:-dev-stt-token}
+      STT_PORT: "8090"
+      STT_DATA_DIR: /data
+      HF_HOME: /data/hf
+    volumes: [stt:/data]
+    restart: unless-stopped
+
 volumes:
   pgdata:
   media:
+  stt:

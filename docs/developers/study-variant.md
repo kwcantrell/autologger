@@ -364,3 +364,72 @@ real shows, main vs branch).
   `[[…]]` / `|` / trailing-punctuation patterns were replaced with linear scanners; tests time
   100k-character hostile lines (all under 12 ms), and fuzzing showed identical results to the old
   patterns on normal input.
+
+## UI as built (build-order step 4a, 2026-12-10)
+
+`packages/ui` (`@autologger/ui`) is the browser code AutoLogger and `apps/study` share. AutoLogger's
+web app is unchanged: the built CSS is byte-identical to main, per-chunk JS is the same size
+(2146.9 → 2150.2 kB raw, 697.3 → 696.5 kB gzip; the extra raw bytes are the provider and document
+citation code), and screenshots of eight screens at 1440 and 390 px match main pixel for pixel
+(desktop differs only by rendering noise of 1/255 that main also shows against itself).
+
+| Export                      | What                                                                                                                                           |
+| --------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------- |
+| `@autologger/ui`            | primitives (button, dialog, select, sheet, tabs, sidebar, …), `cn`, `createStore`/`useStore`, `UiRoot`, `UiProvider`/`useUi`                   |
+| `@autologger/ui/patterns`   | responsive `Dialog`, `useConfirm`, `useTextPrompt`, `Tooltip`, toasts, `LoadErrorAlert`, breakpoints, Markdown table renderers                 |
+| `@autologger/ui/feed`       | the timecoded feed table (columns, cells, jump button, toolbars) and server-draft helpers                                                      |
+| `@autologger/ui/wiki`       | `WikiMarkdown`, `WikiPageHeader`, `BacklinksSection`, `WikiEditor`, `WikiConflictNotice`, the revision diff, `WIKI_KIND_LABEL`, resolver types |
+| `@autologger/ui/transcript` | `SegmentRow` (one speaker turn) and its columns                                                                                                |
+| `@autologger/ui/styles.css` | the Tailwind v4 theme, tokens and fonts                                                                                                        |
+
+- **Theme.** The theme imports Tailwind's utilities with `source(none)` and scans its own package
+  (`@source "../"`); each app's entry CSS imports it and adds `@source` for its own `src`
+  (AutoLogger: `apps/web/src/styles.css`).
+- **One root, one adapter.** An app wraps its tree in `UiRoot` (adapter, tooltip provider, the
+  shared tooltip and toast hosts) with a full `UiAdapter` defined at module scope: `Link`,
+  `wikiPageHref`, `sessionHref`, `sourceCitationHref`, `kindLabel`, and for documents
+  `docCitationHref`. Every in-app URL a page body contains goes through it: `[[Title]]`,
+  `/wiki/<id>` and `/sessions/<id>` links, short citations and citations written as URLs (those
+  pass `href`, the URL as written, which AutoLogger returns unchanged). A nested `UiProvider`
+  overrides part of its parent's adapter. Without a provider (tests, mocks) links are plain `<a>`
+  and URLs are AutoLogger's, and development builds warn.
+- **Data is props.** Pages, resolvers, `sessionTitle` and `docTitle` are props of the views (the
+  app runs the hooks); the adapter holds only links, URLs and labels. App state stays in the app
+  (AutoLogger: `apps/web/src/app/uiState.ts`); the package keeps only `createStore`/`useStore`.
+- **Document citations.** `WikiMarkdown` renders `[label](@doc:<id>#"quote")` as a document chip
+  (title from `docTitle`, the quote in its accessible name and tooltip) only when the adapter has
+  `docCitationHref`; AutoLogger has none, so those stay the text they were.
+- **What stayed in apps/web.** Screens that fetch and save (the wiki route, page view, history
+  sheet, dialogs; the Transcript tab), AutoLogger's kind labels (`apps/web/src/lib/wikiKinds.ts`)
+  and anything AutoLogger-specific (compilations, Make video, the session workspace). Study
+  builds its own screens from the shared views.
+- **Boundary.** A Biome rule lets `packages/ui` import only its own files, module `/contract`
+  subpaths and UI libraries: no `@autologger/contract` (AutoLogger's aggregate contract), `@/`,
+  `apps/` or server entries.
+
+## Deployment settings and access (apps/study)
+
+Study refuses to start without the settings it cannot guess, and defaults to the closed choice
+where a wrong guess would expose the server:
+
+| Setting                  | Default                     | What                                                                                                                                                                                                                           |
+| ------------------------ | --------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `STUDY_DATABASE_URL`     | required                    | Study's own Postgres. `DATABASE_URL` is never read: on a shared machine it is AutoLogger's.                                                                                                                                    |
+| `STUDY_PUBLIC_URL`       | `http://localhost:5183` dev | Required when `NODE_ENV=production`: the OAuth issuer, the sign-in redirects and the MCP resource are built from it.                                                                                                           |
+| `STUDY_REQUIRE_APPROVAL` | on                          | **Approved sign-up** (default): a new account is `pending` until a superadmin approves it. `STUDY_REQUIRE_APPROVAL=0` is **open sign-up**: anyone who can sign in (Google) gets an active account and a personal team at once. |
+| `STUDY_EXPORT_OWNERS`    | empty                       | Comma-separated GitHub accounts (users or orgs) a space may export to. Empty: every export stays in the local bare repository whatever a space says. A space's installation id must belong to its repository's owner.          |
+| `SUPERADMIN_EMAILS`      | empty                       | Accounts that approve sign-ups. **A superadmin acts as an admin of every team, so they can read and manage every space, personal spaces included** (documents, snapshots, the wiki). Keep the list short.                      |
+| `DEV_LOGIN=1`            | off                         | Password-less dev sign-in. The server refuses to start with it unless the public URL's host is `localhost` or `127.0.0.1` (and it is never offered when `NODE_ENV=production`).                                                |
+
+### Ops for the web app
+
+- **`documents.locate`** (read; web and MCP; access as `documents.read`): `{documentId, exact,
+  prefix?, suffix?, sectionPath?}` → `{status: same|moved|changed|gone, snapshotId, sectionPath,
+  start, end}` in the document's latest snapshot, through `reanchor`. A separate op rather than a
+  `quote` input on `documents.read`: the reader asks for one quote's range without paging the
+  text, and `documents.read`'s output keeps one shape. `moved` is reported against the
+  `sectionPath` passed; `gone` has null range fields (and a null snapshotId when nothing is
+  extracted yet).
+- **`sources.save` add/remove form**: `{spaceId, add?: SourceInput[], remove?: id[]}` instead of
+  `{spaceId, sources}` (exactly one form). `add` entries without an id are added, with an id
+  updated; every other entry is left alone and records no change.
