@@ -78,3 +78,8 @@ long ago (AutoLogger's pointed at `apps/server/src/media/youtube.ts`, now
 git grep -h -o -E "apps/<name>/[A-Za-z0-9_./-]*[A-Za-z0-9_]" -- . ':!package-lock.json' > /tmp/paths
 sort -u /tmp/paths | while read p; do [ -e "$p" ] || echo "missing: $p"; done
 ```
+
+Last, read every rewritten line in prose (`git diff -U0 -- '*.md'`), not only the paths: a
+sentence about the old layout can turn into nonsense (the AutoLogger move turned "rename
+`apps/server` + `apps/web`?" into a question about renaming `apps/autologger/server`). Rewrite
+such sentences to record the decision.
