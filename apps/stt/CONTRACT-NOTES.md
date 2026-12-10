@@ -102,3 +102,13 @@ tuned on the YMH import base in phase 3.
     packet has a small positive timestamp (encoder delay), `~/stt` pads to keep the container
     clock. Containers with large start offsets (a MediaRecorder chunk N) are measured from
     their first sample, which is what `chunk.offsetSec` is for.
+
+## Proposed (new, 2026-12-10)
+
+16. **`quality` and `style` job options** (implemented, proposed). `quality: "fast"` (default:
+    Parakeet-TDT, ~80× real time) or `"accurate"` (a speech LLM, Nemotron 3.5 Transcribe; much
+    slower, loaded on demand). `style: "verbatim" | "clean"`: verbatim keeps fillers, repetitions
+    and false starts (what quotes and citations need, and what AutoLogger's corrected transcripts
+    look like); clean drops them. The fast model only writes clean text and ignores `style`;
+    the accurate model follows it (default verbatim). The run's `modelVersion` names the ASR
+    model that ran.

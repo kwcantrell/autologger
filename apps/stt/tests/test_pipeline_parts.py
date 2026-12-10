@@ -97,3 +97,14 @@ def test_voiceprints_of_another_model_are_ignored_and_threshold_applies():
     cl = [SpeakerCluster(0, 10, a.astype(np.float32))]
     match_speakers(cl, prof, min_score=0.9, model="titanet")
     assert cl[0].match is None
+
+
+def test_accurate_prompt_and_loop_guardrail():
+    from stt.backends.asr_nemotron import build_prompt, cleanup_generation_loops
+
+    p = build_prompt("verbatim", ["Tom Segura", "Kreischer, Bert"])
+    assert "verbatim, including fillers and repetitions" in p
+    assert "Context terms: Tom Segura, Kreischer  Bert." in p and p.endswith("Output: transcript only.")
+    assert "omit fillers" in build_prompt("clean", [])
+    assert "Context terms" not in build_prompt("clean", [])
+    assert cleanup_generation_loops("ha" * 30 + " ok") == "ha ok"

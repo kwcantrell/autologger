@@ -27,6 +27,8 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--profile", default=None, help="profile JSON (the PUT /v1/profiles body)")
     ap.add_argument("--terms", default="", help="comma-separated session terms")
     ap.add_argument("--outputs", default=",".join(ALL_OUTPUTS))
+    ap.add_argument("--quality", default="fast", choices=["fast", "accurate"])
+    ap.add_argument("--style", default=None, choices=["verbatim", "clean"])
     a = ap.parse_args(argv)
     logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s: %(message)s")
     profile = json.load(open(a.profile)) if a.profile else None
@@ -36,8 +38,9 @@ def main(argv: list[str] | None = None) -> int:
     t_dec = time.time() - t0
     ctx = JobContext(outputs=set(a.outputs.split(",")), profile=profile,
                      session_terms=[t for t in a.terms.split(",") if t.strip()], audio_path=a.file,
-                     report=lambda st, p: logging.info("%s %.0f%%", st, p * 100))
-    if hasattr(backend, "preload"):
+                     report=lambda st, p: logging.info("%s %.0f%%", st, p * 100),
+                     quality=a.quality, style=a.style)
+    if hasattr(backend, "preload") and a.quality == "fast":
         tl = time.time()
         backend.preload()
         logging.info("models loaded in %.1fs", time.time() - tl)

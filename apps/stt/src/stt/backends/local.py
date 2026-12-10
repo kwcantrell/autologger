@@ -31,6 +31,7 @@ class LocalBackend:
         self.asr = NemoAsr(s.asr_model, s.device)
         self.diar = Diarizer(s.speaker_model, s.device)
         self.tagger = Tagger(s.tagger_model, s.device) if s.enable_tagger else None
+        self.accurate = None  # NemotronAsr, created on the first accurate job
         self._ok: bool | None = None
 
     @property
@@ -70,16 +71,33 @@ class LocalBackend:
         t = time.time()
         phrases = key_terms(ctx.profile, ctx.session_terms)[:MAX_BOOST_PHRASES]
         ctx.report("transcribing", 0.05)
-        aw = self.asr.transcribe(audio, phrases, progress=lambda f: ctx.report("transcribing", 0.05 + 0.55 * f),
-                                 check=ctx.check)
-        words = adapt(to_words(aw), ctx.profile, ctx.session_terms)
+        prog = lambda f: ctx.report("transcribing", 0.05 + 0.55 * f)  # noqa: E731
+        accurate = ctx.quality == "accurate"
+        if accurate:
+            from .asr_nemotron import NemotronAsr
+
+            if self.accurate is None:
+                self.accurate = NemotronAsr(self.settings.accurate_model, self.settings.device)
+            try:
+                aw = self.accurate.transcribe(audio, phrases, style=ctx.style or "verbatim", progress=prog,
+                                              check=ctx.check)
+            finally:
+                if not self.settings.accurate_keep_loaded:
+                    self.accurate.unload()
+            words = adapt(to_words(aw, calibrated=False), ctx.profile, ctx.session_terms)
+        else:
+            aw = self.asr.transcribe(audio, phrases, progress=prog, check=ctx.check)
+            words = adapt(to_words(aw), ctx.profile, ctx.session_terms)
         timings["asr"] = time.time() - t
         ctx.check()
 
-        run = Run(model="stt-v1", model_version=self.model_version, duration_sec=audio.duration,
+        version = self.model_version
+        if accurate:
+            version = version.replace(self.asr.version, self.accurate.version)
+        run = Run(model="stt-v1", model_version=version, duration_sec=audio.duration,
                   profile_version=ctx.profile_version, words=words)
 
-        if "alternatives" in ctx.outputs and words:
+        if "alternatives" in ctx.outputs and words and not accurate:
             t = time.time()
             ctx.report("alternatives", 0.6)
             run.alternatives = self.asr.alternatives(audio, words, check=ctx.check)

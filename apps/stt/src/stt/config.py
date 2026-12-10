@@ -24,6 +24,11 @@ class Settings:
     deepgram_api_key: str = field(default_factory=lambda: os.environ.get("DEEPGRAM_API_KEY", ""))
     device: str = field(default_factory=lambda: os.environ.get("STT_DEVICE", "cuda"))
     asr_model: str = field(default_factory=lambda: os.environ.get("STT_ASR_MODEL", "nvidia/parakeet-tdt-0.6b-v2"))
+    # quality "accurate": a speech LLM, loaded on demand (~60 GB in bf16) and unloaded after the job
+    # unless STT_ACCURATE_KEEP_LOADED=1, since the GPU memory is shared with other services.
+    accurate_model: str = field(default_factory=lambda: os.environ.get(
+        "STT_ACCURATE_MODEL", "nvidia/NVIDIA-Nemotron-3.5-Transcribe-30B-A4B"))
+    accurate_keep_loaded: bool = field(default_factory=lambda: _bool("STT_ACCURATE_KEEP_LOADED", False))
     speaker_model: str = field(default_factory=lambda: os.environ.get(
         "STT_SPEAKER_MODEL", "nvidia/speakerverification_en_titanet_large"))
     tagger_model: str = field(default_factory=lambda: os.environ.get(

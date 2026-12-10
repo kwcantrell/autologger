@@ -145,7 +145,8 @@ class Worker:
             outputs = {o for o in req.get("outputs") or ["words"] if o in ALL_OUTPUTS} | {"words"}
             ctx = JobContext(outputs=outputs, profile=profile, profile_version=pversion,
                              session_terms=req.get("sessionTerms") or [], audio_path=str(src),
-                             mime_type=req["audio"].get("mimeType"), report=report, cancelled=cancelled)
+                             mime_type=req["audio"].get("mimeType"), report=report, cancelled=cancelled,
+                             quality=req.get("quality") or "fast", style=req.get("style"))
             t0 = time.time()
             try:
                 run = backend.transcribe(audio, ctx)

@@ -95,6 +95,9 @@ class JobIn(BaseModel):
     callback: CallbackIn | None = None
     # Extensions (see CONTRACT-NOTES.md): pick a backend, and make retried POSTs idempotent.
     engine: Literal["auto", "local", "deepgram"] | None = None
+    # Proposed extensions (CONTRACT-NOTES.md 16): model tier and wording style.
+    quality: Literal["fast", "accurate"] = "fast"
+    style: Literal["verbatim", "clean"] | None = None
     idempotencyKey: str | None = Field(default=None, max_length=200)
 
 
