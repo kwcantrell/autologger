@@ -44,15 +44,43 @@ The server applies both at start (`npm run db:migrate` does it alone).
 
 ## Connecting an agent
 
-In the web app: **Connect an agent** → create a token, then in Claude Code:
+An agent acts as the person whose token it holds, with their access: it reads and writes the
+spaces they can, and it never gets the web-only ops (approving sources, documents and skill
+versions, the allowlist, space settings, export). Three ways in, all serving the same ops:
+
+**MCP with a personal access token** (Claude Code; the usual way). In the web app: **Connect an
+agent** → create a token (shown once), then:
 
 ```sh
 claude mcp add --transport http study http://localhost:5183/mcp --header "Authorization: Bearer <token>"
 ```
 
-OAuth clients (claude.ai connectors) use the authorization server at the same origin: add
-`<STUDY_PUBLIC_URL>/mcp` as a connector, sign in, and approve the agent on the consent page
-(`/oauth/consent`).
+Name the server `study`: the research-wiki agents in `apps/study/.claude/agents` list their
+tools as `mcp__study__*`. Revoke a token under **Connect an agent** when it is no longer used.
+
+**MCP with OAuth** (claude.ai connectors, or Claude Code without a stored token). Use the
+authorization server at the same origin: add `<STUDY_PUBLIC_URL>/mcp` as a connector, sign in,
+and approve the agent on the consent page (`/oauth/consent`).
+
+**Headless HTTP** (scheduled or CI runs with no MCP client). Every MCP tool is also
+`POST <STUDY_URL>/api/rpc/<op>` with a JSON body, where `<op>` is the dotted op name
+(`documents.read` for the tool `documents_read`). Send `Authorization: Bearer <token>`. A
+bearer token always gets the **mcp surface**, whatever the client: the same ops, access and
+descriptions as `/mcp`. The answer is `{"ok": true, "data": …}` or
+`{"ok": false, "error": {"code", "message"}}`. `apps/study/scripts/rpc.mjs` wraps this:
+
+```sh
+export STUDY_URL=http://localhost:5183 STUDY_TOKEN=<token>   # from a secret store, not a file in the repo
+node apps/study/scripts/rpc.mjs spaces_list
+node apps/study/scripts/rpc.mjs documents_read '{"documentId":"doc_…","fromSection":"2"}'
+node apps/study/scripts/rpc.mjs wiki_upsert @page.json --file bodyMd=draft.md
+```
+
+The script prints the result as JSON, or the error on stderr with exit code 1. It retries 429
+and 5xx responses with backoff, and refuses plain `http` except to localhost. The token is read
+only from the environment and is never printed or written. The research-wiki pipeline
+(`apps/study/.claude/skills/research-wiki`) uses the script whenever the `study` MCP server is
+not connected; start Claude Code in `apps/study` so its agents load.
 
 ## The GitHub App (export)
 
