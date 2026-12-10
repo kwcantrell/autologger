@@ -58,9 +58,15 @@ stage only revise existing pages (never draft new ones).
    it if missing. Each topic-map entry is a `concept` page titled exactly as the entry. That page
    indexes the hub's pages, and the main hub's `## Topics` links it. Create the missing topic
    pages for the chosen hubs (pages.md → Topic hub) and patch them into `## Topics`.
+   `## Topics` lists every topic-map entry, so in a run that covers only some hubs (a pilot)
+   its links to the topics not covered stay unresolved in `wiki_lint`. That is expected: don't
+   create empty topic pages to silence them; list them in the report as "not covered yet".
 5. **Page list.** For each chosen hub, list its existing practice, pattern, risk and decision
    pages. On a first run, add 3–6 likely practice and risk titles per hub, drawn from the topic
-   and from `documents_find` over the approved documents. Give every page exactly one hub. Then
+   and from `documents_find` over the approved documents. Give every page exactly one hub; a
+   page that spans several topic-map entries (common for agent and orchestration pages) goes
+   under the one it serves most, and its body says so in a sentence linking the others
+   (pages.md → Hub line). Then
    **create a stub for every claim page on the list that does not exist yet** (pages.md →
    Claim page stub). Readers only append to existing pages and never create them; `wiki_upsert`
    on an existing title overwrites it, so parallel creates would lose claims.
@@ -73,18 +79,24 @@ stage only revise existing pages (never draft new ones).
 
 Agents propose; a person approves.
 
-1. `jobs_list {spaceId, status: ["queued","running"]}`. Wait (poll every 10–20 s) until no
-   `doc_fetch`/`doc_extract` job is pending.
+1. `jobs_list {spaceId, status: ["queued","running"], waitSec: 30}` until the list is empty
+   (each call holds until a listed job changes status; no sleep loop). For one document, add
+   `documentId`. Then check fetch results (Failure handling → fetches): retry a document whose
+   `fetchError` looks transient with `documents_refetch {documentId}` once, and wait again.
 2. `documents_list {spaceId, status: "proposed"}`: feed items and agent proposals waiting for a
-   person. For each, write a one-line triage note: what it is, which hub it serves, and whether
-   it is primary, reputable or community. Do not read proposed documents as evidence.
+   person (arXiv queries propose dozens, many off-topic). Triage each with
+   `documents_note {documentId, note, topic}`: `note` says what it is and why to approve or
+   reject it (for example "off-topic: protein folding, not agents" or "relevant: primary eval
+   of tool-use retries"), `topic` is the hub it would feed, as titled in the topic map, or
+   `"off-topic"`. The web app's proposal queue shows these notes, so a person can decide
+   quickly. You cannot approve or reject. Do not read proposed documents as evidence.
 3. Gaps. When a chosen hub has fewer than 3 primary or reputable sources, find candidates
    (`documents_find`, the hub's pages) and `documents_propose {spaceId, url, note}` them. The
    note says why the document matters. Propose an allowlist source (a feed, domain or arXiv
    query) with `spaces_proposeSource` only when a run keeps finding the same domain.
 4. **Recordings** [recordings]. List the space's recordings and import requested talks (a YouTube
    video or playlist) with `recordings_importYoutube` / `recordings_importPlaylist`. Wait with
-   `jobs_list` (kinds `youtube_import`, `transcribe`). See pages.md → Recordings. If no recording
+   `jobs_list` (kinds `youtube_import`, `transcribe`, `waitSec: 30`). See pages.md → Recordings. If no recording
    tools are listed, skip recordings and say so in the report.
 5. **Delegated approval (an option, never the default).** Approving is a person's trust
    decision, so the token cannot do it (`documents.approve` is web only). By default,
@@ -212,7 +224,9 @@ In chat, and as `<notes>/report.md`:
 - **Lint:** final counts, and items left as written with the reason.
 - **Skills:** each page with its revision, gate results (and run ids), and remaining issues.
 - **Needs a person (web app):**
-  - proposed documents with triage notes, or the approvals made under delegation;
+  - proposed documents (their triage notes are on each document: summarize the counts per
+    topic and off-topic), or the approvals made under delegation;
+  - topics of the main hub not covered by this run (its unresolved `## Topics` links);
   - proposed allowlist sources and new hubs;
   - skill and agent versions ready to approve;
   - then export.
@@ -241,9 +255,18 @@ Copyright). Lint (`longQuotes`, the skill copyright gate) blocks export otherwis
 
 ## Failure handling
 
-- **Fetch or extract failed** (`documents_list` → `fetchError`; `jobs_list` → `failed`): skip the
-  source and report it. Don't re-propose it.
-- **No text yet** (`snapshot: null`): wait with `jobs_list`, at most 5 minutes, then carry it over.
+- **Fetch or extract failed** (`documents_list` → `fetchError`; `jobs_list` → `failed`, with
+  `documentId`): retry once with `documents_refetch {documentId}` (it refuses with `conflict`
+  while a fetch is still queued or running: wait instead), then wait with `jobs_list
+  {documentId, status: ["queued","running"], waitSec: 30}`. If it fails again, skip the source
+  and report it. Don't re-propose it.
+- **Every fetch fails** (or nearly every one, across different sites, with the same error):
+  suspect the system, not the sources — a broken worker, extraction or network, not dozens of
+  bad pages. Stop the run before Read, don't retry in a loop, and report the error text and
+  the affected document ids so a person can fix the deployment. Then `documents_refetch` them
+  once it is fixed.
+- **No text yet** (`snapshot: null`): wait with `jobs_list {documentId, waitSec: 30}`, at most 5
+  minutes, then carry it over.
 - **`conflict`** on a save: re-read, redo the edit with `baseRevision`, and retry once. A
   conflict with a person's edit wins for the person: report it.
 - **`not_found`**: wrong id or no access. Re-list; don't guess ids.
