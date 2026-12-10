@@ -12,6 +12,8 @@ import {
 
 export interface IsolatedOptions {
   limits?: ExtractLimits;
+  /** Worker entry (tests only); defaults to extractWorker.ts. */
+  workerUrl?: URL;
   /** Wall-clock budget for one extraction (the thread is terminated after it). */
   timeoutMs?: number;
   /** V8 old-generation heap cap of the thread. */
@@ -23,7 +25,20 @@ export const DEFAULT_EXTRACT_MEMORY_MB = 512;
 
 const WORKER_URL = new URL('./extractWorker.ts', import.meta.url);
 
-type Reply = { ok: true; result: Extracted | null } | { ok: false; code: string; message: string };
+/** The worker's protocol: one tagged reply. Anything else on the channel is not ours. */
+export const EXTRACT_RESULT = 'extract-result';
+type Reply =
+  | { type: typeof EXTRACT_RESULT; ok: true; result: Extracted | null }
+  | { type: typeof EXTRACT_RESULT; ok: false; code: string; message: string };
+
+function isReply(m: unknown): m is Reply {
+  return (
+    typeof m === 'object' &&
+    m !== null &&
+    (m as { type?: unknown }).type === EXTRACT_RESULT &&
+    typeof (m as { ok?: unknown }).ok === 'boolean'
+  );
+}
 
 /** extractDocument in a worker thread; failures throw ExtractRefused with a code. */
 export function extractIsolated(
@@ -43,7 +58,7 @@ export function extractIsolated(
       fn();
       void worker.terminate();
     };
-    const worker = new Worker(WORKER_URL, {
+    const worker = new Worker(opts.workerUrl ?? WORKER_URL, {
       workerData: { bytes, contentType, url, limits: opts.limits ?? DEFAULT_EXTRACT_LIMITS },
       resourceLimits: {
         maxOldGenerationSizeMb: memory,
@@ -58,9 +73,12 @@ export function extractIsolated(
         ),
       timeoutMs,
     );
-    worker.on('message', (m: Reply) =>
-      done(() => (m.ok ? resolve(m.result) : reject(new ExtractRefused(m.code, m.message)))),
-    );
+    // Only the worker's own tagged reply settles the call: Node may post other messages on the
+    // same channel (under `node --watch` every thread reports its loaded files to the parent).
+    worker.on('message', (m: unknown) => {
+      if (!isReply(m)) return;
+      done(() => (m.ok ? resolve(m.result) : reject(new ExtractRefused(m.code, m.message))));
+    });
     worker.on('error', (e: Error & { code?: string }) =>
       done(() =>
         reject(
