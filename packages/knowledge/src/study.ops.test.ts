@@ -21,7 +21,7 @@ import {
   setupDb,
   sqlClient,
 } from '../test/db.ts';
-import type { StudyLint } from './contract/index.ts';
+import { longQuotes, type StudyLint } from './contract/index.ts';
 import { gitPushExport } from './exportGit.ts';
 import { wikiClaims, wikiDocCitations } from './schema.ts';
 import { buildExport } from './study.ts';
@@ -394,6 +394,7 @@ describe('skill pages: gates, approval, export', () => {
       'skills/claude-retries/EVALS.md',
       'skills/claude-retries/SECURITY.md',
       'SOURCES.md',
+      'README.md',
     ]);
     expect(dry.pages.find((p: { title: string }) => p.title === 'Draft agent')).toMatchObject({
       ships: false,
@@ -621,6 +622,35 @@ describe('review fixes', () => {
     expect(all).not.toContain('doc_retry');
     expect(all).not.toContain('@doc:');
     expect(all).toContain('Handling API errors');
+    // README.md always; LICENSE and plugin.json license/author only when the space sets them
+    const file = (t: typeof tree, path: string) => t.files.find((f) => f.path === path)?.content;
+    const readme = file(tree, 'README.md')!;
+    expect(readme).toContain(
+      '- **claude-retries**: Use when a service calls the Claude API and must survive overloads.',
+    );
+    expect(readme).toContain('claude --plugin-dir');
+    expect(readme).not.toContain('/plugin marketplace add');
+    expect(readme).toContain('No license specified.');
+    expect(readme).not.toContain('e.g.');
+    expect(longQuotes(readme)).toEqual([]);
+    expect(file(tree, 'LICENSE')).toBeUndefined();
+    expect(JSON.parse(file(tree, '.claude-plugin/plugin.json')!)).not.toHaveProperty('license');
+    const licensed = await buildExport(
+      db as never,
+      { ...space, pluginLicense: 'MIT', pluginAuthor: 'Ada Lovelace', pluginRepo: 'octo/retries' },
+      '1.0.0',
+      byName,
+    );
+    expect(JSON.parse(file(licensed, '.claude-plugin/plugin.json')!)).toMatchObject({
+      license: 'MIT',
+      author: { name: 'Ada Lovelace' },
+    });
+    expect(file(licensed, 'LICENSE')).toContain(
+      `Copyright (c) ${new Date().getUTCFullYear()} Ada Lovelace`,
+    );
+    expect(file(licensed, 'LICENSE')).toContain('Permission is hereby granted, free of charge');
+    expect(file(licensed, 'README.md')).toContain('/plugin marketplace add octo/retries');
+    expect(file(licensed, 'README.md')).toContain('MIT. See LICENSE.');
     const retries = await call(owner, 'wiki.get', { showId: COURSE, title: 'Retries' });
     await call(
       agent,

@@ -3,6 +3,7 @@
 // one drizzle client sees them all.
 
 import { teams, users } from '@autologger/kernel';
+import type { ExportLicense } from '@autologger/knowledge/contract';
 import {
   doublePrecision,
   index,
@@ -59,6 +60,9 @@ export const spaces = study.table(
     proposedSources: jsonb('proposed_sources').$type<ProposedSource[]>().notNull().default([]),
     /** Export target: plugin name and, for GitHub, `owner/repo` plus the App installation id. */
     exportPluginName: text('export_plugin_name'),
+    /** The exported plugin's license (an SPDX id from EXPORT_LICENSES) and author name. */
+    exportLicense: text('export_license').$type<ExportLicense>(),
+    exportAuthor: text('export_author'),
     exportRepo: text('export_repo'),
     exportInstallationId: text('export_installation_id'),
     createdBy: text('created_by').references(() => users.id, { onDelete: 'set null' }),
