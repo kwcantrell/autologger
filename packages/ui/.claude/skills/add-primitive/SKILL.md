@@ -6,8 +6,10 @@ description: Add or update a UI primitive in the shared design system (packages/
 # Adding a primitive (packages/ui)
 
 Primitives live in `src/primitives/<name>.tsx`, one file per component family, in the shadcn
-"base-nova" style on `@base-ui/react`. There is no shadcn CLI config in the repo (no
-`components.json`): the files are vendored and edited by hand.
+"base-nova" style on `@base-ui/react`. `packages/ui/components.json` lets the shadcn CLI or its
+MCP server add one (run it in `packages/ui`; it writes to `src/primitives`), or copy a
+neighbour by hand. Either way, step 3 applies: the CLI writes `@/` imports, which must become
+relative.
 
 1. **Start from what exists.** Look for a near neighbour in `src/primitives` (e.g. `select.tsx`,
    `toggle.tsx`) and copy its structure: a `data-slot` attribute on every part, `cn()` for

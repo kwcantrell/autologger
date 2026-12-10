@@ -1,7 +1,8 @@
-import { Button, Card, newSessionOpen, settingsOpen } from '@autologger/ui';
+import { Button, Card } from '@autologger/ui';
 import { ArrowRight, Plus } from 'lucide-react';
 import { Link } from 'wouter';
 import { useSessions } from '@/api/queries';
+import { newSessionOpen, settingsOpen } from '@/app/uiState';
 import { useActive } from '@/app/useActive';
 import { fmtDateOnly } from '@/shared/utils/fmtDateOnly';
 

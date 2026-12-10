@@ -26,7 +26,7 @@ import {
   PencilIcon,
   Trash2Icon,
 } from 'lucide-react';
-import { type ComponentProps, type ReactNode, useMemo, useState } from 'react';
+import { type ReactNode, useMemo, useState } from 'react';
 import { Link, useLocation, useSearch as useLocationSearch } from 'wouter';
 import {
   useSessions,
@@ -51,15 +51,6 @@ import {
   wikiHref,
   wikiIndexHref,
 } from './wikiShared';
-
-/** The shared editor, naming the sessions the draft cites from this page's wiki. */
-function PageEditor({
-  scope,
-  ...props
-}: Omit<ComponentProps<typeof WikiEditor>, 'sessionTitle'> & { scope: WikiScope | undefined }) {
-  const sessionTitle = useSessionTitles(scope, props.draft.body, props.sessionId);
-  return <WikiEditor {...props} sessionTitle={sessionTitle} />;
-}
 
 const draftOf = (p: WikiPage): WikiDraft => ({
   title: p.title,
@@ -153,7 +144,6 @@ function PageBody({ page }: { page: WikiPage }) {
   const otherShow = !isTeamPage && !!activeShow && activeShow.id !== page.showId;
   const isSession = page.kind === 'session';
   const { resolve } = useWikiResolver(scope);
-  const sessionTitle = useSessionTitles(scope, page.bodyMd, page.sessionId);
   const upsert = useWikiUpsert();
   // The same cached wiki.get as the route: refetched to learn the latest revision on a conflict.
   const { refetch: refetchPage } = useWikiPage(page.id);
@@ -179,6 +169,12 @@ function PageBody({ page }: { page: WikiPage }) {
   // `?edit=1` (a page just created) opens straight in edit mode.
   const [edit, setEdit] = useState<EditState | null>(() =>
     new URLSearchParams(search).get('edit') === '1' && canWrite ? startEdit(page) : null,
+  );
+  // Names the sessions the page cites, or the draft while editing.
+  const sessionTitle = useSessionTitles(
+    scope,
+    edit ? edit.draft.body : page.bodyMd,
+    page.sessionId,
   );
 
   const readOnlyWhy = isTeamPage
@@ -326,12 +322,12 @@ function PageBody({ page }: { page: WikiPage }) {
           {edit.kept !== null && (
             <WikiKeptText text={edit.kept} onDismiss={() => setEdit({ ...edit, kept: null })} />
           )}
-          <PageEditor
+          <WikiEditor
             draft={edit.draft}
             onChange={(draft) => setEdit({ ...edit, draft, error: null })}
             showAliases={!isSession}
             resolve={resolve}
-            scope={scope}
+            sessionTitle={sessionTitle}
             sessionId={page.sessionId}
           />
           {edit.error && (

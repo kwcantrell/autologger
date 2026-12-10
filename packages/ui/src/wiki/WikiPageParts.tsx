@@ -1,11 +1,11 @@
 // The read view of a wiki page around its body (WikiMarkdown): the header and the "Linked from"
 // list. Presentational (props in, markup out), so the landing page mocks render them too.
 
-import type { WikiPage } from '@autologger/contract';
-import type { ReactNode } from 'react';
+import type { WikiPage } from '@autologger/knowledge/contract';
+import { type ReactNode, useId } from 'react';
 import { Badge } from '../index';
 import { useUi } from '../provider';
-import { fmtWhen, WIKI_KIND_LABEL } from './shared';
+import { fmtWhen } from './shared';
 
 /** Kind, title, aliases and who changed it last (with the session, for a recap). */
 export function WikiPageHeader({
@@ -16,11 +16,11 @@ export function WikiPageHeader({
     'kind' | 'title' | 'aliases' | 'updatedBy' | 'updatedAt' | 'revision' | 'sessionId'
   >;
 }) {
-  const { Link, sessionHref } = useUi();
+  const { Link, sessionHref, kindLabel } = useUi();
   return (
     <header className="flex flex-col gap-2">
       <div className="flex flex-wrap items-center gap-2">
-        <Badge variant="outline">{WIKI_KIND_LABEL[page.kind]}</Badge>
+        <Badge variant="outline">{kindLabel(page.kind)}</Badge>
       </div>
       <h1 className="m-0 text-[1.35rem] font-semibold break-words text-si-fg">{page.title}</h1>
       {page.aliases.length > 0 && (
@@ -69,16 +69,14 @@ export function BacklinksSection({
   children?: ReactNode;
   wikiOf?: (showId: string | null) => string | undefined;
 }) {
-  const { Link, wikiPageHref } = useUi();
+  const { Link, wikiPageHref, kindLabel } = useUi();
+  const headingId = useId();
   return (
     <section
-      aria-labelledby="wiki-backlinks"
+      aria-labelledby={headingId}
       className="flex flex-col gap-1 border-t border-si-line pt-4"
     >
-      <h2
-        id="wiki-backlinks"
-        className="m-0 text-xs font-semibold tracking-wide text-si-dim uppercase"
-      >
+      <h2 id={headingId} className="m-0 text-xs font-semibold tracking-wide text-si-dim uppercase">
         Linked from
       </h2>
       <ul className="m-0 flex list-none flex-wrap gap-x-4 gap-y-1 p-0">
@@ -91,7 +89,7 @@ export function BacklinksSection({
               {b.title}
             </Link>
             <span className="text-xs text-si-dim">
-              {WIKI_KIND_LABEL[b.kind]}
+              {kindLabel(b.kind)}
               {b.showId !== undefined && wikiOf?.(b.showId) ? ` · ${wikiOf(b.showId)}` : ''}
             </span>
           </li>

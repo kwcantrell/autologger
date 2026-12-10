@@ -10,14 +10,12 @@ import {
   DropdownMenuRadioItem,
   DropdownMenuTrigger,
   SidebarTrigger,
-  settingsOpen,
-  TRANSPORT_LABEL,
-  transportStatus,
   useStore,
 } from '@autologger/ui';
 import { Tooltip } from '@autologger/ui/patterns';
 import { BookOpenIcon, ChevronDownIcon, ChevronRightIcon, FilmIcon } from 'lucide-react';
 import { Link, useLocation } from 'wouter';
+import { settingsOpen, TRANSPORT_LABEL, transportStatus } from '@/app/uiState';
 import { SearchPalette } from '@/routes/search/SearchPalette';
 import { ROLE_LABEL, useActive } from './useActive';
 

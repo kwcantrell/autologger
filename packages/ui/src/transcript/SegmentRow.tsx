@@ -1,8 +1,7 @@
-// One Transcript tab row (a speaker turn). Presentational: TranscriptTab owns the data and
-// saving, and the landing page mock renders the same row with sample data.
+// One transcript row (a speaker turn) in the feed table. Presentational: the variant owns the
+// data, saving and playback and passes callbacks in; landing-page mocks render it with samples.
 
-import type { TranscriptTurn } from '@autologger/contract';
-import { secondsToClock as fmtSec } from '@autologger/contract';
+import type { TranscriptTurn } from '@autologger/transcripts/contract';
 import { PencilIcon } from 'lucide-react';
 import { memo, useEffect, useRef, useState } from 'react';
 import {
@@ -19,6 +18,7 @@ import {
 } from '../feed/feed';
 import { ChangedElsewhere, useServerDraft } from '../feed/serverDraft';
 import { Button, cn, TableCell, TableRow, Textarea, TOUCH_HIT } from '../index';
+import { fmtClock as fmtSec } from '../lib/time';
 import { Tooltip } from '../patterns';
 
 const WORD = 'cursor-pointer rounded-[2px] hover:bg-[rgba(255,255,255,0.06)]';

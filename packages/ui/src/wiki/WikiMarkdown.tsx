@@ -18,24 +18,34 @@ import {
   BARE_CITATION,
   citationRange,
   docCitations,
-  secondsToClock as fmtSec,
   shortCitationRef,
   WIKI_LINK,
-} from '@autologger/contract';
+} from '@autologger/knowledge/contract';
 import { FileTextIcon, PlayIcon } from 'lucide-react';
 import type { ReactNode } from 'react';
 import Markdown, { type Components, type UrlTransform } from 'react-markdown';
 import remarkGfm from 'remark-gfm';
+import { fmtClock as fmtSec } from '../lib/time';
 import { cn } from '../lib/utils';
 import { markdownTableComponents } from '../patterns/markdownTable';
 import { Tooltip } from '../patterns/Tooltip';
-
 import { type DocRef, type UiAdapter, useUi } from '../provider';
-import type { SessionTitle, WikiResolver } from './shared';
+import type { DocTitle, SessionTitle, WikiResolver } from './shared';
 
 const WIKI_SCHEME = 'wikititle:';
 const IN_APP = /^\/(wiki|sessions)\//;
 const SESSION_HREF = /^\/sessions\/([A-Za-z0-9_-]+)\/?\?(.*)$/;
+/** A plain in-app page link written in a body: mapped through the adapter's URL builders. */
+const WIKI_PAGE_HREF = /^\/wiki\/([^/?#]+)$/;
+const SESSION_PAGE_HREF = /^\/sessions\/([^/?#]+)$/;
+
+const decodeSegment = (s: string) => {
+  try {
+    return decodeURIComponent(s);
+  } catch {
+    return s;
+  }
+};
 
 /** A document citation the remark plugin found (`[label](@doc:<id>#"quote")`), as a link URL. */
 const DOC_SCHEME = 'docref:';
@@ -173,6 +183,7 @@ function components(
   ui: UiAdapter,
   resolve: WikiResolver,
   sessionTitle: SessionTitle,
+  docTitle: DocTitle,
   pageSessionId: string | null | undefined,
 ): Components {
   const { Link } = ui;
@@ -184,9 +195,8 @@ function components(
         if (ref && ui.docCitationHref)
           return (
             <DocCitationChip
-              ui={ui}
               href={ui.docCitationHref(ref)}
-              title={ui.docTitle?.(ref.docId)}
+              title={docTitle(ref.docId)}
               quote={ref.exact}
             >
               {children}
@@ -203,8 +213,11 @@ function components(
         const c = { ...short, sessionId: short.sessionId };
         return (
           <CitationChip
-            ui={ui}
-            href={ui.sourceCitationHref(c)}
+            href={ui.sourceCitationHref({
+              sessionId: c.sessionId,
+              startSec: c.startSec,
+              endSec: c.endSec,
+            })}
             title={sessionTitle(c.sessionId)}
             startSec={c.startSec}
             endSec={c.endSec}
@@ -218,14 +231,27 @@ function components(
       if (cite && range)
         return (
           <CitationChip
-            ui={ui}
-            href={href}
+            href={ui.sourceCitationHref({ sessionId: cite[1]!, ...range, href })}
             title={sessionTitle(cite[1]!)}
             startSec={range.startSec}
             endSec={range.endSec}
           >
             {children}
           </CitationChip>
+        );
+      const wikiPage = WIKI_PAGE_HREF.exec(href);
+      if (wikiPage)
+        return (
+          <Link href={ui.wikiPageHref(decodeSegment(wikiPage[1]!))} className={LINK_CLASS}>
+            {children}
+          </Link>
+        );
+      const sessionPage = SESSION_PAGE_HREF.exec(href);
+      if (sessionPage)
+        return (
+          <Link href={ui.sessionHref(decodeSegment(sessionPage[1]!))} className={LINK_CLASS}>
+            {children}
+          </Link>
         );
       if (href.startsWith(WIKI_SCHEME)) {
         const title = decodeURIComponent(href.slice(WIKI_SCHEME.length));
@@ -275,21 +301,22 @@ function UnresolvedLink({ title, children }: { title: string; children: ReactNod
 const CHIP_CLASS =
   'mx-0.5 inline-flex max-w-full items-baseline gap-1.5 rounded-ctl border border-si-line bg-si-panel-2 px-1.5 py-px align-baseline text-[0.8rem] text-si-fg no-underline transition-colors hover-always:border-(--si-line-strong) hover-always:text-si-accent';
 
-/** A document citation: the document's title, its label (or the quote) as the tooltip. */
+/**
+ * A document citation: the document's title, its label (or the quote) as the tooltip. The quote
+ * is also in the link's accessible name (visually hidden), since tooltips aren't announced.
+ */
 function DocCitationChip({
-  ui,
   href,
   title,
   quote,
   children,
 }: {
-  ui: UiAdapter;
   href: string;
   title: string | null | undefined;
   quote: string;
   children?: ReactNode;
 }) {
-  const { Link } = ui;
+  const { Link } = useUi();
   const name = title === undefined ? 'Document' : (title ?? 'Unknown document');
   const tip = children == null || children === '' ? `“${quote}”` : children;
   return (
@@ -297,20 +324,19 @@ function DocCitationChip({
       <Link href={href} data-slot="wiki-doc-citation" className={CHIP_CLASS}>
         <FileTextIcon aria-hidden="true" className="size-3 shrink-0 self-center text-si-dim" />
         <span className={cn('min-w-0 truncate', title === null && 'text-si-dim')}>{name}</span>
+        <span className="sr-only">: “{quote}”</span>
       </Link>
     </Tooltip>
   );
 }
 
 function CitationChip({
-  ui,
   href,
   title,
   startSec,
   endSec,
   children,
 }: {
-  ui: UiAdapter;
   href: string;
   title: string | null | undefined;
   startSec: number;
@@ -322,7 +348,7 @@ function CitationChip({
       ? `${fmtSec(startSec)}–${fmtSec(endSec)}`
       : fmtSec(startSec);
   const name = title === undefined ? 'Session' : (title ?? 'Unknown session');
-  const { Link } = ui;
+  const { Link } = useUi();
   return (
     <Tooltip content={children} disabled={children == null || children === ''}>
       <Link href={href} data-slot="wiki-citation" className={CHIP_CLASS}>
@@ -336,7 +362,7 @@ function CitationChip({
   );
 }
 
-const noTitle: SessionTitle = () => undefined;
+const noTitle: SessionTitle & DocTitle = () => undefined;
 
 const PROSE_CLASS = [
   'text-[0.9rem] leading-relaxed text-si-fg break-words',
@@ -354,6 +380,7 @@ export function WikiMarkdown({
   body,
   resolve,
   sessionTitle = noTitle,
+  docTitle = noTitle,
   sessionId,
   className,
 }: {
@@ -361,6 +388,8 @@ export function WikiMarkdown({
   resolve: WikiResolver;
   /** Names cited sessions (useSessionTitles); without it citations show "Session". */
   sessionTitle?: SessionTitle;
+  /** Names cited documents (variants with documents); without it they show "Document". */
+  docTitle?: DocTitle;
   /** The page's own session, which short citations without a session id cite. */
   sessionId?: string | null;
   className?: string;
@@ -374,7 +403,7 @@ export function WikiMarkdown({
         urlTransform={urlTransform}
         // biome-ignore lint/suspicious/noExplicitAny: a minimal local mdast shape instead of a types dep
         remarkPlugins={[remarkGfm, links as any]}
-        components={components(ui, resolve, sessionTitle, sessionId)}
+        components={components(ui, resolve, sessionTitle, docTitle, sessionId)}
       >
         {body}
       </Markdown>

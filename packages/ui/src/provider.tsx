@@ -1,9 +1,13 @@
-// What a variant app plugs into the shared views: its router link and the URLs its routes use.
-// packages/ui never imports a variant's router, RPC client or routes. Views read the adapter with
-// useUi(); without a provider they fall back to plain <a> links and AutoLogger's URLs, so
-// renderToString tests and landing-page mocks work unwrapped.
+// What a variant app plugs into the shared views: its router link and the URLs and labels its
+// routes use. packages/ui never imports a variant's router, RPC client or routes. Views read the
+// adapter with useUi(). Data (titles, pages, resolvers) is never here: views take it as props.
+//
+// Each app wraps its tree once in <UiRoot adapter={…}> (or <UiProvider>) with a FULL adapter
+// defined at module scope: an object literal written inline in JSX is a new object on every
+// render, which defeats the provider's memo and re-renders every view. A nested UiProvider
+// overrides members of its parent's adapter. Without any provider (tests, mocks) the views fall
+// back to plain <a> links and AutoLogger's URLs, and development builds warn once.
 
-import { citationHref } from '@autologger/contract';
 import {
   type AnchorHTMLAttributes,
   type ComponentType,
@@ -13,6 +17,7 @@ import {
   useContext,
   useMemo,
 } from 'react';
+import { sessionCitationUrl } from './lib/citationUrl';
 
 export type UiLinkProps = AnchorHTMLAttributes<HTMLAnchorElement> & {
   href: string;
@@ -24,6 +29,11 @@ export interface SourceRef {
   sessionId: string;
   startSec: number;
   endSec?: number;
+  /**
+   * The URL as written in the page body, when the citation was written as one
+   * (`[label](/sessions/<id>?t=…&to=…)`). A variant whose routes match it may return it unchanged.
+   */
+  href?: string;
 }
 
 /** A document citation: a TextQuoteSelector on a document (the `doc` citation kind). */
@@ -48,24 +58,26 @@ export interface UiAdapter {
    * then render as the plain text they are today (not a link).
    */
   docCitationHref?: (ref: DocRef) => string;
-  /** Title of a cited document: null when unknown, undefined while loading. */
-  docTitle?: (docId: string) => string | null | undefined;
+  /** Label of a wiki page kind ("Running bit"); the variant owns its kinds. */
+  kindLabel: (kind: string) => string;
 }
 
 const PlainLink = forwardRef<HTMLAnchorElement, UiLinkProps>(function PlainLink(props, ref) {
   return <a ref={ref} {...props} />;
 });
 
+/** Used without a provider (tests, mocks): plain links, AutoLogger's URLs, kinds as written. */
 export const defaultUiAdapter: UiAdapter = {
   Link: PlainLink,
   wikiPageHref: (pageId) => `/wiki/${encodeURIComponent(pageId)}`,
   sessionHref: (sessionId) => `/sessions/${encodeURIComponent(sessionId)}`,
-  sourceCitationHref: (ref) => citationHref(ref),
+  sourceCitationHref: (ref) => ref.href ?? sessionCitationUrl(ref),
+  kindLabel: (kind) => kind,
 };
 
-const UiContext = createContext<UiAdapter>(defaultUiAdapter);
+const UiContext = createContext<UiAdapter | null>(null);
 
-/** Provide the variant's adapter; missing members fall back to the defaults. */
+/** Provide (or, nested, override part of) the adapter for the views below. */
 export function UiProvider({
   adapter,
   children,
@@ -73,8 +85,21 @@ export function UiProvider({
   adapter: Partial<UiAdapter>;
   children: ReactNode;
 }) {
-  const value = useMemo(() => ({ ...defaultUiAdapter, ...adapter }), [adapter]);
+  const parent = useContext(UiContext);
+  const value = useMemo(() => ({ ...(parent ?? defaultUiAdapter), ...adapter }), [parent, adapter]);
   return <UiContext.Provider value={value}>{children}</UiContext.Provider>;
 }
 
-export const useUi = () => useContext(UiContext);
+let warned = false;
+
+export function useUi(): UiAdapter {
+  const ui = useContext(UiContext);
+  if (ui) return ui;
+  if (import.meta.env?.DEV && !warned) {
+    warned = true;
+    console.warn(
+      '@autologger/ui: a view rendered without UiProvider, so links are plain <a> and URLs are the defaults. Wrap the app in <UiRoot adapter={…}>.',
+    );
+  }
+  return defaultUiAdapter;
+}

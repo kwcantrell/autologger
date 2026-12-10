@@ -2,8 +2,8 @@
 // its draft differs from the saved state and how to throw it away; the view asks "Discard
 // changes?" before a section switch or a close. Mounting a section reports nothing until dirty.
 
-import type { SettingsSection } from '@autologger/ui';
 import { createContext, useCallback, useContext, useEffect, useRef, useState } from 'react';
+import type { SettingsSection } from '@/app/uiState';
 
 export interface SectionGuardState {
   dirty: boolean;

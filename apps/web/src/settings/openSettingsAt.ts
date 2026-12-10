@@ -1,7 +1,7 @@
 // Deep links into Settings: open a section and bring one of its cards into view. The Settings
 // view and its sections load lazily, so the card is looked for on each frame for a few seconds.
 
-import { type SettingsSection, settingsOpen } from '@autologger/ui';
+import { type SettingsSection, settingsOpen } from '@/app/uiState';
 
 /** Settings › Agents › Import from your computer (the local import helper). */
 export const IMPORT_HELPER_ANCHOR = 'settings-import-helper';

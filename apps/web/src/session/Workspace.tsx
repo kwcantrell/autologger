@@ -18,8 +18,6 @@ import {
   TabsContent,
   TabsList,
   TabsTrigger,
-  type TransportTint,
-  transportStatus,
 } from '@autologger/ui';
 import { jumpUnavailable } from '@autologger/ui/feed';
 import { isOverlayOpen, showToast, useConfirm } from '@autologger/ui/patterns';
@@ -37,6 +35,7 @@ import {
 } from '@/api/queries';
 import { errorMessage, rpc } from '@/api/rpc';
 import { useSessionWrite } from '@/api/session/writes';
+import { type TransportTint, transportStatus } from '@/app/uiState';
 import { isTypingTarget } from '@/lib/keys';
 import { fmtShort, useTransportClockStore } from '@/lib/timecode';
 import { AudioMenu, UploadBanner } from './AudioMenu';

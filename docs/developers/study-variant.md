@@ -375,26 +375,34 @@ citation code), and screenshots of eight screens at 1440 and 390 px match main p
 
 | Export                      | What                                                                                                                                           |
 | --------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------- |
-| `@autologger/ui`            | primitives (button, dialog, select, sheet, tabs, sidebar, …), `cn`, `createStore`/`useStore`, `UiProvider`/`useUi`                             |
+| `@autologger/ui`            | primitives (button, dialog, select, sheet, tabs, sidebar, …), `cn`, `createStore`/`useStore`, `UiRoot`, `UiProvider`/`useUi`                   |
 | `@autologger/ui/patterns`   | responsive `Dialog`, `useConfirm`, `useTextPrompt`, `Tooltip`, toasts, `LoadErrorAlert`, breakpoints, Markdown table renderers                 |
 | `@autologger/ui/feed`       | the timecoded feed table (columns, cells, jump button, toolbars) and server-draft helpers                                                      |
 | `@autologger/ui/wiki`       | `WikiMarkdown`, `WikiPageHeader`, `BacklinksSection`, `WikiEditor`, `WikiConflictNotice`, the revision diff, `WIKI_KIND_LABEL`, resolver types |
 | `@autologger/ui/transcript` | `SegmentRow` (one speaker turn) and its columns                                                                                                |
 | `@autologger/ui/styles.css` | the Tailwind v4 theme, tokens and fonts                                                                                                        |
 
-- **Theme.** The theme imports Tailwind's utilities with `source(none)`; each app's entry CSS
-  imports it and adds `@source` for its own `src` and `packages/ui/src` (AutoLogger:
-  `apps/web/src/styles.css`).
-- **Provider, not RPC.** The views never import a variant's router, RPC client or routes. A
-  variant passes `UiProvider` an adapter: `Link` (its router link), `wikiPageHref`,
-  `sessionHref`, `sourceCitationHref`, and for documents `docCitationHref` + `docTitle`. Without a
-  provider (tests, mocks) links are plain `<a>` and URLs are AutoLogger's. Data stays with the
-  variant: pages, resolvers and session titles are props (`WikiEditor` takes `sessionTitle`).
+- **Theme.** The theme imports Tailwind's utilities with `source(none)` and scans its own package
+  (`@source "../"`); each app's entry CSS imports it and adds `@source` for its own `src`
+  (AutoLogger: `apps/web/src/styles.css`).
+- **One root, one adapter.** An app wraps its tree in `UiRoot` (adapter, tooltip provider, the
+  shared tooltip and toast hosts) with a full `UiAdapter` defined at module scope: `Link`,
+  `wikiPageHref`, `sessionHref`, `sourceCitationHref`, `kindLabel`, and for documents
+  `docCitationHref`. Every in-app URL a page body contains goes through it: `[[Title]]`,
+  `/wiki/<id>` and `/sessions/<id>` links, short citations and citations written as URLs (those
+  pass `href`, the URL as written, which AutoLogger returns unchanged). A nested `UiProvider`
+  overrides part of its parent's adapter. Without a provider (tests, mocks) links are plain `<a>`
+  and URLs are AutoLogger's, and development builds warn.
+- **Data is props.** Pages, resolvers, `sessionTitle` and `docTitle` are props of the views (the
+  app runs the hooks); the adapter holds only links, URLs and labels. App state stays in the app
+  (AutoLogger: `apps/web/src/app/uiState.ts`); the package keeps only `createStore`/`useStore`.
 - **Document citations.** `WikiMarkdown` renders `[label](@doc:<id>#"quote")` as a document chip
-  only when the adapter has `docCitationHref`; AutoLogger has none, so those stay the text they
-  were.
+  (title from `docTitle`, the quote in its accessible name and tooltip) only when the adapter has
+  `docCitationHref`; AutoLogger has none, so those stay the text they were.
 - **What stayed in apps/web.** Screens that fetch and save (the wiki route, page view, history
-  sheet, dialogs; the Transcript tab) and anything AutoLogger-specific (compilations, Make video,
-  the session workspace). Study builds its own screens from the shared views.
-- **Boundary.** A Biome rule lets `packages/ui` import only its own files, `@autologger/contract`,
-  module `/contract` subpaths and UI libraries (no `@/`, `apps/`, server entries).
+  sheet, dialogs; the Transcript tab), AutoLogger's kind labels (`apps/web/src/lib/wikiKinds.ts`)
+  and anything AutoLogger-specific (compilations, Make video, the session workspace). Study
+  builds its own screens from the shared views.
+- **Boundary.** A Biome rule lets `packages/ui` import only its own files, module `/contract`
+  subpaths and UI libraries: no `@autologger/contract` (AutoLogger's aggregate contract), `@/`,
+  `apps/` or server entries.

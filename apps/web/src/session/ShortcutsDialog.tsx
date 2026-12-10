@@ -1,5 +1,6 @@
-import { Kbd, shortcutsOpen, useStore } from '@autologger/ui';
+import { Kbd, useStore } from '@autologger/ui';
 import { Dialog } from '@autologger/ui/patterns';
+import { shortcutsOpen } from '@/app/uiState';
 import { MOD_KEY_LABEL } from '@/lib/keys';
 
 const ROWS: { keys: string[]; text: string }[] = [

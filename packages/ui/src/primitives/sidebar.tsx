@@ -26,15 +26,16 @@ import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from './tool
 //   the Show Ignition vocabulary does;
 // - base-nova (job 088): polymorphic parts take Base UI's `render` (useRender) instead of Radix's
 //   `asChild`, and the tooltip provider's `delayDuration` is Base UI's `delay`.
+/** Default localStorage key for the open state; SidebarProvider's storageKey overrides it. */
 const SIDEBAR_STORAGE_KEY = 'autologger:sidebar';
 const SIDEBAR_WIDTH = '272px';
 const SIDEBAR_WIDTH_MOBILE = '18rem';
 const SIDEBAR_WIDTH_ICON = '68px';
 const SIDEBAR_KEYBOARD_SHORTCUT = 'b';
 
-function readStoredOpen(fallback: boolean): boolean {
+function readStoredOpen(key: string, fallback: boolean): boolean {
   try {
-    const stored = window.localStorage.getItem(SIDEBAR_STORAGE_KEY);
+    const stored = window.localStorage.getItem(key);
     if (stored === 'collapsed') return false;
     if (stored === 'expanded') return true;
   } catch {
@@ -43,9 +44,9 @@ function readStoredOpen(fallback: boolean): boolean {
   return fallback;
 }
 
-function writeStoredOpen(open: boolean) {
+function writeStoredOpen(key: string, open: boolean) {
   try {
-    window.localStorage.setItem(SIDEBAR_STORAGE_KEY, open ? 'expanded' : 'collapsed');
+    window.localStorage.setItem(key, open ? 'expanded' : 'collapsed');
   } catch {
     /* blocked or private storage: the state just isn't remembered */
   }
@@ -82,6 +83,7 @@ function SidebarProvider({
   defaultOpen = true,
   open: openProp,
   onOpenChange: setOpenProp,
+  storageKey = SIDEBAR_STORAGE_KEY,
   className,
   style,
   children,
@@ -90,13 +92,15 @@ function SidebarProvider({
   defaultOpen?: boolean;
   open?: boolean;
   onOpenChange?: (open: boolean) => void;
+  /** localStorage key that remembers the open state (one per app). */
+  storageKey?: string;
 }) {
   const isMobile = useIsMobile();
   const [openMobile, setOpenMobile] = React.useState(false);
 
   // This is the internal state of the sidebar.
   // We use openProp and setOpenProp for control from outside the component.
-  const [_open, _setOpen] = React.useState(() => readStoredOpen(defaultOpen));
+  const [_open, _setOpen] = React.useState(() => readStoredOpen(storageKey, defaultOpen));
   const open = openProp ?? _open;
   const setOpen = React.useCallback(
     (value: boolean | ((value: boolean) => boolean)) => {
@@ -108,9 +112,9 @@ function SidebarProvider({
       }
 
       // Remember the state for this browser (localStorage, never a cookie).
-      writeStoredOpen(openState);
+      writeStoredOpen(storageKey, openState);
     },
-    [setOpenProp, open],
+    [setOpenProp, open, storageKey],
   );
 
   // Helper to toggle the sidebar.

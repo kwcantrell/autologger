@@ -14,7 +14,7 @@ import {
   TabsTrigger,
   Textarea,
 } from '../index';
-import type { SessionTitle, WikiResolver } from './shared';
+import type { DocTitle, SessionTitle, WikiResolver } from './shared';
 import { WikiMarkdown } from './WikiMarkdown';
 
 export interface WikiDraft {
@@ -30,6 +30,8 @@ interface Props {
   resolve: WikiResolver;
   /** Names the sessions the draft cites (the variant looks them up as the body changes). */
   sessionTitle?: SessionTitle;
+  /** Names the documents the draft cites (variants with documents). */
+  docTitle?: DocTitle;
   /** The page's own session, which short citations resolve to. */
   sessionId?: string | null;
   /** Replaces the help line under the editor (how to link and cite in this variant). */
@@ -42,6 +44,7 @@ export function WikiEditor({
   showAliases,
   resolve,
   sessionTitle,
+  docTitle,
   sessionId,
   syntaxHelp,
 }: Props) {
@@ -156,6 +159,7 @@ export function WikiEditor({
                 body={draft.body}
                 resolve={resolve}
                 sessionTitle={sessionTitle}
+                docTitle={docTitle}
                 sessionId={sessionId}
               />
             ) : (

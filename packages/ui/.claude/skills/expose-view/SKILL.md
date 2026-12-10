@@ -11,11 +11,12 @@ shared view.
 
 1. **Cut the data dependencies first, in apps/web.** List the view's imports. Anything from
    `@/api/*` (queries, rpc), `@/app/*` (active show/team), `wouter` or another route becomes:
-   - a **prop** for data (pages, resolvers, titles, callbacks) — the app keeps the hook and passes
-     the result, wrapping the view in a small app component if the hook must run only while the
-     view is mounted (see `PageEditor` in `apps/web/src/routes/wiki/WikiPageView.tsx`);
-   - a **`UiAdapter` member** (`src/provider.tsx`) for links and URLs, with a default that
-     reproduces AutoLogger's current URL so its markup doesn't change.
+   - a **prop** for data (pages, resolvers, `sessionTitle`/`docTitle`, callbacks): the app keeps
+     the hook and passes the result (see `useSessionTitles` in
+     `apps/web/src/routes/wiki/WikiPageView.tsx`, feeding both the page and the editor);
+   - a **`UiAdapter` member** (`src/provider.tsx`) only for links, URLs and labels, with a
+     default that reproduces AutoLogger's current output; add the member to AutoLogger's full
+     adapter (`apps/web/src/app/uiAdapter.ts`) too, so its markup doesn't change.
 2. **Move the file** to the right folder (`src/wiki`, `src/transcript`, `src/feed`, or a new
    folder with its own `index.ts` and a `package.json` `exports` entry). Make its imports
    relative; contract types come from `@autologger/contract` or a module's `/contract`.

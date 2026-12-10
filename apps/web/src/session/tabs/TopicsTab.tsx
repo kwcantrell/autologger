@@ -1,4 +1,4 @@
-import { Button, cn, settingsOpen } from '@autologger/ui';
+import { Button, cn } from '@autologger/ui';
 import {
   FEED_EMPTY,
   FeedShell,
@@ -13,6 +13,7 @@ import { memo, useMemo, useState } from 'react';
 import { useTopics } from '@/api/queries';
 import { errorMessage } from '@/api/rpc';
 import { useSessionWrite } from '@/api/session/writes';
+import { settingsOpen } from '@/app/uiState';
 import { MakeVideoDialog, useMakeVideoBlocked } from '../../routes/compilations/MakeVideoDialog';
 import { useSessionSlice, useWorkspace } from '../context';
 import { TOPIC_COLUMNS, TopicRow } from './TopicRow';

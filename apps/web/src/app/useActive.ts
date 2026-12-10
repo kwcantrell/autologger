@@ -2,9 +2,10 @@
 // user can actually see. Falls back to the first team / first show when the stored one is gone.
 
 import type { Show, Team, TeamRole } from '@autologger/contract';
-import { activeScope, useStore } from '@autologger/ui';
+import { useStore } from '@autologger/ui';
 import { useMemo } from 'react';
 import { useMe, useShows } from '@/api/queries';
+import { activeScope } from '@/app/uiState';
 
 export const ROLE_LABEL: Record<TeamRole, string> = {
   owner: 'Owner',

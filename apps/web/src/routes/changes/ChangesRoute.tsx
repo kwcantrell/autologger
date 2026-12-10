@@ -19,7 +19,6 @@ import {
   EmptyDescription,
   EmptyHeader,
   EmptyTitle,
-  settingsOpen,
 } from '@autologger/ui';
 import { FeedShell, FeedTable, IconFilter } from '@autologger/ui/feed';
 import { LoadErrorAlert, showToast, Tooltip, useConfirm } from '@autologger/ui/patterns';
@@ -33,6 +32,7 @@ import {
   useShowChanges,
 } from '@/api/queries';
 import { errorMessage } from '@/api/rpc';
+import { settingsOpen } from '@/app/uiState';
 import { useActive } from '@/app/useActive';
 import { PageFrame, RouteLoadingState } from '@/components/RouteState';
 import { CHANGE_COLUMNS, CHANGE_STACK, ChangeRow } from '@/session/tabs/ChangeRow';

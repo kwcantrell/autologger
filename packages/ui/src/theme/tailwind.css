@@ -9,8 +9,9 @@
 
 @import "tailwindcss/theme.css" layer(theme);
 @import "tailwindcss/preflight.css" layer(base);
-/* source(none): this theme is shared by every variant app, so it scans nothing itself. Each app's
- * entry CSS imports this file and adds `@source` for its own src and for packages/ui/src. */
+/* source(none): this theme is shared by every variant app, so it doesn't guess where to scan.
+ * It names packages/ui/src itself (the @source after the imports); each app's entry CSS imports
+ * this file and adds `@source` for its own src. */
 @import "tailwindcss/utilities.css" layer(utilities) source(none);
 @import "tw-animate-css";
 /* shadcn base-nova (job 088): the data-open/-closed/-checked/... variants that match both Radix's
@@ -18,6 +19,8 @@
  * Added by `shadcn init` as `@import 'shadcn/tailwind.css'`; vendored here so the shadcn CLI is
  * not a runtime dependency (see the header of shadcn-tailwind.css). It defines no colour tokens. */
 @import "./shadcn-tailwind.css";
+/* The package's own classes (packages/ui/src), wherever the app that imports this file lives. */
+@source "../";
 
 @theme {
   /* md boundary matches the repo's single 767px breakpoint (max-md: ≡ max-width:767.9px). */

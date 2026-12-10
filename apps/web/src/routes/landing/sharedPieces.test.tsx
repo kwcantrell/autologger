@@ -3,11 +3,13 @@
 // mocks stay decorative.
 
 import type { Compilation, PlaylistImport, Widget } from '@autologger/contract';
+import { UiProvider } from '@autologger/ui';
 import { BacklinksSection, WikiPageHeader } from '@autologger/ui/wiki';
 import type { ReactNode } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { describe, expect, it } from 'vitest';
 import { Router } from 'wouter';
+import { autologgerUi } from '@/app/uiAdapter';
 import { CompilationCard } from '@/routes/compilations/CompilationCard';
 import { PlaylistResult } from '@/routes/PlaylistResult';
 import {
@@ -20,11 +22,12 @@ import { ExportOptions } from '@/session/tabs/ExportOptions';
 import { DashboardMock, ExportMock, ImportMock } from './mocks';
 import { CompileMock, WikiMock } from './wikiMocks';
 
-// wouter's Link reads the location; give it one outside a browser.
+// wouter's Link reads the location; give it one outside a browser. The shared views get
+// AutoLogger's adapter, as in the app (App wraps everything in UiRoot).
 const html = (n: ReactNode) =>
   renderToStaticMarkup(
     <Router ssrPath="/" ssrSearch="">
-      {n}
+      <UiProvider adapter={autologgerUi}>{n}</UiProvider>
     </Router>,
   );
 const noop = () => {};

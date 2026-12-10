@@ -244,6 +244,7 @@
               "options": {
                 "paths": {
                   "@autologger/server": "packages/ui never imports a variant.",
+                  "@autologger/contract": "@autologger/contract is AutoLogger's aggregate contract: import the module's /contract subpath (@autologger/knowledge/contract, @autologger/transcripts/contract).",
                   "@autologger/web": "packages/ui never imports a variant: the variant passes data in through UiProvider.",
                   "@autologger/kernel": "packages/ui is browser code: the kernel's root entry is server code (its /contract subpath is fine).",
                   "@autologger/knowledge": "packages/ui is browser code: import @autologger/knowledge/contract, not the module's server entry.",
@@ -259,6 +260,7 @@
                       "@autologger/transcripts/**",
                       "@autologger/media/**",
                       "@autologger/documents/**",
+                      "@autologger/contract/**",
                       "!@autologger/kernel/contract",
                       "!@autologger/knowledge/contract",
                       "!@autologger/transcripts/contract",
@@ -273,7 +275,7 @@
                   },
                   {
                     "group": ["**/apps/**", "../../../**"],
-                    "message": "packages/ui imports only its own files, @autologger/contract, module /contract subpaths and UI libraries."
+                    "message": "packages/ui imports only its own files, module /contract subpaths and UI libraries."
                   }
                 ]
               }

@@ -48,11 +48,12 @@ transcribed. More on storage and the worker in [Self-hosting](/docs/developers/s
   parameter properties), and relative imports end in `.ts`.
 - Schema changes: edit `apps/server/src/db/schema.ts`, then run `npx drizzle-kit generate` in
   `apps/server`. Never edit generated migrations.
-- UI keeps the established look: see `apps/web/DESIGN.md` and the shared primitives in
-  `apps/web/src/shared`. The primitives are shadcn/ui components on Base UI (style `base-nova`,
-  Tailwind v4); `apps/web/components.json` describes that setup, so the shadcn CLI and its MCP
-  server add new primitives under `src/shared/components/ui`. Restyle anything you add to the
-  tokens in `DESIGN.md` before using it.
+- UI keeps the established look: see `apps/web/DESIGN.md` and the shared design system in
+  `packages/ui` (its `CLAUDE.md`). The primitives are shadcn/ui components on Base UI (style
+  `base-nova`, Tailwind v4); `packages/ui/components.json` describes that setup, so the shadcn
+  CLI and its MCP server add new primitives under `packages/ui/src/primitives` (then make their
+  imports relative and export them from `src/index.ts`). Restyle anything you add to the tokens
+  in `DESIGN.md` before using it.
 
 ## Tests and checks
 

@@ -7,7 +7,6 @@ import {
   Badge,
   Button,
   cn,
-  settingsOpen,
   Tabs,
   TabsList,
   TabsTrigger,
@@ -26,6 +25,7 @@ import { memo, useState } from 'react';
 import { useDashboards } from '@/api/queries';
 import { errorMessage } from '@/api/rpc';
 import { useSessionMutation } from '@/api/session/writes';
+import { settingsOpen } from '@/app/uiState';
 import { useSessionSlice, useWorkspace } from '@/session/context';
 import { SpecEditorDialog } from '@/session/dashboards/SpecEditor';
 import { WidgetGrid } from '@/session/dashboards/widgets';

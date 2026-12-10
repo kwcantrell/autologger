@@ -8,13 +8,13 @@ import {
   DialogTitle,
   Kbd,
   KbdGroup,
-  paletteOpen,
   Spinner,
   useStore,
 } from '@autologger/ui';
 import { isOverlayOpen, Tooltip } from '@autologger/ui/patterns';
 import { SearchIcon } from 'lucide-react';
 import { lazy, Suspense, useEffect } from 'react';
+import { paletteOpen } from '@/app/uiState';
 import { ErrorBoundary } from '@/components/ErrorBoundary';
 import { isTypingTarget, MOD_KEY_LABEL } from '@/lib/keys';
 

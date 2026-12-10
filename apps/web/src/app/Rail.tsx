@@ -12,7 +12,6 @@ import {
   InputGroupAddon,
   InputGroupButton,
   InputGroupInput,
-  newSessionOpen,
   Sidebar,
   SidebarContent,
   SidebarFooter,
@@ -25,7 +24,6 @@ import {
   SidebarMenuButton,
   SidebarMenuItem,
   SidebarSeparator,
-  settingsOpen,
   Tooltip,
   TooltipContent,
   TooltipTrigger,
@@ -50,6 +48,7 @@ import { useLiveShow } from '@/api/liveShow';
 import { qk, useOpMutation, useSessions, useShowJobs } from '@/api/queries';
 import { errorMessage } from '@/api/rpc';
 import { jobsBySession, jobsSummary } from '@/api/showJobs';
+import { newSessionOpen, settingsOpen } from '@/app/uiState';
 import { ErrorBoundary } from '@/components/ErrorBoundary';
 import { LoadingVideo } from '@/components/RouteState';
 import { fmtSec, formatFrames, isMediaOnly, useTransportClock } from '@/lib/timecode';
