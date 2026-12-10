@@ -18,6 +18,7 @@ export * from './edits.ts';
 export * from './host.ts';
 export * from './lock.ts';
 export * from './migrateV2.ts';
+export * from './read.ts';
 export * from './resolve.ts';
 export * from './rules.ts';
 export * from './runs.ts';

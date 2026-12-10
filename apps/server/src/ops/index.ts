@@ -6,7 +6,6 @@ import './teams.ts';
 import './shows.ts';
 import './sessions.ts';
 import './events.ts';
-import '@autologger/transcripts/ops/transcript';
 import './topics.ts';
 import './dashboards.ts';
 import '@autologger/knowledge/ops/wiki';
@@ -15,8 +14,11 @@ import './moments.ts';
 import '@autologger/knowledge/ops/graph';
 import './changes.ts';
 import './admin.ts';
-import './media.ts';
 import './comments.ts';
 import './compilations.ts';
 import './tokens.ts';
 import './companion.ts';
+// Last, in the order they registered before transcripts became a module (ops/transcript.ts and
+// ops/media.ts were evaluated after the rest through their imports): the MCP tool list keeps it.
+import '@autologger/transcripts/ops/transcript';
+import './media.ts';

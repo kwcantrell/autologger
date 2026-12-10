@@ -32,6 +32,7 @@ import {
 } from '../contract/index.ts';
 import { flatLanes, mid, normTokens, type RWord, tokens, wordsIn } from '../core.ts';
 import { EditWriter, speakerTarget } from '../edits.ts';
+import { inSources, labelled } from '../find.ts';
 import type { SourceRef } from '../host.ts';
 import { lockTranscript } from '../lock.ts';
 import { ensureMigrated } from '../migrateV2.ts';
@@ -78,34 +79,6 @@ function startWhere(sessionId: string, fromSec?: number, toSec?: number) {
     fromSec !== undefined ? gte(ts.startSec, fromSec) : undefined,
     toSec !== undefined ? lt(ts.startSec, toSec) : undefined,
   );
-}
-
-/** Turns of these sources (show- or team-wide find); none matches nothing. */
-const inSources = (ids: string[]): SQL => (ids.length ? inArray(ts.sessionId, ids) : sql`false`);
-
-/**
- * Per-session find groups with each session's title and show, most matches first, then by title
- * (byte order, as the database sorted them).
- */
-async function labelled<T extends { sessionId: string; total: number }>(
-  ctx: Ctx,
-  rows: T[],
-): Promise<(T & { title: string; show: string })[]> {
-  const labels = await host().sourceLabels(
-    ctx.db,
-    rows.map((r) => r.sessionId),
-  );
-  return rows
-    .flatMap((r) => {
-      const l = labels.get(r.sessionId);
-      return l ? [{ ...r, title: l.title, show: l.show }] : [];
-    })
-    .sort((a, b) => b.total - a.total || (a.title < b.title ? -1 : a.title > b.title ? 1 : 0))
-    .map(
-      // Keys in the order the query used to return them.
-      ({ sessionId, total, title, show, ...rest }) =>
-        ({ sessionId, title, show, total, ...rest }) as T & { title: string; show: string },
-    );
 }
 
 /** Tell the session's clients to refetch the transcript. */

@@ -15,9 +15,14 @@ import {
 import { changeMessage, sessionTopic, showTopic } from './core/bus.ts';
 import { schema } from './db/client.ts';
 import { toAudioSegment } from './ops/map.ts';
-import { publishSession, sessionTranscriptStatus } from './ops/sessions.ts';
 
 const { sessions, shows, audioSegments, jobs, sessionEmbeddings } = schema;
+
+/**
+ * The session ops' helpers, loaded on first use: importing ops/sessions.ts here would register
+ * the ops in another order (ops/index.ts decides it, and the MCP tool list follows it).
+ */
+const sessionOps = () => import('./ops/sessions.ts');
 
 /** Host calls that only read carry the actor and transaction; the authz helpers want an op ctx. */
 const asCtx = (ctx: ScopeCtx) => ctx as Ctx;
@@ -81,7 +86,9 @@ export const autologgerTranscriptsHost: TranscriptsHost = {
     return new Map(rows.map((a) => [a.id, a.startSec]));
   },
 
-  sourceStatus: (ctx, sessionId) => sessionTranscriptStatus(asCtx(ctx), sessionId),
+  async sourceStatus(ctx, sessionId) {
+    return (await sessionOps()).sessionTranscriptStatus(asCtx(ctx), sessionId);
+  },
 
   publishTranscript(ctx, sessionId) {
     ctx.publish(sessionTopic(sessionId), { type: 'invalidate', entity: 'transcript' });
@@ -171,7 +178,7 @@ export const autologgerTranscriptsHost: TranscriptsHost = {
       const out = toAudioSegment(audio!);
       ctx.publish(sessionTopic(sessionId), changeMessage('audio_segment', 'upsert', out.id, out));
     }
-    return (await publishSession(ctx, sessionId)).transcriptStatus;
+    return (await (await sessionOps()).publishSession(ctx, sessionId)).transcriptStatus;
   },
 
   async embeddingTranscriptAt(db, sessionId) {

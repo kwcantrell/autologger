@@ -23,8 +23,8 @@
 // older than the grace period, so an in-flight import or compile is not hit. Workers run it on an
 // interval (src/worker/main.ts); a transaction-level advisory lock lets only one at a time sweep.
 
-import { deleteRecordingTranscripts } from '@autologger/transcripts';
-import { and, eq, inArray, isNotNull, lt, sql } from 'drizzle-orm';
+import { deleteRecordingTranscripts, runBlobKeys } from '@autologger/transcripts';
+import { and, eq, inArray, lt, sql } from 'drizzle-orm';
 import { changeMessage, publish } from '../core/bus.ts';
 import { db, schema } from '../db/client.ts';
 import { env } from '../env.ts';
@@ -37,7 +37,7 @@ import {
   listObjects,
 } from '../media/s3.ts';
 
-const { audioSegments, compilations, sessions, shows, sttRuns, teams, wikiUploads } = schema;
+const { audioSegments, compilations, sessions, shows, teams, wikiUploads } = schema;
 
 const HOUR_MS = 3600_000;
 /** Floor for both ages: a PUT URL lasts at most 2 hours (counted from the PUT for wiki uploads, which the age is measured from), imports and compiles well under an hour. */
@@ -212,11 +212,7 @@ export async function sweepMedia(opts: SweepOptions = {}): Promise<SweepResult> 
         ).flatMap((r) => (r.peaksKey ? [r.objectKey, r.peaksKey] : [r.objectKey])),
       );
       // Stored transcription runs (transcripts v2) are referenced by their run row.
-      for (const r of await tx
-        .select({ blobKey: sttRuns.blobKey })
-        .from(sttRuns)
-        .where(and(inArray(sttRuns.sessionId, turn), isNotNull(sttRuns.blobKey))))
-        referenced.add(r.blobKey!);
+      for (const key of await runBlobKeys(tx, turn)) referenced.add(key);
       for (const id of turn) {
         for (const o of await listObjects(`sessions/${id}/`)) {
           if (referenced.has(o.key) || o.lastModified.getTime() >= cutoff) continue;

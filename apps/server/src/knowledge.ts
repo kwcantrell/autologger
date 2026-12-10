@@ -6,6 +6,7 @@
 import { framesToAtSec, type Moment } from '@autologger/contract';
 import type { Ctx, DbOrTx, ScopeCtx } from '@autologger/kernel';
 import { configureKnowledge, type KnowledgeHost, type SourceInfo } from '@autologger/knowledge';
+import { rangeTexts } from '@autologger/transcripts';
 import { and, eq, inArray, sql } from 'drizzle-orm';
 import { readableShowCondition } from './core/authz.ts';
 import { schema } from './db/client.ts';
@@ -204,18 +205,31 @@ export const autologgerKnowledgeHost: KnowledgeHost = {
   },
 
   async sourceText(ctx, teamId, ranges) {
-    const json = JSON.stringify(
-      ranges.map((r) => ({ i: r.i, sid: r.sourceId, s: r.startSec, e: r.endSec })),
+    // Only sessions of this team the actor can read; their words come from the transcripts module.
+    const ids = [...new Set(ranges.map((r) => r.sourceId))];
+    const readable = new Set(
+      ids.length
+        ? (
+            await ctx.db
+              .select({ id: sessions.id })
+              .from(sessions)
+              .innerJoin(shows, eq(shows.id, sessions.showId))
+              .where(
+                and(
+                  inArray(sessions.id, ids),
+                  eq(shows.teamId, teamId),
+                  readableShowCondition(asCtx(ctx), shows.id),
+                ),
+              )
+          ).map((r) => r.id)
+        : [],
     );
-    const rows = await ctx.db.execute<{ i: number; text: string }>(sql`
-    select c.i, lower(string_agg(t.speaker || ' ' || t.text, ' ')) as text
-    from jsonb_to_recordset(${json}::jsonb) as c(i int, sid text, s float8, e float8)
-    join ${sessions} se on se.id = c.sid
-    join ${shows} sh on sh.id = se.show_id and sh.team_id = ${teamId}
-    join transcript_turns t on t.session_id = c.sid and t.start_sec < c.e and t.end_sec > c.s
-    where ${readableShowCondition(asCtx(ctx), sql`sh.id`)}
-    group by c.i`);
-    return new Map(rows.map((r) => [Number(r.i), r.text]));
+    return rangeTexts(
+      ctx.db,
+      ranges
+        .filter((r) => readable.has(r.sourceId))
+        .map((r) => ({ i: r.i, sessionId: r.sourceId, startSec: r.startSec, endSec: r.endSec })),
+    );
   },
 
   async taggedMoments(ctx, sources, sourceIds) {

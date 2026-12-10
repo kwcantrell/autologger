@@ -15,6 +15,7 @@ import {
   insertRun,
   JOB_RULES_BUDGET_MS,
   lockTranscript,
+  recordingTurns,
   recordWorkerEdits,
   resolvedWords,
   resolveTranscript,
@@ -83,7 +84,6 @@ const {
   audioSegments,
   compilations,
   jobs,
-  transcriptTurns,
   sessions,
   shows,
   youtubeComments: commentsTable,
@@ -202,11 +202,7 @@ const transcribe: Handler = {
       // Becomes the recording's transcript; earlier edits are re-anchored onto it (never lost).
       const anchored = await activateRun(tx, row);
       // The show's replacement rules, as edits on this recording's turns (undoable one by one).
-      const turns = await tx
-        .select()
-        .from(transcriptTurns)
-        .where(eq(transcriptTurns.audioSegmentId, seg.id))
-        .orderBy(transcriptTurns.startSec);
+      const turns = await recordingTurns(tx, seg.id);
       let counts = ruleCounts(rules, []);
       let skipped: TranscriptRule[] = [];
       if (rules.length && turns.length) {
@@ -245,12 +241,7 @@ const transcribe: Handler = {
           });
         }
       }
-      const texts = (
-        await tx
-          .select({ text: transcriptTurns.text })
-          .from(transcriptTurns)
-          .where(eq(transcriptTurns.audioSegmentId, seg.id))
-      ).map((t) => t.text);
+      const texts = (await recordingTurns(tx, seg.id)).map((t) => t.text);
       const duration = resp.metadata?.duration;
       const [updated] = await tx
         .update(audioSegments)
