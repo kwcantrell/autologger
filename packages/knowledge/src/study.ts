@@ -571,6 +571,7 @@ const unquote = (s: string) => s.trim().replace(/^(["'])(.*)\1$/, '$2');
 function exportReadme(r: {
   name: string;
   description: string;
+  version: string;
   repo: string | null;
   license: string | null;
   listed: { skill: string[]; agent: string[] };
@@ -595,17 +596,20 @@ function exportReadme(r: {
     '',
     ...(r.repo
       ? [
-          'In Claude Code, add the repository as a plugin marketplace:',
+          // The marketplace name is assumed to be the repository name (a marketplace.json on the
+          // default branch lists the release); the release itself lives on tag v<version>.
+          `In Claude Code, add the repository's marketplace and install the plugin:`,
           '',
           '```',
           `/plugin marketplace add ${r.repo}`,
+          `/plugin install ${r.name}@${repoName}`,
           '```',
           '',
-          'Or clone it and load the plugin from the clone:',
+          `Or load this release from a clone of its tag:`,
           '',
           '```',
-          `git clone https://github.com/${r.repo}.git`,
-          `claude --plugin-dir ./${repoName}`,
+          `git clone --branch v${r.version} --depth 1 https://github.com/${r.repo}.git ${r.name}`,
+          `claude --plugin-dir ./${r.name}`,
           '```',
         ]
       : [
@@ -856,7 +860,14 @@ export async function buildExport(
     files.push({ path: 'SOURCES.md', content: `${lines.join('\n')}\n` });
     files.push({
       path: 'README.md',
-      content: exportReadme({ name, description, repo: space.pluginRepo ?? null, license, listed }),
+      content: exportReadme({
+        name,
+        description,
+        version,
+        repo: space.pluginRepo ?? null,
+        license,
+        listed,
+      }),
     });
     if (license)
       files.push({

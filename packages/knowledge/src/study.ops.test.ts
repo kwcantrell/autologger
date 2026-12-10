@@ -650,6 +650,8 @@ describe('review fixes', () => {
     );
     expect(file(licensed, 'LICENSE')).toContain('Permission is hereby granted, free of charge');
     expect(file(licensed, 'README.md')).toContain('/plugin marketplace add octo/retries');
+    expect(file(licensed, 'README.md')).toContain('/plugin install ');
+    expect(file(licensed, 'README.md')).toMatch(/git clone --branch v\d+\.\d+\.\d+ /);
     expect(file(licensed, 'README.md')).toContain('MIT. See LICENSE.');
     const retries = await call(owner, 'wiki.get', { showId: COURSE, title: 'Retries' });
     await call(
