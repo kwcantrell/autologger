@@ -11,11 +11,11 @@ exports table, the `UiAdapter` members and the package rules.
 
 ## Pick the recipe
 
-| Task                                                                                         | Read                                  |
-| -------------------------------------------------------------------------------------------- | ------------------------------------- |
-| New primitive, or a change to one's look or API (variants, sizes, slots)                     | `add-primitive.md` in this folder     |
-| Move a view from `apps/web` into the package, or add an adapter member a shared view needs   | `expose-view.md` in this folder       |
-| Theme token or type-scale change                                                             | `src/theme/tailwind.css` (tokens) and `src/theme/shadcn-tailwind.css` (state variants), then the checks below |
+| Task                                                                                       | Read                                                                                                          |
+| ------------------------------------------------------------------------------------------ | ------------------------------------------------------------------------------------------------------------- |
+| New primitive, or a change to one's look or API (variants, sizes, slots)                   | `add-primitive.md` in this folder                                                                             |
+| Move a view from `apps/web` into the package, or add an adapter member a shared view needs | `expose-view.md` in this folder                                                                               |
+| Theme token or type-scale change                                                           | `src/theme/tailwind.css` (tokens) and `src/theme/shadcn-tailwind.css` (state variants), then the checks below |
 
 A screen, route or hook that lives in one app is not a package change: use
 `autologger-dev:web-feature`.

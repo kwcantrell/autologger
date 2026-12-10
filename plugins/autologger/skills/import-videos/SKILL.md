@@ -62,6 +62,7 @@ to it, and the episode to the number in the title (e.g. "Ep17") when the show nu
 that way.
 
 **Options on both imports:**
+
 - `transcribe: false` stores the audio without transcribing it (later: `media_retranscribe`).
 - `comments: true` fetches each video's top YouTube comments after its download (about 20 s per
   video, one at a time per team). For sessions already imported: `media_importComments
@@ -85,6 +86,7 @@ Without `kinds`, waveform jobs keep the loop going. Use `queuePosition` and `eta
 `etaSec`. Start annotating a session as soon as its `transcriptStatus` is `done`.
 
 Then `jobs_list({ showId, status: ["failed"] })`:
+
 - "yt-dlp not found" or a transcription key error: the server is misconfigured. Tell the user; don't
   retry.
 - A sign-in error: the team's sign-in stopped working. Redo step 2, then retry.

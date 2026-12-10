@@ -97,12 +97,12 @@ Record each with `wiki_recordGate {pageId, gate, result, runId, revision, detail
 page revision is final (editing the page after recording makes the gate stale). `runId`:
 `rw-<YYYYMMDD>-<page name>-r<revision>-<gate>`. `details` (≤ 20,000 chars): what ran, pass counts, findings.
 
-| Gate         | Who and how                                                                                          | pass / pass_with_notes / fail                       |
-| ------------ | -------------------------------------------------------------------------------------------- | --------------------------------------------------- |
-| `evals`      | skill-builder: `claude plugin eval` as above                                                                | all pass / all pass, notes on flaky runs / any fail |
-| `trigger`    | orchestrator: the `plugin-dev:skill-reviewer` agent on `<work>/plugin/skills/<name>/SKILL.md`, plus the trigger cases' results | description fires when it should and not otherwise |
-| `security`   | skill-builder: the checklist above, driven by the space's `risk` pages (prompt injection, secrets, permissions, exfiltration, supply chain) | no open issue / minor notes / an open risk |
-| `validation` | orchestrator: the `plugin-dev:plugin-validator` agent on `<work>/plugin`                                    | no errors / warnings only / errors                  |
+| Gate         | Who and how                                                                                                                                 | pass / pass_with_notes / fail                       |
+| ------------ | ------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------- |
+| `evals`      | skill-builder: `claude plugin eval` as above                                                                                                | all pass / all pass, notes on flaky runs / any fail |
+| `trigger`    | orchestrator: the `plugin-dev:skill-reviewer` agent on `<work>/plugin/skills/<name>/SKILL.md`, plus the trigger cases' results              | description fires when it should and not otherwise  |
+| `security`   | skill-builder: the checklist above, driven by the space's `risk` pages (prompt injection, secrets, permissions, exfiltration, supply chain) | no open issue / minor notes / an open risk          |
+| `validation` | orchestrator: the `plugin-dev:plugin-validator` agent on `<work>/plugin`                                                                    | no errors / warnings only / errors                  |
 
 If the plugin-dev agents are not available, review against the same checklists yourself and say
 so in `details`.

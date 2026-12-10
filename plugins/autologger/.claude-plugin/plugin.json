@@ -7,13 +7,7 @@
   },
   "homepage": "https://github.com/kwcantrell/autologger/tree/main/plugins/autologger",
   "repository": "https://github.com/kwcantrell/autologger",
-  "keywords": [
-    "autologger",
-    "mcp",
-    "transcripts",
-    "logging",
-    "production"
-  ],
+  "keywords": ["autologger", "mcp", "transcripts", "logging", "production"],
   "userConfig": {
     "server_url": {
       "type": "string",

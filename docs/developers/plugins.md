@@ -20,11 +20,11 @@ claude plugin install autologger-dev@autologger    # contributors
 
 ## Plugins
 
-| Plugin           | For                                  | Holds                                                                                                                                                       |
-| ---------------- | ------------------------------------ | ----------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `autologger`     | People who use AutoLogger            | The MCP connection; import, transcript, topics, moments, dashboards, wiki, knowledge graph, ask, clips, briefs, issues                                      |
+| Plugin           | For                                  | Holds                                                                                                                                                            |
+| ---------------- | ------------------------------------ | ---------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `autologger`     | People who use AutoLogger            | The MCP connection; import, transcript, topics, moments, dashboards, wiki, knowledge graph, ask, clips, briefs, issues                                           |
 | `study`          | People who run a Study research wiki | The research-wiki pipeline and its reader, synthesizer and skill-builder agents (add the Study MCP server as `study`; the agents name its tools `mcp__study__*`) |
-| `autologger-dev` | Anyone changing this repository      | Onboarding, the idea-to-PR workflow, one guide per area of the code, review, QA, design and stt-eval agents, guard hooks, dev and shadcn MCP                 |
+| `autologger-dev` | Anyone changing this repository      | Onboarding, the idea-to-PR workflow, one guide per area of the code, review, QA, design and stt-eval agents, guard hooks, dev and shadcn MCP                     |
 
 `autologger-dev` depends on the `impeccable` design plugin (its own marketplace) and four pinned
 React skill plugins (`react-best-practices`, `composition-patterns`, `react-view-transitions`,
@@ -32,23 +32,23 @@ React skill plugins (`react-best-practices`, `composition-patterns`, `react-view
 
 ## Where each skill went
 
-| Was                                                                             | Now                                                           |
-| ------------------------------------------------------------------------------- | ------------------------------------------------------------- |
-| `autologger:find-moments`, `autologger-ask:ask`                                 | `autologger:ask` (answer in chat; save a question page when it spans 2+ sessions) |
-| `autologger-ask:compile-clips`, `autologger-ask` agent `session-scan`           | `autologger:compile-clips`, `autologger` agent `session-scan` |
-| `autologger:detailed-wiki`                                                      | `autologger:knowledge-graph` (level `recaps`)                 |
-| `autologger:show-wiki` wiki rules (layout, citations, aliases)                  | `plugins/autologger/references/wiki-conventions.md`, read by `show-wiki`, `knowledge-graph`, `ask` and `session-document` |
-| `apps/study/.claude/*`                                                          | `study` plugin; `run-study-locally` → `autologger-dev:dev-stack` |
-| `autologger-contribute:*`                                                       | `autologger-dev` (`first-tasks` folded into `start-here`; `improve-plugins` → `change-plugins`) |
-| `packages/kernel/.claude/skills/kernel-hooks`                                   | `autologger-dev:kernel`                                       |
-| `packages/knowledge/.claude/skills/*` (3)                                       | `autologger-dev:knowledge-module` (one recipe file each)      |
-| `packages/transcripts/.claude/skills/*`, `apps/stt/.claude/skills/stt-contract-change` | `autologger-dev:transcripts-module` and `autologger-dev:stt` |
-| `packages/media/.claude/skills/add-import-path`                                 | `autologger-dev:media-module`                                 |
-| `packages/documents/.claude/skills/*` (2)                                       | `autologger-dev:documents-module`                             |
-| `apps/stt/.claude/skills/stt-eval`, agent `stt-eval-runner`                     | `autologger-dev:stt`, agent `autologger-dev:stt-eval-runner`  |
-| `packages/ui/.claude/skills/*` (2)                                              | `autologger-dev:ui-package`                                   |
-| agent `autologger-dev:ops-reviewer`                                             | `autologger-dev:architecture-reviewer` (also checks module and kernel boundaries) |
-| `*/.claude/settings.proposed.json`                                              | merged into the root `.claude/settings.json` |
+| Was                                                                                    | Now                                                                                                                       |
+| -------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------- |
+| `autologger:find-moments`, `autologger-ask:ask`                                        | `autologger:ask` (answer in chat; save a question page when it spans 2+ sessions)                                         |
+| `autologger-ask:compile-clips`, `autologger-ask` agent `session-scan`                  | `autologger:compile-clips`, `autologger` agent `session-scan`                                                             |
+| `autologger:detailed-wiki`                                                             | `autologger:knowledge-graph` (level `recaps`)                                                                             |
+| `autologger:show-wiki` wiki rules (layout, citations, aliases)                         | `plugins/autologger/references/wiki-conventions.md`, read by `show-wiki`, `knowledge-graph`, `ask` and `session-document` |
+| `apps/study/.claude/*`                                                                 | `study` plugin; `run-study-locally` → `autologger-dev:dev-stack`                                                          |
+| `autologger-contribute:*`                                                              | `autologger-dev` (`first-tasks` folded into `start-here`; `improve-plugins` → `change-plugins`)                           |
+| `packages/kernel/.claude/skills/kernel-hooks`                                          | `autologger-dev:kernel`                                                                                                   |
+| `packages/knowledge/.claude/skills/*` (3)                                              | `autologger-dev:knowledge-module` (one recipe file each)                                                                  |
+| `packages/transcripts/.claude/skills/*`, `apps/stt/.claude/skills/stt-contract-change` | `autologger-dev:transcripts-module` and `autologger-dev:stt`                                                              |
+| `packages/media/.claude/skills/add-import-path`                                        | `autologger-dev:media-module`                                                                                             |
+| `packages/documents/.claude/skills/*` (2)                                              | `autologger-dev:documents-module`                                                                                         |
+| `apps/stt/.claude/skills/stt-eval`, agent `stt-eval-runner`                            | `autologger-dev:stt`, agent `autologger-dev:stt-eval-runner`                                                              |
+| `packages/ui/.claude/skills/*` (2)                                                     | `autologger-dev:ui-package`                                                                                               |
+| agent `autologger-dev:ops-reviewer`                                                    | `autologger-dev:architecture-reviewer` (also checks module and kernel boundaries)                                         |
+| `*/.claude/settings.proposed.json`                                                     | merged into the root `.claude/settings.json`                                                                              |
 
 ## Design rules
 

@@ -14,12 +14,12 @@ change log.
 
 Find the show (`shows_list`; ask if it is ambiguous). Then pick a route:
 
-| Situation                                                                                   | Route                     |
-| ------------------------------------------------------------------------------------------- | ------------------------- |
-| More than ~5 files, any file over 32 MiB, a folder, or a CSV of titles/episodes/dates       | **A. Import helper**      |
-| 1–5 files under 32 MiB on this machine, and you have a shell                                | **B. Upload ops**         |
-| One recording to add to a session that already exists                                       | **C. One upload**         |
-| The files are on the user's computer and you have no shell there (claude.ai, another host)  | **A**, run by the user    |
+| Situation                                                                                  | Route                  |
+| ------------------------------------------------------------------------------------------ | ---------------------- |
+| More than ~5 files, any file over 32 MiB, a folder, or a CSV of titles/episodes/dates      | **A. Import helper**   |
+| 1–5 files under 32 MiB on this machine, and you have a shell                               | **B. Upload ops**      |
+| One recording to add to a session that already exists                                      | **C. One upload**      |
+| The files are on the user's computer and you have no shell there (claude.ai, another host) | **A**, run by the user |
 
 Never read the audio into the conversation; only shell commands touch the bytes.
 

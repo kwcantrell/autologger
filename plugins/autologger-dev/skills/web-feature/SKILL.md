@@ -7,13 +7,13 @@ description: Build or change a screen, dialog, flow or UI text in AutoLogger's w
 
 Which guide covers what:
 
-| Change                                                                         | Use                                   |
-| ------------------------------------------------------------------------------ | ------------------------------------- |
-| A screen, dialog, route, hook or copy in `apps/web` or `apps/study/web`        | this skill                            |
-| A primitive, theme token or shared view in `packages/ui` (every app gets it)   | `autologger-dev:ui-package`           |
-| The data the screen needs does not exist yet                                   | `autologger-dev:add-op` first         |
-| Plan, build and polish a screen's design end to end, checked at three widths   | agent `autologger-dev:ui-designer`    |
-| Review, simplify or speed up React code                                        | agent `autologger-dev:react-expert`   |
+| Change                                                                       | Use                                 |
+| ---------------------------------------------------------------------------- | ----------------------------------- |
+| A screen, dialog, route, hook or copy in `apps/web` or `apps/study/web`      | this skill                          |
+| A primitive, theme token or shared view in `packages/ui` (every app gets it) | `autologger-dev:ui-package`         |
+| The data the screen needs does not exist yet                                 | `autologger-dev:add-op` first       |
+| Plan, build and polish a screen's design end to end, checked at three widths | agent `autologger-dev:ui-designer`  |
+| Review, simplify or speed up React code                                      | agent `autologger-dev:react-expert` |
 
 Read `apps/web/DESIGN.md` (the "Show Ignition" visual contract) before writing UI. Study uses the
 same theme and primitives, so the contract holds there too.

@@ -27,13 +27,21 @@ its skill; Study's own ops live in `apps/study/server`. This recipe is for `apps
 defineOp({
   name: 'topics.merge',
   description: '…for an LLM reading the MCP tool list: units, where ids come from, side effects…',
-  kind: 'write',                       // 'read' ops get readOnlyHint in MCP
-  surfaces: ['web', 'mcp'],            // add 'companion' only if hardware needs it
+  kind: 'write', // 'read' ops get readOnlyHint in MCP
+  surfaces: ['web', 'mcp'], // add 'companion' only if hardware needs it
   async run(ctx, input) {
     const { session } = await requireSession(ctx, input.sessionId, 'write');
     // … ctx.db is the transaction …
-    await ctx.record({ entity: 'topic', entityId, kind: 'update', summary, showId: session.showId,
-                       sessionId: session.id, before: snapshot(prev), after: snapshot(next) });
+    await ctx.record({
+      entity: 'topic',
+      entityId,
+      kind: 'update',
+      summary,
+      showId: session.showId,
+      sessionId: session.id,
+      before: snapshot(prev),
+      after: snapshot(next),
+    });
     ctx.publish(sessionTopic(session.id), changeMessage('topic', 'upsert', id, entity));
     return entity;
   },

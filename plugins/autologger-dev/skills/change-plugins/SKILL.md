@@ -12,11 +12,11 @@ rules this checklist applies.
 
 ## 1. Pick the plugin
 
-| Helps someone… | Plugin | Notes |
-|---|---|---|
-| use AutoLogger through an agent (MCP) | `autologger` | Name tools by op (`transcript_text`), never `mcp__…`: the server's name differs per install. Agents omit `tools:` and their body lists the ops they may write with |
-| run a Study research wiki | `study` | Agents keep `mcp__study__*` tool lists (users name the server `study`) |
-| change this repository | `autologger-dev` | One guide per code area; review, QA, design agents; hooks |
+| Helps someone…                        | Plugin           | Notes                                                                                                                                                              |
+| ------------------------------------- | ---------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| use AutoLogger through an agent (MCP) | `autologger`     | Name tools by op (`transcript_text`), never `mcp__…`: the server's name differs per install. Agents omit `tools:` and their body lists the ops they may write with |
+| run a Study research wiki             | `study`          | Agents keep `mcp__study__*` tool lists (users name the server `study`)                                                                                             |
+| change this repository                | `autologger-dev` | One guide per code area; review, QA, design agents; hooks                                                                                                          |
 
 A skill or agent relies only on skills from its own plugin or a declared dependency. Before a
 user skill relies on an op, read its description and input schema (`apps/server/src/ops/*.ts`,
@@ -75,6 +75,7 @@ Each skill has at least two should-trigger and two near-miss should-not-trigger 
 belongs to a sibling skill). One folder per case, `evals/<skill>-<should|shouldnt>-<slug>/`:
 
 `prompt.md`
+
 ```
 ---
 max_turns: 2
@@ -85,6 +86,7 @@ tags: [trigger, <skill>]
 ```
 
 `graders/fired.md`
+
 ```
 ---
 type: tool_used

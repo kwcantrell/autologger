@@ -23,19 +23,19 @@ write is attributed and undoable from the session's Agents tab.
 
 ## 2. The map
 
-| Path | Role |
-|---|---|
-| `packages/kernel` | Ops registry, Ctx, errors, change log + undo, scopes, realtime bus, jobs. Knows no AutoLogger nouns |
-| `packages/knowledge`, `transcripts`, `media`, `documents` | Modules: own tables and ops; reach AutoLogger's data only through a host file |
-| `packages/host` | The web host every variant serves: sign-in, tokens, OAuth, MCP, `POST /api/rpc/:op` |
-| `packages/contract` | Zod input schemas, entity types, op outputs: the single API definition |
-| `packages/ui` | Design system and views shared by the variant web apps |
-| `apps/server` | The AutoLogger variant: `src/ops` (one file per domain), `src/core/authz.ts`, `src/db/schema.ts`, module hosts (`src/knowledge.ts`, `transcripts.ts`, `media.ts`), worker |
-| `apps/web` | AutoLogger's React SPA (design notes in `apps/web/DESIGN.md`) |
-| `apps/study` | The Study variant (server + web) |
-| `apps/stt` | Python speech-to-text service |
-| `apps/companion`, `apps/importer` | Bitfocus Companion module; local import helper |
-| `docs/` | User, agent and developer guides, served at `/docs` |
+| Path                                                      | Role                                                                                                                                                                      |
+| --------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `packages/kernel`                                         | Ops registry, Ctx, errors, change log + undo, scopes, realtime bus, jobs. Knows no AutoLogger nouns                                                                       |
+| `packages/knowledge`, `transcripts`, `media`, `documents` | Modules: own tables and ops; reach AutoLogger's data only through a host file                                                                                             |
+| `packages/host`                                           | The web host every variant serves: sign-in, tokens, OAuth, MCP, `POST /api/rpc/:op`                                                                                       |
+| `packages/contract`                                       | Zod input schemas, entity types, op outputs: the single API definition                                                                                                    |
+| `packages/ui`                                             | Design system and views shared by the variant web apps                                                                                                                    |
+| `apps/server`                                             | The AutoLogger variant: `src/ops` (one file per domain), `src/core/authz.ts`, `src/db/schema.ts`, module hosts (`src/knowledge.ts`, `transcripts.ts`, `media.ts`), worker |
+| `apps/web`                                                | AutoLogger's React SPA (design notes in `apps/web/DESIGN.md`)                                                                                                             |
+| `apps/study`                                              | The Study variant (server + web)                                                                                                                                          |
+| `apps/stt`                                                | Python speech-to-text service                                                                                                                                             |
+| `apps/companion`, `apps/importer`                         | Bitfocus Companion module; local import helper                                                                                                                            |
+| `docs/`                                                   | User, agent and developer guides, served at `/docs`                                                                                                                       |
 
 Point at `docs/developers/platform-modules.md` for why the kernel and modules are split.
 

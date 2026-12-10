@@ -70,20 +70,20 @@ show's Changes page) and can be undone; see
 
 ## Wiki
 
-| Prompt                                                                          | Uses                        |
-| ------------------------------------------------------------------------------- | --------------------------- |
-| "Write the recap for episode 21 and update the wiki pages of the people in it." | `/autologger:show-wiki`     |
+| Prompt                                                                          | Uses                          |
+| ------------------------------------------------------------------------------- | ----------------------------- |
+| "Write the recap for episode 21 and update the wiki pages of the people in it." | `/autologger:show-wiki`       |
 | "Build a detailed wiki for the whole show from all its sessions."               | `/autologger:knowledge-graph` |
-| "Check the wiki for broken links and citations and fix them."                   | `wiki_lint`, `wiki_patch`   |
+| "Check the wiki for broken links and citations and fix them."                   | `wiki_lint`, `wiki_patch`     |
 
 ## Ask and compile
 
-| Prompt                                                               | Uses                            |
-| -------------------------------------------------------------------- | ------------------------------- |
-| "What has Tom said about pricing across the show?"                   | `/autologger:ask`               |
-| "When did Dana first mention her dog?"                               | `/autologger:ask`               |
-| "Make a video of every time they talked about the dog."              | `/autologger:compile-clips`     |
-| "Turn the clips on the wiki's pricing question page into one video." | `/autologger:compile-clips`     |
+| Prompt                                                               | Uses                        |
+| -------------------------------------------------------------------- | --------------------------- |
+| "What has Tom said about pricing across the show?"                   | `/autologger:ask`           |
+| "When did Dana first mention her dog?"                               | `/autologger:ask`           |
+| "Make a video of every time they talked about the dog."              | `/autologger:compile-clips` |
+| "Turn the clips on the wiki's pricing question page into one video." | `/autologger:compile-clips` |
 
 ## Briefs and search
 

@@ -7,13 +7,13 @@ AutoLogger's `autologger` database: the migration sets differ. Full guide:
 
 ## Pieces
 
-| Piece | Where | Started by |
-|---|---|---|
-| Postgres (pgvector) | `localhost:54339`, db/user/password `study` | `docker compose -f compose.study.yaml up -d` |
-| S3 (SeaweedFS) | `localhost:9010`, key `study` / `study-secret` | same |
-| API + MCP | `localhost:8790` | `npm run dev -w @autologger/study-server` (applies Study's and the documents module's migrations) |
-| Worker (fetches, feeds, exports, recordings) | — | `npm run dev:worker -w @autologger/study-server` |
-| Web (Vite) | `localhost:5183`, proxies `/api`, `/auth`, `/mcp` to :8790 | `npm run dev -w @autologger/study-web` |
+| Piece                                        | Where                                                      | Started by                                                                                        |
+| -------------------------------------------- | ---------------------------------------------------------- | ------------------------------------------------------------------------------------------------- |
+| Postgres (pgvector)                          | `localhost:54339`, db/user/password `study`                | `docker compose -f compose.study.yaml up -d`                                                      |
+| S3 (SeaweedFS)                               | `localhost:9010`, key `study` / `study-secret`             | same                                                                                              |
+| API + MCP                                    | `localhost:8790`                                           | `npm run dev -w @autologger/study-server` (applies Study's and the documents module's migrations) |
+| Worker (fetches, feeds, exports, recordings) | —                                                          | `npm run dev:worker -w @autologger/study-server`                                                  |
+| Web (Vite)                                   | `localhost:5183`, proxies `/api`, `/auth`, `/mcp` to :8790 | `npm run dev -w @autologger/study-web`                                                            |
 
 The `dev` scripts read `.env.study` at the repo root (never committed, never edited by agents; if
 it is missing, show the user the block in `docs/developers/study.md` → "Locally"). The required

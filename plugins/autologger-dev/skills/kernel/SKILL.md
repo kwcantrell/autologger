@@ -10,12 +10,12 @@ below. Read `packages/kernel/CLAUDE.md` first (what belongs in the kernel, impor
 
 There are two variants today, each with its own registration files:
 
-| Hook                | AutoLogger (`apps/server/src`)        | Study (`apps/study/server/src`) |
-| ------------------- | ------------------------------------- | ------------------------------- |
-| scope kinds         | `core/authz.ts`                       | `scopes.ts`                     |
-| change entities     | `TABLES` in `ops/changes.ts`          | `registerChangeEntity` in its ops files (e.g. `ops/study.ts`) |
-| `ChangeEntity` union| `packages/contract/src/entities.ts`   | `kernel.ts`                     |
-| job kinds           | `JOB_KINDS` in `kernel.ts`            | `JOB_KINDS` in `kernel.ts`      |
+| Hook                 | AutoLogger (`apps/server/src`)      | Study (`apps/study/server/src`)                               |
+| -------------------- | ----------------------------------- | ------------------------------------------------------------- |
+| scope kinds          | `core/authz.ts`                     | `scopes.ts`                                                   |
+| change entities      | `TABLES` in `ops/changes.ts`        | `registerChangeEntity` in its ops files (e.g. `ops/study.ts`) |
+| `ChangeEntity` union | `packages/contract/src/entities.ts` | `kernel.ts`                                                   |
+| job kinds            | `JOB_KINDS` in `kernel.ts`          | `JOB_KINDS` in `kernel.ts`                                    |
 
 A module never registers itself: it exports its definitions (`transcriptChangeEntities`,
 `documentChangeEntities`, `wikiPageChangeEntity`) and each variant registers them.
@@ -23,6 +23,7 @@ A module never registers itself: it exports its definitions (`transcriptChangeEn
 ## A scope kind (access to a new kind of thing)
 
 1. In the variant's scope file:
+
    ```ts
    registerScopeKind<Row>('course', {
      label: 'Course',                        // "Course not found."

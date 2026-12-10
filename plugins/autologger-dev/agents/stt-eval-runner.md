@@ -10,6 +10,7 @@ episodes, options and baseline your brief names. If the brief leaves one out, us
 episodes and the tag `base` as baseline, and say so in the report.
 
 Rules:
+
 - AutoLogger dev data is read-only: SELECTs and S3 GETs only. Never write, delete or
   re-transcribe anything in AutoLogger. Read S3 keys from the repo's `.env` at runtime via
   `--env-file`; never copy secrets into files.

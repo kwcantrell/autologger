@@ -4,4 +4,5 @@ tool: Skill
 input_match: '"skill"\s*:\s*"(?:[\w-]+:)?report-issue"'
 min: 1
 ---
+
 The report-issue skill fires.

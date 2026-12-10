@@ -11,11 +11,11 @@ for dev data, never committing `data/`.
 
 ## Pick the recipe
 
-| Task                                                                                   | Read |
-| -------------------------------------------------------------------------------------- | ---- |
-| Measure quality or speed, compare with Deepgram or a previous tag                      | [eval.md](eval.md) |
-| A run field, span kind, flag bit, output, job option, error code or status changes     | [contract-change.md](contract-change.md) (stt half) and `autologger-dev:transcripts-module` [transcript-run-contract.md](../transcripts-module/transcript-run-contract.md) (AutoLogger half); one PR |
-| A model, decoding setting or pipeline stage changes                                    | below, then [eval.md](eval.md) before and after |
+| Task                                                                               | Read                                                                                                                                                                                                 |
+| ---------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Measure quality or speed, compare with Deepgram or a previous tag                  | [eval.md](eval.md)                                                                                                                                                                                   |
+| A run field, span kind, flag bit, output, job option, error code or status changes | [contract-change.md](contract-change.md) (stt half) and `autologger-dev:transcripts-module` [transcript-run-contract.md](../transcripts-module/transcript-run-contract.md) (AutoLogger half); one PR |
+| A model, decoding setting or pipeline stage changes                                | below, then [eval.md](eval.md) before and after                                                                                                                                                      |
 
 ## Changing a model or pipeline stage
 

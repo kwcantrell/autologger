@@ -24,24 +24,24 @@ Never work on `main`. From an up-to-date `main`:
 
 All in the `autologger-dev` plugin:
 
-| Change | Guide |
-|---|---|
-| New capability, endpoint, MCP tool, Companion action | `add-op` skill |
-| Table, column, index (any module) | `schema-change` skill |
-| Kernel: registry, change log, scopes, jobs, bus | `kernel` skill |
-| Wiki, citations, gates, knowledge graph | `knowledge-module` skill |
-| Transcript runs, edits, review kinds | `transcripts-module` skill |
-| Recordings, YouTube import, compilations | `media-module` skill |
-| Study's documents, feeds, extractors | `documents-module` skill |
-| Speech-to-text service, eval, the stt contract | `stt` skill (`stt-eval-runner` agent for benchmark runs) |
-| Shared web UI in `packages/ui` | `ui-package` skill |
-| AutoLogger screens in `apps/web`, docs pages | `web-feature` skill |
-| Hardware control | `companion-module` skill |
-| These Claude Code plugins | `change-plugins` skill |
-| Running AutoLogger or Study locally, seeding | `dev-stack` skill |
-| Checking an MCP tool as an agent sees it | `mcp-check` skill |
-| Designing or restyling a screen | `ui-designer` agent (with the `impeccable` skill) |
-| React structure, re-renders, simplification | `react-expert` agent |
+| Change                                               | Guide                                                    |
+| ---------------------------------------------------- | -------------------------------------------------------- |
+| New capability, endpoint, MCP tool, Companion action | `add-op` skill                                           |
+| Table, column, index (any module)                    | `schema-change` skill                                    |
+| Kernel: registry, change log, scopes, jobs, bus      | `kernel` skill                                           |
+| Wiki, citations, gates, knowledge graph              | `knowledge-module` skill                                 |
+| Transcript runs, edits, review kinds                 | `transcripts-module` skill                               |
+| Recordings, YouTube import, compilations             | `media-module` skill                                     |
+| Study's documents, feeds, extractors                 | `documents-module` skill                                 |
+| Speech-to-text service, eval, the stt contract       | `stt` skill (`stt-eval-runner` agent for benchmark runs) |
+| Shared web UI in `packages/ui`                       | `ui-package` skill                                       |
+| AutoLogger screens in `apps/web`, docs pages         | `web-feature` skill                                      |
+| Hardware control                                     | `companion-module` skill                                 |
+| These Claude Code plugins                            | `change-plugins` skill                                   |
+| Running AutoLogger or Study locally, seeding         | `dev-stack` skill                                        |
+| Checking an MCP tool as an agent sees it             | `mcp-check` skill                                        |
+| Designing or restyling a screen                      | `ui-designer` agent (with the `impeccable` skill)        |
+| React structure, re-renders, simplification          | `react-expert` agent                                     |
 
 Every change keeps the rules in `CLAUDE.md`: authorization inside the op, `ctx.record` for
 content writes, contract types for every input and output, op descriptions an agent can act on,

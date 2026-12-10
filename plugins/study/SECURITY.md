@@ -18,11 +18,11 @@ write wiki pages.
 
 ## Write-capable grants
 
-| Agent           | Write / Bash                    | Why                                                                     |
-| --------------- | ------------------------------- | ----------------------------------------------------------------------- |
-| `source-reader` | Write, Bash                     | Notes in the run's notes folder; `rpc.mjs` for headless runs; `curl -sfT` body uploads |
-| `synthesizer`   | Write, Bash                     | Work-folder drafts; `rpc.mjs`; `curl -sfT` body uploads                  |
-| `skill-builder` | Write, Bash                     | Draft plugin tree in its work folder; `claude plugin eval`; `rpc.mjs`    |
+| Agent           | Write / Bash | Why                                                                                    |
+| --------------- | ------------ | -------------------------------------------------------------------------------------- |
+| `source-reader` | Write, Bash  | Notes in the run's notes folder; `rpc.mjs` for headless runs; `curl -sfT` body uploads |
+| `synthesizer`   | Write, Bash  | Work-folder drafts; `rpc.mjs`; `curl -sfT` body uploads                                |
+| `skill-builder` | Write, Bash  | Draft plugin tree in its work folder; `claude plugin eval`; `rpc.mjs`                  |
 
 Bash is not narrowed in `tools:`; each agent's body limits it to the commands above. The token
 is read from `STUDY_TOKEN` and is never printed or written.

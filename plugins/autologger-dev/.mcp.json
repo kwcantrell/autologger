@@ -6,13 +6,7 @@
     },
     "shadcn": {
       "command": "npx",
-      "args": [
-        "-y",
-        "shadcn@4.23.0",
-        "mcp",
-        "--cwd",
-        "packages/ui"
-      ]
+      "args": ["-y", "shadcn@4.23.0", "mcp", "--cwd", "packages/ui"]
     }
   }
 }

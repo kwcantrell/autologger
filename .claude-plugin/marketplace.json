@@ -5,9 +5,7 @@
     "name": "AutoLogger",
     "url": "https://github.com/kwcantrell/autologger"
   },
-  "allowCrossMarketplaceDependenciesOn": [
-    "impeccable"
-  ],
+  "allowCrossMarketplaceDependenciesOn": ["impeccable"],
   "plugins": [
     {
       "name": "autologger",
@@ -15,14 +13,7 @@
       "description": "Connect Claude to AutoLogger over MCP and work with your sessions: YouTube/playlist import, transcript cleanup, topics, logged moments, dashboards, show and team wikis, a whole-show knowledge graph, questions answered with timecodes (saved as cited wiki pages on request), clip compilations, session briefs and issue reports. Every change is attributed to you and undoable from the session's Agents tab (wiki and event-button changes from the show's Changes page).",
       "version": "3.0.0",
       "category": "productivity",
-      "tags": [
-        "autologger",
-        "mcp",
-        "production",
-        "transcripts",
-        "knowledge-base",
-        "clips"
-      ]
+      "tags": ["autologger", "mcp", "production", "transcripts", "knowledge-base", "clips"]
     },
     {
       "name": "study",
@@ -30,12 +21,7 @@
       "description": "Run a Study research wiki: triage new sources, read each document or recording into quote-cited claims, synthesize practice, pattern, risk and decision pages per topic hub, lint, and build gated Claude Code skill and agent pages from the claims. Needs the Study MCP server added as `study`.",
       "version": "1.0.0",
       "category": "productivity",
-      "tags": [
-        "study",
-        "research",
-        "wiki",
-        "skills"
-      ]
+      "tags": ["study", "research", "wiki", "skills"]
     },
     {
       "name": "autologger-dev",
@@ -43,15 +29,7 @@
       "description": "Build AutoLogger: onboarding and the idea-to-PR workflow, one guide per area of the code (ops, schema, kernel, knowledge, transcripts, media, documents, stt, UI, web, Companion, plugins), the dev stack, architecture-review, browser smoke, visual-review, bug-hunt, UI-design, React and stt-eval agents, hooks that protect generated migrations and secrets and keep follow-ups tracked, and MCP connections to your dev server and shadcn/ui. Depends on the impeccable design plugin and four pinned React skill plugins.",
       "version": "2.0.0",
       "category": "development",
-      "tags": [
-        "autologger",
-        "development",
-        "contributing",
-        "drizzle",
-        "react",
-        "shadcn",
-        "stt"
-      ],
+      "tags": ["autologger", "development", "contributing", "drizzle", "react", "shadcn", "stt"],
       "dependencies": [
         {
           "name": "impeccable",
@@ -82,14 +60,9 @@
       "description": "Vercel Engineering's React performance rules (waterfalls, bundle size, re-renders, rendering), prioritised by impact. Packages one skill from vercel-labs/agent-skills (MIT), pinned to a commit.",
       "version": "1.0.0",
       "category": "development",
-      "tags": [
-        "react",
-        "performance"
-      ],
+      "tags": ["react", "performance"],
       "strict": false,
-      "skills": [
-        "./"
-      ]
+      "skills": ["./"]
     },
     {
       "name": "composition-patterns",
@@ -102,15 +75,9 @@
       "description": "Vercel Engineering's React composition patterns: compound components, context providers, avoiding boolean-prop sprawl, React 19 APIs. Packages one skill from vercel-labs/agent-skills (MIT), pinned to a commit.",
       "version": "1.0.0",
       "category": "development",
-      "tags": [
-        "react",
-        "components",
-        "architecture"
-      ],
+      "tags": ["react", "components", "architecture"],
       "strict": false,
-      "skills": [
-        "./"
-      ]
+      "skills": ["./"]
     },
     {
       "name": "react-view-transitions",
@@ -123,15 +90,9 @@
       "description": "Vercel Engineering's guide to React's View Transition API: route, shared-element, enter/exit and list animations. Packages one skill from vercel-labs/agent-skills (MIT), pinned to a commit.",
       "version": "1.0.0",
       "category": "development",
-      "tags": [
-        "react",
-        "animation",
-        "view-transitions"
-      ],
+      "tags": ["react", "animation", "view-transitions"],
       "strict": false,
-      "skills": [
-        "./"
-      ]
+      "skills": ["./"]
     },
     {
       "name": "react-expert",
@@ -144,15 +105,9 @@
       "description": "Jeff Allan's React 18/19 specialist skill: components, hooks, state management, Suspense, forms and performance. Packages one skill from jeffallan/claude-skills (MIT), pinned to a commit.",
       "version": "1.0.0",
       "category": "development",
-      "tags": [
-        "react",
-        "hooks",
-        "typescript"
-      ],
+      "tags": ["react", "hooks", "typescript"],
       "strict": false,
-      "skills": [
-        "./"
-      ]
+      "skills": ["./"]
     }
   ]
 }

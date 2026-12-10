@@ -4,4 +4,5 @@ tool: Skill
 input_match: '"skill"\s*:\s*"(?:[\w-]+:)?show-wiki"'
 min: 1
 ---
+
 The show-wiki skill fires.

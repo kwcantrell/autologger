@@ -27,13 +27,13 @@ deliberate pattern, with a `biome-ignore` comment that says why. Don't fix unrel
 
 Then by area:
 
-| Changed | Also run |
-|---|---|
-| `apps/web`, `packages/ui`, `docs/` | `npm run build -w @autologger/web` (bad docs front matter fails it); the `browser-smoke` agent against the dev stack |
-| `apps/study/*` | `npm run build -w @autologger/study-web` |
-| `apps/companion` | `npm run build -w companion-module-autologger` |
-| `apps/stt`, `packages/transcripts/src/contract` | in `apps/stt`: `uv run ruff check src tests scripts` and `uv run pytest -q` (the `stt` skill) |
-| `plugins/**`, `.claude-plugin/**` | `claude plugin validate --strict .` and each changed plugin (`autologger-dev:change-plugins`) |
+| Changed                                         | Also run                                                                                                             |
+| ----------------------------------------------- | -------------------------------------------------------------------------------------------------------------------- |
+| `apps/web`, `packages/ui`, `docs/`              | `npm run build -w @autologger/web` (bad docs front matter fails it); the `browser-smoke` agent against the dev stack |
+| `apps/study/*`                                  | `npm run build -w @autologger/study-web`                                                                             |
+| `apps/companion`                                | `npm run build -w companion-module-autologger`                                                                       |
+| `apps/stt`, `packages/transcripts/src/contract` | in `apps/stt`: `uv run ruff check src tests scripts` and `uv run pytest -q` (the `stt` skill)                        |
+| `plugins/**`, `.claude-plugin/**`               | `claude plugin validate --strict .` and each changed plugin (`autologger-dev:change-plugins`)                        |
 
 ## 3. Review
 
@@ -59,20 +59,25 @@ Draft it from the diff:
 
 ```markdown
 ## What
+
 <one or two sentences: what is different for users / agents / developers>
 
 ## Why
+
 <the problem or request>
 
 ## How
+
 <key decisions; ops added or changed (name, surfaces); schema changes>
 
 ## Verification
-- [ ] typecheck  - [ ] lint  - [ ] tests  - [ ] docs  - [ ] build / browser check
-<what you checked by hand, with steps>
+
+- [ ] typecheck - [ ] lint - [ ] tests - [ ] docs - [ ] build / browser check
+      <what you checked by hand, with steps>
 
 ## Follow-ups
-- #<issue> <short title>      (or "None")
+
+- #<issue> <short title> (or "None")
 ```
 
 End with a verdict: **ready**, or the list of what to fix first (failed checks, review findings

@@ -1,7 +1,7 @@
 ---
 name: transcript-cleanup
 description: Fix systematic mistakes in the machine transcript of an AutoLogger session (misheard names and terms, mangled numbers and math, generic or merged speaker labels), teach recurring fixes to the show, and leave a note of what changed. Use when the user asks to clean up, correct, proofread or fix speakers in a transcript, or before topics, events or a recap of a technical talk. Not for re-importing or re-transcribing videos (use `autologger:import-videos`) or for a whole show end to end (use `autologger:knowledge-graph`).
-argument-hint: "[session] [known errors, e.g. \"doctor\" should be \"dr\"]"
+argument-hint: '[session] [known errors, e.g. "doctor" should be "dr"]'
 ---
 
 # Clean up a session transcript
@@ -79,6 +79,7 @@ the session.
 
 One `transcript_edit` call with all items. Address text by time: `at` is any `@seconds` stamp
 from your read or a `ref` from `transcript_find` (`"@183.4"`, the turn speaking then).
+
 - `{ at, find, replace }` for a word or name (exact, once in that turn).
 - `{ at, text }` replaces the **whole** turn: send all of it. Dropping most of a turn's words is
   refused unless you add `force: true`.

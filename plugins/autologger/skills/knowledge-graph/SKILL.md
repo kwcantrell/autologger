@@ -6,7 +6,7 @@ argument-hint: "<show or team> [recaps] [sessions]"
 
 # Build a show knowledge graph
 
-The wiki *is* the graph: pages are entities, `[[links]]` relations, aliases other names, and every
+The wiki _is_ the graph: pages are entities, `[[links]]` relations, aliases other names, and every
 citation a **moment** filed under the pages its sentence links. `moments_search` and
 `graph_entity` serve it live; `graph_export` and `/api/shows/<showId>/export/<format>` download it.
 All writing rules are in `${CLAUDE_PLUGIN_ROOT}/references/wiki-conventions.md`: read it once and
@@ -25,10 +25,10 @@ topics with real content in more than one show (Wikis and pages).
 
 ## Effort scaling
 
-| Sessions | Stage 2 (sessions)                                   | Stage 3 (shared pages)                       |
-| -------- | ---------------------------------------------------- | -------------------------------------------- |
-| 1        | Use `show-wiki` instead                              | —                                            |
-| 2–3      | Inline: you do each session yourself, in order       | Inline                                       |
+| Sessions | Stage 2 (sessions)                                                                                         | Stage 3 (shared pages)                                                              |
+| -------- | ---------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------- |
+| 1        | Use `show-wiki` instead                                                                                    | —                                                                                   |
+| 2–3      | Inline: you do each session yourself, in order                                                             | Inline                                                                              |
 | 4+       | `session-document` agents, 2–4 sessions each, **at most 6 running at once**; start the next as one returns | One writer per layer/show (below), **at most 4 at once**; inline if under ~10 pages |
 
 Inline means following `agents/session-document.md` yourself. Stop conditions: an agent that

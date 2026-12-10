@@ -12,10 +12,10 @@ migrations. AutoLogger does not use this module; Study does.
 
 ## Pick the recipe
 
-| Task                                                                                    | Read |
-| --------------------------------------------------------------------------------------- | ---- |
+| Task                                                                                                    | Read                                 |
+| ------------------------------------------------------------------------------------------------------- | ------------------------------------ |
 | Bytes → text and sections: a new content type, a site extractor, better PDF headings, licence detection | [add-extractor.md](add-extractor.md) |
-| A new kind of allowlist source: a feed format or search API that yields documents       | [add-feed-kind.md](add-feed-kind.md) |
+| A new kind of allowlist source: a feed format or search API that yields documents                       | [add-feed-kind.md](add-feed-kind.md) |
 
 ## Anything else in the module
 

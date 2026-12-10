@@ -11,11 +11,11 @@ and host rules, and the Study extensions that AutoLogger must not see.
 
 ## Pick the recipe
 
-| Task                                                                                   | Read |
-| -------------------------------------------------------------------------------------- | ---- |
-| New page kind, or a change to a kind's fixed `##` sections                              | [add-page-kind.md](add-page-kind.md) |
-| New citation form or kind; how citations parse, index, clamp, re-anchor or lint         | [change-citation-syntax.md](change-citation-syntax.md) |
-| What must be true before `knowledge.export` ships a skill or agent page (Study gates)  | [add-gate.md](add-gate.md) |
+| Task                                                                                  | Read                                                   |
+| ------------------------------------------------------------------------------------- | ------------------------------------------------------ |
+| New page kind, or a change to a kind's fixed `##` sections                            | [add-page-kind.md](add-page-kind.md)                   |
+| New citation form or kind; how citations parse, index, clamp, re-anchor or lint       | [change-citation-syntax.md](change-citation-syntax.md) |
+| What must be true before `knowledge.export` ships a skill or agent page (Study gates) | [add-gate.md](add-gate.md)                             |
 
 ## Anything else in the module
 

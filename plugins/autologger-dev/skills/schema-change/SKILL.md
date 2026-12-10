@@ -11,14 +11,14 @@ exception is a custom data migration (below).
 
 ## Where the table lives, and where to generate
 
-| Tables in                                   | Generate (`npx drizzle-kit generate --name <short_name>`) in |
-| ------------------------------------------- | ------------------------------------------------------------ |
-| `apps/server/src/db/schema.ts` (AutoLogger) | `apps/server`                                                 |
-| `packages/kernel/src/schema.ts`             | `apps/server` **and** `apps/study/server`                     |
-| `packages/knowledge/src/schema.ts`          | `apps/server` **and** `apps/study/server`                     |
-| `packages/transcripts/src/schema.ts`        | `apps/server` **and** `apps/study/server`                     |
-| `packages/media/src/schema.ts`              | `apps/server` **and** `apps/study/server`                     |
-| `packages/documents/src/schema.ts`          | `packages/documents` (its own migrations; AutoLogger does not use it) |
+| Tables in                                   | Generate (`npx drizzle-kit generate --name <short_name>`) in            |
+| ------------------------------------------- | ----------------------------------------------------------------------- |
+| `apps/server/src/db/schema.ts` (AutoLogger) | `apps/server`                                                           |
+| `packages/kernel/src/schema.ts`             | `apps/server` **and** `apps/study/server`                               |
+| `packages/knowledge/src/schema.ts`          | `apps/server` **and** `apps/study/server`                               |
+| `packages/transcripts/src/schema.ts`        | `apps/server` **and** `apps/study/server`                               |
+| `packages/media/src/schema.ts`              | `apps/server` **and** `apps/study/server`                               |
+| `packages/documents/src/schema.ts`          | `packages/documents` (its own migrations; AutoLogger does not use it)   |
 | `apps/study/server/src/schema.ts`           | `apps/study/server` (`npm run db:generate -w @autologger/study-server`) |
 
 `apps/server/drizzle.config.ts` reads AutoLogger's `schema.ts`, which re-exports the kernel and
@@ -55,6 +55,7 @@ To change existing rows rather than the schema: `npx drizzle-kit generate --cust
 <change>` in the owning folder. It creates an empty `.sql` starting with
 `-- Custom SQL migration file` plus its meta entry; write your SQL there (the hook allows it;
 meta stays generated).
+
 - Make it idempotent (e.g. `where col is null`): tests and reruns must not double-apply.
 - Try it on a copy of the dev DB (`pg_dump … | psql` into a private database), note how many
   rows it touches, then drop the copy. Never run it against the shared dev database yourself; the

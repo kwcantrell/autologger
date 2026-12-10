@@ -10,7 +10,7 @@ whether a video import is trusted). Paths are in `packages/documents`.
    it). The column is a text enum, so no migration unless you add columns.
 2. **Normalize its value** in `normalizeSourceValue` (`src/documents.ts`).
 3. **Hosts it admits**: `sourceHost` (`src/documents.ts`). Only the host that serves the feed or
-   API, or `null`. Item URLs on other hosts are only *proposed* (see `runFeedPoll`), never
+   API, or `null`. Item URLs on other hosts are only _proposed_ (see `runFeedPoll`), never
    auto-fetched.
 4. **Polling** (if it polls): in `runFeedPoll` (`src/jobs.ts`) build the request URL (like
    `arxivQueryUrl` in `src/urls.ts`), add the response content types it may return, and parse

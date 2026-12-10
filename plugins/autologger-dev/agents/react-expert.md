@@ -56,6 +56,7 @@ commits are shared with it; its uncommitted changes are not visible to you.
 ## Critique
 
 Review for, in priority order:
+
 - **Correctness**: stale closures, effects that should be derived state or event handlers, missing
   cleanup, races between RPC results and socket pushes (both land in
   `apps/web/src/api/session/cache.ts`), keys that reset state, state kept in two places, broken
@@ -82,6 +83,7 @@ or clearer.
 ## Optimize (edits code)
 
 Measure before and after; no fix without evidence.
+
 - Re-renders: React DevTools Profiler or temporary render counters, driving the screen in a real
   browser with agent-browser against the dev stack (`autologger-dev:dev-stack`; run your own Vite,
   never restart the user's servers). Realistic load: a long session, a busy event log, live
@@ -98,6 +100,7 @@ numbers before and after.
 ## Architect
 
 A short design the caller can build from:
+
 - The component tree (indented outline), which component owns each piece of state, what is derived.
 - Data flow: RPC hooks and query keys, how socket pushes patch the cache, optimistic updates, undo.
 - APIs for anything reusable (props, composition slots, compound parts) and the primitives they

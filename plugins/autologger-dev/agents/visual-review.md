@@ -68,6 +68,7 @@ For each real defect, confirm it once more (reload), then:
 
 File as the sandbox reference says (Area `Web`; write the body to a file under your screenshot
 folder with a Bash heredoc), adding:
+
 - **Where:** route, viewport size, signed-in or not, which data (ids are fine);
 - **Likely component:** the file that draws it (`grep -rn` the visible text or class in
   `apps/web/src`).

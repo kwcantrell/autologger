@@ -24,11 +24,13 @@ every show of the team uses. yt-dlp has no password login: cookies are the only 
 3. **Export and upload.**
    - **Claude Code on the user's computer** (needs `yt-dlp`): export to a private temp file and
      keep only the YouTube lines:
+
      ```sh
      d=$(mktemp -d) && yt-dlp --cookies-from-browser <browser> --cookies "$d/c.txt" \
        --skip-download --quiet --no-warnings 'https://www.youtube.com/watch?v=jNQXAC9IVRw'
      grep -E '^(#HttpOnly_)?\.youtube\.com' "$d/c.txt"; rm -rf "$d"
      ```
+
      yt-dlp may print a format error; the file is still written. Chrome may need to be closed;
      macOS may show a keychain prompt. Pass the text as `cookies` to
      `media_setYoutubeCookies({ showId, cookies })` (or `teamId`). Never repeat cookie values in

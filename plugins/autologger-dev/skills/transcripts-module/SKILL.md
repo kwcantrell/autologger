@@ -12,10 +12,10 @@ publish rule for every read and write) and, for anything about runs or edits,
 
 ## Pick the recipe
 
-| Task                                                                                          | Read |
-| --------------------------------------------------------------------------------------------- | ---- |
-| A new kind of correction for `transcript.edit`, or a new worklist for `transcript.review`      | [transcript-review-kind.md](transcript-review-kind.md) |
-| A field of the TranscriptRun format, or the stt API (profiles, jobs, error codes, statuses)    | [transcript-run-contract.md](transcript-run-contract.md); the apps/stt half is `autologger-dev:stt` ([contract-change.md](../stt/contract-change.md)) |
+| Task                                                                                        | Read                                                                                                                                                  |
+| ------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------- |
+| A new kind of correction for `transcript.edit`, or a new worklist for `transcript.review`   | [transcript-review-kind.md](transcript-review-kind.md)                                                                                                |
+| A field of the TranscriptRun format, or the stt API (profiles, jobs, error codes, statuses) | [transcript-run-contract.md](transcript-run-contract.md); the apps/stt half is `autologger-dev:stt` ([contract-change.md](../stt/contract-change.md)) |
 
 ## Anything else in the module
 

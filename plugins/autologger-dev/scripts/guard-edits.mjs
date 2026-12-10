@@ -50,7 +50,9 @@ const inside = (dir, path) => {
 
 // Find the drizzle config whose output folder holds this file: walk up from the file to the repo
 // root, and at each level read any drizzle.config.* for its `out` (default ./drizzle).
-const CONFIG_NAMES = ['ts', 'mts', 'cts', 'js', 'mjs', 'cjs', 'json'].map((e) => `drizzle.config.${e}`);
+const CONFIG_NAMES = ['ts', 'mts', 'cts', 'js', 'mjs', 'cjs', 'json'].map(
+  (e) => `drizzle.config.${e}`,
+);
 function migrationFolder() {
   let dir = dirname(filePath);
   for (;;) {
@@ -112,7 +114,10 @@ const [agentPlugin, agentName] =
   typeof agentType === 'string' && agentType.includes(':')
     ? agentType.split(':', 2)
     : [undefined, agentType];
-if (BRANCHING_AGENTS.has(agentName) && (agentPlugin === undefined || agentPlugin === 'autologger-dev')) {
+if (
+  BRANCHING_AGENTS.has(agentName) &&
+  (agentPlugin === undefined || agentPlugin === 'autologger-dev')
+) {
   const git = (...args) => {
     try {
       return execFileSync('git', ['-C', root, ...args], {

@@ -5,15 +5,15 @@ tools is the space id.
 
 ## Page kinds
 
-| Kind                            | One per                                         | Fixed `##` sections                                                                 | Writer                                        |
-| ------------------------------- | ----------------------------------------------- | ----------------------------------------------------------------------------------- | --------------------------------------------- |
-| `hub`                           | space (only one; the main page)                 | `## Topics` (list of topic pages)                                                   | orchestrator                                  |
-| `concept` as a **topic hub**    | topic-map entry, titled exactly as the entry    | free; see Topic hub                                                                 | synthesizer of that hub                       |
-| `source`                        | document or recording read                      | see Source page                                                                     | source-reader (synthesizer rewrites only its `→ [[Page]]:` lines to anchors) |
-| `practice`, `pattern`, `risk`   | piece of advice, design pattern, failure mode   | `## Summary`, `## Claims` (in that order, nothing else)                             | orchestrator creates stubs; readers append claims; synthesizer owns them |
-| `decision`                      | trade-off                                       | free: context, options, when to pick each, each option linked to claims             | synthesizer                                   |
-| `concept`, `question`           | term worth a page / question answered           | free                                                                                | synthesizer                                   |
-| `skill`, `agent`                | shipped skill or agent                          | `Instructions`, `Evals`, `Security review`, `Versions`, `Notes`                    | skill-builder (see skills.md)                 |
+| Kind                          | One per                                       | Fixed `##` sections                                                     | Writer                                                                       |
+| ----------------------------- | --------------------------------------------- | ----------------------------------------------------------------------- | ---------------------------------------------------------------------------- |
+| `hub`                         | space (only one; the main page)               | `## Topics` (list of topic pages)                                       | orchestrator                                                                 |
+| `concept` as a **topic hub**  | topic-map entry, titled exactly as the entry  | free; see Topic hub                                                     | synthesizer of that hub                                                      |
+| `source`                      | document or recording read                    | see Source page                                                         | source-reader (synthesizer rewrites only its `→ [[Page]]:` lines to anchors) |
+| `practice`, `pattern`, `risk` | piece of advice, design pattern, failure mode | `## Summary`, `## Claims` (in that order, nothing else)                 | orchestrator creates stubs; readers append claims; synthesizer owns them     |
+| `decision`                    | trade-off                                     | free: context, options, when to pick each, each option linked to claims | synthesizer                                                                  |
+| `concept`, `question`         | term worth a page / question answered         | free                                                                    | synthesizer                                                                  |
+| `skill`, `agent`              | shipped skill or agent                        | `Instructions`, `Evals`, `Security review`, `Versions`, `Notes`         | skill-builder (see skills.md)                                                |
 
 ## Hub line
 
@@ -139,13 +139,13 @@ machine, skills or reports.
 
 Talks (YouTube videos, uploaded files) with speech-to-text transcripts. Ops a run uses:
 
-| Capability                                              | Tool                                                  |
-| ------------------------------------------------------- | ----------------------------------------------------- |
-| list a space's recordings and their transcript status   | `recordings_list {spaceId}`, `recordings_get {recordingId}` |
-| import a YouTube video or playlist as recordings        | `recordings_importYoutube`, `recordings_importPlaylist` (`dryRun: true` first) |
-| wait for download and transcription                     | `jobs_list {spaceId, recordingId?, kinds: ["youtube_import","transcribe"], status: ["queued","running"], waitSec: 30}` until empty |
-| read a transcript by time range                         | `recordings_transcript {recordingId, format: "compact", stampEverySec: 0, fromSec, toSec}` (follow `nextFromSec`; `ranges` to check citations) |
-| search transcripts                                      | `recordings_findInTranscript {recordingId \| spaceId, pattern}` |
+| Capability                                            | Tool                                                                                                                                           |
+| ----------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------- |
+| list a space's recordings and their transcript status | `recordings_list {spaceId}`, `recordings_get {recordingId}`                                                                                    |
+| import a YouTube video or playlist as recordings      | `recordings_importYoutube`, `recordings_importPlaylist` (`dryRun: true` first)                                                                 |
+| wait for download and transcription                   | `jobs_list {spaceId, recordingId?, kinds: ["youtube_import","transcribe"], status: ["queued","running"], waitSec: 30}` until empty             |
+| read a transcript by time range                       | `recordings_transcript {recordingId, format: "compact", stampEverySec: 0, fromSec, toSec}` (follow `nextFromSec`; `ranges` to check citations) |
+| search transcripts                                    | `recordings_findInTranscript {recordingId \| spaceId, pattern}`                                                                                |
 
 Cite a moment as `[label](@<recordingId>:<start>-<end>)` (seconds from the recording's start);
 `wiki_lint` checks ranges against the recording's length and transcript. An agent's import is approved only from a primary or reputable `youtube_channel` allowlist

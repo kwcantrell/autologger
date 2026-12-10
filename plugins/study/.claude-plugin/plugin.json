@@ -7,11 +7,5 @@
   },
   "homepage": "https://github.com/kwcantrell/autologger/tree/main/plugins/study",
   "repository": "https://github.com/kwcantrell/autologger",
-  "keywords": [
-    "study",
-    "research",
-    "wiki",
-    "citations",
-    "skills"
-  ]
+  "keywords": ["study", "research", "wiki", "citations", "skills"]
 }

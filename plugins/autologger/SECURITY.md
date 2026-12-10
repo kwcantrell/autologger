@@ -27,9 +27,9 @@ The AutoLogger server's tool prefix differs per install (`autologger`, `plugin_a
 a custom name), so skills and agents name ops instead of listing `mcp__…` tools, and neither agent
 sets `tools:`. Each agent's body lists the ops it may write with:
 
-| Agent              | Writes with                                                                 |
-| ------------------ | --------------------------------------------------------------------------- |
-| `session-scan`     | nothing: read-only (`sessions_get`, `topics_list`, `transcript_text`)       |
-| `session-document` | its own sessions' transcript edits, topics, events and recap page           |
+| Agent              | Writes with                                                           |
+| ------------------ | --------------------------------------------------------------------- |
+| `session-scan`     | nothing: read-only (`sessions_get`, `topics_list`, `transcript_text`) |
+| `session-document` | its own sessions' transcript edits, topics, events and recap page     |
 
 `session-brief` is read-only and says so in its body.

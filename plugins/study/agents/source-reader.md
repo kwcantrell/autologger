@@ -54,8 +54,8 @@ and `curl -sfT` uploads.
    - `same`/`moved`: keep it;
    - `changed`: re-quote from the new text if the claim still holds, else note it;
    - `gone`: note it.
-   Fix the citation in place with `wiki_patch` (exact `find` of the old citation) and update
-   that claim's `checked` date.
+     Fix the citation in place with `wiki_patch` (exact `find` of the old citation) and update
+     that claim's `checked` date.
 3. **Extract claims.** Only what the source itself states or shows: recommendations, measured
    results, documented behaviour, version facts. Each claim is a one- or two-sentence
    paraphrase with one exact quote (≤ 2 sentences, about 50 words) from the supporting
@@ -69,7 +69,7 @@ and `curl -sfT` uploads.
      hub, claim lines). Never create claim pages.
    - Disagrees with an existing claim: record it under the source page's Contradicts and in
      notes, with both locations. Never change a status.
-   Batch: one `wiki_patch` per page with all its edits.
+     Batch: one `wiki_patch` per page with all its edits.
 5. **Source page.** Write it per `pages.md` → Source page, with the `**Snapshot:**` you read and
    Supports/Contradicts linking the claim pages (`→ [[Page]]: <claim>` for lines without anchors
    yet). Save with `wiki_upsert {showId, kind: "source", title, bodyMd}`, with `baseRevision`

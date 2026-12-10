@@ -13,14 +13,14 @@ Never stop or restart servers you did not start in this session unless the user 
 
 ## AutoLogger
 
-| Piece | Where | Started by |
-|---|---|---|
-| Postgres 17 + pgvector | `localhost:54329` (db `autologger`; tests use `autologger_test`) | `docker compose -f compose.dev.yaml up -d` |
-| S3 (SeaweedFS) | `localhost:9000`, key `autologger` / `autologger-secret` | same |
-| API + WS + MCP | `localhost:${PORT}` from `.env` (default 18081) | `npm run dev:server` |
-| Worker | — | `npm run dev:worker -w @autologger/server` (needs `yt-dlp` and `ffmpeg` on PATH), **or** in Docker with both included: `docker compose -f compose.dev.yaml --profile worker up -d --build` (one or the other) |
-| Web (Vite) | `localhost:5173`, proxies `/api`, `/auth`, `/oauth/*`, `/mcp`, `/ws` | `npm run dev:web` |
-| stt (optional, GPU) | `localhost:8090` | `docker compose -f compose.dev.yaml --profile stt up -d --build`, or from its venv: `cd apps/stt && .tools/bin/uv sync && .venv/bin/python -m stt` |
+| Piece                  | Where                                                                | Started by                                                                                                                                                                                                    |
+| ---------------------- | -------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Postgres 17 + pgvector | `localhost:54329` (db `autologger`; tests use `autologger_test`)     | `docker compose -f compose.dev.yaml up -d`                                                                                                                                                                    |
+| S3 (SeaweedFS)         | `localhost:9000`, key `autologger` / `autologger-secret`             | same                                                                                                                                                                                                          |
+| API + WS + MCP         | `localhost:${PORT}` from `.env` (default 18081)                      | `npm run dev:server`                                                                                                                                                                                          |
+| Worker                 | —                                                                    | `npm run dev:worker -w @autologger/server` (needs `yt-dlp` and `ffmpeg` on PATH), **or** in Docker with both included: `docker compose -f compose.dev.yaml --profile worker up -d --build` (one or the other) |
+| Web (Vite)             | `localhost:5173`, proxies `/api`, `/auth`, `/oauth/*`, `/mcp`, `/ws` | `npm run dev:web`                                                                                                                                                                                             |
+| stt (optional, GPU)    | `localhost:8090`                                                     | `docker compose -f compose.dev.yaml --profile stt up -d --build`, or from its venv: `cd apps/stt && .tools/bin/uv sync && .venv/bin/python -m stt`                                                            |
 
 `.env` at the repo root (copy `.env.example`; agents never edit it — tell the user which variable
 to set). `PUBLIC_URL` is the Vite origin in dev (`http://localhost:5173`) so OAuth redirects and
