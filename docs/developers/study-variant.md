@@ -331,7 +331,7 @@ real shows, main vs branch).
   current one.
 - **Export** (`knowledge.export`, web only, manage): builds the tree
   (`.claude-plugin/plugin.json`, `skills/<name>/SKILL.md` + `EVALS.md` + `SECURITY.md`,
-  `agents/<name>.md` + `<name>.evals.md`, `SOURCES.md` with each cited claim and its documents),
+  `agents/<name>.md` + `docs/agents/<name>/EVALS.md` and `SECURITY.md` (outside `agents/`, which Claude Code loads as agents), `SOURCES.md` with each cited claim and its documents),
   with `[[Page#claim-N]]` rewritten to "(Page, claim N)". Pages never approved are listed
   (`ships: false`) and left out; any shipping page with an issue makes `ok` false and nothing
   is queued. `dryRun` reports only. Otherwise the op queues the job (`enqueueExport`, the checked

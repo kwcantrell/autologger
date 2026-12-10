@@ -435,6 +435,39 @@ describe('skill pages: gates, approval, export', () => {
       rmSync(dir, { recursive: true, force: true });
     }
   });
+
+  it('exports an agent page with its notes outside agents/', async () => {
+    const { owner, agent } = await skillSetup();
+    const page = await call(
+      agent,
+      'wiki.upsert',
+      {
+        showId: COURSE,
+        kind: 'agent',
+        title: 'Retry reviewer',
+        bodyMd: skillBody().replace('allowed-tools:', 'tools:'),
+      },
+      'mcp',
+    );
+    await gatesFor(agent, page.id);
+    await call(owner, 'wiki.approve', { pageId: page.id, revision: page.revision });
+    const dry = await call(owner, 'knowledge.export', {
+      showId: COURSE,
+      version: '1.0.0',
+      dryRun: true,
+    });
+    const paths = dry.files.map((f: { path: string }) => f.path);
+    // Claude Code loads every .md under agents/ as an agent: only the agent itself goes there.
+    expect(paths.filter((p: string) => p.startsWith('agents/'))).toEqual([
+      'agents/claude-retries.md',
+    ]);
+    expect(paths).toEqual(
+      expect.arrayContaining([
+        'docs/agents/claude-retries/EVALS.md',
+        'docs/agents/claude-retries/SECURITY.md',
+      ]),
+    );
+  });
 });
 
 describe('review fixes', () => {
