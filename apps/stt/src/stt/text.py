@@ -191,29 +191,39 @@ def _similar(a: str, b: str) -> float:
 
 
 def snap_names(words: list[Word], terms: list[str]) -> list[Word]:
-    """Respell capitalized words (and capitalized word pairs, "Lee Ann") that look and sound like a
-    key-term name but are spelled differently: "Leanne" → "LeeAnn", "Burt" → "Bert",
-    "Kreisher" → "Kreischer". Only words the ASR capitalized mid-sentence are touched, so common
-    words that happen to sound like a name ("bird") stay."""
+    """Respell capitalized mid-sentence words (and capitalized pairs, "Lee Ann") that look and
+    sound like a key-term name but are spelled differently: "Leanne" → "LeeAnn", "Kreisher" →
+    "Kreischer". Left alone: sentence-initial words, words shorter than 4 letters, words that also
+    occur in lower case in the same transcript (ordinary words: "Like", "Well", "God"), and
+    variants of each other ("Tom"/"Tommy", "Frank"/"Frank's")."""
     names = _name_tokens(terms)
     if not names:
         return words
+    lower_seen = {w.text.strip(".,!?;:\"'()").lower() for w in words if w.text[:1].islower()}
+
+    def variant(a: str, b: str) -> bool:
+        return a.startswith(b) or b.startswith(a)
+
     out: list[Word] = []
     i = 0
     while i < len(words):
         w = words[i]
         core = _LEAD.sub("", _TRAIL.sub("", w.text))
         low = core.lower()
+        initial = i == 0 or words[i - 1].text.endswith((".", "?", "!", "…"))
         cand = None
         span = 1
-        if core[:1].isupper() and low not in names and low.replace("'", "").isalpha() and len(low) >= 3:
-            best = max(((_similar(low, n), n) for n in names), default=(0.0, ""))
+        if (core[:1].isupper() and not initial and low not in names and low not in lower_seen
+                and low.replace("'", "").isalpha()):
+            best = (0.0, "")
+            if len(low) >= 4:
+                best = max(((_similar(low, n), n) for n in names if not variant(low, n)), default=(0.0, ""))
             if best[0] > 0:
                 cand = names[best[1]]
             elif i + 1 < len(words):
                 nxt = _LEAD.sub("", _TRAIL.sub("", words[i + 1].text))
-                if nxt[:1].isupper() and not _TRAIL.search(w.text):
-                    joined = (low + nxt.lower())
+                if nxt[:1].isupper() and not _TRAIL.search(w.text) and nxt.lower() not in lower_seen:
+                    joined = low + nxt.lower()
                     best = max(((_similar(joined, n), n) for n in names), default=(0.0, ""))
                     if best[0] >= 0.9:
                         cand, span = names[best[1]], 2

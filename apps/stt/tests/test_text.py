@@ -41,9 +41,16 @@ def test_key_terms_order_session_first_then_weight():
 def test_snap_names_respells_capitalized_lookalikes_only():
     from stt.text import snap_names
 
-    out = snap_names(ws("I", "told", "Leanne,", "and", "Burt", "saw", "a", "bird.", "Lee", "Ann", "agreed"),
+    out = snap_names(ws("I", "told", "Leanne,", "and", "Burt", "saw", "a", "bird", "and", "Lee", "Ann", "agreed"),
                      ["LeeAnn", "Bert Kreischer"])
-    assert [w.text for w in out] == ["I", "told", "LeeAnn,", "and", "Bert", "saw", "a", "bird.", "LeeAnn", "agreed"]
+    assert [w.text for w in out] == ["I", "told", "LeeAnn,", "and", "Bert", "saw", "a", "bird", "and", "LeeAnn", "agreed"]
     assert out[2].flags & FLAG_KEYTERM
     # unrelated capitalized words stay
     assert [w.text for w in snap_names(ws("Deanne", "Netflix"), ["LeeAnn"])] == ["Deanne", "Netflix"]
+
+
+def test_snap_names_leaves_ordinary_and_initial_words():
+    from stt.text import snap_names
+
+    words = ws("Like,", "I", "said.", "And", "then", "Theo", "and", "Tom", "left", "like", "that")
+    assert [w.text for w in snap_names(words, ["Andy", "Tommy", "Lake Tahoe", "Theo"])] == [w.text for w in words]

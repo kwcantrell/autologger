@@ -112,3 +112,31 @@ tuned on the YMH import base in phase 3.
     look like); clean drops them. The fast model only writes clean text and ignores `style`;
     the accurate model follows it (default verbatim). The run's `modelVersion` names the ASR
     model that ran.
+
+## Reconciling with `packages/contract` (AutoLogger main, 2026-12-10)
+
+AutoLogger now defines the run in `packages/contract/src/transcriptRun.ts` and exports
+`packages/contract/schema/transcript-run.v1.json`. Differences from this repo's
+`schema/transcript-run.v1.json` and what stt emits:
+
+| Field | packages/contract | stt | Action |
+| --- | --- | --- | --- |
+| `words.spk` | integer ≥ 0 | −1 = no cluster (accepted item 7) | contract: allow −1 (or stt omits `spk` when no speakers were requested; it must keep −1 for words outside every cluster) |
+| `words.chan` / `words.lane` | `lane` (0-7) | was `chan`; **renamed to `lane`** in stt | done in stt |
+| `words.conf/spk/lane/flags` | optional | always written | none (stt is stricter) |
+| `words.flags` | any int, bit 32 = turn start | bits 1-16; schema now allows 32 | none |
+| `speakerModel` (top level) | absent | emitted (accepted item 5) | contract: add `speakerModel: string` |
+| `stats` (top level) | absent | emitted (accepted item 13) | contract: add optional `stats` object |
+| `speakers[].label` | optional string | not emitted; schema allows it | none |
+| `speakers[].talkSec` | optional | always written | none |
+| `modelVersion`, `durationSec`, `language` | optional | always written | none |
+| `speakers`, `spans` | default `[]` | omitted when not requested (contract rule "omitted, not nulled") | none: both readings agree |
+| `alternatives[].alts` | ≤ 10 items, strings ≤ 200 | ≤ 3 | none |
+| string length caps (`model` 200, `language` 20, `speakerId` 64, span `value` 500, words 200) | present | absent in stt's schema | stt's schema adopts them when it switches to the generated file |
+| `$id` | `https://autologger.dev/schema/transcript-run.v1.json` | `https://autologger/schemas/...` | use the generated file |
+
+Accepted items that are not part of the run schema and need a home in `packages/contract`
+(job/profile/callback types, if AutoLogger types them there): profile `speakers[].embeddings[]`
+as `string | {v, model}` (item 5); job statuses `queued|running|done|failed|cancelled` and the
+error codes of item 2; callback headers (item 1); `idempotencyKey`, `engine` (items 9-10); and
+the proposed `quality`, `style` (item 16).
