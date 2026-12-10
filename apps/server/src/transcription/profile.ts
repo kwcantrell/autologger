@@ -40,26 +40,77 @@ const COMMON = new Set(
 
 const capitals = (s: string) => s.replace(/[^\p{Lu}]/gu, '').length;
 
-/** Keep terms ≤ 50 characters; de-duplicate case-insensitively, keeping the highest weight. */
+const byText = (a: string, b: string) => (a < b ? -1 : a > b ? 1 : 0);
+
+/**
+ * Keep terms ≤ 50 characters; de-duplicate case-insensitively, keeping the highest weight. The
+ * result does not depend on the input's order (the profile hash must not change when the
+ * database returns rows in another order): weight first, then the lower-cased term.
+ */
 export function mergeTerms(terms: Term[]): Term[] {
   const best = new Map<string, Term>();
   for (const t of terms) {
     const term = t.term.trim().replace(/\s+/g, ' ');
     if (!term || term.length > MAX_TERM) continue;
     const k = term.toLowerCase();
+    const weight = t.weight ?? 1;
     const prev = best.get(k);
-    if (!prev || (t.weight ?? 1) > (prev.weight ?? 1)) {
-      const soundsLike = [...new Set([...(prev?.soundsLike ?? []), ...(t.soundsLike ?? [])])];
-      best.set(k, { term, weight: t.weight ?? 1, ...(soundsLike.length ? { soundsLike } : {}) });
-    } else {
-      if (t.soundsLike?.length)
-        prev.soundsLike = [...new Set([...(prev.soundsLike ?? []), ...t.soundsLike])].slice(0, 20);
-      // Same weight: keep the more specific casing ("ExpressVPN" over "Expressvpn").
-      if ((t.weight ?? 1) === (prev.weight ?? 1) && capitals(term) > capitals(prev.term))
-        prev.term = term;
-    }
+    const soundsLike = [...new Set([...(prev?.soundsLike ?? []), ...(t.soundsLike ?? [])])];
+    // Same weight: keep the more specific casing ("ExpressVPN" over "Expressvpn"), then the
+    // first in code-point order, so the choice is the same whatever order the terms came in.
+    const wins =
+      !prev ||
+      weight > (prev.weight ?? 1) ||
+      (weight === prev.weight &&
+        (capitals(term) > capitals(prev.term) ||
+          (capitals(term) === capitals(prev.term) && term < prev.term)));
+    const next = wins ? { term, weight } : { term: prev.term, weight: prev.weight ?? 1 };
+    best.set(k, soundsLike.length ? { ...next, soundsLike } : next);
   }
-  return [...best.values()].sort((a, b) => (b.weight ?? 1) - (a.weight ?? 1));
+  return [...best.values()]
+    .map((t) =>
+      t.soundsLike ? { ...t, soundsLike: [...t.soundsLike].sort(byText).slice(0, 20) } : t,
+    )
+    .sort(
+      (a, b) =>
+        (b.weight ?? 1) - (a.weight ?? 1) || byText(a.term.toLowerCase(), b.term.toLowerCase()),
+    );
+}
+
+/**
+ * Candidate corrections from transcript edits: the same short fix (≤ 3 words each side, `meant`
+ * a name, number or address) made at least twice. Most frequent first, then by text, so a cap
+ * keeps the same subset whatever order the edits came in. `limit` counts every pair it looked
+ * at, kept or not, so a team with a huge edit history costs bounded work.
+ */
+export function correctionCandidates(
+  edits: { from_text: string; to_text: string }[],
+  limit = 2000,
+): { heard: string; meant: string; n: number }[] {
+  const pairs = new Map<string, { heard: string; meant: string; n: number }>();
+  for (const e of edits) {
+    const heard = e.from_text.trim();
+    const meant = e.to_text.trim();
+    if (!heard || !meant || heard.toLowerCase() === meant.toLowerCase()) continue;
+    if (heard.split(/\s+/).length > 3 || meant.split(/\s+/).length > 3) continue;
+    if (!/[A-Z0-9./]/.test(meant)) continue; // a name, number or address, not a reworded phrase
+    const k = `${heard.toLowerCase()}\u0000${meant}`;
+    const p = pairs.get(k);
+    if (p) {
+      p.n++;
+      if (heard < p.heard) p.heard = heard;
+    } else pairs.set(k, { heard, meant, n: 1 });
+  }
+  return [...pairs.values()]
+    .filter((p) => p.n >= 2)
+    .sort(
+      (a, b) =>
+        b.n - a.n ||
+        byText(a.heard.toLowerCase(), b.heard.toLowerCase()) ||
+        byText(a.meant, b.meant) ||
+        byText(a.heard, b.heard),
+    )
+    .slice(0, limit);
 }
 
 /** Capitalized spans of an episode title, minus the show's own name and filler words. */
@@ -144,7 +195,7 @@ export async function buildTeamProfile(db: Db, teamId: string): Promise<SttProfi
 
   // Weight 3: show key terms (session terms go with each job).
   const shows = rowsOf<{ name: string; key_terms: string[] }>(
-    await db.execute(sql`select name, key_terms from shows where team_id = ${teamId}`),
+    await db.execute(sql`select name, key_terms from shows where team_id = ${teamId} order by id`),
   );
   for (const s of shows) for (const t of s.key_terms ?? []) terms.push({ term: t, weight: 3 });
 
@@ -154,6 +205,7 @@ export async function buildTeamProfile(db: Db, teamId: string): Promise<SttProfi
       select p.title, p.aliases from knowledge.wiki_pages p
       left join shows s on s.id = p.show_id
       where p.deleted_at is null and p.kind = 'person' and (p.team_id = ${teamId} or s.team_id = ${teamId})
+      order by p.title, p.id
       limit 2000`),
   );
   for (const p of people) {
@@ -170,6 +222,7 @@ export async function buildTeamProfile(db: Db, teamId: string): Promise<SttProfi
       select distinct t.speaker as label from transcripts.transcript_turns t
       join sessions se on se.id = t.session_id join shows s on s.id = se.show_id
       where s.team_id = ${teamId} and t.speaker <> ''
+      order by label
       limit 2000`),
   );
   for (const l of labels) {
@@ -187,7 +240,7 @@ export async function buildTeamProfile(db: Db, teamId: string): Promise<SttProfi
       select e.from_text, e.to_text from transcripts.transcript_edits e
       join sessions se on se.id = e.session_id join shows s on s.id = se.show_id
       where s.team_id = ${teamId} and e.kind = 'text' and e.to_text is not null
-      order by e.seq desc limit 20000`),
+      order by e.seq desc, e.id limit 20000`),
   );
   for (const n of properNouns(
     edits.map((e) => e.to_text),
@@ -214,7 +267,7 @@ export async function buildTeamProfile(db: Db, teamId: string): Promise<SttProfi
       select e.category, e.message, e.value from events e
       join sessions se on se.id = e.session_id join shows s on s.id = se.show_id
       where s.team_id = ${teamId}
-      order by e.created_at desc limit 5000`),
+      order by e.created_at desc, e.id limit 5000`),
   ).filter((e) => AD_CATEGORY.test(e.category));
   for (const e of ads) {
     const text = `${e.message} ${e.value ?? ''}`;
@@ -229,6 +282,7 @@ export async function buildTeamProfile(db: Db, teamId: string): Promise<SttProfi
       left join shows s on s.id = p.show_id
       where p.deleted_at is null and p.kind in ('bit', 'topic')
         and (p.team_id = ${teamId} or s.team_id = ${teamId})
+      order by p.title, p.id
       limit 2000`),
   );
   for (const b of bits)
@@ -238,7 +292,8 @@ export async function buildTeamProfile(db: Db, teamId: string): Promise<SttProfi
     await db.execute(sql`
       select tp.title from topics tp
       join sessions se on se.id = tp.session_id join shows s on s.id = se.show_id
-      where s.team_id = ${teamId} limit 5000`),
+      where s.team_id = ${teamId}
+      order by tp.id limit 5000`),
   );
   for (const n of properNouns(
     chapters.map((c) => ` ${c.title}`),
@@ -265,27 +320,17 @@ export async function buildTeamProfile(db: Db, teamId: string): Promise<SttProfi
 
   // Corrections: the same short fix made at least twice, whose `heard` is not an ordinary word
   // (it would rewrite correct text) and not itself a vocabulary term.
-  const pairs = new Map<string, { heard: string; meant: string; n: number }>();
-  for (const e of edits) {
-    const heard = e.from_text.trim();
-    const meant = e.to_text.trim();
-    if (!heard || !meant || heard.toLowerCase() === meant.toLowerCase()) continue;
-    if (heard.split(/\s+/).length > 3 || meant.split(/\s+/).length > 3) continue;
-    if (!/[A-Z0-9./]/.test(meant)) continue; // a name, number or address, not a reworded phrase
-    const k = `${heard.toLowerCase()}\u0000${meant}`;
-    const p = pairs.get(k);
-    if (p) p.n++;
-    else pairs.set(k, { heard, meant, n: 1 });
-  }
   const corrections: SttProfile['corrections'] = [];
-  for (const p of pairs.values()) {
-    if (p.n < 2) continue;
+  for (const p of correctionCandidates(edits)) {
     const hl = p.heard.toLowerCase();
     if (known.has(hl) || hl.split(/\s+/).every((w) => COMMON.has(w.replace(/\W/g, '')))) continue;
     if (await isOrdinary(db, teamId, hl)) continue;
     corrections.push({ heard: p.heard, meant: p.meant });
     if (corrections.length >= 500) break;
   }
+  corrections.sort(
+    (a, b) => byText(a.heard.toLowerCase(), b.heard.toLowerCase()) || byText(a.meant, b.meant),
+  );
   return { vocabulary, speakers: [], corrections, rules: [] };
 }
 

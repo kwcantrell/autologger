@@ -11,6 +11,9 @@ import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vites
 import { db, schema } from '../db/client.ts';
 import { env } from '../env.ts';
 import {
+  correctionCandidates,
+  mergeTerms,
+  profileHash,
   properNouns,
   speakerName,
   spokenUrl,
@@ -466,6 +469,45 @@ describe('profile builder', () => {
     expect(
       properNouns([' we called Michael Rapino.', ' ask Michael Rapino now', 'Yeah. So'], 2),
     ).toEqual(['Michael Rapino']);
+  });
+
+  it('builds the same profile (and hash) whatever order the rows come in', () => {
+    const terms = [
+      { term: 'Expressvpn', weight: 2 },
+      { term: 'ExpressVPN', weight: 2, soundsLike: ['express vpn'] },
+      { term: 'expressvpn', weight: 1, soundsLike: ['express v p n'] },
+      { term: 'Zed', weight: 1 },
+      { term: 'alpha', weight: 1 },
+      { term: 'Alpha', weight: 1 },
+      { term: 'Bert', weight: 3 },
+    ];
+    const edits = [
+      ...Array(3).fill({ from_text: 'hymns', to_text: 'Hims' }),
+      ...Array(2).fill({ from_text: 'Hymns', to_text: 'Hims' }),
+      ...Array(2).fill({ from_text: 'shop if I', to_text: 'Shopify' }),
+      ...Array(2).fill({ from_text: 'bird', to_text: 'Bert' }),
+      { from_text: 'once', to_text: 'Once' },
+    ];
+    const build = (t: typeof terms, e: typeof edits) =>
+      profileHash({
+        vocabulary: mergeTerms(t),
+        speakers: [],
+        corrections: correctionCandidates(e, 2).map(({ heard, meant }) => ({ heard, meant })),
+        rules: [],
+      });
+    const shuffled = <T>(xs: T[], seed: number) =>
+      xs
+        .map((x, i) => ({ x, k: (i * 7919 + seed * 104729) % 1009 }))
+        .sort((a, b) => a.k - b.k)
+        .map((y) => y.x);
+    const hash = build(terms, edits);
+    for (const seed of [1, 2, 3, 4]) {
+      expect(build(shuffled(terms, seed), shuffled(edits, seed))).toBe(hash);
+      expect(build([...terms].reverse(), [...edits].reverse())).toBe(hash);
+    }
+    expect(mergeTerms(terms).map((t) => t.term)).toEqual(['Bert', 'ExpressVPN', 'Alpha', 'Zed']);
+    // The cap keeps the most frequent pairs: "hymns" (5) and then "bird" before "shop if I".
+    expect(correctionCandidates(edits, 2).map((c) => c.meant)).toEqual(['Hims', 'Bert']);
   });
 
   it('leaves out title-case chapter words the team says in lower case', async () => {
