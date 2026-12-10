@@ -15,7 +15,14 @@ import type {
 const id = z.string().min(1).max(64);
 const note = z.string().trim().max(2000).optional();
 
-export const SOURCE_KIND_VALUES = ['domain', 'rss', 'atom', 'arxiv_query', 'changelog'] as const;
+export const SOURCE_KIND_VALUES = [
+  'domain',
+  'rss',
+  'atom',
+  'arxiv_query',
+  'changelog',
+  'youtube_channel',
+] as const;
 export const TRUST_TIER_VALUES = ['primary', 'reputable', 'community'] as const;
 export const MAX_SOURCES_PER_SPACE = 200;
 export const READ_DEFAULT_CHARS = 40_000;
