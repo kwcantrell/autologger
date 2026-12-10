@@ -12,6 +12,7 @@ import { configureDocuments } from '@autologger/documents';
 import { upsertUser } from '@autologger/host';
 import { type Actor, claimJob, executeOp, type Surface } from '@autologger/kernel';
 import { sql } from 'drizzle-orm';
+import postgres from 'postgres';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import {
   type FixtureServer,
@@ -69,7 +70,22 @@ async function drainJobs(): Promise<void> {
   }
 }
 
+/** Create Study's test database beside AutoLogger's when it is missing (CI has only one). */
+async function ensureDatabase(): Promise<void> {
+  const url = new URL(process.env.STUDY_DATABASE_URL!);
+  const name = url.pathname.slice(1);
+  url.pathname = '/postgres';
+  const admin = postgres(url.toString(), { max: 1, onnotice: () => {} });
+  try {
+    const [row] = await admin`select 1 from pg_database where datname = ${name}`;
+    if (!row) await admin.unsafe(`create database "${name.replace(/"/g, '')}"`);
+  } finally {
+    await admin.end();
+  }
+}
+
 beforeAll(async () => {
+  await ensureDatabase();
   await runMigrations();
   await db.execute(
     sql`truncate kernel.users, kernel.teams, kernel.jobs, kernel.changes, study.spaces, documents.doc_sources, documents.documents, documents.doc_snapshots, documents.feed_items, knowledge.wiki_pages restart identity cascade`,
