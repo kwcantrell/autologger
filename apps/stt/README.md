@@ -9,7 +9,8 @@ URL and sends an HMAC-signed callback. A Deepgram adapter returns the same forma
   Schema: `schema/transcript-run.v1.json`. Decisions beyond the doc (callback signing, error
   codes, profile versions, voiceprint models and thresholds, `spk: -1`, rules staying in
   AutoLogger, `idempotencyKey`, `engine`, run `stats`): `CONTRACT-NOTES.md` (accepted).
-- Models and why: `docs/models.md`.
+- Models and why, accurate mode, and how close we are to Deepgram: `docs/models.md`.
+- What AutoLogger should send in a profile: `docs/profiles.md`.
 
 All paths below are relative to this directory.
 
@@ -37,6 +38,11 @@ The first job downloads the models from Hugging Face (~3 GB, cached in
 | `STT_SPEAKER_MODEL` | `nvidia/speakerverification_en_titanet_large` | |
 | `STT_TAGGER_MODEL` | `MIT/ast-finetuned-audioset-10-10-0.4593` | laughter/applause/music |
 | `STT_ENABLE_TAGGER` | `1` | |
+| `STT_BOOST_ALPHA` | `0.5` | key-term boosting strength (fast mode) |
+| `STT_SNAP_NAMES` | `1` | respell capitalized look-alikes of vocabulary names |
+| `STT_ACCURATE_MODEL` | `nvidia/NVIDIA-Nemotron-3.5-Transcribe-30B-A4B` | model for `quality: "accurate"` (a local directory works) |
+| `STT_ACCURATE_KEEP_LOADED` | `0` | keep the ~66 GB accurate model loaded between jobs |
+| `STT_ACCURATE_BATCH` / `STT_ACCURATE_PIECE_SEC` | `4` / `600` | accurate-mode batching |
 | `STT_MATCH_SUGGEST` | `0.50` | voiceprint `match` is emitted at or above this cosine score |
 | `STT_MATCH_AUTO` | `0.70` | score AutoLogger auto-applies at (reported by `/healthz`) |
 
@@ -55,7 +61,8 @@ PUT    /v1/profiles/{id}       body: {vocabulary, speakers, corrections, rules} 
                                (rules are applied by AutoLogger; here only biasing phrases)
 GET    /v1/profiles/{id}       → {version, adapterStatus, counts}
 DELETE /v1/profiles/{id}       → 204 (purges prints, corrections, adapters)
-POST   /v1/jobs                → 202 {jobId, etaSec}   (optional idempotencyKey, engine)
+POST   /v1/jobs                → 202 {jobId, etaSec}   (optional idempotencyKey, engine,
+                               quality: fast|accurate, style: verbatim|clean)
 GET    /v1/jobs/{id}           → {status, progress, etaSec?, stage?, error?: {code, message}, stats?}
 
 Callbacks: POST {jobId, status, error?} with X-STT-Timestamp and
@@ -80,7 +87,11 @@ curl -s -X POST localhost:8090/v1/jobs -H "Authorization: Bearer change-me" -H '
 ```
 
 Offline, without the server: `.venv/bin/python -m stt.cli FILE --out run.json [--terms "A,B"]
-[--profile profile.json] [--backend local|deepgram]`.
+[--profile profile.json] [--backend local|deepgram] [--quality accurate --style verbatim]`.
+
+The accurate model's 67 GB weights download slowly through `hf_xet` on this machine; use
+`scripts/fetch_model.py nvidia/NVIDIA-Nemotron-3.5-Transcribe-30B-A4B data/models/nemotron-3.5-transcribe`
+and point `STT_ACCURATE_MODEL` at that directory.
 
 ## Test
 

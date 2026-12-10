@@ -24,7 +24,10 @@ nothing else calls it). Python 3.12, uv-managed, FastAPI, NeMo/PyTorch on the GP
   `estimate_sec`); `local.py` composes `asr_nemo.py` (Parakeet), `diarize.py` (TitaNet + NME-SC),
   `tagger.py` (AST), `spans.py`; `deepgram.py` is the fallback. New models go behind this
   interface and are chosen in `registry.py`; see `docs/models.md` for what runs and why.
-- `scripts/`: fixture builder, dev-stack fetch, `evaluate.py`, `run_eval.py`, calibration.
+- `scripts/`: fixture builder, dev-stack fetch, profile builder, `batch_runs.py` (many episodes,
+  models loaded once), `evaluate.py`, `run_eval.py`, `summarize.py`, calibration, model fetch.
+- `docs/models.md` (choices, accurate mode, gap to Deepgram), `docs/profiles.md` (what a profile
+  should contain; AutoLogger's profile builder follows it).
 
 ## Commands (from this directory)
 
@@ -43,7 +46,10 @@ nothing else calls it). Python 3.12, uv-managed, FastAPI, NeMo/PyTorch on the GP
   model code behind lazy imports. Anything needing models is `@pytest.mark.gpu`.
 - **GPU etiquette**: the GPU is shared (Ollama serves embeddings on it). Never kill processes
   you didn't start, don't run two heavy jobs at once without need, and check `nvidia-smi`
-  before long benchmarks.
+  before long benchmarks. Memory is unified (121 GB for CPU and GPU together): the accurate
+  model needs ~66 GB, so check `free -g` first and run accurate experiments under a watchdog
+  that kills *your* process if `MemAvailable` falls below ~10 GB (see the `stt-eval` skill).
+  Two loads at once, or a load plus a large page cache, can push the machine into swap.
 - **Never commit** model weights, audio or transcripts (`data/` is gitignored). The only
   committed audio is the generated LibriSpeech fixture in `tests/fixtures/`.
 - **Dev data is read-only**: evaluation may SELECT from AutoLogger's dev Postgres and GET from

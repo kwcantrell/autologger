@@ -25,6 +25,7 @@ from .asr_nemo import AsrWord
 log = logging.getLogger(__name__)
 
 PIECE_SEC = float(os.environ.get("STT_ACCURATE_PIECE_SEC", "600"))
+BATCH = int(os.environ.get("STT_ACCURATE_BATCH", "4"))
 MAX_CONTEXT_TERMS = 150
 TOKENS_PER_SEC = 6  # generous upper bound for max_new_tokens (fast speech ≈ 4 tokens/s)
 
@@ -94,35 +95,48 @@ class NemotronAsr:
             pieces = [(cuts[i], cuts[i + 1]) for i in range(len(cuts) - 1) if cuts[i + 1] - cuts[i] > 0.3]
             prompt = build_prompt(style, phrases)
             words: list[AsrWord] = []
-            for k, (s, e) in enumerate(pieces):
+            for k in range(0, len(pieces), BATCH):
                 check()
-                words += self._piece(audio.samples[int(s * audio.sr):int(e * audio.sr)], s, prompt)
-                progress((k + 1) / len(pieces))
+                batch = pieces[k:k + BATCH]
+                xs = [audio.samples[int(s * audio.sr):int(e * audio.sr)] for s, e in batch]
+                for b, ws in enumerate(self._pieces(xs, prompt)):
+                    off = batch[b][0]
+                    words += [AsrWord(w.text, w.start + off, w.end + off, w.conf) for w in ws]
+                progress(min(1.0, (k + len(batch)) / len(pieces)))
             return words
 
-    def _piece(self, x: np.ndarray, offset: float, prompt: str) -> list[AsrWord]:
+    def _pieces(self, xs: list[np.ndarray], prompt: str) -> list[list[AsrWord]]:
+        """Transcribe pieces in one batched generate call; word times relative to each piece."""
         import torch
 
         m, proc = self._model, self._proc
-        inputs = proc.apply_transcription_request(x, prompt=prompt).to(m.device)
-        max_new = int(len(x) / 16000 * TOKENS_PER_SEC) + 64
+        inputs = proc.apply_transcription_request(xs, prompt=[prompt] * len(xs)).to(m.device)
+        max_new = int(max(len(x) for x in xs) / 16000 * TOKENS_PER_SEC) + 64
         with torch.inference_mode():
             out = m.generate(**inputs, max_new_tokens=max_new, do_sample=False,
                              return_word_timestamp_logits=True, output_scores=True)
         gen = out.sequences[:, inputs.input_ids.shape[1]:]
-        text = proc.decode(gen, skip_special_tokens=False)[0]
         pad = proc.tokenizer.pad_token or ""
-        text = cleanup_generation_loops(text.replace(pad, "")) if pad else cleanup_generation_loops(text)
+        texts = [cleanup_generation_loops(t.replace(pad, "") if pad else t)
+                 for t in proc.decode(gen, skip_special_tokens=False)]
         try:
-            ts = proc.align_word_timestamps([text], out.word_timestamp_logits, inputs.input_features_mask)
-            chunks = ts[0]["chunks"]
-        except Exception:  # alignment is best effort: fall back to spreading words over the piece
+            aligned = proc.align_word_timestamps(texts, out.word_timestamp_logits, inputs.input_features_mask)
+            all_chunks = [a["chunks"] for a in aligned]
+        except Exception:  # alignment is best effort: fall back to spreading words over each piece
             log.exception("word timestamp alignment failed; spreading words evenly")
-            toks = [t for t in re.sub(r"<[^>]+>", " ", text).split() if t]
-            dur = len(x) / 16000
-            chunks = [{"text": t, "timestamp": (i * dur / max(len(toks), 1), (i + 1) * dur / max(len(toks), 1))}
-                      for i, t in enumerate(toks)]
-        confs = self._word_confidences(gen[0], out.scores, [c["text"] for c in chunks])
+            all_chunks = []
+            for x, text in zip(xs, texts):
+                toks = [t for t in re.sub(r"<[^>]+>", " ", text).split() if t]
+                dur, n = len(x) / 16000, max(len(toks), 1)
+                all_chunks.append([{"text": t, "timestamp": (i * dur / n, (i + 1) * dur / n)}
+                                   for i, t in enumerate(toks)])
+        return [self._to_words(chunks, self._word_confidences(gen[b], [sc[b] for sc in out.scores],
+                                                               [c["text"] for c in chunks]))
+                for b, chunks in enumerate(all_chunks)]
+
+    @staticmethod
+    def _to_words(chunks: list[dict], confs: list[float]) -> list[AsrWord]:
+        offset = 0.0
         res = []
         for c, conf in zip(chunks, confs):
             t = c["text"].strip()
@@ -145,7 +159,7 @@ class NemotronAsr:
         n = min(len(scores), len(gen_ids))
         logp = []
         for i in range(n):
-            lp = torch.log_softmax(scores[i][0].float(), -1)[gen_ids[i]].item()
+            lp = torch.log_softmax(scores[i].float(), -1)[gen_ids[i]].item()
             logp.append(lp)
         pieces = [tok.decode([int(t)], skip_special_tokens=True) for t in gen_ids[:n]]
         # character stream of non-space chars with the token index that produced each
