@@ -16,6 +16,15 @@ import {
   type TranscriptRule,
   type TranscriptWord,
 } from '@autologger/contract';
+import {
+  badRequest,
+  type Ctx,
+  conflict,
+  defineOp,
+  newId,
+  notFound,
+  snapshot,
+} from '@autologger/kernel';
 import { and, asc, eq, gt, gte, ilike, inArray, lt, lte, or, type SQL, sql } from 'drizzle-orm';
 import {
   readableShowCondition,
@@ -24,9 +33,6 @@ import {
   requireTeamRole,
 } from '../core/authz.ts';
 import { changeMessage } from '../core/bus.ts';
-import { badRequest, conflict, notFound } from '../core/errors.ts';
-import { newId } from '../core/ids.ts';
-import { type Ctx, defineOp, snapshot } from '../core/op.ts';
 import { schema } from '../db/client.ts';
 import { checkRules, ruleCounts, ruleSql, runRules } from '../media/rules.ts';
 import { parseTranscript } from '../media/transcriptImport.ts';
@@ -72,7 +78,7 @@ function startWhere(sessionId: string, fromSec?: number, toSec?: number) {
 
 /** Tell the session's clients to refetch the transcript. */
 export function publishTranscript(ctx: Ctx, sessionId: string) {
-  ctx.publish(`session:${sessionId}`, { type: 'invalidate', entity: 'transcript' });
+  ctx.publish(`scope:session:${sessionId}`, { type: 'invalidate', entity: 'transcript' });
 }
 
 defineOp({
@@ -1437,7 +1443,7 @@ defineOp({
       before: { keyTerms: show!.keyTerms, transcriptRules: show!.transcriptRules },
       after: { keyTerms: terms, transcriptRules: list },
     });
-    ctx.publish(`show:${session.showId}`, {
+    ctx.publish(`scope:show:${session.showId}`, {
       type: 'show_changed',
       showId: session.showId,
       entity: 'show',
@@ -1547,7 +1553,10 @@ defineOp({
         .where(eq(audioSegments.id, audioSegmentId))
         .returning();
       const out = toAudioSegment(audio!);
-      ctx.publish(`session:${sessionId}`, changeMessage('audio_segment', 'upsert', out.id, out));
+      ctx.publish(
+        `scope:session:${sessionId}`,
+        changeMessage('audio_segment', 'upsert', out.id, out),
+      );
     }
     publishTranscript(ctx, sessionId);
     const updated = await publishSession(ctx, sessionId);

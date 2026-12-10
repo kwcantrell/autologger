@@ -2,10 +2,12 @@
 // a timestamp to the stretch of transcript they describe. The model runs outside the app behind
 // an OpenAI-compatible endpoint (EMBED_URL; Ollama locally). It only turns text into vectors.
 
-import { createHash } from 'node:crypto';
-import { EMBED_DIMS } from '../db/schema.ts';
-import { embeddingsConfigured, env } from '../env.ts';
-import { PermanentError } from './deepgram.ts';
+import { embed, textHash } from '@autologger/kernel';
+import { env } from '../env.ts';
+
+// The client (endpoint, batching, normalization) is the kernel's; this file adds AutoLogger's
+// instructions and transcript windows.
+export { textHash, vectorLiteral } from '@autologger/kernel';
 
 /** What a text is, which picks its instruction (Qwen3-Embedding is instruction-aware on queries). */
 export type EmbedKind = 'passage' | 'query' | 'comment' | 'reaction';
@@ -19,9 +21,6 @@ const INSTRUCT: Record<Exclude<EmbedKind, 'passage'>, string> = {
     'Classify the reaction in a viewer comment on a podcast episode: enjoying a moment, complaining, or talking about the video in general',
 };
 
-/** Texts per request. */
-const BATCH = 32;
-const TIMEOUT_MS = 120_000;
 /** Characters of one text at most (a window is ~1,500; comments are capped too). */
 export const EMBED_MAX_CHARS = 6000;
 
@@ -31,43 +30,9 @@ export function embedInput(kind: EmbedKind, text: string): string {
 }
 
 /** Unit-length vectors (cosine = dot product), in input order. */
-export async function embedTexts(kind: EmbedKind, texts: string[]): Promise<number[][]> {
-  if (!embeddingsConfigured) throw new PermanentError('Embeddings are not configured (EMBED_URL).');
-  const out: number[][] = [];
-  for (let i = 0; i < texts.length; i += BATCH) {
-    const res = await fetch(`${env.embed.url}/embeddings`, {
-      method: 'POST',
-      headers: {
-        'content-type': 'application/json',
-        ...(env.embed.apiKey ? { authorization: `Bearer ${env.embed.apiKey}` } : {}),
-      },
-      body: JSON.stringify({
-        model: env.embed.model,
-        input: texts.slice(i, i + BATCH).map((t) => embedInput(kind, t)),
-      }),
-      signal: AbortSignal.timeout(TIMEOUT_MS),
-    });
-    if (!res.ok) {
-      const body = (await res.text()).slice(0, 300);
-      const err = `Embedding request failed (${res.status}): ${body}`;
-      throw res.status === 404 || res.status === 400 ? new PermanentError(err) : new Error(err);
-    }
-    const json = (await res.json()) as { data: { index: number; embedding: number[] }[] };
-    for (const d of [...json.data].sort((a, b) => a.index - b.index)) {
-      if (d.embedding.length !== EMBED_DIMS)
-        throw new PermanentError(
-          `EMBED_MODEL ${env.embed.model} returns ${d.embedding.length} dimensions; the database stores ${EMBED_DIMS} (Qwen3-Embedding-4B).`,
-        );
-      const norm = Math.hypot(...d.embedding) || 1;
-      out.push(d.embedding.map((x) => x / norm));
-    }
-  }
-  return out;
+export function embedTexts(kind: EmbedKind, texts: string[]): Promise<number[][]> {
+  return embed(texts.map((t) => embedInput(kind, t)));
 }
-
-/** A pgvector literal for a SQL parameter (`${vec}::halfvec`). */
-export const vectorLiteral = (v: number[]): string =>
-  `[${v.map((x) => x.toPrecision(5)).join(',')}]`;
 
 /** Window length and step, seconds. */
 export const WINDOW_SEC = 90;
@@ -123,7 +88,7 @@ export function buildWindows(segments: WindowSegment[], model: string): Transcri
       startSec: inside[0]!.startSec,
       endSec: Math.max(...inside.map((s) => s.endSec)),
       text,
-      hash: createHash('md5').update(`${model}\n${text}`).digest('hex'),
+      hash: textHash(model, text),
     });
   }
   return out;
@@ -243,7 +208,3 @@ export async function classifyReactions(texts: string[]): Promise<Reaction[]> {
 /** Video timestamps written in a comment ("1:21:04", "@10:00", "7:45-8:00"). */
 const TIMESTAMP =
   /@?\b\d{1,2}(?::\d{2}){1,2}\b(?:\s*(?:-|–|to)\s*:?\s*(?:\d{1,2}(?::\d{2}){0,2}\b)?)?/g;
-
-/** md5 of model + text: the key of text_vectors. */
-export const textHash = (model: string, text: string): string =>
-  createHash('md5').update(`${model}\n${text}`).digest('hex');

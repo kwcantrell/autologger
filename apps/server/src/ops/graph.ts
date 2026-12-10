@@ -26,6 +26,7 @@ import {
   wikiCitations,
   wikiSections,
 } from '@autologger/contract';
+import { type Ctx, defineOp, fitCompact, notFound } from '@autologger/kernel';
 import { and, asc, eq, inArray, isNull, or, sql } from 'drizzle-orm';
 import {
   readableShowCondition,
@@ -33,8 +34,6 @@ import {
   requireShow,
   requireTeamRole,
 } from '../core/authz.ts';
-import { notFound } from '../core/errors.ts';
-import { type Ctx, defineOp, fitCompact } from '../core/op.ts';
 import { db, schema } from '../db/client.ts';
 import { embeddingsConfigured, env } from '../env.ts';
 import { embedTexts, textHash, vectorLiteral } from '../media/embeddings.ts';

@@ -26,7 +26,7 @@ vi.mock('../media/s3.ts', async (importOriginal) => ({
 
 const { db, schema } = await import('../db/client.ts');
 const { env } = await import('../env.ts');
-const { newId } = await import('../core/ids.ts');
+const { newId } = await import('@autologger/kernel');
 const { enqueueJob } = await import('../media/jobs.ts');
 const {
   PeakAccumulator,
@@ -37,7 +37,7 @@ const {
   encodePeaks,
   redactUrls,
 } = await import('../media/waveform.ts');
-const { claimJob } = await import('../worker/queue.ts');
+const { claimJob } = await import('@autologger/kernel');
 const { backfillWaveforms, handlers } = await import('../worker/handlers.ts');
 const { asAgent, call, failsWith, makeUser, resetDb, setupDb, studio } = await import(
   './harness.ts'

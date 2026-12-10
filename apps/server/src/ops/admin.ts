@@ -1,8 +1,7 @@
 import type { AdminUser } from '@autologger/contract';
+import { badRequest, type Ctx, defineOp, notFound } from '@autologger/kernel';
 import { and, asc, eq, ne } from 'drizzle-orm';
 import { requireSuperadmin } from '../core/authz.ts';
-import { badRequest, notFound } from '../core/errors.ts';
-import { type Ctx, defineOp } from '../core/op.ts';
 import { schema } from '../db/client.ts';
 
 const { users, teams, teamMembers, authSessions } = schema;

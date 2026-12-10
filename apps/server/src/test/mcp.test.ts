@@ -1,9 +1,9 @@
+import type { Actor } from '@autologger/kernel';
+import { newId } from '@autologger/kernel';
 import { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import { InMemoryTransport } from '@modelcontextprotocol/sdk/inMemory.js';
 import { eq } from 'drizzle-orm';
 import { beforeAll, beforeEach, describe, expect, it } from 'vitest';
-import { newId } from '../core/ids.ts';
-import type { Actor } from '../core/op.ts';
 import { db, schema } from '../db/client.ts';
 import { createMcpServer, mcpTools } from '../mcp/server.ts';
 import { asAgent, resetDb, seedSegments, setupDb, studio } from './harness.ts';

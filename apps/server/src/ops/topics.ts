@@ -1,10 +1,8 @@
 import { secondsToClock, type Topic } from '@autologger/contract';
+import { type Ctx, defineOp, newId, notFound, snapshot } from '@autologger/kernel';
 import { asc, eq } from 'drizzle-orm';
 import { requireSession } from '../core/authz.ts';
 import { changeMessage } from '../core/bus.ts';
-import { notFound } from '../core/errors.ts';
-import { newId } from '../core/ids.ts';
-import { type Ctx, defineOp, snapshot } from '../core/op.ts';
 import { schema } from '../db/client.ts';
 import { toTopic, userRefs } from './map.ts';
 
@@ -91,7 +89,7 @@ defineOp({
   async run(ctx, { sessionId, ...t }) {
     const { session } = await requireSession(ctx, sessionId, 'write');
     const [out] = await entities(ctx, [await insertTopic(ctx, sessionId, session.showId, t)]);
-    ctx.publish(`session:${sessionId}`, changeMessage('topic', 'upsert', out!.id, out));
+    ctx.publish(`scope:session:${sessionId}`, changeMessage('topic', 'upsert', out!.id, out));
     return out!;
   },
 });
@@ -120,7 +118,7 @@ defineOp({
     const rows: TopicRow[] = [];
     for (const t of [...list].sort((a, b) => a.startSec - b.startSec))
       rows.push(await insertTopic(ctx, sessionId, session.showId, t));
-    ctx.publish(`session:${sessionId}`, { type: 'invalidate', entity: 'topic' });
+    ctx.publish(`scope:session:${sessionId}`, { type: 'invalidate', entity: 'topic' });
     if (compact)
       return rows.map(({ id, startSec, level, title }) => ({ id, startSec, level, title }));
     return entities(ctx, rows);
@@ -152,7 +150,7 @@ defineOp({
       after: snapshot(after),
     });
     const [out] = await entities(ctx, [after!]);
-    ctx.publish(`session:${session.id}`, changeMessage('topic', 'upsert', topicId, out));
+    ctx.publish(`scope:session:${session.id}`, changeMessage('topic', 'upsert', topicId, out));
     if (compact)
       return { id: out!.id, startSec: out!.startSec, level: out!.level, title: out!.title };
     return out!;
@@ -176,7 +174,7 @@ defineOp({
       sessionId: session.id,
       before: snapshot(row),
     });
-    ctx.publish(`session:${session.id}`, changeMessage('topic', 'delete', topicId));
+    ctx.publish(`scope:session:${session.id}`, changeMessage('topic', 'delete', topicId));
     return { deleted: true };
   },
 });

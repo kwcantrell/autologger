@@ -6,9 +6,9 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { gzipSync } from 'node:zlib';
 import type { TranscriptRule } from '@autologger/contract';
+import { newId, setProgress } from '@autologger/kernel';
 import { and, eq, inArray, isNull, sql } from 'drizzle-orm';
 import { changeMessage, publish } from '../core/bus.ts';
-import { newId } from '../core/ids.ts';
 import { db, schema } from '../db/client.ts';
 import { embeddingsConfigured, env, storageConfigured, transcriptionConfigured } from '../env.ts';
 import { commentsUnchanged, toCommentRows } from '../media/comments.ts';
@@ -69,7 +69,6 @@ import { ensureMigrated } from '../transcript/migrateV2.ts';
 import { resolvedWords, resolveTranscript } from '../transcript/resolve.ts';
 import { activateRun, deepgramToRun, insertRun, runBlobKey } from '../transcript/runs.ts';
 import { runEmbed } from './embed.ts';
-import { setProgress } from './queue.ts';
 
 const {
   audioSegments,
@@ -92,7 +91,7 @@ export interface Handler {
 
 function publishSegment(seg: SegmentRow): void {
   publish(
-    `session:${seg.sessionId}`,
+    `scope:session:${seg.sessionId}`,
     changeMessage('audio_segment', 'upsert', seg.id, toAudioSegment(seg)),
   );
 }
@@ -263,7 +262,7 @@ const transcribe: Handler = {
     }
     // New words to search by meaning (and comments to match against them).
     if (embeddingsConfigured) await enqueueEmbedJob(db, seg.sessionId, job.actorId);
-    const topic = `session:${seg.sessionId}` as const;
+    const topic = `scope:session:${seg.sessionId}` as const;
     publishSegment(done.updated);
     publish(topic, { type: 'invalidate', entity: 'transcript' });
     publish(topic, { type: 'invalidate', entity: 'session' });
@@ -284,7 +283,7 @@ const transcribe: Handler = {
     const segmentId = segmentIdOf(job);
     if (!segmentId) return;
     const row = await updateSegment(segmentId, { status: 'failed', error: message.slice(0, 1000) });
-    if (row) publish(`session:${row.sessionId}`, { type: 'invalidate', entity: 'session' });
+    if (row) publish(`scope:session:${row.sessionId}`, { type: 'invalidate', entity: 'session' });
   },
 };
 
@@ -374,7 +373,7 @@ const youtubeImport: Handler = {
           : null;
         return { seg: seg!, transcribeJob, waveformJob, commentsJob };
       });
-      const topic = `session:${sessionId}` as const;
+      const topic = `scope:session:${sessionId}` as const;
       publishSegment(seg);
       for (const j of [transcribeJob, waveformJob, commentsJob])
         if (j) publish(topic, changeMessage('job', 'upsert', j.id, toJob(j)));
@@ -563,7 +562,7 @@ export async function backfillWaveforms(): Promise<number> {
     return out;
   });
   for (const j of queued)
-    publish(`session:${j.sessionId}`, changeMessage('job', 'upsert', j.id, toJob(j)));
+    publish(`scope:session:${j.sessionId}`, changeMessage('job', 'upsert', j.id, toJob(j)));
   return queued.length;
 }
 
@@ -581,7 +580,7 @@ async function updateCompilation(
     .set({ ...set, updatedAt: new Date() })
     .where(eq(compilations.id, id))
     .returning();
-  if (row) publish(`show:${row.showId}`, compilationMessage(row.showId, row.id, row.status));
+  if (row) publish(`scope:show:${row.showId}`, compilationMessage(row.showId, row.id, row.status));
   return row ?? null;
 }
 

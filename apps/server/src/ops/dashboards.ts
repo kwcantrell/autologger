@@ -4,12 +4,18 @@ import {
   type DashboardSpec,
   Widget,
 } from '@autologger/contract';
+import {
+  AppError,
+  badRequest,
+  type Ctx,
+  defineOp,
+  newId,
+  notFound,
+  snapshot,
+} from '@autologger/kernel';
 import { and, asc, desc, eq, inArray, lte, sql } from 'drizzle-orm';
 import { requireSession } from '../core/authz.ts';
 import { changeMessage } from '../core/bus.ts';
-import { AppError, badRequest, notFound } from '../core/errors.ts';
-import { newId } from '../core/ids.ts';
-import { type Ctx, defineOp, snapshot } from '../core/op.ts';
 import { schema } from '../db/client.ts';
 import { toDashboard, userRefs } from './map.ts';
 
@@ -267,7 +273,7 @@ for the saved dashboard including its spec.`,
       });
     }
     const out = await entity(ctx, row);
-    ctx.publish(`session:${sessionId}`, changeMessage('dashboard', 'upsert', out.id, out));
+    ctx.publish(`scope:session:${sessionId}`, changeMessage('dashboard', 'upsert', out.id, out));
     return compact ? { id: out.id, revision: out.revision } : out;
   },
 });
@@ -330,7 +336,7 @@ dashboards_save. Saved as one new revision, undoable from the change log; a patc
     const spec = { ...stored, widgets };
     const row = await updateSpec(ctx, prev, session, spec);
     const out = await entity(ctx, row);
-    ctx.publish(`session:${session.id}`, changeMessage('dashboard', 'upsert', out.id, out));
+    ctx.publish(`scope:session:${session.id}`, changeMessage('dashboard', 'upsert', out.id, out));
     return compact ? { id: out.id, revision: out.revision } : out;
   },
 });
@@ -352,7 +358,7 @@ defineOp({
       sessionId: session.id,
       before: snapshot(row),
     });
-    ctx.publish(`session:${session.id}`, changeMessage('dashboard', 'delete', dashboardId));
+    ctx.publish(`scope:session:${session.id}`, changeMessage('dashboard', 'delete', dashboardId));
     return { deleted: true };
   },
 });

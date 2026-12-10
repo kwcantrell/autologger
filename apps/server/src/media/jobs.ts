@@ -3,10 +3,12 @@
 // soon as the enqueuing transaction commits.
 
 import type { Job } from '@autologger/contract';
+import { newId, useJobAnnouncer } from '@autologger/kernel';
 import { and, inArray, sql } from 'drizzle-orm';
-import { newId } from '../core/ids.ts';
+import { changeMessage, publish } from '../core/bus.ts';
 import { type DbOrTx, schema } from '../db/client.ts';
 import { env } from '../env.ts';
+import { JOB_KINDS } from '../kernel.ts';
 
 export const JOBS_CHANNEL = 'autologger_jobs';
 
@@ -195,10 +197,16 @@ export function toJob(r: JobRow): Job {
  * Where a job's realtime changes go: its session's topic, or its show's for show-level jobs
  * (compile). The show socket and jobs.list waits listen on both.
  */
-export function jobTopic(job: JobRow): `session:${string}` | `show:${string}` | null {
-  if (job.sessionId) return `session:${job.sessionId}`;
-  return job.showId ? `show:${job.showId}` : null;
+export function jobTopic(job: JobRow): `scope:session:${string}` | `scope:show:${string}` | null {
+  if (job.sessionId) return `scope:session:${job.sessionId}`;
+  return job.showId ? `scope:show:${job.showId}` : null;
 }
+
+// The kernel queue's claims, progress and outcomes reach the job's session or show socket.
+useJobAnnouncer((job) => {
+  const topic = jobTopic(job);
+  if (topic) publish(topic, changeMessage('job', 'upsert', job.id, toJob(job)));
+});
 
 const { jobs } = schema;
 
@@ -274,7 +282,7 @@ export async function withJobEstimates<T extends Job>(
   }
 
   const kinds = sql.join(
-    jobs.kind.enumValues.map((k) => sql`(${k})`),
+    JOB_KINDS.map((k) => sql`(${k})`),
     sql`, `,
   );
   const ids = sql.join(

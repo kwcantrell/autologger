@@ -113,7 +113,7 @@ registerWs(
     const log = throttled(() => send({ type: 'invalidate', entity: 'change' }));
     const stopBeat = heartbeat(ws);
     const offAll = subscribeAll((topic: Topic, m: BusMessage) => {
-      if (topic === `show:${showId}`) {
+      if (topic === `scope:show:${showId}`) {
         if (m.type === 'show_changed' && m.entity === 'show')
           push(() => send({ type: 'invalidate', entity: 'session' }));
         // A Companion device was added, revoked, retargeted, connected or disconnected.
@@ -133,10 +133,10 @@ registerWs(
           });
         return;
       }
-      if (!topic.startsWith('session:')) return;
+      if (!topic.startsWith('scope:session:')) return;
       const out = isEventChange(m) ? 'events' : isLogChange(m) ? 'log' : showMessageFor(m);
       if (!out) return;
-      const lookup = showOfSession(topic.slice('session:'.length));
+      const lookup = showOfSession(topic.slice('scope:session:'.length));
       push(async () => {
         let owner: string | null;
         try {

@@ -1,11 +1,11 @@
 // Human sign-in: Google OAuth (or dev email login) → DB-backed session cookie.
 
+import type { Actor } from '@autologger/kernel';
+import { newId, newSecret, sha256 } from '@autologger/kernel';
 import { decodeIdToken, Google, generateCodeVerifier, generateState } from 'arctic';
 import { and, count, eq, gt } from 'drizzle-orm';
 import { Hono } from 'hono';
 import { deleteCookie, getCookie, setCookie } from 'hono/cookie';
-import { newId, newSecret, sha256 } from '../core/ids.ts';
-import type { Actor } from '../core/op.ts';
 import { db, schema } from '../db/client.ts';
 import { env, googleConfigured, isProd } from '../env.ts';
 

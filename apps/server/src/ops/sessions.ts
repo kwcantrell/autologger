@@ -7,6 +7,7 @@ import {
   type TranscriptJob,
   transportElapsed,
 } from '@autologger/contract';
+import { badRequest, type Ctx, conflict, defineOp, newId, snapshot } from '@autologger/kernel';
 import { and, asc, desc, eq, inArray, isNotNull, isNull, type SQL, sql } from 'drizzle-orm';
 import {
   readableShowCondition,
@@ -15,10 +16,8 @@ import {
   showAccessMap,
 } from '../core/authz.ts';
 import { changeMessage } from '../core/bus.ts';
-import { badRequest, conflict } from '../core/errors.ts';
-import { newId } from '../core/ids.ts';
-import { type Ctx, defineOp, snapshot } from '../core/op.ts';
 import { schema } from '../db/client.ts';
+import { deleteScopeRows } from '../db/scopeRows.ts';
 import { storageConfigured } from '../env.ts';
 import { toJob, withJobEstimates } from '../media/jobs.ts';
 import { deletePrefix, sessionPrefix, showPrefix } from '../media/s3.ts';
@@ -153,10 +152,10 @@ async function transcriptJob(ctx: Ctx, sessionId: string): Promise<TranscriptJob
 /** Publish the session's new state to its live subscribers. */
 export async function publishSession(ctx: Ctx, sessionId: string): Promise<Session> {
   const s = await getSession(ctx, sessionId);
-  ctx.publish(`session:${sessionId}`, { type: 'transport', session: s });
-  ctx.publish(`session:${sessionId}`, changeMessage('session', 'upsert', sessionId, s));
+  ctx.publish(`scope:session:${sessionId}`, { type: 'transport', session: s });
+  ctx.publish(`scope:session:${sessionId}`, changeMessage('session', 'upsert', sessionId, s));
   // Companion devices following the show pick the live/newest session from show-level changes.
-  ctx.publish(`show:${s.showId}`, { type: 'show_changed', showId: s.showId, entity: 'show' });
+  ctx.publish(`scope:show:${s.showId}`, { type: 'show_changed', showId: s.showId, entity: 'show' });
   return s;
 }
 
@@ -244,7 +243,7 @@ defineOp({
   async run(ctx, input) {
     const { show } = await requireShow(ctx, input.showId, 'write');
     const id = await insertSession(ctx, show, input);
-    ctx.publish(`show:${show.id}`, { type: 'show_changed', showId: show.id, entity: 'show' });
+    ctx.publish(`scope:show:${show.id}`, { type: 'show_changed', showId: show.id, entity: 'show' });
     return getSession(ctx, id);
   },
 });
@@ -379,7 +378,7 @@ defineOp({
         after,
       });
       // Every event's atSec (keep_frames) or timecode (keep_seconds) changed.
-      ctx.publish(`session:${sessionId}`, { type: 'invalidate', entity: 'event' });
+      ctx.publish(`scope:session:${sessionId}`, { type: 'invalidate', entity: 'event' });
     }
     return publishSession(ctx, sessionId);
   },
@@ -514,16 +513,17 @@ defineOp({
   surfaces: ['web'],
   async run(ctx, { sessionId }) {
     const { session } = await requireSession(ctx, sessionId, 'manage');
+    await deleteScopeRows(ctx.db, { sessionIds: [sessionId] });
     await ctx.db.delete(sessions).where(eq(sessions.id, sessionId));
     deleteSessionMedia(ctx, [sessionId]);
-    ctx.publish(`session:${sessionId}`, { type: 'closed', reason: 'deleted' });
+    ctx.publish(`scope:session:${sessionId}`, { type: 'closed', reason: 'deleted' });
     // The show's session list and jobs (deleted with the session) changed: show socket.
-    ctx.publish(`show:${session.showId}`, {
+    ctx.publish(`scope:show:${session.showId}`, {
       type: 'show_changed',
       showId: session.showId,
       entity: 'show',
     });
-    ctx.publish(`show:${session.showId}`, { type: 'invalidate', entity: 'job' });
+    ctx.publish(`scope:show:${session.showId}`, { type: 'invalidate', entity: 'job' });
     return { deleted: true };
   },
 });

@@ -2,9 +2,8 @@
 // Secrets are never returned except the PAT plaintext once, on creation.
 
 import type { ApiToken } from '@autologger/contract';
+import { defineOp, notFound } from '@autologger/kernel';
 import { and, eq, gt, isNotNull, isNull, or, sql } from 'drizzle-orm';
-import { notFound } from '../core/errors.ts';
-import { defineOp } from '../core/op.ts';
 import { schema } from '../db/client.ts';
 import { mintPat, revokeGrant } from '../mcp/tokens.ts';
 import { iso } from './map.ts';

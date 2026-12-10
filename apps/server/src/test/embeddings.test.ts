@@ -1,9 +1,9 @@
 import { createServer, type Server } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import type { CommentHotspot, YoutubeComment } from '@autologger/contract';
+import { newId } from '@autologger/kernel';
 import { eq } from 'drizzle-orm';
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
-import { newId } from '../core/ids.ts';
 import { db, schema } from '../db/client.ts';
 import { env } from '../env.ts';
 import { buildWindows } from '../media/embeddings.ts';

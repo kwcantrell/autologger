@@ -1,5 +1,5 @@
-import { formatIssues, type RpcError } from '@autologger/contract';
 import { z } from 'zod';
+import { formatIssues, type RpcError } from './contract.ts';
 
 export type ErrorCode = RpcError['code'];
 

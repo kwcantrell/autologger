@@ -2,7 +2,7 @@
 // WebVTT. Pure functions; errors are bad_request with the cue or item that failed.
 
 import { MAX_TRANSCRIPT_IMPORT_SEGMENTS } from '@autologger/contract';
-import { badRequest } from '../core/errors.ts';
+import { badRequest } from '@autologger/kernel';
 
 export interface ImportedSegment {
   /** Seconds from the start of the file (the caller adds the audio segment offset). */

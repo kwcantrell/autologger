@@ -2,8 +2,17 @@
 // (transcribe, youtube_import, waveform, compile, youtube_comments, embed). Several workers may run side by side; claiming uses
 // FOR UPDATE SKIP LOCKED.
 
+import {
+  beatWorker,
+  claimJob,
+  completeJob,
+  failJob,
+  newId,
+  recoverStuckJobs,
+  releaseJob,
+  removeWorker,
+} from '@autologger/kernel';
 import { eq } from 'drizzle-orm';
-import { newId } from '../core/ids.ts';
 import { db, schema, sqlClient } from '../db/client.ts';
 import { waitForMigrations } from '../db/migrate.ts';
 import { embeddingsConfigured, env, storageConfigured, transcriptionConfigured } from '../env.ts';
@@ -14,15 +23,6 @@ import { ffmpegAvailable } from '../media/waveform.ts';
 import { migrateAll, summarize } from '../transcript/migrateV2.ts';
 import { staleEmbeddedSessions } from './embed.ts';
 import { backfillWaveforms, handlers } from './handlers.ts';
-import {
-  beatWorker,
-  claimJob,
-  completeJob,
-  failJob,
-  recoverStuckJobs,
-  releaseJob,
-  removeWorker,
-} from './queue.ts';
 import { sweepMedia } from './sweep.ts';
 
 const CONCURRENCY = env.workerConcurrency;

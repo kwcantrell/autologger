@@ -1,6 +1,6 @@
+import { newId } from '@autologger/kernel';
 import { eq } from 'drizzle-orm';
 import { beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
-import { newId } from '../core/ids.ts';
 import { db, schema } from '../db/client.ts';
 import { applyShowRules, runRules } from '../media/rules.ts';
 import { handlers } from '../worker/handlers.ts';

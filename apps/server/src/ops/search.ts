@@ -1,4 +1,5 @@
 import type { CompactSearch, CompactSearchHit, SearchHit } from '@autologger/contract';
+import { badRequest, COMPACT_MAX_CHARS, defineOp } from '@autologger/kernel';
 import { sql } from 'drizzle-orm';
 import {
   memberTeamCondition,
@@ -7,8 +8,6 @@ import {
   requireShow,
   requireTeamRole,
 } from '../core/authz.ts';
-import { badRequest } from '../core/errors.ts';
-import { COMPACT_MAX_CHARS, defineOp } from '../core/op.ts';
 
 defineOp({
   name: 'search',

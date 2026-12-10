@@ -1,9 +1,8 @@
 // File exports of a session. Authorization goes through the same ops as everything else.
 
 import { formatFrames, type GraphExportJsonLd, type GraphExportRows } from '@autologger/contract';
+import { type Actor, executeOp, HTTP_STATUS, toRpcError } from '@autologger/kernel';
 import { Hono } from 'hono';
-import { HTTP_STATUS, toRpcError } from '../core/errors.ts';
-import { type Actor, executeOp } from '../core/op.ts';
 
 type Env = { Variables: { actor: Actor | null } };
 

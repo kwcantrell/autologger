@@ -42,7 +42,7 @@ registerWs(
       if (ws.readyState === ws.OPEN) ws.send(JSON.stringify(m));
     };
     const stopBeat = heartbeat(ws);
-    const offSession = subscribe(`session:${sessionId}`, (m) => {
+    const offSession = subscribe(`scope:session:${sessionId}`, (m) => {
       if (
         m.type === 'access_changed' ||
         m.type === 'show_changed' ||

@@ -3,8 +3,8 @@
 // the same runs, edits and speaker map always give the same turns.
 
 import { WORD_FLAGS } from '@autologger/contract';
+import { newId } from '@autologger/kernel';
 import { and, asc, eq, inArray, sql } from 'drizzle-orm';
-import { newId } from '../core/ids.ts';
 import type { DbOrTx } from '../db/client.ts';
 import { schema } from '../db/client.ts';
 import {

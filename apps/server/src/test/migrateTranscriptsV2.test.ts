@@ -1,8 +1,8 @@
 // The one-time move of pre-v2 transcripts (segments + change-log history) to runs + edits.
 
+import { newId } from '@autologger/kernel';
 import { eq, sql } from 'drizzle-orm';
 import { beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
-import { newId } from '../core/ids.ts';
 import { db, schema } from '../db/client.ts';
 import { migrateAll } from '../transcript/migrateV2.ts';
 import { call, resetDb, setupDb, studio, turnsOf } from './harness.ts';

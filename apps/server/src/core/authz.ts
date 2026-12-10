@@ -8,10 +8,9 @@
 // Missing access answers not_found so ids of other teams' data are not confirmed.
 
 import type { ShowAccess, TeamRole } from '@autologger/contract';
+import { type Actor, type Ctx, forbidden, notFound } from '@autologger/kernel';
 import { and, eq, inArray, or, type SQL, sql } from 'drizzle-orm';
 import { db, schema } from '../db/client.ts';
-import { forbidden, notFound } from './errors.ts';
-import type { Actor, Ctx } from './op.ts';
 
 const { teamMembers, shows, showGrants, sessions } = schema;
 

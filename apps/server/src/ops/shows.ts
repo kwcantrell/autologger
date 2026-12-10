@@ -1,4 +1,5 @@
 import type { Category, Show, ShowAccess } from '@autologger/contract';
+import { type Ctx, defineOp, newId, snapshot } from '@autologger/kernel';
 import { and, asc, eq, notInArray, type SQL, sql } from 'drizzle-orm';
 import {
   readableShowCondition,
@@ -6,9 +7,8 @@ import {
   requireTeamRole,
   showAccessMap,
 } from '../core/authz.ts';
-import { newId } from '../core/ids.ts';
-import { type Ctx, defineOp, snapshot } from '../core/op.ts';
 import { schema } from '../db/client.ts';
+import { deleteScopeRows } from '../db/scopeRows.ts';
 import { checkRules } from '../media/rules.ts';
 import { toCategory } from './map.ts';
 import { deleteSessionMedia, deleteShowMedia } from './sessions.ts';
@@ -207,7 +207,7 @@ defineOp({
     for (const k of Object.keys(set) as (keyof typeof set)[])
       if (set[k] === undefined) delete set[k];
     if (Object.keys(set).length) await ctx.db.update(shows).set(set).where(eq(shows.id, showId));
-    ctx.publish(`show:${showId}`, { type: 'show_changed', showId, entity: 'show' });
+    ctx.publish(`scope:show:${showId}`, { type: 'show_changed', showId, entity: 'show' });
     return getShow(ctx, showId);
   },
 });
@@ -224,13 +224,14 @@ defineOp({
       .select({ id: schema.sessions.id })
       .from(schema.sessions)
       .where(eq(schema.sessions.showId, showId));
+    await deleteScopeRows(ctx.db, { sessionIds: doomed.map((s) => s.id), showIds: [showId] });
     await ctx.db.delete(shows).where(eq(shows.id, showId));
     deleteSessionMedia(
       ctx,
       doomed.map((s) => s.id),
     );
     deleteShowMedia(ctx, [showId]);
-    ctx.publish(`show:${showId}`, { type: 'closed', reason: 'deleted' });
+    ctx.publish(`scope:show:${showId}`, { type: 'closed', reason: 'deleted' });
     return { deleted: true };
   },
 });
@@ -325,7 +326,7 @@ defineOp({
         });
       }
     }
-    ctx.publish(`show:${showId}`, { type: 'show_changed', showId, entity: 'category' });
+    ctx.publish(`scope:show:${showId}`, { type: 'show_changed', showId, entity: 'category' });
     return listCategories(ctx, showId);
   },
 });
