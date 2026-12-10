@@ -148,8 +148,10 @@ client keeps a clock of its own.
 2. A local file import is the same flow with one segment.
 3. YouTube import: `media.importYoutube` enqueues a job; the worker runs `yt-dlp`, uploads to S3,
    then transcribes.
-4. The worker's `transcribe` job streams the object from S3 to Deepgram (`nova-3`, diarized) and
-   writes `transcript_segments` offset by the segment's session time.
+4. The worker's `transcribe` job streams the object from S3 to Deepgram (`nova-3`, diarized),
+   stores the result as an immutable STT run and makes it the recording's active run (the
+   transcripts module, `packages/transcripts`: edits are re-anchored and the read model,
+   `transcript_turns`, rebuilt).
 5. Playback: `media.playbackUrl` returns a presigned GET.
 6. Video compilations (`compilations.*`): ranges of YouTube-imported sessions; the worker's
    `compile` job downloads just those sections with yt-dlp, re-encodes and joins them with ffmpeg

@@ -143,7 +143,7 @@ comes from `entityFacts`, which AutoLogger implements from transcripts' speakers
 ## Transcripts module
 
 Phase 1 of transcripts v2 already reshapes it into runs, edits, read model and speakers.
-After it merges, move it under `packages/transcripts` with:
+After it merges, move it under `packages/transcripts` with (done: see "Step 3 as built"):
 
 - Scope: a transcript belongs to a **source** (media's recording) placed on a scope's
   timeline (`session` in AutoLogger, `lecture` in Student) at an offset.
@@ -332,6 +332,85 @@ AutoLogger as its host. What differs from the plan above, and why:
 - Transcripts will need a host for session clocks and audio segments (media), and is itself a
   host for knowledge's `sourceText` and `taggedMoments`-style reads: wire module-to-module
   through the variant, never by import.
+
+## Step 3 as built (transcripts)
+
+`packages/transcripts` holds transcripts v2; `apps/server/src/transcripts.ts` is AutoLogger as
+its host. What differs from the plan above, and why:
+
+- **Entry points** as in knowledge: `@autologger/transcripts` (core, runs, resolve, edits, lock,
+  legacy migration, rules, imports, reads, cleanup, undo definitions, config and host types;
+  registers nothing), `/contract` (op schemas and outputs, transcript entities, rules, key-term
+  limits, TranscriptRun; re-exported by `@autologger/contract`), `/schema` (the eight tables),
+  `/ops/transcript` (registers the ops) and `/schema/transcript-run.v1.json` (moved here from
+  packages/contract; `npm run schema -w @autologger/transcripts`).
+- **Host** (`src/host.ts`), the module's real reads and writes outside its tables:
+
+  ```ts
+  interface TranscriptsHost {
+    requireSource(ctx, sourceId, need: 'read' | 'write', lock?: 'share' | 'update'): Promise<SourceRef>;
+    requireSpace(ctx, spaceId, need: 'read' | 'manage'): Promise<void>;
+    requireTeamMember(ctx, teamId): Promise<void>;
+    sourcesIn(ctx, where: { showId } | { teamId }): Promise<string[]>;      // find over a show/team
+    sourceLabels(db, ids): Promise<Map<string, { title; show }>>;
+    source(db, sourceId): Promise<{ showId; teamId } | null>;              // no access check
+    recordingStarts(db, recordingIds): Promise<Map<string, number>>;       // audio segment offsets
+    sourceStatus(ctx, sourceId): Promise<TranscriptStatus>;
+    publishTranscript(ctx, sourceId): void;
+    transcriptionSettings(db, spaceId): Promise<{ keyTerms; transcriptRules }>;
+    setTranscriptionSettings(ctx, spaceId, next): Promise<void>;           // + show_changed
+    prepareImport(ctx, source, recordingId | null): Promise<{ offsetSec; label }>;  // checks + audio change record
+    importDone(ctx, sourceId, recordingId | null): Promise<TranscriptStatus>;
+    embeddingTranscriptAt(db, sourceId): Promise<string | null | undefined>;
+    setEmbeddingTranscriptAt(db, sourceId, at: string | null): Promise<void>;
+  }
+  ```
+
+  The sketch's `speakerPage` and `profileTerms` are not there: nothing reads a speaker's wiki
+  page yet (phase 3), and the transcriber's key terms are still read by the variant's worker
+  (`transcriptionOptionsFor`). They arrive with the `apps/stt` integration and voiceprints.
+  `speakers.*` ops don't exist yet either.
+- **Access** goes through the host (it wraps `requireSession`/`requireShow`/`requireTeamRole`,
+  including the session row lock `transcript.edit` takes), not kernel scopes directly: the
+  module needs the source's space and team back, and the 'share' lock is a variant concern.
+- **Undo**: `src/changes.ts` owns everything that touches the module's tables
+  (`transcriptChangeEntities`, `undoRunSwitch`, `refuseIfEditedSince`, `rebuildTranscripts`);
+  `apps/server/src/ops/changes.ts` spreads those definitions into its registry and adds the
+  realtime messages. `show_transcription` (transcript.promote's undo) stays with shows: it
+  restores show columns.
+- **Foreign keys**: 0039 dropped the 11 to `sessions`, `audio_segments` and (from `speakers`)
+  `knowledge.wiki_pages`; 0040 moved the eight tables (`SET SCHEMA` only — no foreign key was
+  re-validated, unlike 0036). The variant now deletes transcript rows itself:
+  `deleteSourceTranscripts` from `deleteScopeRows` (sessions, shows, teams) and
+  `deleteRecordingTranscripts` wherever audio segments are deleted (media.delete, unfinished
+  YouTube uploads, the media sweep). `speakers.wiki_page_id` is a plain id; nothing writes it
+  yet, so nothing clears it when a page is deleted — add that with the first writer.
+- **Reads by the variant.** The dashboards, the embed and transcribe jobs, the media sweep and
+  the knowledge host (wiki lint's `sourceText`) read through `src/read.ts` (`sessionTurns`,
+  `recordingTurns`, `talkTime`, `transcriptStats`, `rangeTexts`, `runBlobKeys`). Joins inside
+  larger variant queries still name the module's tables read-only: full-text `search`
+  (turns × sessions × shows ranking), `moments.search`, the embed job's staleness query,
+  `sessions` (`imported` flag) and `media.embed` (which sessions have a transcript). Moving those
+  behind functions would split one indexed query into several; revisit if the module goes out
+  of process.
+- **Deepgram** stays in the variant (`deepgramToRun` in `apps/server/src/media/deepgram.ts`):
+  the module stores runs, it does not know transcribers. The migration CLI is
+  `apps/server/src/transcript/migrate.ts` (it needs the variant's host and database).
+- **Op order.** On main, `ops/transcript.ts` and `ops/media.ts` were evaluated after the rest
+  (through their import graph), so the transcript and media tools came last. `ops/index.ts`
+  now imports them last, explicitly; the host loads `ops/sessions.ts` lazily so importing it
+  first does not reorder anything. `listOps('mcp'|'web'|'companion')` is identical to main's
+  (198 entries: names, order, kinds, descriptions, surfaces).
+
+### For the media step
+
+- Media becomes the host-side owner of recordings: `recordingStarts`, `prepareImport` and
+  `importDone` move from AutoLogger's transcripts host into media's exports, still wired by
+  the variant (transcripts never imports media).
+- `deleteRecordingTranscripts` call sites are exactly where media deletes audio segments; when
+  media owns those deletes it should expose a "recordings deleted" hook the variant forwards.
+- Check module evaluation order before and after (`listOps` diff): moving an op file into a
+  package changes ESM evaluation order; make the order explicit in `ops/index.ts`.
 
 ## Open questions
 

@@ -373,7 +373,7 @@ Built on branch `transcripts-v2-phase1`. Where it differs from the sections abov
   `text`, `speaker`, `fromText`), `transcript.review`, `transcript.runs`, `transcript.setActiveRun`,
   `transcript.promote`. `transcript.get` stays (the web app). `transcript.find` `idsOnly` became
   `refsOnly`; lines carry `ref` instead of `id`.
-- **Migration** (`src/transcript/migrateV2.ts`): the original transcription comes from each
+- **Migration** (`packages/transcripts/src/migrateV2.ts`): the original transcription comes from each
   segment's first logged `before`; the **net difference** to today's transcript becomes edits
   (per changed stretch, plus session speaker names and speaker edits) rather than one edit per
   historic change. Where lines break follows the original transcription (merges and splits were
@@ -391,14 +391,22 @@ Built on branch `transcripts-v2-phase1`. Where it differs from the sections abov
     sessions not reached yet are missing from them until the background pass gets there.
   - **Background**: the worker starts its job loop, then moves the rest one transaction per
     session, logging progress and stopping between sessions on SIGTERM. One failing session never
-    stops the others. `node src/transcript/migrateV2.ts --dry-run` checks a database by hand and
+    stops the others. `node src/transcript/migrate.ts --dry-run` (in apps/server) checks a database by hand and
     exits 1 if any session failed.
   - An embedding that was current before the move is marked current after it, so the move alone
     triggers no re-embed.
 - **Locking**: every transcript writer (edit, replace, import, setActiveRun, media.delete, undo
   of transcript changes, the transcribe job, the migration) takes
-  `pg_advisory_xact_lock(hashtext('transcript:' || sessionId))` (`transcript/lock.ts`). Edit order
+  `pg_advisory_xact_lock(hashtext('transcript:' || sessionId))` (`lockTranscript`, packages/transcripts). Edit order
   comes from a database sequence (`transcript_edits.seq`).
 - **Undo**: `transcript.promote` is recorded (entity `show_transcription`, needs show
   management to undo). The worker's rule edits are in the change log as the worker's (one group
   per job). The later-edit check also guards redo and is per lane.
+
+## Module (platform step 3)
+
+Since platform step 3 the code lives in `packages/transcripts` (docs/developers/platform-modules.md,
+"Step 3 as built"): its tables are in the `transcripts` Postgres schema, it reaches sessions,
+shows and audio segments only through `TranscriptsHost` (apps/server/src/transcripts.ts), and
+the TranscriptRun JSON Schema is `packages/transcripts/schema/transcript-run.v1.json`
+(`npm run schema -w @autologger/transcripts`).
