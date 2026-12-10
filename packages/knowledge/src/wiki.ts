@@ -93,6 +93,10 @@ export async function requireSpace(
     { kind: knowledgeConfig().scopes.space, id: spaceId },
     need,
   );
+  // A write holds the space until commit, so it cannot leave a page in a space deleted
+  // meanwhile; a delete that committed first answers not_found.
+  if (need === 'write' && !(await knowledgeHost().lockSpace(ctx.db, spaceId)))
+    throw notFound('Show');
   return { teamId: info.teamId };
 }
 

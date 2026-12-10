@@ -302,6 +302,13 @@
       "when": 1796877354593,
       "tag": "0042_media_schema",
       "breakpoints": true
+    },
+    {
+      "idx": 43,
+      "version": "7",
+      "when": 1796879335376,
+      "tag": "0043_orphan_scan_indexes",
+      "breakpoints": true
     }
   ]
 }

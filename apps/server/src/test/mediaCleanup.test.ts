@@ -11,12 +11,13 @@ import {
   youtubeCommentFetches,
   youtubeComments,
 } from '@autologger/media/schema';
-import { sttRuns } from '@autologger/transcripts/schema';
+import { lockLiveTranscript } from '@autologger/transcripts';
+import { sttRuns, transcriptEdits } from '@autologger/transcripts/schema';
 import { eq, inArray, sql } from 'drizzle-orm';
 import { beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { db } from '../db/client.ts';
-import { sweepOrphanRows } from '../worker/orphans.ts';
-import { call, resetDb, seedTranscript, setupDb, studio } from './harness.ts';
+import { ORPHAN_BATCH, sweepOrphanRows } from '../worker/orphans.ts';
+import { call, failsWith, resetDb, seedTranscript, setupDb, studio } from './harness.ts';
 
 beforeAll(setupDb);
 beforeEach(resetDb);
@@ -161,8 +162,8 @@ describe('the media sweep removes orphan rows (#452)', () => {
     await db.execute(
       sql`update kernel.jobs set created_at = ${old} where session_id = ${goneSession}`,
     );
-    // A job queued just now for a gone session is left alone (it may belong to a session being
-    // created in a transaction that has not committed yet).
+    // A job queued under an hour ago is left alone: the 1-hour guard covers a write that is
+    // racing a delete right now (the delete has already removed everything older).
     const fresh = newId('job');
     await db.insert(jobs).values({ id: fresh, kind: 'embed', showId: 'shw_uncommitted' });
     await db.insert(changes).values({
@@ -179,7 +180,7 @@ describe('the media sweep removes orphan rows (#452)', () => {
     });
 
     const found = await sweepOrphanRows(db, true);
-    expect(found).toEqual({
+    expect(found).toMatchObject({
       sessionIds: [goneSession],
       showIds: [goneShow],
       recordingIds: [strayRecording, goneRecording].sort(),
@@ -201,10 +202,67 @@ describe('the media sweep removes orphan rows (#452)', () => {
     // Live rows stay.
     expect((await mediaRows([session.id], [live])).recordings).toBe(1);
     // Nothing left to find (the fresh job's show is not counted until the job is an hour old).
-    expect(await sweepOrphanRows(db, true)).toEqual({
+    expect(await sweepOrphanRows(db, true)).toMatchObject({
       sessionIds: [],
       showIds: [],
       recordingIds: [],
     });
+  });
+});
+
+describe('orphan sweep follow-ups', () => {
+  it('re-anchors a live session whose recording went without its transcript rows', async () => {
+    const { owner, session } = await studio();
+    const recordingId = newId('aud');
+    await db.insert(audioSegments).values({
+      id: recordingId,
+      sessionId: session.id,
+      ordinal: 1,
+      mimeType: 'audio/webm',
+      origin: 'file',
+      objectKey: `sessions/${session.id}/${recordingId}.webm`,
+      status: 'transcribed',
+      durationSec: 60,
+    });
+    const [ref] = await seedTranscript(session.id, [
+      { startSec: 1, endSec: 4, text: 'my guest is doctor ing', audioSegmentId: recordingId },
+    ]);
+    await call(owner, 'transcript.edit', {
+      sessionId: session.id,
+      edits: [{ at: ref!, find: 'doctor ing', replace: 'Dr. Ng' }],
+    });
+    // The recording row goes without deleteRecordings (as a raced write could leave it).
+    await db.delete(audioSegments).where(eq(audioSegments.id, recordingId));
+    await db.transaction((tx) => sweepOrphanRows(tx, false));
+    expect(await db.select().from(sttRuns).where(eq(sttRuns.audioSegmentId, recordingId))).toEqual(
+      [],
+    );
+    const edits = await db
+      .select({ status: transcriptEdits.status })
+      .from(transcriptEdits)
+      .where(eq(transcriptEdits.sessionId, session.id));
+    expect(edits.map((e) => e.status)).toEqual(['conflict']);
+  });
+
+  it('a transcript write that waited for a delete answers not_found', async () => {
+    await failsWith(
+      db.transaction((tx) => lockLiveTranscript(tx, 'ses_deleted_meanwhile')),
+      'not_found',
+    );
+  });
+
+  it('removes at most one batch of orphan ids per sweep', async () => {
+    await db.insert(youtubeCommentFetches).values(
+      Array.from({ length: ORPHAN_BATCH + 5 }, (_, i) => ({
+        sessionId: `ses_gone_${String(i).padStart(4, '0')}`,
+        storedCount: 0,
+      })),
+    );
+    const first = await db.transaction((tx) => sweepOrphanRows(tx, false));
+    expect(first.sessionIds).toHaveLength(ORPHAN_BATCH);
+    expect(Object.keys(first.scanMs)).toContain('media.youtube_comment_fetches.session_id');
+    const second = await db.transaction((tx) => sweepOrphanRows(tx, false));
+    expect(second.sessionIds).toHaveLength(5);
+    expect((await db.transaction((tx) => sweepOrphanRows(tx, true))).sessionIds).toEqual([]);
   });
 });

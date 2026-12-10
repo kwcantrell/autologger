@@ -48,6 +48,11 @@ export interface WikiList {
 export interface WikiLint {
   /** Pages whose [[links]] name no page title or alias in the show. */
   unresolved: { pageId: string; title: string; kind: WikiKind; targets: string[] }[];
+  /**
+   * Pages linked to a session (sessionId) that no longer exists: a write raced the session's
+   * delete. The media sweep unlinks them; until then fix or relink them with wiki.upsert.
+   */
+  goneSessions: { pageId: string; title: string; kind: WikiKind; sessionId: string }[];
   /** Person, topic and bit pages no other page links to (session recaps are left out). */
   orphans: { pageId: string; title: string; kind: WikiKind }[];
   /** Pages with citations ([label](/sessions/<id>?t=&to=)) that point at no usable range. */
@@ -121,6 +126,7 @@ export interface WikiLint {
     tagWarnings: number;
     untaggableNames: number;
     unheardLinks: number;
+    goneSessions: number;
     layout: number;
   };
 }

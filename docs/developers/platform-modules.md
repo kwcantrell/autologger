@@ -467,7 +467,23 @@ its host. What differs from the plan above, and why:
   kernel's jobs and changes (once an hour old), wiki pages, transcript and media rows, and
   removes them with the delete ops' own cleanup. `deleteSourceTranscripts` now takes each
   session's transcript lock first, so a transcribe or import commits before its rows are deleted.
-  The scan takes about a second on the dev data.
+  It runs in its own short transaction (the sweep's transaction only holds the sweep lock
+  meanwhile), reads each table with a loose index scan (a recursive CTE hopping from one
+  distinct id to the next through the column's index; migration 0043 adds the missing ones on
+  `audio_segment_id` and `wiki_pages.show_id`/`session_id`), removes at most `ORPHAN_BATCH`
+  ids of each kind per sweep, and logs the scan time. Recordings' transcript rows go through
+  `removeRecordingTranscripts` (apps/server/src/media.ts), which re-anchors each live session as
+  `media.delete` does — for every recording delete and for orphans. `deleteScopeRows` deletes in
+  chunks of 1000 ids.
+- **Closing the races, not only sweeping them.** Transcript write ops (`edit`, `replace`,
+  `import`, `setActiveRun`) take `lockLiveTranscript`: the transcript lock, then a check that the
+  session still exists (`not_found` if a delete committed while they waited). Knowledge's
+  `requireSpace` for writes locks the show row (`KnowledgeHost.lockSpace`, `FOR KEY SHARE`), so
+  `wiki.upsert`/`wiki.move` and `shows.delete` serialize. `wiki.lint` reports `goneSessions`:
+  pages linked to a session that no longer exists.
+- **Boundary smell, kept on purpose:** `packages/media/src/keys.ts` hard-codes AutoLogger's
+  `sessions/<id>/` and `shows/<id>/` key prefixes, so existing objects keep byte-identical keys.
+  A second variant with another layout would pass the prefix through `MediaHost` instead.
 - **Not moved**: `transcript_windows` and `session_embeddings` (the embed job's state, AutoLogger's
   search by meaning) and `jobMessages`/`jobs.ts` (AutoLogger's job kinds and messages).
 

@@ -47,6 +47,7 @@ export function configureStorage(get: () => StorageConfig | null): void {
   config = get;
   serverClient = null;
   publicClient = null;
+  bucketReady = null;
 }
 
 /** Whether object storage is configured. */

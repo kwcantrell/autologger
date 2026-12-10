@@ -2,7 +2,7 @@
 //
 // - Uploads stuck in `uploading` (media.createUpload without media.completeUpload): the row and
 //   any partial object or multipart upload.
-// - Multipart uploads (files over 32 MiB, media/s3.ts) started longer ago than the upload age and
+// - Multipart uploads (files over 32 MiB, @autologger/kernel/storage) started longer ago than the upload age and
 //   never completed or aborted: their parts are not objects, so nothing else would remove them.
 // - `sessions/<id>/` prefixes whose session no longer exists, and `shows/<id>/` objects whose show
 //   or compilation no longer exists. Deletes remove these after commit, best effort (#124); a
@@ -120,7 +120,7 @@ export async function sweepMedia(opts: SweepOptions = {}): Promise<SweepResult> 
     liveCursor: opts.liveCursor ?? lastLiveCursor,
     liveSessionsTotal: 0,
     withinGrace: 0,
-    orphanRows: { sessionIds: [], showIds: [], recordingIds: [] },
+    orphanRows: { sessionIds: [], showIds: [], recordingIds: [], scanMs: {} },
   };
   const started = Date.now();
   const removed: { id: string; sessionId: string }[] = [];
@@ -133,13 +133,19 @@ export async function sweepMedia(opts: SweepOptions = {}): Promise<SweepResult> 
     result.ran = true;
 
     // 0. Rows of other modules naming a deleted session, show or recording (#452): a write that
-    // raced a delete. Removed with the same cleanup the delete ops use.
-    result.orphanRows = await sweepOrphanRows(tx, dryRun);
+    // raced a delete. Its own short transaction (this one only holds the sweep lock meanwhile), so
+    // its row and transcript locks are not held through the storage phase below, and a later
+    // storage failure does not roll the cleanup back.
+    result.orphanRows = await db.transaction((otx) => sweepOrphanRows(otx, dryRun));
     const o = result.orphanRows;
-    if (o.sessionIds.length || o.showIds.length || o.recordingIds.length)
-      console.log(
-        `${tag} rows of ${o.sessionIds.length} deleted session(s), ${o.showIds.length} show(s), ${o.recordingIds.length} recording(s)`,
-      );
+    const slow = Object.entries(o.scanMs)
+      .sort((a, b) => b[1] - a[1])
+      .slice(0, 3)
+      .map(([k, ms]) => `${k} ${ms} ms`)
+      .join(', ');
+    console.log(
+      `${dryRun ? 'media sweep (dry run)' : 'media sweep'}: orphan rows of ${o.sessionIds.length} deleted session(s), ${o.showIds.length} show(s), ${o.recordingIds.length} recording(s); scan ${Object.values(o.scanMs).reduce((a, b) => a + b, 0)} ms (slowest: ${slow})`,
+    );
 
     // 1. Abandoned uploads. Row locks keep a late media.completeUpload from racing the delete.
     const stuck = await tx

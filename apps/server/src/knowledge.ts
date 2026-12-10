@@ -126,6 +126,11 @@ export const autologgerKnowledgeHost: KnowledgeHost = {
     ).map((r) => r.id);
   },
 
+  async lockSpace(db: DbOrTx, showId) {
+    const rows = await db.execute(sql`select 1 from shows where id = ${showId} for key share`);
+    return rows.length > 0;
+  },
+
   async spaceTeam(db: DbOrTx, spaceId) {
     const [show] = await db
       .select({ teamId: shows.teamId })

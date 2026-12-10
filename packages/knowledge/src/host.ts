@@ -63,6 +63,11 @@ export interface KnowledgeHost {
   readableSpaces(ctx: ScopeCtx, teamId: string): Promise<string[]>;
   /** A space's team, or null when the space does not exist (no access check). */
   spaceTeam(db: DbOrTx, spaceId: string): Promise<string | null>;
+  /**
+   * Lock a space against deletion until the transaction ends (AutoLogger: the show row, FOR KEY
+   * SHARE), so a wiki write cannot race the space's delete (#452). False when it is gone.
+   */
+  lockSpace(db: DbOrTx, spaceId: string): Promise<boolean>;
   /** Name and code of a space the caller already checked access to. */
   space(ctx: ScopeCtx, spaceId: string): Promise<SpaceInfo | null>;
   /** The sources of spaces the caller already checked access to. */

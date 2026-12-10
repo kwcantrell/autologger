@@ -12,12 +12,20 @@ import { deleteSourceTranscripts } from '@autologger/transcripts';
 import { inArray, or } from 'drizzle-orm';
 import type { DbOrTx } from './client.ts';
 
+/** Ids per statement: well under Postgres's 65535 bind parameters, even for a big team. */
+const CHUNK = 1000;
+
 export async function deleteScopeRows(
   db: DbOrTx,
   scope: { sessionIds?: string[]; showIds?: string[] },
 ): Promise<void> {
   const sessionIds = scope.sessionIds ?? [];
   const showIds = scope.showIds ?? [];
+  for (let i = 0; i < Math.max(sessionIds.length, showIds.length); i += CHUNK)
+    await deleteScopeChunk(db, sessionIds.slice(i, i + CHUNK), showIds.slice(i, i + CHUNK));
+}
+
+async function deleteScopeChunk(db: DbOrTx, sessionIds: string[], showIds: string[]) {
   if (!sessionIds.length && !showIds.length) return;
   const of = (t: typeof changes | typeof jobs) =>
     or(
