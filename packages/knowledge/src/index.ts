@@ -1,0 +1,24 @@
+// @autologger/knowledge: wiki spaces, pages, revisions, links, uploads, citations, lint and the
+// knowledge graph. Generic over the variant's nouns: spaces and sources are scopes the variant
+// registers with the kernel, page kinds come from its config, and everything outside the
+// module's own tables is reached through the host (host.ts).
+//
+// Its tables are at `@autologger/knowledge/schema`. Importing this entry registers nothing. The ops register when the variant imports
+// `@autologger/knowledge/ops/wiki` and `@autologger/knowledge/ops/graph` (in its op order), after
+// calling `configureKnowledge`.
+
+export * from './cleanup.ts';
+export * from './config.ts';
+export * from './contract/index.ts';
+export * from './graph.ts';
+export * from './host.ts';
+export * from './moments.ts';
+export { KNOWLEDGE_SCHEMA, knowledge } from './schema.ts';
+export {
+  backfillWikiLinks,
+  firstParagraph,
+  indexWikiLinks,
+  teamShowNames,
+  wikiNames,
+  wikiPageChangeEntity,
+} from './wiki.ts';

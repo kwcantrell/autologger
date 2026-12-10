@@ -15,6 +15,7 @@
   },
   "dependencies": {
     "@autologger/kernel": "*",
+    "@autologger/knowledge": "*",
     "zod": "^4.1.0"
   }
 }

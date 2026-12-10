@@ -1,10 +1,10 @@
 import { normTitle, wikiLinkTargets } from '@autologger/contract';
 import type { Actor } from '@autologger/kernel';
 import { newId } from '@autologger/kernel';
+import { backfillWikiLinks, wikiNames } from '@autologger/knowledge';
 import { asc, eq } from 'drizzle-orm';
 import { beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { db, schema } from '../db/client.ts';
-import { backfillWikiLinks, wikiNames } from '../ops/wiki.ts';
 import { asAgent, call, failsWith, makeUser, resetDb, setupDb, studio } from './harness.ts';
 
 beforeAll(setupDb);

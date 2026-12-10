@@ -75,6 +75,37 @@
           }
         }
       }
+    },
+    {
+      "includes": ["packages/knowledge/**"],
+      "linter": {
+        "rules": {
+          "style": {
+            "noRestrictedImports": {
+              "level": "error",
+              "options": {
+                "paths": {
+                  "@autologger/contract": "A module knows no variant: its wire types go in packages/knowledge/src/contract.",
+                  "@autologger/server": "A module never imports a variant (it asks its host, src/host.ts).",
+                  "@autologger/web": "A module never imports a variant.",
+                  "@autologger/transcripts": "Knowledge reaches sources through its host, not another module.",
+                  "@autologger/media": "Knowledge reaches sources through its host, not another module."
+                },
+                "patterns": [
+                  {
+                    "group": ["**/apps/**"],
+                    "message": "A module never imports from apps/* (the variant implements src/host.ts instead)."
+                  },
+                  {
+                    "group": ["../../../**"],
+                    "message": "A module imports only its own files, @autologger/kernel and libraries."
+                  }
+                ]
+              }
+            }
+          }
+        }
+      }
     }
   ]
 }

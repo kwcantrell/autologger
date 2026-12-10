@@ -260,6 +260,20 @@
       "when": 1796869410290,
       "tag": "0036_kernel_schema",
       "breakpoints": true
+    },
+    {
+      "idx": 37,
+      "version": "7",
+      "when": 1796872576075,
+      "tag": "0037_knowledge_scope_ids",
+      "breakpoints": true
+    },
+    {
+      "idx": 38,
+      "version": "7",
+      "when": 1796872632675,
+      "tag": "0038_knowledge_schema",
+      "breakpoints": true
     }
   ]
 }

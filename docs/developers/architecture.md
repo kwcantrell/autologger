@@ -42,14 +42,22 @@ packages/kernel     what every module and variant builds on (see Platform module
                     registry, actor, errors, change log and undo registry, scope hooks,
                     realtime bus, job queue, embedding client, and the kernel tables (users,
                     teams, credentials, changes, jobs) in the `kernel` Postgres schema
+packages/knowledge  the knowledge module (see Platform modules): wiki pages, revisions, links,
+                    uploads, citations, lint and the knowledge graph, with its tables in the
+                    `knowledge` Postgres schema; reaches sessions, transcripts and storage
+                    only through its host, which apps/server/src/knowledge.ts implements
 packages/contract   Zod schemas + types shared by server, web and companion:
                     entities, op inputs, dashboard spec, WS messages, timecode math
 apps/server         HTTP/WS/MCP server and the worker (same codebase, two entrypoints): the
                     AutoLogger variant; src/kernel.ts plugs it into the kernel
-  src/db            Drizzle schema (re-exports the kernel's tables), client, migrations
+  src/db            Drizzle schema (re-exports the kernel's and the knowledge module's
+                    tables), client, migrations
+  src/knowledge.ts  AutoLogger as host of the knowledge module (shows, sessions, topics,
+                    events, wiki uploads in S3)
   src/core          AutoLogger authorization (team/show/session scopes) and realtime messages
   src/ops           one file per domain: teams, shows, sessions, events, transport,
-                    transcript, topics, dashboards, wiki, media, search, changes, admin, tokens
+                    transcript, topics, dashboards, moments, media, search, changes, admin,
+                    tokens; wiki.* and graph.* come from @autologger/knowledge
   src/http          Hono app: auth routes, /api/rpc/:op, exports, static SPA
   src/ws            session WebSocket + companion WebSocket
   src/mcp           MCP server (tools generated from the ops registry) + OAuth AS

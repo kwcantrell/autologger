@@ -1,0 +1,60 @@
+# @autologger/knowledge — working notes for agents
+
+The knowledge module: wiki pages in layers (a space's wiki and its team's shared wiki),
+revisions, `[[links]]`, body uploads, citations of source time ranges, lint, and the knowledge
+graph built from them. Design: `docs/developers/platform-modules.md` (step 2). It is the template
+for the transcripts and media modules, so keep its shape.
+
+## Vocabulary
+
+- **Space**: what a wiki belongs to (AutoLogger: a show). **Source**: a recording pages cite by
+  time range (AutoLogger: a session). **Team**: owns the shared wiki. All three are kernel scope
+  kinds the variant registers; `config.ts` names them (`scopes`).
+- Columns and wire fields keep AutoLogger's names (`showId`, `sessionId`) — renaming them needs a
+  data migration and would break MCP clients. Write new code and comments in space/source terms.
+
+## Layout
+
+```
+src/contract/   wire types, op schemas (knowledgeOpInputs), page/citation parsing — web-safe,
+                zod only; @autologger/contract re-exports it
+src/schema.ts   the five tables, pgSchema('knowledge'); FKs point down only (kernel tables)
+src/host.ts     KnowledgeHost: everything the module needs from its variant
+src/config.ts   configureKnowledge(host, config): scope kinds, page layouts, labels
+src/wiki.ts     layers, names and link resolution, link/citation indexes, page reads
+src/graph.ts    loadKnowledge (the graph of a space or team) and entity helpers
+src/moments.ts  MomentProvider: what the variant's moment search builds on
+src/cleanup.ts  onSpacesDeleted / onSourcesDeleted (the variant calls them on delete)
+src/ops/        wiki.ts, graph.ts — defineOp; registered by importing
+                `@autologger/knowledge/ops/wiki` / `/ops/graph`
+```
+
+The package root (`@autologger/knowledge`) registers nothing on import; tables are at
+`@autologger/knowledge/schema`.
+
+## Rules
+
+- **Import only `@autologger/kernel`, your own files and libraries.** Never `apps/*`,
+  `@autologger/contract` or another module (Biome `noRestrictedImports` enforces it).
+- **Anything outside the five tables goes through `knowledgeHost()`**: spaces, sources, audio
+  ends, transcript text, topics/events, object storage, the public URL. Host functions take
+  plain ids and return plain values (process-ready). Need something new? Add a host function,
+  implement it in the variant (`apps/server/src/knowledge.ts`), and add it to the fake host test.
+- **Authorize with kernel scopes**: `requireSpace`, `requireSource`, `requireTeamMember`,
+  `requireLayer` in `src/wiki.ts` (they call `requireScope` with the configured kinds). Missing
+  access answers `not_found`.
+- **Writes**: `ctx.record({ entity: 'wiki_page', … })` with before/after snapshots; the variant
+  registers `wikiPageChangeEntity` for undo (soft delete + link reindex).
+- **Op descriptions are agent documentation** (units, id sources, side effects). MCP tool names
+  are a public API: never rename an op.
+- Erasable TypeScript only; relative imports end in `.ts`.
+- Schema changes: edit `src/schema.ts`, then `npx drizzle-kit generate` in `apps/server` (the
+  variant owns the migrations folder). Moving tables between schemas prompts interactively
+  ("renamed from public"); never edit generated migrations.
+
+## Testing
+
+- `npm test -w @autologger/knowledge`: parsing (contract) and the module against a **fake host**
+  (`src/host.test.ts`, a course/lecture variant). No database.
+- The ops run against real Postgres in `apps/server/src/test` (wiki, teamWiki, graph, kg*,
+  scopeRows): use your own test database (`TEST_DATABASE_URL`).

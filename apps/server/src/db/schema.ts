@@ -6,12 +6,12 @@ import type {
   TranscriptWord,
 } from '@autologger/contract';
 import { EMBED_DIMS, teams, users } from '@autologger/kernel';
+import { wikiPages } from '@autologger/knowledge/schema';
 import { sql } from 'drizzle-orm';
 import {
   bigint,
   bigserial,
   boolean,
-  check,
   customType,
   date,
   doublePrecision,
@@ -51,6 +51,15 @@ export {
   users,
   workers,
 } from '@autologger/kernel';
+// The knowledge module's tables (wiki), in the `knowledge` schema.
+export {
+  knowledge,
+  wikiCitations,
+  wikiLinks,
+  wikiPages,
+  wikiRevisions,
+  wikiUploads,
+} from '@autologger/knowledge/schema';
 
 const viaEnum = ['web', 'mcp', 'companion', 'worker', 'system'] as const;
 
@@ -673,120 +682,6 @@ export const dashboards = pgTable(
   (t) => [index('dashboards_session').on(t.sessionId)],
 );
 
-/**
- * Wiki pages live in one of two layers: a show's wiki (showId set) or its team's wiki (teamId set,
- * showId null) for people, bits and topics shared across shows. Exactly one of the two is set. A
- * show page's [[links]] resolve to the show's pages first, then the team's; a team page's to team
- * pages only.
- */
-export const wikiPages = pgTable(
-  'wiki_pages',
-  {
-    id: text('id').primaryKey(),
-    showId: text('show_id').references(() => shows.id, { onDelete: 'cascade' }),
-    teamId: text('team_id').references(() => teams.id, { onDelete: 'cascade' }),
-    kind: text('kind', {
-      enum: ['person', 'topic', 'bit', 'session', 'question', 'hub'],
-    }).notNull(),
-    title: text('title').notNull(),
-    titleNorm: text('title_norm').notNull(),
-    bodyMd: text('body_md').notNull().default(''),
-    aliases: jsonb('aliases').$type<string[]>().notNull().default([]),
-    sessionId: text('session_id').references(() => sessions.id, { onDelete: 'set null' }),
-    revision: integer('revision').notNull().default(1),
-    createdBy: text('created_by').references(() => users.id, { onDelete: 'set null' }),
-    updatedBy: text('updated_by').references(() => users.id, { onDelete: 'set null' }),
-    createdAt: created(),
-    updatedAt: ts('updated_at').notNull().defaultNow(),
-    /** Soft delete: the page and its revisions stay so the deletion can be undone. */
-    deletedAt: ts('deleted_at'),
-    search: tsvector('search').generatedAlwaysAs(
-      sql`to_tsvector('english', coalesce(title,'') || ' ' || coalesce(body_md,''))`,
-    ),
-  },
-  (t) => [
-    // Titles are unique among live pages only, so a deleted page's title can be reused.
-    uniqueIndex('wiki_pages_title').on(t.showId, t.titleNorm).where(sql`deleted_at is null`),
-    uniqueIndex('wiki_pages_team_title')
-      .on(t.teamId, t.titleNorm)
-      .where(sql`deleted_at is null and team_id is not null`),
-    index('wiki_pages_search').using('gin', t.search),
-    // One hub (a show's main page) per show wiki.
-    uniqueIndex('wiki_pages_one_hub').on(t.showId).where(sql`kind = 'hub' and deleted_at is null`),
-    check('wiki_pages_layer', sql`(show_id is null) <> (team_id is null)`),
-  ],
-);
-
-export const wikiRevisions = pgTable(
-  'wiki_revisions',
-  {
-    pageId: text('page_id')
-      .notNull()
-      .references(() => wikiPages.id, { onDelete: 'cascade' }),
-    revision: integer('revision').notNull(),
-    title: text('title').notNull(),
-    kind: text('kind').notNull(),
-    bodyMd: text('body_md').notNull(),
-    aliases: jsonb('aliases').$type<string[]>().notNull(),
-    authorId: text('author_id').references(() => users.id, { onDelete: 'set null' }),
-    via: text('via', { enum: viaEnum }).notNull(),
-    at: ts('at').notNull().defaultNow(),
-  },
-  (t) => [primaryKey({ columns: [t.pageId, t.revision] })],
-);
-
-/**
- * Link index: the distinct [[link]] targets of each page's current body (wikiLinkTargets), kept in
- * step with every body write and undo. Targets are stored normalised, not as page ids, and resolve
- * to pages through titles and aliases at read time, so renames and new aliases need no reindex.
- * Rows of a soft-deleted page stay (undo brings them back); readers join live pages.
- */
-export const wikiLinks = pgTable(
-  'wiki_links',
-  {
-    fromPageId: text('from_page_id')
-      .notNull()
-      .references(() => wikiPages.id, { onDelete: 'cascade' }),
-    /** normTitle(target): what titles and aliases are matched against. */
-    targetNorm: text('target_norm').notNull(),
-    /** The target as first written in the body (wiki.lint reports it). */
-    target: text('target').notNull(),
-    /** Order of first appearance in the body. */
-    ord: integer('ord').notNull(),
-  },
-  (t) => [
-    primaryKey({ columns: [t.fromPageId, t.targetNorm] }),
-    index('wiki_links_target').on(t.targetNorm),
-  ],
-);
-
-/**
- * Citation index: the session citations of each page's current body (wikiCitations, repeats kept),
- * kept in step with every body write and undo like wiki_links. sessionId is as written, not a
- * foreign key: a citation may name a session that is gone or in another show (wiki.lint reports
- * it). Rows of a soft-deleted page stay; readers join live pages.
- */
-export const wikiCitations = pgTable(
-  'wiki_citations',
-  {
-    fromPageId: text('from_page_id')
-      .notNull()
-      .references(() => wikiPages.id, { onDelete: 'cascade' }),
-    /** Order in the body. */
-    ord: integer('ord').notNull(),
-    sessionId: text('session_id').notNull(),
-    /** Seconds from the session start (`t`). */
-    startSec: doublePrecision('start_sec').notNull(),
-    /** `to` as written (may be <= startSec; wiki.lint flags it), null without one. */
-    endSec: doublePrecision('end_sec'),
-    label: text('label').notNull(),
-  },
-  (t) => [
-    primaryKey({ columns: [t.fromPageId, t.ord] }),
-    index('wiki_citations_session').on(t.sessionId),
-  ],
-);
-
 // ── audit / undo ────────────────────────────────────────────
 
 // ── agent & device credentials ──────────────────────────────
@@ -862,20 +757,4 @@ export const compilations = pgTable(
     updatedAt: ts('updated_at').notNull().defaultNow(),
   },
   (t) => [index('compilations_show').on(t.showId, t.createdAt)],
-);
-
-/**
- * Upload slots of wiki.createUpload: the short `PUT /api/wiki-uploads/<id>` route (http/uploads.ts)
- * writes the body to objectKey until expiresAt. The id is the secret; no sign-in is needed, as for
- * a presigned URL. Expired rows are removed by the media sweep.
- */
-export const wikiUploads = pgTable(
-  'wiki_uploads',
-  {
-    id: text('id').primaryKey(),
-    objectKey: text('object_key').notNull(),
-    expiresAt: ts('expires_at').notNull(),
-    createdAt: created(),
-  },
-  (t) => [index('wiki_uploads_expires').on(t.expiresAt)],
 );
