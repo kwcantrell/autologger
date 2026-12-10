@@ -32,7 +32,14 @@ export function docQuoteHref(spaceId: string, ref: DocRef): string {
 export function spaceUi(spaceId: string): Partial<UiAdapter> {
   const base = `~/s/${enc(spaceId)}`;
   return {
-    wikiPageHref: (pageId) => `${base}/wiki/${enc(pageId)}`,
+    // A claim link resolves to `<page id>#claim-N` (wikiText.withFragments): the fragment is
+    // the URL's hash, which the page scrolls to.
+    wikiPageHref: (pageId) => {
+      const hash = pageId.indexOf('#');
+      return hash < 0
+        ? `${base}/wiki/${enc(pageId)}`
+        : `${base}/wiki/${enc(pageId.slice(0, hash))}#${enc(pageId.slice(hash + 1))}`;
+    },
     sessionHref: (recordingId) => `${base}/recordings/${enc(recordingId)}`,
     // A recording citation opens the recording page at the cited moment.
     sourceCitationHref: (ref) =>

@@ -12,8 +12,7 @@ import {
   UiProvider,
   UiRoot,
 } from '@autologger/ui';
-import { BookOpen } from 'lucide-react';
-import { type FormEvent, lazy, type ReactNode, Suspense, useEffect, useRef, useState } from 'react';
+import { type FormEvent, lazy, type ReactNode, Suspense, useEffect, useState } from 'react';
 import { Link, Redirect, Route, Switch, useLocation, useParams } from 'wouter';
 import { studyUi, useSpaceUi } from './adapter.ts';
 import { errorMessage, qk, RpcError, useCapabilities, useOp, useWrite } from './api.ts';
@@ -24,6 +23,7 @@ import { SpaceHome } from './screens/home.tsx';
 import { SourcesScreen } from './screens/sources.tsx';
 import { TokensScreen } from './screens/tokens.tsx';
 import { WikiList } from './screens/wikiList.tsx';
+import { ScreenHeader, Shell } from './shell.tsx';
 
 // The heavy screens (Markdown, diffs, the reader) load on first visit.
 const WikiPageScreen = lazy(() =>
@@ -68,7 +68,12 @@ export function App() {
 /** Shows the sign-in screen until the session cookie names an active account. */
 function Gate({ children }: { children: ReactNode }) {
   const me = useOp(qk.me, 'me.get', {}, { retry: false });
-  if (me.isPending) return <Shell>{null}</Shell>;
+  if (me.isPending)
+    return (
+      <Shell>
+        <Loading />
+      </Shell>
+    );
   if (me.error instanceof RpcError && me.error.code === 'unauthenticated') return <SignIn />;
   if (me.error)
     return (
@@ -84,41 +89,7 @@ function Gate({ children }: { children: ReactNode }) {
         <p className="text-si-muted">Your account is waiting for an administrator to approve it.</p>
       </Shell>
     );
-  return <Shell user={me.data.user.name}>{children}</Shell>;
-}
-
-function Shell({ user, children }: { user?: string; children: ReactNode }) {
-  const signOut = async () => {
-    await fetch('/auth/logout', { method: 'POST' });
-    location.href = '/';
-  };
-  return (
-    <div className="min-h-dvh bg-si-bg text-si-fg">
-      <header className="sticky top-0 z-10 border-b border-si-line bg-si-panel/95 backdrop-blur">
-        <div className="mx-auto flex max-w-6xl items-center gap-3 px-4 py-3">
-          <Link href="/" className="flex items-center gap-2 font-semibold tracking-wide">
-            <BookOpen className="size-5 text-primary" aria-hidden />
-            <span>Study</span>
-          </Link>
-          <span className="text-sm text-si-muted max-sm:hidden">
-            Research wikis from trusted sources, shipped as Claude skills
-          </span>
-          {user && (
-            <nav className="ml-auto flex items-center gap-2 text-sm">
-              <Link href="/tokens" className="text-si-muted hover:text-si-fg">
-                Connect an agent
-              </Link>
-              <span className="text-si-muted max-sm:hidden">{user}</span>
-              <Button size="sm" variant="ghost" onClick={signOut}>
-                Sign out
-              </Button>
-            </nav>
-          )}
-        </div>
-      </header>
-      <main className="mx-auto max-w-6xl px-4 py-6">{children}</main>
-    </div>
-  );
+  return <Shell user={me.data.user}>{children}</Shell>;
 }
 
 function SignIn() {
@@ -202,14 +173,11 @@ function SpacesScreen() {
     if (name.trim()) create.mutate({ name }, { onSuccess: () => setName('') });
   };
   return (
-    <div className="flex flex-col gap-6">
-      <div>
-        <h1 className="text-2xl font-semibold text-balance">Your spaces</h1>
-        <p className="text-si-muted">
-          A space is a research topic or a course: its trusted sources, the documents read from
-          them, its wiki and the skills built from it.
-        </p>
-      </div>
+    <div className="mx-auto flex w-full max-w-5xl flex-col gap-6">
+      <ScreenHeader
+        title="Your spaces"
+        description="A space is a research topic or a course: its trusted sources, the documents read from them, its wiki and the skills built from it."
+      />
       {spaces.error ? (
         <LoadError what="your spaces" query={spaces} />
       ) : !spaces.data ? (
@@ -220,10 +188,10 @@ function SpacesScreen() {
             <li key={s.id}>
               <Link
                 href={`/s/${s.id}`}
-                className="block h-full rounded-lg border border-si-line bg-si-panel p-4 hover:border-primary"
+                className="block h-full rounded-card border border-si-line bg-si-panel p-4 outline-none transition-colors hover:border-(--si-line-strong) focus-visible:ring-[3px] focus-visible:ring-ring/50"
               >
-                <div className="flex items-center gap-2">
-                  <span className="font-medium">{s.name}</span>
+                <div className="flex items-start gap-2">
+                  <span className="min-w-0 flex-1 font-medium break-words">{s.name}</span>
                   <Badge variant="outline">{s.code}</Badge>
                 </div>
                 <p className="mt-1 line-clamp-2 text-sm text-si-muted">
@@ -254,51 +222,6 @@ function SpacesScreen() {
   );
 }
 
-const TABS = [
-  ['/', 'Home'],
-  ['/wiki', 'Wiki'],
-  ['/sources', 'Sources'],
-  ['/documents', 'Documents'],
-  ['/recordings', 'Recordings'],
-  ['/skills', 'Skills'],
-  ['/exports', 'Exports'],
-] as const;
-
-/** Inside `nest`, wouter's location is relative to the space: "/", "/wiki/…". */
-function SpaceTabs() {
-  const [path] = useLocation();
-  const nav = useRef<HTMLElement>(null);
-  // At phone width the tabs scroll: keep the current one in view.
-  // biome-ignore lint/correctness/useExhaustiveDependencies: `path` changes which tab is current
-  useEffect(() => {
-    nav.current
-      ?.querySelector('[aria-current="page"]')
-      ?.scrollIntoView({ block: 'nearest', inline: 'nearest' });
-  }, [path]);
-  return (
-    <nav
-      ref={nav}
-      aria-label="Space"
-      className="-mx-1 flex gap-1 overflow-x-auto border-b border-si-line"
-    >
-      {TABS.map(([href, label]) => {
-        const active =
-          href === '/' ? path === '/' || path === '' : path === href || path.startsWith(`${href}/`);
-        return (
-          <Link
-            key={href}
-            href={href}
-            aria-current={active ? 'page' : undefined}
-            className={`shrink-0 border-b-2 px-3 py-2 text-sm ${active ? 'border-primary text-si-fg' : 'border-transparent text-si-muted hover:text-si-fg'}`}
-          >
-            {label}
-          </Link>
-        );
-      })}
-    </nav>
-  );
-}
-
 function SpaceLayout() {
   const { spaceId } = useParams<{ spaceId: string }>();
   const ui = useSpaceUi(spaceId);
@@ -307,56 +230,78 @@ function SpaceLayout() {
     <QueryState what="this space" query={space}>
       {(s) => (
         <UiProvider adapter={ui}>
-          <div className="flex flex-col gap-5">
-            <div className="flex flex-wrap items-baseline gap-3">
-              <h1 className="text-2xl font-semibold text-balance">{s.name}</h1>
-              <Badge variant="outline">{s.code}</Badge>
-            </div>
-            <SpaceTabs />
-            <Suspense fallback={<Loading />}>
-              <Switch>
-                <Route path="/">
-                  <SpaceHome space={s} />
-                </Route>
-                <Route path="/wiki">
-                  <WikiList spaceId={spaceId} />
-                </Route>
-                <Route path="/wiki/:pageId">
-                  {(p) => <WikiPageScreen key={p.pageId} space={s} pageId={p.pageId} />}
-                </Route>
-                <Route path="/sources">
-                  <SourcesScreen space={s} />
-                </Route>
-                <Route path="/documents">
-                  <DocumentsScreen space={s} />
-                </Route>
-                <Route path="/documents/:documentId">
-                  {(p) => <DocumentReader key={p.documentId} space={s} documentId={p.documentId} />}
-                </Route>
-                <Route path="/skills">
-                  <SkillsScreen space={s} />
-                </Route>
-                <Route path="/exports">
-                  <ExportsScreen space={s} />
-                </Route>
-                <Route path="/recordings">
-                  <RecordingsScreen space={s} />
-                </Route>
-                <Route path="/recordings/:recordingId">
-                  {(p) => (
-                    <RecordingPage key={p.recordingId} space={s} recordingId={p.recordingId} />
-                  )}
-                </Route>
-                <Route>
-                  <NotFound>There is no such page in this space.</NotFound>
-                </Route>
-              </Switch>
-            </Suspense>
-          </div>
+          <SpaceTitle name={s.name} />
+          <Suspense fallback={<Loading />}>
+            <Switch>
+              <Route path="/">
+                <SpaceHome space={s} />
+              </Route>
+              <Route path="/wiki">
+                <WikiList space={s} />
+              </Route>
+              <Route path="/wiki/:pageId">
+                {(p) => <WikiPageScreen key={p.pageId} space={s} pageId={p.pageId} />}
+              </Route>
+              <Route path="/sources">
+                <ScreenHeader
+                  title="Sources"
+                  description="The allowlist: sites, feeds and channels agents may read from, with how much each is trusted."
+                />
+                <SourcesScreen space={s} />
+              </Route>
+              <Route path="/documents">
+                <ScreenHeader
+                  title="Documents"
+                  description="What agents found on the allowlist or proposed from elsewhere. Approved documents are fetched and can be cited."
+                />
+                <DocumentsScreen space={s} />
+              </Route>
+              <Route path="/documents/:documentId">
+                {(p) => <DocumentReader key={p.documentId} space={s} documentId={p.documentId} />}
+              </Route>
+              <Route path="/skills">
+                <ScreenHeader title="Skills and agents" />
+                <SkillsScreen space={s} />
+              </Route>
+              <Route path="/exports">
+                <ScreenHeader
+                  title="Exports"
+                  description="Ship the approved skill and agent pages as a Claude Code plugin."
+                />
+                <ExportsScreen space={s} />
+              </Route>
+              <Route path="/recordings">
+                <ScreenHeader
+                  title="Recordings"
+                  description="Talks and lectures, transcribed so the wiki can cite them by the moment."
+                />
+                <RecordingsScreen space={s} />
+              </Route>
+              <Route path="/recordings/:recordingId">
+                {(p) => <RecordingPage key={p.recordingId} space={s} recordingId={p.recordingId} />}
+              </Route>
+              <Route>
+                <NotFound>There is no such page in this space.</NotFound>
+              </Route>
+            </Switch>
+          </Suspense>
         </UiProvider>
       )}
     </QueryState>
   );
+}
+
+/**
+ * Names the tab after the space, again on every route change (a wiki page then names it after
+ * itself: its effect runs after this one).
+ */
+function SpaceTitle({ name }: { name: string }) {
+  const [path] = useLocation();
+  // biome-ignore lint/correctness/useExhaustiveDependencies: `path` is the trigger
+  useEffect(() => {
+    document.title = `${name} · Study`;
+  }, [name, path]);
+  return null;
 }
 
 function NotFound({ children }: { children: ReactNode }) {
@@ -364,8 +309,8 @@ function NotFound({ children }: { children: ReactNode }) {
     <div className="flex flex-col items-start gap-2">
       <h2 className="text-lg font-semibold">Not found</h2>
       <Muted>{children}</Muted>
-      <Link href="/" className="text-sm text-primary">
-        Back to the space
+      <Link href="/" className="text-sm text-primary underline-offset-2 hover:underline">
+        Back to the space overview
       </Link>
     </div>
   );
