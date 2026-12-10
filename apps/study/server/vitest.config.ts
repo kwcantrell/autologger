@@ -18,6 +18,7 @@ export default defineConfig({
       SUPERADMIN_EMAILS: '',
       S3_BUCKET: '',
       GITHUB_APP_ID: '',
+      STUDY_EXPORT_OWNERS: 'octo',
       STUDY_EXPORT_DIR: join(tmpdir(), 'study-test-exports'),
     },
   },

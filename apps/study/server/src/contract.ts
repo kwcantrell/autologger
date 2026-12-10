@@ -86,7 +86,11 @@ export const studyOwnOpInputs = {
       .optional(),
     exportRepo: z
       .string()
-      .regex(/^[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+$/, 'Write it as owner/repo.')
+      .regex(
+        /^[A-Za-z0-9](?:[A-Za-z0-9-]{0,38})\/(?!\.{1,2}$)[A-Za-z0-9_.-]{1,100}$/,
+        'Write it as owner/repo (GitHub names).',
+      )
+      .refine((v) => !v.includes('..'), 'A repository name cannot contain "..".')
       .nullable()
       .optional(),
     exportInstallationId: z.string().regex(/^\d+$/).nullable().optional(),

@@ -303,6 +303,29 @@ describe('GitHub App push', () => {
     );
     expect(tmpdir()).toBeTruthy();
   });
+
+  it('exports only to allowlisted owners, through their own installation', async () => {
+    const { checkInstallation } = await import('./github.ts');
+    const answer = (login: string) =>
+      (async () => new Response(JSON.stringify({ account: { login } }))) as typeof fetch;
+    const jwt = () => 'jwt';
+    // Owner not on STUDY_EXPORT_OWNERS (the test config allows only "octo").
+    expect(await codeOf(checkInstallation('1', 'evil/plugin', answer('evil'), jwt))).toBe(
+      'bad_request',
+    );
+    // An installation belonging to someone else.
+    expect(await codeOf(checkInstallation('1', 'octo/plugin', answer('mallory'), jwt))).toBe(
+      'bad_request',
+    );
+    expect(await codeOf(checkInstallation('1', 'OCTO/plugin', answer('octo'), jwt))).toBe('ok');
+    // Repository names are GitHub names: no traversal.
+    const owner = await signUp('gh@example.test');
+    const space = await call(owner, 'spaces.create', { name: 'Exports', code: 'EXP' });
+    for (const exportRepo of ['octo/..', 'octo/a..b', '../octo/x', 'octo/x/y'])
+      expect(
+        await codeOf(call(owner, 'spaces.update', { spaceId: space.id, exportRepo })),
+      ).not.toBe('ok');
+  });
 });
 
 describe('seed', () => {

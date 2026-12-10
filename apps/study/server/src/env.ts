@@ -39,6 +39,11 @@ export const env = {
     appId: process.env.GITHUB_APP_ID ?? null,
     privateKeyPath: process.env.GITHUB_APP_PRIVATE_KEY_PATH ?? null,
     apiUrl: (process.env.GITHUB_API_URL ?? 'https://api.github.com').replace(/\/$/, ''),
+    /**
+     * GitHub accounts (users or orgs) a space may export to, set by the operator. Empty: exports
+     * stay local whatever a space says. A space's installation id must belong to that owner.
+     */
+    exportOwners: list(process.env.STUDY_EXPORT_OWNERS),
   },
   /** Where exports go when a space has no GitHub repository: one bare repo per space. */
   exportDir: resolve(process.env.STUDY_EXPORT_DIR ?? 'data/exports'),
