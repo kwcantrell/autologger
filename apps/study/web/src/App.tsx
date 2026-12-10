@@ -13,7 +13,7 @@ import {
   UiRoot,
 } from '@autologger/ui';
 import { BookOpen } from 'lucide-react';
-import { type FormEvent, lazy, type ReactNode, Suspense, useState } from 'react';
+import { type FormEvent, lazy, type ReactNode, Suspense, useEffect, useRef, useState } from 'react';
 import { Link, Redirect, Route, Switch, useLocation, useParams } from 'wouter';
 import { studyUi, useSpaceUi } from './adapter.ts';
 import { errorMessage, qk, RpcError, useCapabilities, useOp, useWrite } from './api.ts';
@@ -260,8 +260,20 @@ const TABS = [
 /** Inside `nest`, wouter's location is relative to the space: "/", "/wiki/…". */
 function SpaceTabs() {
   const [path] = useLocation();
+  const nav = useRef<HTMLElement>(null);
+  // At phone width the tabs scroll: keep the current one in view.
+  // biome-ignore lint/correctness/useExhaustiveDependencies: `path` changes which tab is current
+  useEffect(() => {
+    nav.current
+      ?.querySelector('[aria-current="page"]')
+      ?.scrollIntoView({ block: 'nearest', inline: 'nearest' });
+  }, [path]);
   return (
-    <nav aria-label="Space" className="-mx-1 flex gap-1 overflow-x-auto border-b border-si-line">
+    <nav
+      ref={nav}
+      aria-label="Space"
+      className="-mx-1 flex gap-1 overflow-x-auto border-b border-si-line"
+    >
       {TABS.map(([href, label]) => {
         const active =
           href === '/' ? path === '/' || path === '' : path === href || path.startsWith(`${href}/`);

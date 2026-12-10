@@ -5,9 +5,9 @@
 import type { Space } from '@autologger/study-server/contract';
 import { Button } from '@autologger/ui';
 import { keepPreviousData, useInfiniteQuery } from '@tanstack/react-query';
-import { useEffect, useMemo, useRef } from 'react';
+import { type RefObject, useEffect, useMemo, useRef } from 'react';
 import { Link, useSearchParams } from 'wouter';
-import { type OpOutput, qk, rpc } from '../api.ts';
+import { type OpOutput, qk, rpc, useOp } from '../api.ts';
 import { LoadError, Loading, Muted, when } from '../parts.tsx';
 
 type Read = OpOutput<'documents.read'>;
@@ -61,11 +61,29 @@ export function DocumentReader({ documentId }: { space: Space; documentId: strin
   const prefix = params.get('prefix');
   const suffix = params.get('suffix');
 
+  // Where the cited quote is in the latest snapshot (and whether it moved, changed or is gone).
+  const located = useOp(
+    [...qk.document(documentId), 'locate', quote, prefix, suffix],
+    'documents.locate',
+    quote
+      ? {
+          documentId,
+          exact: quote,
+          prefix: prefix ?? undefined,
+          suffix: suffix ?? undefined,
+        }
+      : null,
+  );
+  const locating = !!quote && located.isPending;
+  // Open at ?from=, else at the quote's section, else at the start.
+  const start = from ?? located.data?.sectionPath ?? null;
+
   const read = useInfiniteQuery({
-    queryKey: [...qk.document(documentId), from ?? ''],
+    queryKey: [...qk.document(documentId), start ?? ''],
     queryFn: ({ pageParam }) =>
       rpc('documents.read', { documentId, fromSection: pageParam ?? undefined, maxChars: 60_000 }),
-    initialPageParam: from as string | null,
+    initialPageParam: start as string | null,
+    enabled: !locating,
     getNextPageParam: (last: Read) => last.nextSection,
     placeholderData: keepPreviousData,
     // The worker fetches a new document shortly after approval: poll until it has.
@@ -74,11 +92,27 @@ export function DocumentReader({ documentId }: { space: Space; documentId: strin
 
   const pages = read.data?.pages;
   const sections = useMemo(() => pages?.flatMap((p) => p.sections) ?? [], [pages]);
-  const hit = useMemo(
-    () => (quote ? findQuote(sections, quote, prefix, suffix) : null),
-    [sections, quote, prefix, suffix],
-  );
-  const at = hit ? `${hit.path}:${hit.start}` : null;
+  const marks = useMemo((): QuoteHit[] => {
+    if (!quote) return [];
+    const loc = located.data;
+    if (loc && loc.start !== null && loc.end !== null) {
+      // Offsets are into the snapshot's whole text: mark the part inside each loaded section.
+      const sameSnapshot = !pages?.[0]?.snapshot || pages[0].snapshot.id === loc.snapshotId;
+      if (sameSnapshot)
+        return sections
+          .filter((x) => x.start < loc.end! && x.end > loc.start!)
+          .map((x) => ({
+            path: x.path,
+            start: Math.max(loc.start!, x.start) - x.start,
+            end: Math.min(loc.end!, x.end) - x.start,
+          }));
+    }
+    if (loc?.status === 'gone') return [];
+    // documents.locate failed (or another snapshot): match in the loaded text instead.
+    const hit = findQuote(sections, quote, prefix, suffix);
+    return hit ? [hit] : [];
+  }, [sections, pages, located.data, quote, prefix, suffix]);
+  const at = marks[0] ? `${marks[0].path}:${marks[0].start}` : null;
   const markRef = useRef<HTMLElement>(null);
   // Scroll again when the quote or its place changes (a new citation opened in the same reader).
   // biome-ignore lint/correctness/useExhaustiveDependencies: `quote` is the trigger, not an input
@@ -87,7 +121,7 @@ export function DocumentReader({ documentId }: { space: Space; documentId: strin
   }, [quote, at]);
 
   if (read.error && !pages) return <LoadError what="this document" query={read} />;
-  if (!pages?.[0]) return <Loading />;
+  if (!pages?.[0]) return <Loading label={locating ? 'Finding the quote…' : undefined} />;
   const d = pages[0];
   const last = pages[pages.length - 1]!;
   const loaded = new Set(sections.map((s) => s.path));
@@ -159,15 +193,19 @@ export function DocumentReader({ documentId }: { space: Space; documentId: strin
           ) : (
             <Muted>Not fetched yet: the worker is on it.</Muted>
           ))}
-        {quote && !hit && d.snapshot && (
-          <p role="status" className="rounded-md border border-si-line bg-si-panel p-3 text-sm">
-            The quoted passage “{quote}” was not found{' '}
-            {last.nextSection ? 'in the part of the document loaded so far' : 'on this page'}. The
-            document may have changed since it was cited.
-          </p>
+        {quote && d.snapshot && (
+          <QuoteNotice
+            quote={quote}
+            status={located.data?.status}
+            found={marks.length > 0}
+            partial={!!last.nextSection || !!start}
+          />
         )}
-        {from && (
-          <Link href={base} className="text-sm text-primary">
+        {start && start !== d.outline[0]?.path && (
+          <Link
+            href={d.outline[0] ? `${base}?from=${encodeURIComponent(d.outline[0].path)}` : base}
+            className="text-sm text-primary"
+          >
             Read from the start
           </Link>
         )}
@@ -180,17 +218,9 @@ export function DocumentReader({ documentId }: { space: Space; documentId: strin
               </h3>
             )}
             <p className="whitespace-pre-wrap leading-relaxed">
-              {hit?.path === s.path ? (
-                <>
-                  {s.text.slice(0, hit.start)}
-                  <mark ref={markRef} className="rounded bg-primary/30 text-si-fg">
-                    {s.text.slice(hit.start, hit.end)}
-                  </mark>
-                  {s.text.slice(hit.end)}
-                </>
-              ) : (
-                s.text
-              )}
+              <Marked text={s.text} mark={marks.find((m) => m.path === s.path)}>
+                {marks[0]?.path === s.path ? markRef : undefined}
+              </Marked>
             </p>
           </section>
         ))}
@@ -206,5 +236,57 @@ export function DocumentReader({ documentId }: { space: Space; documentId: strin
         )}
       </article>
     </div>
+  );
+}
+
+/** A section's text with one range marked (whitespace kept: the parent is pre-wrap). */
+function Marked({
+  text,
+  mark,
+  children: ref,
+}: {
+  text: string;
+  mark: QuoteHit | undefined;
+  children?: RefObject<HTMLElement | null>;
+}) {
+  if (!mark) return <>{text}</>;
+  return (
+    <>
+      {text.slice(0, mark.start)}
+      <mark ref={ref} className="rounded bg-primary/30 text-si-fg">
+        {text.slice(mark.start, mark.end)}
+      </mark>
+      {text.slice(mark.end)}
+    </>
+  );
+}
+
+/** What happened to the cited quote: moved, reworded or gone (nothing when it is as cited). */
+function QuoteNotice({
+  quote,
+  status,
+  found,
+  partial,
+}: {
+  quote: string;
+  /** From documents.locate; undefined when it failed (the loaded text was searched instead). */
+  status: 'same' | 'moved' | 'changed' | 'gone' | undefined;
+  found: boolean;
+  partial: boolean;
+}) {
+  let text: string | null = null;
+  if (status === 'moved')
+    text = 'The quoted passage has moved to another section since it was cited.';
+  else if (status === 'changed')
+    text = 'The wording has changed since it was cited: the closest passage is highlighted.';
+  else if (status === 'gone' || (status === undefined && !found))
+    text = `The quoted passage “${quote}” is no longer in this document${
+      status === undefined && partial ? ' (only the part loaded so far was searched)' : ''
+    }.`;
+  if (!text) return null;
+  return (
+    <p role="status" className="rounded-md border border-si-line bg-si-panel p-3 text-sm">
+      {text}
+    </p>
   );
 }

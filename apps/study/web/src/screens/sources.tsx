@@ -2,9 +2,8 @@
 
 import type { Space } from '@autologger/study-server/contract';
 import { Badge, Button, Input, NativeSelect, NativeSelectOption } from '@autologger/ui';
-import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { type FormEvent, useState } from 'react';
-import { type OpInput, qk, rpc, useOp, useWrite } from '../api.ts';
+import { qk, useOp, useWrite } from '../api.ts';
 import {
   ErrorText,
   LabeledField,
@@ -18,41 +17,12 @@ import {
 
 const KINDS = ['domain', 'rss', 'atom', 'arxiv_query', 'changelog'] as const;
 const TIERS = ['primary', 'reputable', 'community'] as const;
-type SourceEntry = OpInput<'sources.save'>['sources'][number];
-
-/**
- * The allowlist as the server has it now, changed by `edit`. sources.save replaces the whole
- * list, so it is read fresh right before saving rather than taken from a cached copy.
- */
-async function saveFrom(spaceId: string, edit: (list: SourceEntry[]) => SourceEntry[]) {
-  const { sources } = await rpc('sources.list', { spaceId });
-  const current: SourceEntry[] = sources.map((s) => ({
-    id: s.id,
-    kind: s.kind,
-    value: s.value,
-    trust: s.trust,
-    label: s.label ?? undefined,
-    notes: s.notes ?? undefined,
-    pollIntervalMin: s.pollIntervalMin,
-  }));
-  return rpc('sources.save', { spaceId, sources: edit(current) });
-}
 
 export function SourcesScreen({ space }: { space: Space }) {
   const sources = useOp(qk.sources(space.id), 'sources.list', { spaceId: space.id });
   const manage = space.access === 'manage';
-  const qc = useQueryClient();
-  const invalidate = () =>
-    Promise.all(
-      [qk.sources(space.id), qk.space(space.id), qk.changes(space.id)].map((queryKey) =>
-        qc.invalidateQueries({ queryKey }),
-      ),
-    );
-  // Add and remove read the list fresh and save it (see saveFrom); the variable is the edit.
-  const edit = useMutation({
-    mutationFn: (change: (list: SourceEntry[]) => SourceEntry[]) => saveFrom(space.id, change),
-    onSuccess: invalidate,
-  });
+  // Single-entry changes (add / remove), never the whole list from a cached copy.
+  const edit = useWrite('sources.save', () => [qk.sources(space.id), qk.changes(space.id)]);
   const resolve = useWrite('spaces.resolveProposal', () => [
     qk.sources(space.id),
     qk.space(space.id),
@@ -67,9 +37,12 @@ export function SourcesScreen({ space }: { space: Space }) {
     e.preventDefault();
     const value = draft.value.trim();
     if (!value) return;
-    edit.mutate((list) => [...list, { kind: draft.kind, value, trust: draft.trust }], {
-      onSuccess: () => setDraft((d) => ({ ...d, value: '' })),
-    });
+    edit.mutate(
+      { spaceId: space.id, add: [{ kind: draft.kind, value, trust: draft.trust }] },
+      {
+        onSuccess: () => setDraft((d) => ({ ...d, value: '' })),
+      },
+    );
   };
   const pending = edit.isPending || resolve.isPending;
 
@@ -131,7 +104,7 @@ export function SourcesScreen({ space }: { space: Space }) {
                           variant="ghost"
                           disabled={pending}
                           aria-label={`Remove ${s.value} from the allowlist`}
-                          onClick={() => edit.mutate((list) => list.filter((x) => x.id !== s.id))}
+                          onClick={() => edit.mutate({ spaceId: space.id, remove: [s.id] })}
                         >
                           Remove
                         </Button>
