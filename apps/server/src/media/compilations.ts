@@ -9,10 +9,10 @@
 import { spawn } from 'node:child_process';
 import { writeFile } from 'node:fs/promises';
 import type { CompilationStatus } from '@autologger/contract';
+import { PermanentError } from '@autologger/kernel';
 import { and, desc, eq, inArray } from 'drizzle-orm';
 import type { BusMessage } from '../core/bus.ts';
 import { type DbOrTx, schema } from '../db/client.ts';
-import { PermanentError } from './deepgram.ts';
 import { STORED } from './segments.ts';
 import { youtubeVideoId } from './youtube.ts';
 

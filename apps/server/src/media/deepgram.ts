@@ -336,6 +336,3 @@ export async function transcribeAudio(
   }
   return (await res.json()) as DeepgramResponse;
 }
-
-/** A job that must not be retried (the kernel's; re-exported for media code). */
-export { PermanentError };

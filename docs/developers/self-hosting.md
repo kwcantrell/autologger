@@ -203,7 +203,9 @@ In production: `node src/worker/main.ts` with the same environment as the app (c
   did not send it. `media.importFiles` / `media.completeUploads` do the same for many local files,
   one new session each. The media sweep aborts multipart uploads left unfinished for longer than
   `MEDIA_SWEEP_UPLOAD_AGE_HOURS`.
-- **Jobs** live in the `jobs` table. Ops enqueue with `enqueueJob(tx, …)` (`src/media/jobs.ts`)
+- **Jobs** live in the `kernel.jobs` table; the queue mechanics (claim, retry, recover) are the
+  kernel's (`packages/kernel/src/jobs.ts`), with AutoLogger's claim order and per-team limits
+  set in `apps/server/src/kernel.ts`. Ops enqueue with `enqueueJob(tx, …)` (`src/media/jobs.ts`)
   inside their transaction, which also sends `NOTIFY autologger_jobs` to wake workers. Workers claim
   with `FOR UPDATE SKIP LOCKED` (skipping kinds whose `WORKER_CONCURRENCY_<KIND>` slots are full in
   that worker, so the next job of another kind runs instead), heartbeat `locked_at` every minute, retry failures up to 3 attempts

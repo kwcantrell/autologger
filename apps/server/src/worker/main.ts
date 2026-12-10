@@ -8,6 +8,7 @@ import {
   completeJob,
   failJob,
   newId,
+  PermanentError,
   recoverStuckJobs,
   releaseJob,
   removeWorker,
@@ -16,7 +17,6 @@ import { eq } from 'drizzle-orm';
 import { db, schema, sqlClient } from '../db/client.ts';
 import { waitForMigrations } from '../db/migrate.ts';
 import { embeddingsConfigured, env, storageConfigured, transcriptionConfigured } from '../env.ts';
-import { PermanentError } from '../media/deepgram.ts';
 import { enqueueEmbedJob, JOBS_CHANNEL, type JobRow, WORKER_HEARTBEAT_SEC } from '../media/jobs.ts';
 import { ensureBucket } from '../media/s3.ts';
 import { ffmpegAvailable } from '../media/waveform.ts';

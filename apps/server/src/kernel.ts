@@ -12,12 +12,14 @@ import {
   configureKernel,
   scopeTopic,
   useClaimPolicy,
+  useJobAnnouncer,
 } from '@autologger/kernel';
 import { sql } from 'drizzle-orm';
 import type { Sql } from 'postgres';
-import { type BusMessage, slimMessage } from './core/bus.ts';
+import { type BusMessage, changeMessage, publish, slimMessage } from './core/bus.ts';
 import type { Db } from './db/client.ts';
 import { env } from './env.ts';
+import { jobTopic, toJob } from './media/jobMessages.ts';
 
 /** Background job kinds (handlers in worker/handlers.ts). */
 export const JOB_KINDS = [
@@ -61,6 +63,11 @@ export function setupKernel(db: Db, sqlClient: Sql): void {
         : c.showId
           ? [scopeTopic('show', c.showId), { type: 'invalidate', entity: 'change' }]
           : null,
+  });
+  // The queue's claims, progress and outcomes reach the job's session or show socket.
+  useJobAnnouncer((job) => {
+    const topic = jobTopic(job);
+    if (topic) publish(topic, changeMessage('job', 'upsert', job.id, toJob(job)));
   });
   configureEmbeddings(() =>
     env.embed.url

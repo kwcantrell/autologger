@@ -14,7 +14,7 @@ vi.mock('../env.ts', async (orig) => {
 });
 const { claimJob, completeJob } = await import('@autologger/kernel');
 const { handlers } = await import('../worker/handlers.ts');
-const { PermanentError } = await import('../media/deepgram.ts');
+const { PermanentError } = await import('@autologger/kernel');
 
 let jsonFile = '';
 /** While this file exists, the fake yt-dlp fails like an age-restricted video. */

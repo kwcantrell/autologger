@@ -6,7 +6,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { gzipSync } from 'node:zlib';
 import type { TranscriptRule } from '@autologger/contract';
-import { newId, setProgress } from '@autologger/kernel';
+import { newId, PermanentError, setProgress } from '@autologger/kernel';
 import { and, eq, inArray, isNull, sql } from 'drizzle-orm';
 import { changeMessage, publish } from '../core/bus.ts';
 import { db, schema } from '../db/client.ts';
@@ -27,7 +27,6 @@ import {
   describeKeyTermCounts,
   describeTranscriber,
   gluedKeyTerms,
-  PermanentError,
   selectKeyTerms,
   type TranscriptionOptions,
   transcribeAudio,

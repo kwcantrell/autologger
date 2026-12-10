@@ -1,12 +1,11 @@
 import { access, chmod, mkdtemp, readFile, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { failJob, loggable } from '@autologger/kernel';
+import { failJob, loggable, PermanentError } from '@autologger/kernel';
 import { eq } from 'drizzle-orm';
 import { beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { db, schema } from '../db/client.ts';
 import { env } from '../env.ts';
-import { PermanentError } from '../media/deepgram.ts';
 import { cookieValues, redact, YoutubeAuthError, youtubeAuthError } from '../media/youtube.ts';
 import { parseYoutubeCookies, youtubeCookiesForShow } from '../media/youtubeCookies.ts';
 import { handlers } from '../worker/handlers.ts';

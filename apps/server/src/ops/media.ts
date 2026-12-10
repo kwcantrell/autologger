@@ -23,6 +23,7 @@ import {
   newId,
   notFound,
   type OpWatch,
+  PermanentError,
   unavailable,
 } from '@autologger/kernel';
 import { and, asc, desc, eq, inArray, isNotNull, isNull, sql } from 'drizzle-orm';
@@ -30,7 +31,6 @@ import { requireSession, requireShow, requireTeamRole } from '../core/authz.ts';
 import { type BusMessage, changeMessage, subscribeAll, type Topic } from '../core/bus.ts';
 import { db, schema } from '../db/client.ts';
 import { embeddingsConfigured, env, storageConfigured, transcriptionConfigured } from '../env.ts';
-import { PermanentError } from '../media/deepgram.ts';
 import {
   enqueueCommentsJob,
   enqueueEmbedJob,
