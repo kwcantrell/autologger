@@ -384,17 +384,95 @@ export async function videoDuration(
   }
 }
 
+/** The channel that published a video or owns a playlist, as yt-dlp reports it. */
+export interface YoutubeChannel {
+  /** YouTube's channel id (`UC…`), when reported. */
+  channelId: string | null;
+  /** The channel's handle (`@name`), when reported. */
+  channelHandle: string | null;
+  /** The channel's display name, when reported. */
+  channelName: string | null;
+}
+
+/** A video's metadata, read without downloading it (videoInfo). */
+export interface VideoInfo extends YoutubeChannel {
+  videoId: string | null;
+  title: string | null;
+  durationSec: number | null;
+  /** YYYY-MM-DD. */
+  uploadDate: string | null;
+}
+
 export interface PlaylistEntry {
   videoId: string;
   title: string;
   durationSec: number | null;
   /** False for private or deleted videos, which cannot be imported. */
   available: boolean;
+  /** The video's channel, when the flat listing reports it (else the playlist's). */
+  channel?: YoutubeChannel;
 }
 
 export interface Playlist {
   title: string | null;
   entries: PlaylistEntry[];
+  /** The playlist's owner, when reported. */
+  channel?: YoutubeChannel;
+}
+
+const str = (v: unknown) => (typeof v === 'string' && v ? v : null);
+
+/** The channel fields of a yt-dlp info object (video, playlist or flat entry). */
+function channelOf(info: Record<string, unknown>): YoutubeChannel {
+  const handle = str(info.uploader_id) ?? str(info.channel_handle);
+  return {
+    channelId: str(info.channel_id),
+    channelHandle: handle?.startsWith('@') ? handle : null,
+    channelName: str(info.channel) ?? str(info.uploader),
+  };
+}
+
+/**
+ * One video's metadata (title, length, upload date, channel) without downloading anything. The
+ * same format selection as downloadAudio, so a YoutubeAuthError here means the download would hit
+ * it too. Throws when yt-dlp fails or exceeds `timeoutMs`.
+ */
+export async function videoInfo(
+  ytDlpPath: string,
+  url: string,
+  timeoutMs: number,
+  cookies?: YtCookies | null,
+): Promise<VideoInfo> {
+  const { stdout } = await run(
+    ytDlpPath,
+    [
+      '--ignore-config',
+      '-f',
+      AUDIO_FORMAT,
+      '--no-playlist',
+      '--skip-download',
+      '--dump-json',
+      '--no-warnings',
+      '--',
+      url,
+    ],
+    timeoutMs,
+    cookies,
+  );
+  let info: Record<string, unknown>;
+  try {
+    info = JSON.parse(stdout.trim().split('\n').at(-1) ?? '');
+  } catch {
+    throw new Error('yt-dlp returned unreadable video data.');
+  }
+  const d = info.duration;
+  return {
+    videoId: str(info.id),
+    title: str(info.title),
+    durationSec: typeof d === 'number' && d > 0 ? d : null,
+    uploadDate: isoDate(info.upload_date),
+    ...channelOf(info),
+  };
 }
 
 /**
@@ -421,7 +499,7 @@ export async function listPlaylist(
     opts.timeoutMs,
     opts.cookies,
   );
-  let info: { title?: unknown; entries?: unknown };
+  let info: { title?: unknown; entries?: unknown } & Record<string, unknown>;
   try {
     info = JSON.parse(stdout);
   } catch {
@@ -429,7 +507,13 @@ export async function listPlaylist(
   }
   const entries: PlaylistEntry[] = [];
   for (const e of Array.isArray(info.entries) ? info.entries : []) {
-    const r = e as { id?: unknown; title?: unknown; duration?: unknown; availability?: unknown };
+    const r = e as {
+      id?: unknown;
+      title?: unknown;
+      duration?: unknown;
+      availability?: unknown;
+    } & Record<string, unknown>;
+    const channel = channelOf(r);
     if (typeof r.id !== 'string' || !VIDEO_ID.test(r.id)) continue;
     const title = typeof r.title === 'string' ? r.title : r.id;
     entries.push({
@@ -441,9 +525,14 @@ export async function listPlaylist(
         !['private', 'needs_auth', 'subscriber_only', 'premium_only'].includes(
           String(r.availability),
         ),
+      ...(channel.channelId || channel.channelHandle ? { channel } : {}),
     });
   }
-  return { title: typeof info.title === 'string' ? info.title : null, entries };
+  return {
+    title: typeof info.title === 'string' ? info.title : null,
+    entries,
+    channel: channelOf(info),
+  };
 }
 
 /** yt-dlp format for compilation clips: at most 720p, preferring streams that mux into MP4. */
