@@ -1,7 +1,7 @@
 """Re-run only diarization on the words of existing runs (models load once), for speaker
 experiments: ASR is the slow, unchanged part.
 
-    python scripts/diar_runs.py --tag d1 --from-tag base [--from-runs DIR] [--set KEY=VAL ...] [names...]
+    python scripts/diar_runs.py [names...] --tag d1 --from-tag base [--from-runs DIR] [--set KEY=VAL ...]
 
 Writes data/runs/<tag>_<name>.json (words with the new `spk`, plus speakers) and prints, per
 episode, diarization agreement with the agent-corrected reference and the diarization real-time
@@ -45,7 +45,8 @@ def main() -> None:
     ap.add_argument("--from-tag", default="base")
     ap.add_argument("--from-runs", default=str(_data("runs")))
     ap.add_argument("--refs", default=str(_data("eval")))
-    ap.add_argument("--set", nargs="*", default=[])
+    ap.add_argument("--set", nargs="+", action="extend", default=[], metavar="KEY=VALUE",
+                    help="repeatable; put episode names before it")
     a = ap.parse_args()
     out_dir = ROOT / "data" / "runs"
     out_dir.mkdir(parents=True, exist_ok=True)

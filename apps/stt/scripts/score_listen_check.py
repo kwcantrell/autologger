@@ -21,7 +21,8 @@ Scoring, per clip, on `<tag>_<episode>.json` (a full-episode run with `spk`):
   words.
 - turn accuracy = turns whose speaker is right / gold turns; interjection recall = the same over
   gold turns of ≤ 3 words that sit between other speakers' turns (a "Yeah." between two of the
-  host's sentences). Unaligned turns count as wrong.
+  host's sentences). Unaligned turns count as wrong; `interRecallAligned` leaves out interjections
+  the ASR never wrote (fast mode drops many backchannels), which no speaker assignment can fix.
 """
 
 from __future__ import annotations
@@ -158,7 +159,7 @@ def main() -> None:
     clips = json.load(open(lc / "clips.json"))["clips"]
     maps: dict[str, tuple[list[dict], dict]] = {}
     per = []
-    tot = {"turns": 0, "ok": 0, "inter": 0, "interOk": 0, "clips": 0, "skipped": []}
+    tot = {"turns": 0, "ok": 0, "inter": 0, "interOk": 0, "interUnaligned": 0, "clips": 0, "skipped": []}
     for c in clips:
         jp = lc / "judgments" / f"{c['id']}.json"
         if not jp.exists():
@@ -187,11 +188,15 @@ def main() -> None:
         tot["ok"] += n_ok
         tot["inter"] += len(inter)
         tot["interOk"] += sum(t["ok"] for t in inter)
+        tot["interUnaligned"] += sum(not t["aligned"] for t in inter)
     multi = [p for p in per if p["multi"]]
     summary = {
         "tag": a.tag, "clips": tot["clips"], "skipped": tot["skipped"],
         "turnAcc": round(tot["ok"] / max(1, tot["turns"]), 3), "turns": tot["turns"],
         "interRecall": round(tot["interOk"] / max(1, tot["inter"]), 3), "interjections": tot["inter"],
+        # interjections the ASR wrote at all: what diarization can be judged on
+        "interRecallAligned": round(tot["interOk"] / max(1, tot["inter"] - tot["interUnaligned"]), 3),
+        "interUnaligned": tot["interUnaligned"],
         "multiTurnAcc": round(sum(p["ok"] for p in multi) / max(1, sum(p["turns"] for p in multi)), 3),
         "clipsAllRight": sum(p["ok"] == p["turns"] for p in per),
     }

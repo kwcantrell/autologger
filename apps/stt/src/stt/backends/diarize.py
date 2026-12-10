@@ -64,6 +64,11 @@ class DiarOptions:
     sortformer_max_spk: int = 4
     sortformer_pad: float = 0.04  # seconds added around a word when averaging frame posteriors
     sortformer_min_prob: float = 0.2  # below this the word keeps the TitaNet-derived label
+    # "segments": Sortformer only decides where turns change; each of its segments takes the
+    # TitaNet cluster with the highest similarity over its words (identity stays with the
+    # episode-wide clustering, which streaming Sortformer drifts on in long episodes).
+    # "labels": Sortformer's own speaker ids label the words.
+    sortformer_mode: str = "segments"
     extra: dict = field(default_factory=dict)
 
 
@@ -123,6 +128,15 @@ class SortformerModel:
 
             m = SortformerEncLabelModel.from_pretrained(self.model_name, map_location=self.device)
             m.eval()
+            sm = getattr(m, "sortformer_modules", None)
+            if getattr(m, "streaming_mode", False) and sm is not None:
+                # Batch jobs: the model card's "very high latency" setting (best accuracy).
+                for k, v in {"chunk_len": 340, "chunk_right_context": 40, "fifo_len": 40,
+                             "spkcache_update_period": 300, "spkcache_len": 188}.items():
+                    if hasattr(sm, k):
+                        setattr(sm, k, v)
+                if hasattr(sm, "_check_streaming_parameters"):
+                    sm._check_streaming_parameters()
             self._model = m
         return self._model
 
@@ -158,6 +172,31 @@ def sortformer_labels(post: np.ndarray, fallback: list[int], min_prob: float) ->
     for i, p in enumerate(post):
         j = int(np.argmax(p))
         out.append(j if p[j] >= min_prob else (k + fallback[i] if fallback[i] >= 0 else -1))
+    return out
+
+
+def segment_labels(words: list[Word], post: np.ndarray, sims: np.ndarray, labels: list[int],
+                   min_prob: float, max_gap: float = 2.0) -> list[int]:
+    """Cut the words into segments where Sortformer's most active speaker stays the same (and no
+    pause over `max_gap`), then give each segment the cluster with the highest duration-weighted
+    similarity over its words. Words where no Sortformer speaker reaches `min_prob` keep `labels`."""
+    out = list(labels)
+    best = post.argmax(1)
+    ok = post.max(1) >= min_prob
+    i = 0
+    n = len(words)
+    while i < n:
+        if not ok[i]:
+            i += 1
+            continue
+        j = i + 1
+        while j < n and ok[j] and best[j] == best[i] and words[j].start - words[j - 1].end <= max_gap:
+            j += 1
+        dur = np.array([max(0.05, words[t].end - words[t].start) for t in range(i, j)])
+        lab = int(np.argmax((sims[i:j] * dur[:, None]).sum(0)))
+        for t in range(i, j):
+            out[t] = lab
+        i = j
     return out
 
 
@@ -289,7 +328,11 @@ class Diarizer:
             with self._lock:
                 probs = self._sortformer.probs(audio)
             post = word_posteriors(words, probs, o.sortformer_pad)
-            word_labels = sortformer_labels(post, word_labels, o.sortformer_min_prob)
+            if o.sortformer_mode == "segments":
+                word_labels = segment_labels(words, post, sims, word_labels, o.sortformer_min_prob)
+            else:
+                word_labels = sortformer_labels(post, word_labels, o.sortformer_min_prob)
+        if self._sortformer and 0 < k <= o.sortformer_max_spk and o.sortformer_mode != "segments":
             # Sortformer ids → fresh cluster ids; centroids recomputed from the base windows.
             k = int(max(word_labels)) + 1 if word_labels else 0
             wm = np.array([(w.start + w.end) / 2 for w in words])

@@ -61,3 +61,16 @@ def test_sortformer_labels_fall_back_below_min_prob():
     # word 1 is below min_prob: it keeps its fallback cluster 0, offset past the 4 Sortformer ids
     assert sortformer_labels(post, [0, 0, -1], min_prob=0.2) == [0, 4, 1]
     assert sortformer_labels(post, [0, -1, 0], min_prob=0.2) == [0, -1, 1]
+
+
+def test_segment_labels_take_identity_from_similarity():
+    from stt.backends.diarize import segment_labels
+
+    # Sortformer: speaker 2 everywhere except "Yeah." (speaker 3); TitaNet sims: cluster 0 for the
+    # main speaker, cluster 1 for "Yeah." — Sortformer's ids never reach the output.
+    post = np.zeros((10, 4), np.float32)
+    post[:, 2] = 0.9
+    post[5] = [0, 0, 0.1, 0.8]
+    sims = np.array([[0.8, 0.2]] * 10, np.float32)
+    sims[5] = [0.4, 0.6]
+    assert segment_labels(WORDS, post, sims, [0] * 10, min_prob=0.2) == LABELS
