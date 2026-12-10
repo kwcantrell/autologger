@@ -7,9 +7,10 @@ nothing else calls it). Python 3.12, uv-managed, FastAPI, NeMo/PyTorch on the GP
 
 - Defined in AutoLogger `docs/developers/transcripts-v2.md` ("Run format (TranscriptRun v1)"
   and "`~/stt` API"). Output is validated against `schema/transcript-run.v1.json`, a placeholder
-  until `packages/contract` exports the generated JSON Schema.
+  until the tests point at `packages/transcripts/schema/transcript-run.v1.json`, which AutoLogger
+  generates (`npm run schema -w @autologger/transcripts`).
 - Gaps and extensions we implement are written up in `CONTRACT-NOTES.md`. Never deviate
-  silently: a contract change needs the design doc, `packages/contract`, the schema, this
+  silently: a contract change needs the design doc, `packages/transcripts`, the schema, this
   service and AutoLogger's worker changed together. Use the `stt-contract-change` skill.
 - Times are seconds from the first sample of the submitted audio. Optional outputs are
   omitted, never null. Unknown `outputs` are ignored.

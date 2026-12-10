@@ -3,7 +3,7 @@
 name: stt
 on:
   pull_request:
-    paths: ["apps/stt/**", "packages/contract/**", "docs/developers/transcripts-v2.md"]
+    paths: ["apps/stt/**", "packages/transcripts/**", "docs/developers/transcripts-v2.md"]
   push:
     branches: [main]
     paths: ["apps/stt/**"]
@@ -24,5 +24,5 @@ jobs:
         run: uv run --no-sync ruff check src tests scripts
       - name: Tests (CPU)
         run: uv run --no-sync pytest -q
-      # TODO after packages/contract exports JSON Schema: generate it here and diff against
-      # schema/transcript-run.v1.json (or point the tests at the generated file).
+      # TODO: diff apps/stt/schema/transcript-run.v1.json against the generated
+      # packages/transcripts/schema/transcript-run.v1.json (or point the tests at it).
