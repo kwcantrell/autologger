@@ -714,6 +714,54 @@ describe('ops for the web app', () => {
     expect(docs[0]).toMatchObject({ fetchError: null, latestSnapshotId: expect.any(String) });
   });
 
+  it('lets agents triage proposed documents with a note and a topic hint, undoably', async () => {
+    const owner = await signUp('triage@example.test');
+    const reader = await signUp('triage-reader@example.test');
+    const agent = { ...owner, via: 'mcp' as const, clientName: 'Agent' };
+    const space = await call(owner, 'spaces.create', { name: 'Triage', code: 'TRI' });
+    const { document } = await call(
+      agent,
+      'documents.propose',
+      { spaceId: space.id, url: 'https://elsewhere.test/paper', note: 'from the arXiv feed' },
+      'mcp',
+    );
+    const note = (input: Record<string, unknown>, actor = agent) =>
+      call(actor, 'documents.note', { documentId: document.id, ...input }, 'mcp');
+    expect(
+      await note({ note: 'off-topic: protein folding, not agents', topic: 'off-topic' }),
+    ).toMatchObject({
+      note: 'from the arXiv feed',
+      triageNote: 'off-topic: protein folding, not agents',
+      triageTopic: 'off-topic',
+      triagedBy: owner.user.id,
+    });
+    // topic omitted: kept.
+    expect(await note({ note: 'still off-topic' })).toMatchObject({
+      triageNote: 'still off-topic',
+      triageTopic: 'off-topic',
+    });
+    expect(await codeOf(note({ note: 'x' }, reader))).toBe('not_found');
+    // Undo restores the previous triage only.
+    const [latest] = (await call(owner, 'changes.list', { spaceId: space.id })).filter(
+      (c: { op: string }) => c.op === 'documents.note',
+    );
+    await call(agent, 'changes.revert', { changeId: latest.id }, 'mcp');
+    const { documents: docs } = await call(owner, 'documents.list', {
+      spaceId: space.id,
+      status: 'proposed',
+    });
+    expect(docs[0]).toMatchObject({
+      status: 'proposed',
+      triageNote: 'off-topic: protein folding, not agents',
+    });
+    // Rejecting stays a person's decision, and a decided document is no longer triaged.
+    expect(await codeOf(call(agent, 'documents.reject', { documentId: document.id }, 'mcp'))).toBe(
+      'not_found',
+    );
+    await call(owner, 'documents.reject', { documentId: document.id });
+    expect(await codeOf(note({ note: 'late' }))).toBe('bad_request');
+  });
+
   it("lists a document's jobs and long-polls them with waitSec", async () => {
     const owner = await signUp('jobwait@example.test');
     const agent = { ...owner, via: 'mcp' as const, clientName: 'Agent' };

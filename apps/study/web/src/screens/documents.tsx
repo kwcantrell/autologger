@@ -98,6 +98,13 @@ export function DocumentsScreen({ space }: { space: Space }) {
                         {d.proposedBy && ` · proposed by ${d.proposedBy}`}
                       </div>
                       {d.note && <div className="text-xs text-si-muted">{d.note}</div>}
+                      {(d.triageNote || d.triageTopic) && (
+                        <div className="mt-1 flex flex-wrap items-baseline gap-2 text-xs">
+                          <span className="font-medium">Triage</span>
+                          {d.triageTopic && <Badge variant="outline">{d.triageTopic}</Badge>}
+                          {d.triageNote && <span>{d.triageNote}</span>}
+                        </div>
+                      )}
                     </div>
                     {manage && (
                       <>

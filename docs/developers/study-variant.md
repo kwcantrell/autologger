@@ -60,6 +60,8 @@ hosts and wires them together.
   `documents.list`, `documents.read` (by section, paged like `transcript.text`, with the snapshot
   id), `documents.find` (full text across a space), `documents.diff` (what changed between two
   snapshots, by section), `documents.refetch` (retry a failed fetch or extraction),
+  `documents.note` (agents triage proposals: a note for the reviewer and a topic hint; change
+  entity `document_triage`, so undoing it never touches a decision),
   `sources.list` / `sources.save` (the allowlist; owner/admin).
 - **Anchors**: `resolveQuote(snapshotId, selector) → { sectionPath, start, end } | null` and
   `reanchor(selector, newSnapshotId)` using the same normalized-text matching as transcript

@@ -31,6 +31,7 @@ export type ChangeEntity =
   | 'space'
   | 'space_proposals'
   | 'document'
+  | 'document_triage'
   | 'doc_source'
   | 'wiki_page'
   | 'wiki_gate_result'

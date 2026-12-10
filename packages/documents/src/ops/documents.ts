@@ -14,7 +14,12 @@ import {
 } from '@autologger/kernel';
 import { and, asc, count, desc, eq, ilike, inArray, or, sql } from 'drizzle-orm';
 import { reanchor } from '../anchors.ts';
-import { DOCUMENT_DECISION_FIELDS, fieldsSnapshot, SOURCE_FIELDS } from '../changes.ts';
+import {
+  DOCUMENT_DECISION_FIELDS,
+  DOCUMENT_TRIAGE_FIELDS,
+  fieldsSnapshot,
+  SOURCE_FIELDS,
+} from '../changes.ts';
 import { documentsHost } from '../config.ts';
 import { MAX_SOURCES_PER_SPACE } from '../contract/ops.ts';
 import type { DocumentStatus, SectionDiff, SectionText } from '../contract/types.ts';
@@ -198,6 +203,44 @@ defineOp({
     });
     host().publish(ctx, doc.spaceId, { entity: 'document', id: doc.id });
     return toDocumentInfo(doc);
+  },
+});
+
+defineOp({
+  name: 'documents.note',
+  description:
+    'Triage a proposed document (documentId from documents_list with status "proposed"): set a note for the person who will approve or reject it, and optionally a topic hint — the topic hub it would feed (as titled in the space\'s topic map) or "off-topic". ' +
+    'Use it to work through many feed proposals (arXiv queries propose dozens): agents cannot approve or reject, but a note like "off-topic: about protein folding, not agents" or "relevant: first eval of tool-use reliability" lets a person decide quickly; the web app shows notes in the proposal queue. ' +
+    'note replaces the previous triage note ("" clears it); topic replaces the hint ("" clears it; omit to keep it). The proposer\'s own note (documents.propose `note`) is kept. Only proposed documents can be triaged (bad_request otherwise). Same access as documents.propose. Recorded in the change log (undoable). Returns the document with triageNote, triageTopic, triagedBy and triagedAt.',
+  kind: 'write',
+  surfaces: WRITE_SURFACES,
+  async run(ctx, input) {
+    const doc = await loadDocument(ctx, input.documentId, 'write');
+    if (doc.status !== 'proposed')
+      throw badRequest(`Only proposed documents are triaged; this one is ${doc.status}.`);
+    const [row] = await ctx.db
+      .update(documents)
+      .set({
+        triageNote: input.note || null,
+        ...(input.topic !== undefined ? { triageTopic: input.topic || null } : {}),
+        triagedBy: ctx.actor.user.id,
+        triagedAt: new Date(),
+        updatedAt: new Date(),
+      })
+      .where(eq(documents.id, doc.id))
+      .returning();
+    await ctx.record({
+      entity: 'document_triage',
+      entityId: doc.id,
+      kind: 'update',
+      summary: `Triaged ${doc.title ?? doc.url}`,
+      showId: doc.spaceId,
+      teamId: doc.teamId,
+      before: fieldsSnapshot(doc, DOCUMENT_TRIAGE_FIELDS),
+      after: fieldsSnapshot(row, DOCUMENT_TRIAGE_FIELDS),
+    });
+    host().publish(ctx, doc.spaceId, { entity: 'document', id: doc.id });
+    return toDocumentInfo(row!);
   },
 });
 

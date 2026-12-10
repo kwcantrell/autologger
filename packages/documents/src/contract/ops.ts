@@ -53,6 +53,22 @@ export const documentOpInputs = {
   'documents.approve': z.object({ documentId: id, note }),
   'documents.reject': z.object({ documentId: id, note }),
   'documents.refetch': z.object({ documentId: id }),
+  'documents.note': z.object({
+    documentId: id,
+    note: z
+      .string()
+      .trim()
+      .max(2000)
+      .describe('Triage note for the reviewer (why approve or reject it); "" clears it.'),
+    topic: z
+      .string()
+      .trim()
+      .max(200)
+      .optional()
+      .describe(
+        'The topic hub it would feed, as titled in the topic map, or "off-topic"; "" clears it. Omit to keep.',
+      ),
+  }),
   'documents.list': z.object({
     spaceId: id,
     status: z.enum(['proposed', 'approved', 'rejected']).optional(),
@@ -128,6 +144,7 @@ export interface DocumentOpOutputs {
   'documents.approve': DocumentInfo;
   'documents.reject': DocumentInfo;
   'documents.refetch': DocumentInfo;
+  'documents.note': DocumentInfo;
   'documents.list': { documents: DocumentInfo[]; total: number };
   'documents.read': DocumentReadResult;
   'documents.find': { hits: DocumentFindHit[] };
