@@ -449,6 +449,9 @@ same as before, and its suite passes).
   other channels, community-tier channels, uploaded files — is created `proposed`: metadata
   only, nothing downloaded or transcribed, until a space manager approves it in the web app
   (`recordings.approve` queues the download). The same shape as `documents.propose`.
+  `recordings.reject` refuses (`conflict`) while a download or transcription of the recording
+  is queued or running, as `delete` does, rather than cancelling the stt job: wait for it, then
+  reject; an existing transcript is kept.
   Recording changes are logged for audit but cannot be undone (undo would orphan audio and
   transcripts); a person rejects or deletes instead.
 - **Transcription** goes only through `apps/stt` (`STT_URL`, `STT_TOKEN`), `fast` unless an

@@ -538,6 +538,21 @@ describe('recordings', () => {
     expect(rec.transcriptStatus).toBe('failed');
   });
 
+  it('refuses to reject a recording while its download or transcription is queued', async () => {
+    const owner = await signUp('reject-owner@example.test');
+    const space = await call(owner, 'spaces.create', { name: 'Reject' });
+    const imp = await call(owner, 'recordings.importYoutube', {
+      spaceId: space.id,
+      url: 'https://youtu.be/otherVideo1',
+    });
+    expect(imp.jobId).toBeTruthy();
+    const reject = () => call(owner, 'recordings.reject', { recordingId: imp.recording.id });
+    expect(await codeOf(reject())).toBe('conflict');
+    expect(await drainJobs()).toEqual(['youtube_import', 'transcribe']);
+    expect((await reject()).recording.status).toBe('rejected');
+    expect(await codeOf(reject())).toBe('conflict'); // already rejected
+  });
+
   it('uploads a file: a person’s is transcribed, an agent’s waits for approval', async () => {
     const owner = await signUp('upload-owner@example.test');
     const space = await call(owner, 'spaces.create', { name: 'Lectures' });

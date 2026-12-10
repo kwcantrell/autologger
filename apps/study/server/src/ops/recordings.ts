@@ -657,12 +657,15 @@ defineOp({
 defineOp({
   name: 'recordings.reject',
   description:
-    "Reject a proposed recording (a person's decision, web only): it is never downloaded.",
+    "Reject a proposed (or approved) recording (a person's decision, web only): it is never downloaded or transcribed again. Fails with conflict when it is already rejected, or while a download or transcription of it is queued or running (wait for it, then reject), as recordings_delete does; an existing transcript is kept.",
   kind: 'write',
   surfaces: ['web'],
   async run(ctx, { recordingId, note }) {
     if (ctx.actor.via === 'mcp') throw forbidden('A person rejects recordings in the web app.');
     const { recording } = await requireRecording(ctx, recordingId, 'manage');
+    if (recording.status === 'rejected') throw conflict('This recording is already rejected.');
+    if ((await activeJobs(ctx.db, [recording.id])).length)
+      throw conflict('A download or transcription is queued or running; wait for it, then reject.');
     const [row] = await ctx.db
       .update(recordings)
       .set({
