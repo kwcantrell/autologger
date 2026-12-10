@@ -38,7 +38,7 @@ show's Changes page) and can be undone; see
 | Prompt                                                                                              | Uses                             |
 | --------------------------------------------------------------------------------------------------- | -------------------------------- |
 | "Clean up the transcript of episode 12: it keeps writing 'doctor' for 'dr', and Speaker 1 is Dana." | `/autologger:transcript-cleanup` |
-| "Rename Speaker 2 to Tom in the last session, but only after the first five minutes."               | `transcript_renameSpeaker`       |
+| "Rename Speaker 2 to Tom in the last session, but only after the first five minutes."               | `transcript_edit`                |
 | "Import this SRT file as the transcript of today's session, replacing what's there."                | `transcript_import`              |
 | "Apply the show's replacement rules to every session transcribed before we added them."             | `transcript_replace`             |
 

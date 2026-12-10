@@ -11,6 +11,7 @@ import { PermanentError } from '../media/deepgram.ts';
 import { enqueueEmbedJob, JOBS_CHANNEL, type JobRow, WORKER_HEARTBEAT_SEC } from '../media/jobs.ts';
 import { ensureBucket } from '../media/s3.ts';
 import { ffmpegAvailable } from '../media/waveform.ts';
+import { migrateAll, summarize } from '../transcript/migrateV2.ts';
 import { staleEmbeddedSessions } from './embed.ts';
 import { backfillWaveforms, handlers } from './handlers.ts';
 import {
@@ -172,6 +173,21 @@ if (storageConfigured && hasFfmpeg)
   await backfillWaveforms()
     .then((n) => n && console.log(`queued ${n} waveform job(s) for audio without peaks`))
     .catch((e) => console.error('waveform backfill failed', e));
+// Transcripts from before v2 (transcript_segments) become runs + edits, once.
+// Transcripts from before v2 (transcript_segments) become runs + edits: in the background, while
+// jobs run (any read or write of a session not reached yet moves it first, ensureMigrated).
+const migrateLegacyTranscripts = () =>
+  migrateAll({
+    shouldStop: () => stopping,
+    log: (r, done, total) => {
+      if (r.outcome === 'baked' || r.outcome === 'failed')
+        console.warn(`transcripts v2: session ${r.sessionId} ${r.outcome}: ${r.reason}`);
+      if (done % 25 === 0 || done === total)
+        console.log(`transcripts v2: ${done}/${total} session(s) moved`);
+    },
+  })
+    .then((rs) => rs.length && console.log('transcripts v2: migration pass done', summarize(rs)))
+    .catch((e) => console.error('transcripts v2 migration pass failed', e));
 // Abandoned uploads and orphaned objects (src/worker/sweep.ts). First run a few minutes after
 // start, then every MEDIA_SWEEP_INTERVAL_MIN; the sweep's advisory lock keeps workers from overlapping.
 if (storageConfigured && env.mediaSweep.intervalMin > 0) {
@@ -193,4 +209,5 @@ if (embeddingsConfigured) {
   ).unref();
 }
 await sqlClient.listen(JOBS_CHANNEL, () => wake?.());
+void migrateLegacyTranscripts();
 await loop();

@@ -1,17 +1,23 @@
 // Tool fixes from the rerun of the team knowledge-graph test (#417–#424).
 import { beforeAll, beforeEach, describe, expect, it } from 'vitest';
-import { newId } from '../core/ids.ts';
-import { db, schema } from '../db/client.ts';
 import { gluedKeyTerms } from '../media/deepgram.ts';
-import { asAgent, call, failsWith, makeUser, resetDb, setupDb, studio } from './harness.ts';
+import {
+  asAgent,
+  call,
+  failsWith,
+  makeUser,
+  resetDb,
+  seedSegments,
+  setupDb,
+  studio,
+} from './harness.ts';
 
 beforeAll(setupDb);
 beforeEach(resetDb);
 
 async function seed(sessionId: string, segs: [number, number, string, string][]) {
-  await db.insert(schema.transcriptSegments).values(
+  await seedSegments(
     segs.map(([startSec, endSec, speaker, text]) => ({
-      id: newId('seg'),
       sessionId,
       startSec,
       endSec,
@@ -190,8 +196,8 @@ describe('transcript.text ranges, ends and afterToSec (#419)', () => {
   });
 });
 
-describe('safer segment edits and rename preview (#420)', () => {
-  it('find/replace edits part of a segment; agents may not drop most of one by accident', async () => {
+describe('safer transcript edits (#420)', () => {
+  it('find/replace edits part of a turn; agents may not drop most of one by accident', async () => {
     const { owner, session } = await studio();
     await seed(session.id, [
       [0, 10, 'A', 'One two three four five six seven eight nine ten.'],
@@ -199,58 +205,25 @@ describe('safer segment edits and rename preview (#420)', () => {
       [20, 30, 'Speaker 1', 'Bye.'],
     ]);
     const agent = asAgent(owner);
-    await failsWith(
-      call(agent, 'transcript.updateSegments', {
-        sessionId: session.id,
-        updates: [{ segmentId: '@0.0', text: 'One two three.' }],
-      }),
-      'bad_request',
-    );
-    await call(agent, 'transcript.updateSegments', {
-      sessionId: session.id,
-      updates: [{ segmentId: '@0.0', find: 'four five', replace: '4 5' }],
-    });
-    await failsWith(
-      call(agent, 'transcript.updateSegment', {
-        sessionId: session.id,
-        segmentId: '@0.0',
-        find: 'nope',
-        replace: 'x',
-      }),
-      'bad_request',
-    );
-    await call(agent, 'transcript.updateSegment', {
-      sessionId: session.id,
-      segmentId: '@10.0',
-      text: 'Hi.',
-    });
-    // The web app's editor may shorten a segment freely.
-    await call(owner, 'transcript.updateSegment', {
-      sessionId: session.id,
-      segmentId: '@0.0',
-      text: 'One two three 4 5 six seven eight nine ten.',
-    });
+    const edit = (actor: typeof agent, item: Record<string, unknown>) =>
+      call(actor, 'transcript.edit', { sessionId: session.id, edits: [item as never] });
+    await failsWith(edit(agent, { at: '@0.0', text: 'One two three.' }), 'bad_request');
+    await edit(agent, { at: '@0.0', find: 'four five', replace: '4 5' });
+    await failsWith(edit(agent, { at: '@0.0', find: 'nope', replace: 'x' }), 'bad_request');
+    await edit(agent, { at: '@10.0', text: 'Hi.' });
+    // The web app's editor may shorten a turn freely.
+    await edit(owner, { at: '@0.0', text: 'One two three 4 5 six seven eight nine ten.' });
     const text = await call(owner, 'transcript.text', { sessionId: session.id, toSec: 10 });
     expect(text.text).toContain('One two three 4 5 six seven eight nine ten.');
 
-    const preview = await call(agent, 'transcript.renameSpeaker', {
-      sessionId: session.id,
-      fromSec: 5,
-      toSec: 25,
-      to: 'Dana',
-      dryRun: true,
-    });
-    expect(preview).toMatchObject({ dryRun: true, updated: 2 });
-    expect(preview.segments?.map((s) => [s.speaker, s.to, s.text])).toEqual([
-      ['Speaker 1', 'Dana', 'Hi.'],
-      ['Speaker 1', 'Dana', 'Bye.'],
-    ]);
+    // A range rename only touches the words in it.
+    await edit(agent, { speakerLabel: 'Speaker 1', fromSec: 5, toSec: 25, speaker: 'Dana' });
     const found = await call(owner, 'transcript.find', {
       sessionId: session.id,
       speakers: ['Dana'],
       countOnly: true,
     });
-    expect(found.total).toBe(0);
+    expect(found.total).toBe(2);
   });
 });
 

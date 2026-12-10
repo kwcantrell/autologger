@@ -4,7 +4,16 @@ import { newId } from '../core/ids.ts';
 import { db, schema } from '../db/client.ts';
 import { applyShowRules, runRules } from '../media/rules.ts';
 import { handlers } from '../worker/handlers.ts';
-import { asAgent, call, failsWith, makeUser, resetDb, setupDb, studio } from './harness.ts';
+import {
+  asAgent,
+  call,
+  failsWith,
+  makeUser,
+  resetDb,
+  seedSegments,
+  setupDb,
+  studio,
+} from './harness.ts';
 
 // The transcribe job without Deepgram or S3: a canned Deepgram response.
 vi.mock('../env.ts', async (orig) => {
@@ -44,7 +53,6 @@ beforeEach(resetDb);
 
 async function seedTranscript(sessionId: string, lines: string[]) {
   const rows = lines.map((text, i) => ({
-    id: newId('seg'),
     sessionId,
     startSec: i * 10,
     endSec: i * 10 + 9,
@@ -52,8 +60,8 @@ async function seedTranscript(sessionId: string, lines: string[]) {
     text,
     words: text.split(' ').map((w, j) => ({ w, s: i * 10 + j, e: i * 10 + j + 1 })),
   }));
-  await db.insert(schema.transcriptSegments).values(rows);
-  return rows.map((r) => r.id);
+  await seedSegments(rows);
+  return rows.map((r) => `@${r.startSec.toFixed(1)}`);
 }
 
 const doctorRule = { find: 'doctor', replace: 'dr', wholeWord: true };
@@ -105,20 +113,26 @@ describe('show transcript rules', () => {
       .returning();
     const note = await handlers.transcribe.run(job!);
     expect(note).toBe(
-      'Transcribed 1 segment; rules made 2 replacements (doctor → dr ×1, ds ?dt → ds dt ×1)',
+      'Transcribed 5 words in 1 turn; rules made 2 replacements (doctor → dr ×1, ds ?dt → ds dt ×1)',
     );
-
     const [seg] = await db
       .select()
-      .from(schema.transcriptSegments)
-      .where(eq(schema.transcriptSegments.audioSegmentId, audId));
+      .from(schema.transcriptTurns)
+      .where(eq(schema.transcriptTurns.audioSegmentId, audId));
     expect(seg!.text).toBe('Ask the dr about ds dt.');
+    // Rule fixes at transcription are machine corrections: not marked edited, but stored as
+    // edits, so a later re-transcription keeps or re-applies them.
     expect(seg!.edited).toBe(false);
+    const edits = await db.select().from(schema.transcriptEdits);
+    expect(edits.map((e) => [e.fromText, e.toText, e.via])).toEqual([
+      ['doctor', 'dr', 'worker'],
+      ['dsdt.', 'ds dt.', 'worker'],
+    ]);
     expect(seg!.words.slice(0, 4)).toEqual([
-      { w: 'Ask', s: 100, e: 100.3, sp: 0 },
-      { w: 'the', s: 100.4, e: 100.7, sp: 0 },
-      { w: 'dr', s: 100.8, e: 101.1, sp: 0 },
-      { w: 'about', s: 101.2, e: 101.5, sp: 0 },
+      { w: 'Ask', s: 100, e: 100.3 },
+      { w: 'the', s: 100.4, e: 100.7 },
+      { w: 'dr', s: 100.8, e: 101.1 },
+      { w: 'about', s: 101.2, e: 101.5 },
     ]);
     // "dsdt." became two words sharing the original word's time.
     expect(seg!.words.slice(4)).toEqual([
@@ -229,17 +243,18 @@ describe('transcript.replace', () => {
       rules: [{ find: 'doctor', replace: 'dr', count: 2 }],
       segments: [
         {
-          id: a,
+          ref: a,
           startSec: 0,
-          endSec: 9,
+          // A turn ends where its last word does.
+          endSec: 3,
           speaker: 'Speaker 1',
           before: 'Ask Doctor Smith',
           after: 'Ask Dr Smith',
         },
         {
-          id: c,
+          ref: c,
           startSec: 20,
-          endSec: 29,
+          endSec: 24,
           speaker: 'Speaker 1',
           before: 'the doctor said doctors',
           after: 'the dr said doctors',

@@ -1,0 +1,329 @@
+{
+  "$id": "https://autologger.dev/schema/transcript-run.v1.json",
+  "title": "TranscriptRun v1",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "type": "object",
+  "properties": {
+    "schema": {
+      "type": "string",
+      "const": "transcript-run/1"
+    },
+    "model": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 200
+    },
+    "modelVersion": {
+      "type": "string",
+      "maxLength": 200
+    },
+    "profileVersion": {
+      "type": "integer",
+      "minimum": 0,
+      "maximum": 9007199254740991
+    },
+    "durationSec": {
+      "type": "number",
+      "minimum": 0
+    },
+    "language": {
+      "type": "string",
+      "maxLength": 20
+    },
+    "words": {
+      "type": "object",
+      "properties": {
+        "text": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "maxLength": 200
+          }
+        },
+        "start": {
+          "type": "array",
+          "items": {
+            "type": "number",
+            "minimum": 0
+          }
+        },
+        "end": {
+          "type": "array",
+          "items": {
+            "type": "number",
+            "minimum": 0
+          }
+        },
+        "conf": {
+          "type": "array",
+          "items": {
+            "type": "number",
+            "minimum": 0,
+            "maximum": 1
+          }
+        },
+        "spk": {
+          "type": "array",
+          "items": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 9007199254740991
+          }
+        },
+        "lane": {
+          "type": "array",
+          "items": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 7
+          }
+        },
+        "flags": {
+          "type": "array",
+          "items": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 9007199254740991
+          }
+        }
+      },
+      "required": ["text", "start", "end"]
+    },
+    "alternatives": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "properties": {
+          "i": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 9007199254740991
+          },
+          "alts": {
+            "maxItems": 10,
+            "type": "array",
+            "items": {
+              "type": "array",
+              "prefixItems": [
+                {
+                  "type": "string",
+                  "maxLength": 200
+                },
+                {
+                  "type": "number",
+                  "minimum": 0,
+                  "maximum": 1
+                }
+              ],
+              "items": false,
+              "minItems": 2,
+              "maxItems": 2
+            }
+          }
+        },
+        "required": ["i", "alts"]
+      }
+    },
+    "speakers": {
+      "default": [],
+      "type": "array",
+      "items": {
+        "type": "object",
+        "properties": {
+          "cluster": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 9007199254740991
+          },
+          "label": {
+            "type": "string",
+            "maxLength": 80
+          },
+          "embedding": {
+            "type": "string",
+            "maxLength": 1000000
+          },
+          "talkSec": {
+            "type": "number",
+            "minimum": 0
+          },
+          "match": {
+            "type": "object",
+            "properties": {
+              "speakerId": {
+                "type": "string",
+                "maxLength": 64
+              },
+              "score": {
+                "type": "number",
+                "minimum": 0,
+                "maximum": 1
+              }
+            },
+            "required": ["speakerId", "score"]
+          }
+        },
+        "required": ["cluster"]
+      }
+    },
+    "spans": {
+      "default": [],
+      "type": "array",
+      "items": {
+        "type": "object",
+        "properties": {
+          "kind": {
+            "type": "string",
+            "enum": [
+              "laughter",
+              "applause",
+              "music",
+              "silence",
+              "crosstalk",
+              "noise",
+              "clipping",
+              "level_drop",
+              "dead_air",
+              "shot_change",
+              "face",
+              "on_screen_text",
+              "language",
+              "emotion"
+            ]
+          },
+          "start": {
+            "type": "number",
+            "minimum": 0
+          },
+          "end": {
+            "type": "number",
+            "minimum": 0
+          },
+          "conf": {
+            "type": "number",
+            "minimum": 0,
+            "maximum": 1
+          },
+          "spk": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 9007199254740991
+          },
+          "value": {
+            "type": "string",
+            "maxLength": 500
+          }
+        },
+        "required": ["kind", "start", "end"]
+      }
+    },
+    "cutPoints": {
+      "type": "object",
+      "properties": {
+        "at": {
+          "type": "array",
+          "items": {
+            "type": "number",
+            "minimum": 0
+          }
+        },
+        "gapSec": {
+          "type": "array",
+          "items": {
+            "type": "number",
+            "minimum": 0
+          }
+        }
+      },
+      "required": ["at", "gapSec"]
+    },
+    "energy": {
+      "type": "object",
+      "properties": {
+        "hopSec": {
+          "type": "number",
+          "exclusiveMinimum": 0
+        },
+        "values": {
+          "type": "array",
+          "items": {
+            "type": "number"
+          }
+        }
+      },
+      "required": ["hopSec", "values"]
+    },
+    "embeddings": {
+      "type": "object",
+      "properties": {
+        "text": {
+          "type": "object",
+          "properties": {
+            "model": {
+              "type": "string",
+              "maxLength": 200
+            },
+            "windows": {
+              "type": "array",
+              "items": {
+                "type": "object",
+                "properties": {
+                  "start": {
+                    "type": "number",
+                    "minimum": 0
+                  },
+                  "end": {
+                    "type": "number",
+                    "minimum": 0
+                  },
+                  "v": {
+                    "type": "string",
+                    "maxLength": 1000000
+                  }
+                },
+                "required": ["start", "end", "v"]
+              }
+            }
+          },
+          "required": ["model", "windows"]
+        },
+        "audio": {
+          "type": "object",
+          "properties": {
+            "model": {
+              "type": "string",
+              "maxLength": 200
+            },
+            "windows": {
+              "type": "array",
+              "items": {
+                "type": "object",
+                "properties": {
+                  "start": {
+                    "type": "number",
+                    "minimum": 0
+                  },
+                  "end": {
+                    "type": "number",
+                    "minimum": 0
+                  },
+                  "v": {
+                    "type": "string",
+                    "maxLength": 1000000
+                  }
+                },
+                "required": ["start", "end", "v"]
+              }
+            }
+          },
+          "required": ["model", "windows"]
+        }
+      }
+    },
+    "chunkState": {
+      "type": "string",
+      "maxLength": 1000000
+    }
+  },
+  "required": ["schema", "model", "words"]
+}

@@ -1,7 +1,7 @@
 import { beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { newId } from '../core/ids.ts';
 import { db, schema } from '../db/client.ts';
-import { call, failsWith, makeUser, resetDb, setupDb, studio } from './harness.ts';
+import { call, failsWith, makeUser, resetDb, seedSegments, setupDb, studio } from './harness.ts';
 
 beforeAll(setupDb);
 beforeEach(resetDb);
@@ -59,7 +59,7 @@ async function knowledgeShow() {
     message: 'Smut dog strikes again',
     atSec: 1250,
   });
-  await db.insert(schema.transcriptSegments).values({
+  await seedSegments({
     id: newId('seg'),
     sessionId: ep2.id,
     startSec: 1201,
@@ -82,7 +82,7 @@ describe('moments.search', () => {
       }),
     ).toEqual({ total: expect.any(Number), moments: [], nextOffset: null });
 
-    await db.insert(schema.transcriptSegments).values(
+    await seedSegments(
       Array.from({ length: 200 }, (_, i) => ({
         id: newId('seg'),
         sessionId: ep2.id,
@@ -279,7 +279,7 @@ describe('moments.search', () => {
       durationSec: 3000,
       title: 'Carly marathon',
     });
-    await db.insert(schema.transcriptSegments).values({
+    await seedSegments({
       id: newId('seg'),
       sessionId: ep2.id,
       startSec: 5,

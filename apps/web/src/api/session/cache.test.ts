@@ -163,7 +163,7 @@ describe('applySessionMessage', () => {
     const talkTime = qk.dashboardQuery(SID, { name: 'speaker_talk_time' });
     qc.setQueryData(qk.transcript(SID), []);
     qc.setQueryData(talkTime, 1);
-    applySessionMessage(qc, SID, { type: 'invalidate', entity: 'transcript_segment' });
+    applySessionMessage(qc, SID, { type: 'invalidate', entity: 'transcript' });
     expect(isInvalid(qc, qk.transcript(SID))).toBe(true);
     expect(isInvalid(qc, talkTime)).toBe(true);
   });

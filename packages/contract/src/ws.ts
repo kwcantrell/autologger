@@ -13,7 +13,7 @@ export type LiveEntity =
   | 'session'
   | 'event'
   | 'topic'
-  | 'transcript_segment'
+  | 'transcript'
   | 'audio_segment'
   | 'dashboard'
   | 'job'

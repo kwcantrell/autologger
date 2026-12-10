@@ -251,7 +251,7 @@ export function realignSegments<T extends RuleSegment>(
 }
 
 /** Total time the transcribe job spends on a show's rules for one audio segment. */
-const JOB_RULES_BUDGET_MS = 30_000;
+export const JOB_RULES_BUDGET_MS = 30_000;
 
 /**
  * The transcribe job's step: apply a show's rules to freshly mapped segments. Never throws for

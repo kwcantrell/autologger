@@ -84,24 +84,40 @@ such as "doctor" for "dr". Each rule has **Find** and **Replace with**, plus opt
 
 Rules run in order when a session is transcribed, and again whenever it is re-transcribed. A show
 can have up to 100 rules. To apply them to a transcript you already corrected by hand, without
-re-transcribing, ask an agent: the `transcript_replace` tool applies the show's rules and keeps
-manual edits.
+re-transcribing, ask an agent: the `transcript_replace` tool applies the show's rules as edits.
+An agent can also add a correction it keeps making to the show's rules and key terms
+(`transcript_promote`); that change can be undone like any other.
+
+## Corrections survive re-transcription
+
+Every transcription is kept as it came from the transcriber (a _run_), and every correction —
+yours, an agent's, a rule's — is stored on top of it, tied to the time and the words it
+changed. When you transcribe again (better key terms, a better model) or import a file, the new
+transcription becomes the one you see and each correction is re-applied where its words are
+found again, even when the timing moved a little. Corrections the new transcription already gets
+right are dropped quietly, and the few whose words changed are listed for review instead of being
+applied blindly. Agents see that list with `transcript_review` (`kind: "conflicts"`), which also
+lists words the transcriber was unsure of (`"lowConfidence"`) and voices nobody has named yet
+(`"unknownSpeakers"`). `transcript_runs` lists a session's transcriptions and
+`transcript_setActiveRun` switches back to an earlier one.
 
 ## Edit a line
 
 With write access, hover a line and choose the pencil (**Edit segment**). Press Enter to save,
-Shift+Enter for a new line, or Esc to cancel. Words you don't change keep their timings.
+Shift+Enter for a new line, or Esc to cancel. Words you don't change keep their timings, and the
+correction is kept if the session is transcribed again.
 
 ## Rename a speaker
 
 Select a speaker's name, such as "Speaker 1", to open **Rename speaker**. The new name replaces it
-in every line of the session. An agent can rename just part of a session, for example only the
-intro.
+in every line of the session; a person's name also joins your team's list of speakers. An agent
+can rename just part of a session, for example only the intro.
 
 ## Fix a transcript with an agent
 
-Agents can do what is slow by hand: find every misheard term, correct hundreds of lines in one call,
-merge lines split mid-sentence, and split a turn that holds two speakers. The
+Agents can do what is slow by hand: find every misheard term, correct hundreds of places in one
+`transcript_edit` call (addressed by time, as `transcript_text` prints it), and give the second
+half of a turn that holds two speakers to the right person. The
 [transcript-cleanup skill](/docs/agents/plugins#autologger) does this and reports what it changed.
 Every edit shows in the Agents tab and can be undone, a whole call at once.
 
@@ -115,9 +131,9 @@ menu), then:
    with `startSec`, `endSec`, `speaker` and `text`. The file is read in your browser.
 2. **Import into**: the whole session, where file times count from the session start, or one
    recording, where they count from the start of that recording and it is marked transcribed.
-3. **Existing transcript**: **Replace** deletes the transcript already there (with a recording,
-   only that recording's lines) before importing, including manual corrections and speaker
-   renames. **Append** adds the file's lines and keeps the rest.
+3. **Existing transcript**: **Replace** makes the file the transcript (with a recording, only
+   that recording's); the transcript it replaces is kept, and your corrections are re-applied
+   where the file has the same words. **Append** adds the file's lines and keeps the rest.
 
 The dialog shows how many lines were imported and replaced and which speakers it found. A file it
 can't read is refused with the line that failed, and nothing is changed. While a transcription of

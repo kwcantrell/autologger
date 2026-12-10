@@ -12,13 +12,7 @@
 // Ask & compile mocks (react-markdown) in wikiMocks.tsx. LandingPage loads this file and
 // wikiMocks.tsx lazily, as their rows near the viewport, so the first paint needs only the hero.
 
-import type {
-  Change,
-  PlaylistImport,
-  Topic,
-  TranscriptSegment,
-  Widget,
-} from '@autologger/contract';
+import type { Change, PlaylistImport, Topic, TranscriptTurn, Widget } from '@autologger/contract';
 import type { CSSProperties } from 'react';
 import { PlaylistResult } from '@/routes/PlaylistResult';
 import {
@@ -67,7 +61,7 @@ function mockSegment(
   endSec: number,
   speaker: string,
   text: string,
-): TranscriptSegment {
+): TranscriptTurn {
   const words = text.split(' ');
   const step = (endSec - startSec) / words.length;
   return {
@@ -80,6 +74,8 @@ function mockSegment(
     text,
     words: words.map((w, i) => ({ w, s: startSec + i * step, e: startSec + (i + 1) * step })),
     edited: false,
+    speakerId: null,
+    provisional: false,
   };
 }
 

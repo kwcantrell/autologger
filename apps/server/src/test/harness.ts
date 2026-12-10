@@ -6,6 +6,7 @@ import { newId } from '../core/ids.ts';
 import { type Actor, executeOp, loadOps, type Surface } from '../core/op.ts';
 import { db, schema } from '../db/client.ts';
 import { runMigrations } from '../db/migrate.ts';
+import { activateRun, activeRun, appendRun, insertRun, linesToRun } from '../transcript/runs.ts';
 
 let ready: Promise<void> | null = null;
 
@@ -94,4 +95,71 @@ export async function studio() {
     startTimecode: '01:00:00:00',
   });
   return { owner, team, show, session };
+}
+
+/** A transcript line to seed (transcripts v2: stored as an imported run, then resolved). */
+export interface SeedLine {
+  startSec: number;
+  endSec: number;
+  speaker?: string;
+  text: string;
+  words?: { w: string; s: number; e: number }[];
+  /** Times are session seconds either way; with an audio segment the run belongs to it. */
+  audioSegmentId?: string | null;
+}
+
+/**
+ * Seed a session transcript: one active imported run per recording (or session-level), each
+ * line its own turn (as a transcriber's segments). Returns the turn refs ("@<start>") in order.
+ */
+export async function seedTranscript(sessionId: string, lines: SeedLine[]): Promise<string[]> {
+  const groups = new Map<string | null, SeedLine[]>();
+  for (const l of lines) {
+    const k = l.audioSegmentId ?? null;
+    groups.set(k, [...(groups.get(k) ?? []), l]);
+  }
+  for (const [audioSegmentId, list] of groups) {
+    let offset = 0;
+    if (audioSegmentId) {
+      const [a] = await db
+        .select({ startSec: schema.audioSegments.startSec })
+        .from(schema.audioSegments)
+        .where(sql`${schema.audioSegments.id} = ${audioSegmentId}`);
+      offset = a?.startSec ?? 0;
+    }
+    const run = linesToRun(
+      'test',
+      list.map((l) => ({ ...l, speaker: l.speaker ?? 'Speaker 1' })),
+      offset,
+    );
+    await db.transaction(async (tx) => {
+      const prev = await activeRun(tx, sessionId, audioSegmentId);
+      const merged = prev ? appendRun(prev, run) : run;
+      const row = await insertRun(tx, { sessionId, audioSegmentId, kind: 'imported', run: merged });
+      await activateRun(tx, row);
+    });
+  }
+  return [...lines].sort((a, b) => a.startSec - b.startSec).map((l) => `@${l.startSec.toFixed(1)}`);
+}
+
+/** seedTranscript for rows shaped like the pre-v2 segments table (grouped by their sessionId). */
+export async function seedSegments(
+  rows:
+    | (SeedLine & { sessionId: string; id?: string })
+    | (SeedLine & { sessionId: string; id?: string })[],
+): Promise<void> {
+  const list = Array.isArray(rows) ? rows : [rows];
+  const bySession = new Map<string, SeedLine[]>();
+  for (const { sessionId, id: _id, ...line } of list)
+    bySession.set(sessionId, [...(bySession.get(sessionId) ?? []), line]);
+  for (const [sessionId, lines] of bySession) await seedTranscript(sessionId, lines);
+}
+
+/** The session's turns (read model), in time order. */
+export async function turnsOf(sessionId: string) {
+  return db
+    .select()
+    .from(schema.transcriptTurns)
+    .where(sql`${schema.transcriptTurns.sessionId} = ${sessionId}`)
+    .orderBy(schema.transcriptTurns.startSec);
 }

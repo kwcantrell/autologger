@@ -1,8 +1,15 @@
 import type { DashboardSpecInput } from '@autologger/contract';
 import { beforeAll, beforeEach, describe, expect, it } from 'vitest';
-import { newId } from '../core/ids.ts';
-import { db, schema } from '../db/client.ts';
-import { asAgent, call, failsWith, makeUser, resetDb, setupDb, studio } from './harness.ts';
+import {
+  asAgent,
+  call,
+  failsWith,
+  makeUser,
+  resetDb,
+  seedSegments,
+  setupDb,
+  studio,
+} from './harness.ts';
 
 beforeAll(setupDb);
 beforeEach(resetDb);
@@ -46,29 +53,26 @@ describe('compact by default for MCP callers', () => {
 });
 
 describe('compact responses for bulk writes', () => {
-  it('transcript.updateSegments returns { updated, ids } of changed segments', async () => {
+  it('transcript.edit returns { edits, renamed, refs } of the turns it changed', async () => {
     const { owner, session } = await studio();
-    const ids = [newId('seg'), newId('seg'), newId('seg')];
-    await db.insert(schema.transcriptSegments).values(
-      ids.map((id, i) => ({
-        id,
+    await seedSegments(
+      [0, 1, 2].map((i) => ({
         sessionId: session.id,
         startSec: i * 10,
         endSec: i * 10 + 9,
         text: `line ${i}`,
-        words: [],
       })),
     );
-    const res = await call(asAgent(owner), 'transcript.updateSegments', {
+    const res = await call(asAgent(owner), 'transcript.edit', {
       sessionId: session.id,
-      updates: [
-        { segmentId: ids[0]!, text: 'line zero' },
-        { segmentId: ids[1]!, text: 'line 1' }, // no-op
-        { segmentId: ids[2]!, speaker: 'Dana' },
+      edits: [
+        { at: '@0.0', text: 'line zero' },
+        { at: '@10.0', text: 'line 1' }, // no-op
+        { at: '@20.0', speaker: 'Dana' },
       ],
       compact: true,
     });
-    expect(res).toEqual({ updated: 2, ids: [ids[0], ids[2]] });
+    expect(res).toEqual({ edits: 2, renamed: 0, refs: ['@0.0', '@20.0'] });
   });
 
   it('events.createMany returns { ids, freeLabels } and checks access', async () => {
@@ -277,10 +281,8 @@ describe('compact responses for bulk writes', () => {
     const { owner, session } = await studio();
     const agent = asAgent(owner);
     const filler = 'and then we talked about it for a while longer than planned';
-    const ids = Array.from({ length: 100 }, () => newId('seg'));
-    await db.insert(schema.transcriptSegments).values(
-      ids.map((id, i) => ({
-        id,
+    await seedSegments(
+      Array.from({ length: 100 }, (_, i) => ({
         sessionId: session.id,
         startSec: i * 10,
         endSec: i * 10 + 9,
@@ -307,7 +309,7 @@ describe('compact responses for bulk writes', () => {
     // compact: true types the result as the compact shape: no narrowing needed.
     expect(preview.samples).toHaveLength(5);
     expect(preview.samples?.[0]).toEqual({
-      id: ids[0],
+      ref: '@0.0',
       startSec: 0,
       before: '…planned so the doctor said and then…',
       after: '…planned so the dr said and then…',

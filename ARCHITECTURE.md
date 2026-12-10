@@ -87,8 +87,8 @@ export const createEvent = defineOp({
 
 ## Change log, attribution and undo
 
-Writes to session/show content (`events`, `topics`, `transcript_segments`, `dashboards`,
-`wiki_pages`, `categories`) call `ctx.record({ entity, id, before, after, sessionId?, showId })`
+Writes to session/show content (`events`, `topics`, `transcript_edits`, `session_speakers`,
+the active STT run, `dashboards`, `wiki_pages`, `categories`) call `ctx.record({ entity, id, before, after, sessionId?, showId })`
 in the same transaction. Each change row stores actor, surface (`via`), MCP client name, op name,
 before/after JSON. `changes.revert` restores `before` (or deletes when `before` is null) and is
 itself recorded. The Agents tab lists the session's changes and offers undo; `/changes` lists the
@@ -123,7 +123,9 @@ while stopped), `take`, `frame_rate`, `start_offset_frames`. Current timecode =
 3. YouTube import: `media.importYoutube` enqueues a job; worker runs `yt-dlp`, uploads to S3,
    then transcribes.
 4. Worker `transcribe`: streams the object from S3 to Deepgram (`nova-3`, diarize, utterances),
-   writes `transcript_segments` offset by the segment's session time.
+   stores the result as an immutable STT run (`stt_runs`, full TranscriptRun JSON in S3) and
+   makes it the recording's active run; edits are re-anchored onto it and the read model is
+   rebuilt (see _Transcripts_ below).
 5. Playback: `media.playbackUrl` returns a presigned GET.
 6. Video compilations (`compilations.*`): ranges of YouTube-imported sessions; the worker's
    `compile` job downloads just those sections with yt-dlp, re-encodes and joins them with ffmpeg
@@ -132,6 +134,20 @@ while stopped), `take`, `frame_rate`, `start_offset_frames`. Current timecode =
    transcription gets `run_after` = the import's `created_at`, so it runs before later imports.
 
 Without `DEEPGRAM_API_KEY` / S3 config the ops return `unavailable` and the UI says so.
+
+## Transcripts
+
+Transcripts v2 (docs/developers/transcripts-v2.md). Each transcription of a recording is an
+immutable **run** (`stt_runs`: the words, confidence, speaker clusters and spans; one active per
+recording, plus session-level imports). Corrections are **edits** (`transcript_edits`): text or
+speaker changes anchored to session time and to the words they replaced, applied in order. The
+**read model** `transcript_turns` (speaker turns with word timings, full-text index) and
+`transcript_spans` are rebuilt from active runs + edits + speaker names (`session_speakers`,
+team `speakers`) by `transcript/resolve.ts`; every reader uses it. When a new run becomes active,
+edits are re-anchored (re-applied, `satisfied` or `conflict`). Writers take the session's
+transcript lock (`transcript/lock.ts`). Agents address transcript text by time
+(`transcript.edit`), never by turn id. Pre-v2 `transcript_segments` are moved once per session
+(`transcript/migrateV2.ts`: in the worker's background pass, or on the session's first read).
 
 ## Search by meaning
 
