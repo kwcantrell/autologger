@@ -1,6 +1,8 @@
 // Study's own ops: your account and teams, spaces, agent tokens, a space's change log and jobs.
 // The documents and knowledge modules register the rest (ops/index.ts).
 
+import { normalizeSourceValue } from '@autologger/documents';
+import { docSources } from '@autologger/documents/schema';
 import { mintPat } from '@autologger/host';
 import {
   apiTokens,
@@ -258,6 +260,67 @@ defineOp({
 });
 
 defineOp({
+  name: 'spaces.resolveProposal',
+  description:
+    'Accept (add to the allowlist) or dismiss one proposed source of a space, by its kind and value, in one step: the space row is locked, so a proposal an agent adds meanwhile is never lost. Managers only.',
+  kind: 'write',
+  surfaces: ['web'],
+  async run(ctx, input) {
+    await requireSpace(ctx, input.spaceId, 'manage');
+    const [space] = await ctx.db
+      .select()
+      .from(spaces)
+      .where(eq(spaces.id, input.spaceId))
+      .for('update');
+    const key = (p: { kind: string; value: string }) => `${p.kind}:${p.value.toLowerCase()}`;
+    const want = key(input);
+    const proposal = space!.proposedSources.find((p) => key(p) === want);
+    if (!proposal) throw notFound('Proposed source');
+    if (input.accept) {
+      const { proposedBy: _, ...entry } = proposal;
+      const [dup] = await ctx.db
+        .select({ id: docSources.id })
+        .from(docSources)
+        .where(
+          and(
+            eq(docSources.spaceId, space!.id),
+            eq(docSources.kind, entry.kind),
+            eq(docSources.value, entry.value),
+          ),
+        );
+      if (!dup)
+        await ctx.db.insert(docSources).values({
+          id: newId('dsr'),
+          spaceId: space!.id,
+          teamId: space!.teamId,
+          kind: entry.kind,
+          value: normalizeSourceValue(entry.kind, entry.value),
+          trust: entry.trust,
+          label: entry.label ?? null,
+          notes: entry.notes ?? null,
+          approvedBy: ctx.actor.user.id,
+        });
+    }
+    const [row] = await ctx.db
+      .update(spaces)
+      .set({ proposedSources: space!.proposedSources.filter((p) => key(p) !== want) })
+      .where(eq(spaces.id, space!.id))
+      .returning();
+    await ctx.record({
+      entity: 'space',
+      entityId: space!.id,
+      kind: 'update',
+      summary: `${input.accept ? 'Allowlisted' : 'Dismissed'} proposed source ${proposal.value}`,
+      showId: space!.id,
+      teamId: space!.teamId,
+      before: snapshot(space),
+      after: snapshot(row),
+    });
+    return toSpace(row!, 'manage');
+  },
+});
+
+defineOp({
   name: 'tokens.list',
   description: 'Your personal access tokens (for connecting an agent). Secrets are never shown.',
   kind: 'read',
@@ -386,6 +449,7 @@ defineOp({
         and(
           eq(jobs.showId, input.spaceId),
           input.status?.length ? inArray(jobs.status, input.status) : undefined,
+          input.kinds?.length ? inArray(jobs.kind, input.kinds) : undefined,
         ),
       )
       .orderBy(desc(jobs.createdAt))
