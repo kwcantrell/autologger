@@ -93,6 +93,20 @@ cmd & P=$!; while kill -0 $P 2>/dev/null; do a=$(awk '/MemAvailable/{print int($
 and print a few REF / OURS / DG triples for edited segments (see the snippet pattern in the
 git history of `scripts/`), or tally deleted/substituted tokens with `jiwer.process_words`.
 
+## 6b. Speakers on fast turns (listen-check gold)
+
+The user's hand-checked clips (`~/stt/data/listen-check`, read-only, never committed) are the
+fair reference for speaker turns; the agent-corrected transcripts are not (see docs/models.md,
+"Fast turn-taking"). Re-run only diarization on cached words, then score:
+
+```sh
+.venv/bin/python scripts/diar_runs.py [names...] --tag d1 --from-tag base --from-runs ~/stt/data/runs [--set key=value ...]
+.venv/bin/python scripts/score_listen_check.py --tag d1        # turn accuracy, interjection recall
+```
+
+Report `turnAcc`, `interRecall` and `interRecallAligned` (interjections the ASR wrote at all)
+next to the 18-episode agreement and diarization RTF that `diar_runs.py` prints.
+
 ## 7. Report
 
 A table per episode (minutes, RTF, WER vs Deepgram, WER on corrected segments for both,

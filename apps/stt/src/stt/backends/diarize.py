@@ -40,21 +40,23 @@ PHRASE_VOTE = os.environ.get("STT_DIAR_PHRASE_VOTE", "1") == "1"
 
 @dataclass
 class DiarOptions:
-    """Word-assignment options. The defaults are the shipped behaviour; experiments override them
-    (scripts/diar_runs.py --set key=value)."""
+    """Word-assignment options; experiments override them (scripts/diar_runs.py --set key=value).
+    Defaults were chosen on the listen-check gold set (docs/models.md, "Fast turn-taking"): short
+    phrases get their own embedding and margin-aware smoothing keeps real interjections.
+    Sortformer is implemented but off: it did not beat the default and doubles diarization time."""
 
     phrase_vote: bool = PHRASE_VOTE
     # Short phrases (≤ this many seconds; 0 = off) also get an embedding of their own audio, so a
     # "Yeah." between someone else's sentences is judged on its own voice instead of on 1.5 s
     # windows dominated by the other speaker.
-    phrase_embed_max: float = 0.0
+    phrase_embed_max: float = float(os.environ.get("STT_DIAR_PHRASE_EMBED_MAX", "2.0"))
     # Weight of the phrase's own embedding against the base windows around it (0..1).
     phrase_embed_weight: float = 1.0
     # Audio shorter than this is tiled (repeated) to this length before embedding.
     tile_to: float = 1.0
     # Smoothing: a 1-2 word blip keeps its own speaker when its mean similarity to that speaker
     # beats the surrounding speaker by at least this margin (None = always smooth, as before).
-    keep_margin: float | None = None
+    keep_margin: float | None = float(os.environ.get("STT_DIAR_KEEP_MARGIN", "0.05"))
     smooth_max_words: int = 2
     smooth_max_sec: float = 0.6
     # Sortformer (end-to-end, overlap-aware, ≤ 4 speakers): HF name, or "" to keep TitaNet only.
@@ -69,6 +71,7 @@ class DiarOptions:
     # episode-wide clustering, which streaming Sortformer drifts on in long episodes).
     # "labels": Sortformer's own speaker ids label the words.
     sortformer_mode: str = "segments"
+    sortformer_keep_short: float = 0.0  # segments mode: see segment_labels(keep_short)
     extra: dict = field(default_factory=dict)
 
 
@@ -176,10 +179,13 @@ def sortformer_labels(post: np.ndarray, fallback: list[int], min_prob: float) ->
 
 
 def segment_labels(words: list[Word], post: np.ndarray, sims: np.ndarray, labels: list[int],
-                   min_prob: float, max_gap: float = 2.0) -> list[int]:
+                   min_prob: float, max_gap: float = 2.0, keep_short: float = 0.0,
+                   keep_margin: float = 0.05) -> list[int]:
     """Cut the words into segments where Sortformer's most active speaker stays the same (and no
     pause over `max_gap`), then give each segment the cluster with the highest duration-weighted
-    similarity over its words. Words where no Sortformer speaker reaches `min_prob` keep `labels`."""
+    similarity over its words. Words where no Sortformer speaker reaches `min_prob` keep `labels`.
+    With `keep_short`, a phrase of at most that many seconds whose own label beats the segment's
+    by `keep_margin` keeps its own label (an interjection Sortformer folded into the segment)."""
     out = list(labels)
     best = post.argmax(1)
     ok = post.max(1) >= min_prob
@@ -197,6 +203,16 @@ def segment_labels(words: list[Word], post: np.ndarray, sims: np.ndarray, labels
         for t in range(i, j):
             out[t] = lab
         i = j
+    if keep_short > 0:
+        for a, b in phrases(words):
+            if words[b - 1].end - words[a].start > keep_short:
+                continue
+            own = labels[a]
+            if own < 0 or any(labels[t] != own for t in range(a, b)) or out[a] == own:
+                continue
+            if float(sims[a:b, own].mean() - sims[a:b, out[a]].mean()) >= keep_margin:
+                for t in range(a, b):
+                    out[t] = own
     return out
 
 
@@ -329,7 +345,9 @@ class Diarizer:
                 probs = self._sortformer.probs(audio)
             post = word_posteriors(words, probs, o.sortformer_pad)
             if o.sortformer_mode == "segments":
-                word_labels = segment_labels(words, post, sims, word_labels, o.sortformer_min_prob)
+                word_labels = segment_labels(words, post, sims, word_labels, o.sortformer_min_prob,
+                                             keep_short=o.sortformer_keep_short,
+                                             keep_margin=o.keep_margin or 0.0)
             else:
                 word_labels = sortformer_labels(post, word_labels, o.sortformer_min_prob)
         if self._sortformer and 0 < k <= o.sortformer_max_spk and o.sortformer_mode != "segments":

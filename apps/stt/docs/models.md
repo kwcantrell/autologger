@@ -22,7 +22,7 @@ CPU, 20 Arm cores (aarch64), CUDA 13 driver. 634 GB free disk. Consequences:
 | Key-term biasing | NeMo GPU phrase-boosting tree (greedy TDT) | | Shallow fusion of profile vocabulary + session terms during decoding; no retraining. |
 | Word alternatives | Same model, batched beam search (`malsd_batch`, beam 4, N-best) over ±1.5 s around doubtful words | | Gives real competing spellings ("Har" → "Harr") with posteriors. |
 | Speaker embeddings | `nvidia/speakerverification_en_titanet_large` (192-d) | CC-BY-4.0 | Strong, small, not gated; the same vectors serve clustering and voiceprints. |
-| Diarization | NeMo multi-scale NME-SC spectral clustering (long-form mode) over TitaNet windows on the ASR's speech regions, then phrase-level voting | Apache-2.0 code | No speaker-count limit (podcasts have 2-5+), estimates the count itself, needs no gated model, and gives us one embedding per cluster for voiceprint matching. |
+| Diarization | NeMo multi-scale NME-SC spectral clustering (long-form mode) over TitaNet windows on the ASR's speech regions, then phrase-level voting; short phrases (≤ 2 s) also scored on their own embedding, and margin-aware blip smoothing keeps real interjections (see "Fast turn-taking") | Apache-2.0 code | No speaker-count limit (podcasts have 2-5+), estimates the count itself, needs no gated model, and gives us one embedding per cluster for voiceprint matching. |
 | Audio events | `MIT/ast-finetuned-audioset-10-10-0.4593` (AST, AudioSet 527 classes), run on 4 s windows | BSD-3 | Cheap laughter / applause / music tags. Position embeddings cut to 4 s windows (2.5× faster than padding to 10 s). |
 | Silence, dead air, energy, cut points | signal levels and word gaps | | No model needed. |
 
@@ -47,8 +47,11 @@ Diarization
   gated on Hugging Face (needs an HF token and accepting terms). Easy to add as a backend
   option when a token is configured; its WeSpeaker embeddings would then be the voiceprint space.
 - **Sortformer v2 streaming** (NVIDIA): end-to-end, best DER in recent benchmarks on meetings,
-  handles overlap, and streams (good for chunk mode), but limited to 4 speakers. Candidate for
-  chunk mode and as an overlap detector (`chan` lanes, `crosstalk` spans) in phase 4/5.
+  handles overlap, and streams (good for chunk mode), but limited to 4 speakers. Measured on our
+  episodes (see "Fast turn-taking"): its speaker ids drift over long episodes and it does not
+  beat the default on short turns. Implemented behind `DiarOptions.sortformer`, off. Still the
+  candidate for chunk mode and as an overlap detector (`lane`s, `crosstalk` spans) in phase 4/5.
+- **pyannote 3.1 / community-1**: not tried; gated (`gated: auto`, needs an HF token).
 - **DiariZen** (WavLM + pyannote): strong open DER but CC-BY-NC weights.
 
 Audio events / embeddings
@@ -147,6 +150,48 @@ word-weighted:
   are Deepgram's own, renamed). On History Hyenas (two hosts) stt disagrees on 14-25% of words;
   long segments labelled "Chris" whose content is Yannis's history narration (Kierkegaard
   episode, e.g. @1030 s, @1236 s) suggest reference errors, but this needs a listen.
+
+## Fast turn-taking (2026-12-10)
+
+The user's listen-check (40 hard clips judged by ear; gold in `~/stt/data/listen-check`, never
+committed) showed every system merging quick interjections ("Yeah.", "It is.") and rapid
+two-host alternation into the dominant speaker's turn. `scripts/score_listen_check.py` scores
+speaker turns against it: gold turns are the user's typed `Name: text` notes (or the version they
+picked), aligned to the run's words; stt clusters are mapped to people once per episode against
+the agent-corrected reference. 36 of 40 clips are scorable (75 turns, 18 interjections ≤ 3 words
+between other speakers). `scripts/diar_runs.py` re-runs only diarization on cached ASR words.
+
+| variant | turn acc. | multi-speaker clips | interjections | interj. the ASR wrote | clips all right | 18-episode agreement | diar. RTF |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| before (TitaNet, phrase vote, blip smoothing) | 74.7% | 67.3% | 6/18 | 6/13 | 24 | 93.78% | 0.0035 |
+| + margin-aware smoothing only | 76.0% | 69.2% | 7/18 | 7/13 | 24 | ≈ | 0.0036 |
+| + phrase embeddings only (≤ 2 s) | 77.3% | 71.2% | 6/18 | 6/13 | 24 | ≈ | 0.0040 |
+| **both (new default)** | **85.3%** | **82.7%** | **11/18** | **11/13** | **27** | **93.84%** | **0.0040** |
+| Sortformer v2.1 labels | 69.3% | 71.2% | 10/18 | 10/13 | 19 | 86.9%* | 0.0060 |
+| Sortformer segments + TitaNet identity | 74.7% | 67.3% | 8/18 | 8/13 | 24 | 93.4%* | 0.0063 |
+| … + short phrases keep their own label | 85.3% | 82.7% | 11/18 | 11/13 | 27 | 93.3%* | 0.0063 |
+
+\* mean over the 14 listen-check episodes (93.44% for the old default on the same 14).
+
+- **Why it works.** A "Yeah." was scored on 1.5 s windows dominated by the other speaker, and
+  blip smoothing then folded any 1-2 word run back into the surrounding speaker. Now every
+  phrase of ≤ 2 s (phrases end at a 0.3 s pause or sentence punctuation) is also embedded on
+  its own audio (tiled to 1 s for TitaNet), and a blip is kept when it sounds like its own
+  speaker by ≥ 0.05 cosine over the surrounding one. Margins 0.02-0.05 and phrase lengths
+  1-3 s give the same result; 0.10 loses interjections.
+- **Sortformer** (`nvidia/diar_streaming_sortformer_4spk-v2.1`, offline "very high latency"
+  setting): its own ids drift in long episodes (ari28: one host's id is replaced after ~75 min;
+  agreement 96.8% → 65.4%). Used only for turn boundaries with TitaNet identity it folds short
+  interjections into segments; with short phrases keeping their own label it ties the default
+  at 1.6× the diarization time and a second model. Off by default.
+- **What remains is mostly ASR.** 5 of the 18 interjections never appear in fast-mode words
+  (Parakeet drops backchannels), so no speaker assignment can label them. Accurate mode
+  (Nemotron, verbatim) writes some of them: on the 9 clips of its 3 episodes interjections go
+  2/6 → 3/6 with the same diarization. Its episode agreement is lower (89.3% vs ~91.6% fast on
+  those episodes), which needs a look before accurate runs are diarized by default.
+- Still wrong: Chris Distefano / Yannis Pappas (History Hyenas) are close voices for TitaNet;
+  History Hyenas agreement stays at 74.6-86.4% (the reference also has errors there).
+- Overlap lanes (`lane` 1+) were not tried: no model we kept produces overlap.
 
 ## Measurements
 
