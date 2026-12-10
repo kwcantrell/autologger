@@ -82,6 +82,12 @@ export function SourcesScreen({ space }: { space: Space }) {
                     <td className="py-2 pr-3">
                       <div className="break-all">{s.value}</div>
                       {s.label && <div className="text-xs text-si-muted">{s.label}</div>}
+                      {s.kind === 'youtube_channel' && s.value.startsWith('@') && (
+                        <div className="text-xs text-si-muted">
+                          A handle can be given up and re-claimed by another channel: prefer the
+                          channel id (UC…).
+                        </div>
+                      )}
                     </td>
                     <td className="py-2 pr-3">{s.kind}</td>
                     <td className="py-2 pr-3">
@@ -90,7 +96,7 @@ export function SourcesScreen({ space }: { space: Space }) {
                       </Badge>
                     </td>
                     <td className="py-2 text-si-muted">
-                      {s.kind === 'domain'
+                      {s.kind === 'domain' || s.kind === 'youtube_channel'
                         ? '—'
                         : s.lastPolledAt
                           ? when(s.lastPolledAt)
@@ -135,12 +141,18 @@ export function SourcesScreen({ space }: { space: Space }) {
             </LabeledField>
             <LabeledField
               id="source-value"
-              label="Domain, feed URL or arXiv query"
+              label={
+                draft.kind === 'youtube_channel'
+                  ? 'YouTube channel id (UC…), preferred over a @handle'
+                  : 'Domain, feed URL or arXiv query'
+              }
               className="min-w-0 flex-1 basis-60"
             >
               <Input
                 id="source-value"
-                placeholder="example.org"
+                placeholder={
+                  draft.kind === 'youtube_channel' ? 'UCxxxxxxxxxxxxxxxxxxxxxx' : 'example.org'
+                }
                 value={draft.value}
                 onChange={(e) => setDraft({ ...draft, value: e.target.value })}
               />

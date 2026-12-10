@@ -63,6 +63,9 @@ needs:
   `@handle` or its youtube.com URL) at primary or reputable trust; anything else waits under
   **Recordings → Waiting for a decision** for a space manager. Add a conference's or lab's
   channel under **Sources** to let agents import its talks.
+  Allowlist a channel by its id (`UC…`, on the channel page under About → Share channel → Copy
+  channel ID) rather than its handle: a handle can be given up and claimed by another channel,
+  which would then inherit the trust.
 - **Citations.** Pages cite a moment as `[label](@rec_…:start-end)` (seconds); in the web app
   the chip opens the recording page at that moment, and `wiki.lint` checks the range against
   the recording's length and transcript.

@@ -485,6 +485,17 @@ same as before, and its suite passes).
   presigned URL, the shared `SegmentRow` transcript with seek, line edit and speaker rename),
   opened at `?t=…&to=…`. The space adapter's `sessionHref` / `sourceCitationHref` link
   recording citations there; wiki pages name the recording in the chip.
+- **Allowlisting channels.** A `youtube_channel` entry matches a video's channel id or its
+  handle. Prefer the `UC…` id: handles can be released and re-claimed by another channel, which
+  would inherit the entry's trust. The Sources screen asks for the id and marks handle entries;
+  it does not resolve a handle to its id (that needs a yt-dlp call per entry).
+- **Deleting spaces and teams (to do when they are added).** Study has no `spaces.delete` or
+  `teams.delete` yet. When they are added they must, for every recording of the space (or of
+  every space of the team), call `deleteRecordingRows` (transcripts, audio rows, the recording),
+  then `deletePrefix('spaces/<spaceId>/')` in S3 after commit, and delete the space's stt
+  profile (profile id = space id) with `sttClient.deleteProfile` (recordingJobs.ts; AutoLogger's
+  `deleteSttProfile`) along with its `study.stt_profiles` row; otherwise audio, runs and the
+  vocabulary profile are orphaned.
 - **Not done:** setting a team's YouTube cookies from Study (media's table and rotation are
   there; Study has no op for it), comments, waveforms, compilations, search by meaning over
   transcripts.
