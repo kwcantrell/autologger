@@ -10,13 +10,13 @@ Companion to [transcripts-v2.md](transcripts-v2.md), which becomes the transcrip
 
 ## Decisions (from the design review)
 
-| Area | Decision |
-| --- | --- |
-| Variants | Separate apps (own domain words, UI, skills, MCP tool list) built on shared modules; may share one deployment or run their own |
-| Boundary | In-process modules with RPC-shaped ops and an async host interface; a separate process later is a deployment change |
+| Area                 | Decision                                                                                                                       |
+| -------------------- | ------------------------------------------------------------------------------------------------------------------------------ |
+| Variants             | Separate apps (own domain words, UI, skills, MCP tool list) built on shared modules; may share one deployment or run their own |
+| Boundary             | In-process modules with RPC-shaped ops and an async host interface; a separate process later is a deployment change            |
 | Knowledge vocabulary | Generic core (spaces, pages, links, revisions, source citations); page kinds and their required sections come from the variant |
-| Extent | Whole platform, mapped now; extracted in order kernel → knowledge → transcripts (after phase 1 merges) → media |
-| Exception | `apps/stt` stays a separate Python process (GPU, other language) |
+| Extent               | Whole platform, mapped now; extracted in order kernel → knowledge → transcripts (after phase 1 merges) → media                 |
+| Exception            | `apps/stt` stays a separate Python process (GPU, other language)                                                               |
 
 ## Why the boundaries are where they are
 
@@ -104,7 +104,7 @@ packages/<module>/
 3. No module reads another module's tables. Shared reads go through the owner's ops or host
    functions.
 4. Accept the trade-off explicitly: in-process, host calls share the transaction; out of process
-   they are RPC and lose atomicity. Nothing may *depend* on cross-module atomicity for
+   they are RPC and lose atomicity. Nothing may _depend_ on cross-module atomicity for
    correctness except the change-log group, which is kernel.
 
 ## Knowledge module
@@ -126,8 +126,10 @@ Host interface (`host.ts`):
 ```ts
 export interface KnowledgeHost {
   /** Does this cited source/range exist and may the actor read it? For lint and save checks. */
-  resolveSources(actor: Actor, refs: { sourceId: string; startSec: number; endSec?: number }[]):
-    Promise<{ ok: boolean; title?: string; durationSec?: number; reason?: string }[]>;
+  resolveSources(
+    actor: Actor,
+    refs: { sourceId: string; startSec: number; endSec?: number }[],
+  ): Promise<{ ok: boolean; title?: string; durationSec?: number; reason?: string }[]>;
   /** Text under a cited range (for moments and lint "does the quote match"). */
   sourceText(actor: Actor, sourceId: string, startSec: number, endSec: number): Promise<string>;
   /** Facts the graph shows next to a page (appearances, talk time) — variant-defined. */
@@ -163,8 +165,9 @@ transcripts, comments and wiki. They stay in the variant and are built from **pr
 module exposes:
 
 ```ts
-interface MomentProvider {   // transcripts: windows; knowledge: citation sentences; media: comment hotspots
-  search(actor, scope, query, opts): Promise<{ sourceId, startSec, endSec, score, text, kind }[]>;
+interface MomentProvider {
+  // transcripts: windows; knowledge: citation sentences; media: comment hotspots
+  search(actor, scope, query, opts): Promise<{ sourceId; startSec; endSec; score; text; kind }[]>;
 }
 ```
 
@@ -208,7 +211,7 @@ Each step is its own PR; tests pass at every step; MCP tool names unchanged thro
 ## Decided after review (2026-12-10)
 
 - **Deployments:** each variant is its own deployment with its own database and users. Kernel
-  *code* is shared; kernel *data* is not. No app column on teams/tokens. (Separate → shared later
+  _code_ is shared; kernel _data_ is not. No app column on teams/tokens. (Separate → shared later
   stays possible.)
 - **Personal use:** every user gets a hidden one-person team at sign-up; solo UIs hide "team".
   Authorization keeps a single (team) path. Moving a course to a shared team is a team move.
