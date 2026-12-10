@@ -20,6 +20,7 @@ export * from './op.ts';
 export type * from './register.ts';
 export * from './schema.ts';
 export * from './scopes.ts';
+export * from './text.ts';
 
 export interface KernelConfig {
   /** The variant's Drizzle database (every module's tables) and its postgres-js client. */
