@@ -97,7 +97,7 @@ export const SESSION_ENTITIES: Record<LiveEntity, EntitySpec> = {
     sort: byStart,
     derived: (sid) => dashboardQueries(sid, 'topics', 'summary_stats'),
   },
-  transcript_segment: {
+  transcript: {
     key: qk.transcript,
     apply: 'list',
     sort: byStart,

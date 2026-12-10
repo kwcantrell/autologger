@@ -1,0 +1,129 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://autologger/schemas/transcript-run.v1.json",
+  "title": "TranscriptRun v1",
+  "description": "Output of an ~/stt job (AutoLogger docs/developers/transcripts-v2.md, 'Run format'). Times are seconds from the start of the submitted audio. Optional parts are omitted, never null. Hand-written placeholder until packages/contract exports the generated schema.",
+  "type": "object",
+  "required": ["schema", "model", "modelVersion", "durationSec", "language", "words"],
+  "properties": {
+    "schema": { "const": "transcript-run/1" },
+    "model": { "type": "string", "minLength": 1 },
+    "modelVersion": { "type": "string", "minLength": 1 },
+    "profileVersion": { "type": "integer", "minimum": 0 },
+    "durationSec": { "type": "number", "minimum": 0 },
+    "language": { "type": "string" },
+    "words": {
+      "type": "object",
+      "required": ["text", "start", "end", "conf", "spk", "chan", "flags"],
+      "properties": {
+        "text": { "type": "array", "items": { "type": "string" } },
+        "start": { "type": "array", "items": { "type": "number", "minimum": 0 } },
+        "end": { "type": "array", "items": { "type": "number", "minimum": 0 } },
+        "conf": { "type": "array", "items": { "type": "number", "minimum": 0, "maximum": 1 } },
+        "spk": { "type": "array", "items": { "type": "integer", "minimum": -1 } },
+        "chan": { "type": "array", "items": { "type": "integer", "minimum": 0 } },
+        "flags": { "type": "array", "items": { "type": "integer", "minimum": 0, "maximum": 31 } }
+      },
+      "additionalProperties": false
+    },
+    "alternatives": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": ["i", "alts"],
+        "properties": {
+          "i": { "type": "integer", "minimum": 0 },
+          "alts": {
+            "type": "array",
+            "items": {
+              "type": "array",
+              "prefixItems": [{ "type": "string" }, { "type": "number", "minimum": 0, "maximum": 1 }],
+              "minItems": 2,
+              "maxItems": 2
+            }
+          }
+        }
+      }
+    },
+    "speakers": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": ["cluster", "talkSec"],
+        "properties": {
+          "cluster": { "type": "integer", "minimum": 0 },
+          "embedding": { "type": "string", "contentEncoding": "base64" },
+          "talkSec": { "type": "number", "minimum": 0 },
+          "match": {
+            "type": "object",
+            "required": ["speakerId", "score"],
+            "properties": {
+              "speakerId": { "type": "string" },
+              "score": { "type": "number", "minimum": 0, "maximum": 1 }
+            }
+          }
+        }
+      }
+    },
+    "speakerModel": { "type": "string", "description": "Extension (CONTRACT-NOTES.md): the model speakers[].embedding came from." },
+    "spans": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": ["kind", "start", "end"],
+        "properties": {
+          "kind": {
+            "enum": ["laughter", "applause", "music", "silence", "crosstalk", "noise", "clipping", "level_drop",
+                     "dead_air", "shot_change", "face", "on_screen_text", "language", "emotion"]
+          },
+          "start": { "type": "number", "minimum": 0 },
+          "end": { "type": "number", "minimum": 0 },
+          "conf": { "type": "number", "minimum": 0, "maximum": 1 },
+          "spk": { "type": "integer", "minimum": 0 },
+          "value": { "type": "string" }
+        }
+      }
+    },
+    "cutPoints": {
+      "type": "object",
+      "required": ["at", "gapSec"],
+      "properties": {
+        "at": { "type": "array", "items": { "type": "number" } },
+        "gapSec": { "type": "array", "items": { "type": "number" } }
+      }
+    },
+    "energy": {
+      "type": "object",
+      "required": ["hopSec", "values"],
+      "properties": {
+        "hopSec": { "type": "number", "exclusiveMinimum": 0 },
+        "values": { "type": "array", "items": { "type": "number" } }
+      }
+    },
+    "embeddings": {
+      "type": "object",
+      "properties": {
+        "text": { "$ref": "#/$defs/windows" },
+        "audio": { "$ref": "#/$defs/windows" }
+      }
+    },
+    "chunkState": { "type": "string" }
+  },
+  "$defs": {
+    "windows": {
+      "type": "object",
+      "required": ["model", "windows"],
+      "properties": {
+        "model": { "type": "string" },
+        "windows": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": ["start", "end", "v"],
+            "properties": { "start": { "type": "number" }, "end": { "type": "number" }, "v": { "type": "string" } }
+          }
+        }
+      }
+    }
+  }
+}

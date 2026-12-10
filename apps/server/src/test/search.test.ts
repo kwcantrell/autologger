@@ -1,7 +1,15 @@
 import { beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { newId } from '../core/ids.ts';
-import { db, schema } from '../db/client.ts';
-import { asAgent, call, failsWith, makeUser, resetDb, setupDb, studio } from './harness.ts';
+import {
+  asAgent,
+  call,
+  failsWith,
+  makeUser,
+  resetDb,
+  seedSegments,
+  setupDb,
+  studio,
+} from './harness.ts';
 
 beforeAll(setupDb);
 beforeEach(resetDb);
@@ -60,7 +68,7 @@ describe('search', () => {
 
   it('gives transcript lines and topics an end, not events', async () => {
     const { owner, show, session } = await studio();
-    await db.insert(schema.transcriptSegments).values({
+    await seedSegments({
       id: newId('seg'),
       sessionId: session.id,
       startSec: 12.5,

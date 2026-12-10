@@ -1,15 +1,22 @@
-// Tool fixes from the third run of the team knowledge-graph test (#426–#430).
-import { eq } from 'drizzle-orm';
 import { beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { newId } from '../core/ids.ts';
-import { db, schema } from '../db/client.ts';
-import { asAgent, call, failsWith, makeUser, resetDb, setupDb, studio } from './harness.ts';
+import {
+  asAgent,
+  call,
+  failsWith,
+  makeUser,
+  resetDb,
+  seedSegments,
+  setupDb,
+  studio,
+  turnsOf,
+} from './harness.ts';
 
 beforeAll(setupDb);
 beforeEach(resetDb);
 
 async function seed(sessionId: string, segs: [number, number, string, string][]) {
-  await db.insert(schema.transcriptSegments).values(
+  await seedSegments(
     segs.map(([startSec, endSec, speaker, text]) => ({
       id: newId('seg'),
       sessionId,
@@ -210,34 +217,29 @@ describe('double-bracket citations and a second recap (#429)', () => {
 });
 
 describe('small gaps (#430)', () => {
-  it('renames by printed stamps, filters changes by item with text diffs, skips metadata in summaries and lists case near-misses', async () => {
+  it('renames by time, filters changes by item with text diffs, skips metadata in summaries and lists case near-misses', async () => {
     const { owner, show, session } = await studio();
     await seed(session.id, [
       [7.76, 9, 'Speaker 1', 'Hello there'],
       [46.96, 50, 'Speaker 1', 'no CD and No CD'],
     ]);
     const agent = asAgent(owner);
-    const renamed = await call(agent, 'transcript.renameSpeaker', {
+    // A time range takes the words whose middle is in it: all of the first turn, none of the second.
+    await call(agent, 'transcript.edit', {
       sessionId: session.id,
-      fromSec: 7.8,
-      toSec: 47,
-      to: 'Dana',
+      edits: [{ speakerLabel: 'Speaker 1', fromSec: 7.7, toSec: 47, speaker: 'Dana' }],
     });
-    expect(renamed.updated).toBe(1);
+    expect((await turnsOf(session.id)).map((t) => t.speaker)).toEqual(['Dana', 'Speaker 1']);
 
-    const [seg] = await db
-      .select()
-      .from(schema.transcriptSegments)
-      .where(eq(schema.transcriptSegments.startSec, 46.96));
-    await call(agent, 'transcript.updateSegments', {
+    const res = await call(agent, 'transcript.edit', {
       sessionId: session.id,
-      updates: [{ segmentId: seg!.id, find: 'and', replace: 'or' }],
+      edits: [{ at: '@47.0', find: 'and', replace: 'or' }],
+      compact: false,
     });
-    const log = await call(agent, 'changes.list', { sessionId: session.id, entityId: seg!.id });
+    const editId = 'edits' in res && Array.isArray(res.edits) ? res.edits[0]!.id : '';
+    const log = await call(agent, 'changes.list', { sessionId: session.id, entityId: editId });
     expect(log).toHaveLength(1);
-    expect(log[0]).toMatchObject({
-      text: { before: 'no CD and No CD', after: 'no CD or No CD' },
-    });
+    expect(log[0]).toMatchObject({ text: { before: 'and', after: 'or' } });
     expect(log[0]!.speaker).toBeUndefined();
 
     const dry = await call(agent, 'transcript.replace', {
@@ -247,7 +249,7 @@ describe('small gaps (#430)', () => {
     });
     expect(dry).toMatchObject({
       changed: 1,
-      caseNearMisses: [{ find: 'No CD', count: 1, samples: [{ id: seg!.id }] }],
+      caseNearMisses: [{ find: 'No CD', count: 1, samples: [{ ref: '@47.0' }] }],
     });
 
     await call(agent, 'wiki.upsert', {

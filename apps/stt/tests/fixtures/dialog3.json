@@ -1,0 +1,71 @@
+{
+ "source": "LibriSpeech test-clean (CC BY 4.0)",
+ "durationSec": 65.274,
+ "speakers": [
+  "ls908",
+  "ls8224",
+  "ls1995"
+ ],
+ "segments": [
+  {
+   "start": 0.0,
+   "end": 4.06,
+   "speaker": "ls908",
+   "text": "why should the mistress of the vales of har utter a sigh"
+  },
+  {
+   "start": 4.596,
+   "end": 10.396,
+   "speaker": "ls908",
+   "text": "could it mean to last a love set pendulous between sorrow and sorrow"
+  },
+  {
+   "start": 10.709,
+   "end": 17.744,
+   "speaker": "ls908",
+   "text": "like the doves voice like transient day like music in the air ah"
+  },
+  {
+   "start": 19.109,
+   "end": 25.589,
+   "speaker": "ls8224",
+   "text": "his conduct and presence of mind in this emergence appeared conspicuous"
+  },
+  {
+   "start": 25.873,
+   "end": 32.103,
+   "speaker": "ls8224",
+   "text": "have mercy lord on me i pray for men would me devour"
+  },
+  {
+   "start": 33.453,
+   "end": 40.158,
+   "speaker": "ls1995",
+   "text": "on she hurried until sweeping down to the lagoon and the island lo the cotton lay before her"
+  },
+  {
+   "start": 40.481,
+   "end": 47.191,
+   "speaker": "ls1995",
+   "text": "but cresswell added significantly capacity differs enormously between races"
+  },
+  {
+   "start": 47.679,
+   "end": 52.424,
+   "speaker": "ls1995",
+   "text": "i suppose though it's too early for them then came the explosion"
+  },
+  {
+   "start": 53.475,
+   "end": 60.46,
+   "speaker": "ls1995",
+   "text": "i believe in the training of people to their highest capacity the englishman here heartily seconded him"
+  },
+  {
+   "start": 60.836,
+   "end": 64.386,
+   "speaker": "ls1995",
+   "text": "she had almost forgotten that it was here within touch and sight"
+  }
+ ]
+}

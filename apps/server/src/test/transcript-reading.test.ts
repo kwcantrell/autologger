@@ -1,18 +1,22 @@
 import { beforeAll, beforeEach, describe, expect, it } from 'vitest';
-import { newId } from '../core/ids.ts';
-import { db, schema } from '../db/client.ts';
-import { asAgent, call, failsWith, makeUser, resetDb, setupDb, studio } from './harness.ts';
+import {
+  asAgent,
+  call,
+  failsWith,
+  makeUser,
+  resetDb,
+  seedTranscript,
+  setupDb,
+  studio,
+} from './harness.ts';
 
 beforeAll(setupDb);
 beforeEach(resetDb);
 
 type Seg = { startSec: number; endSec: number; speaker: string; text: string };
 
-async function seed(sessionId: string, segs: Seg[]) {
-  const rows = segs.map((s) => ({ id: newId('seg'), sessionId, ...s, words: [] }));
-  await db.insert(schema.transcriptSegments).values(rows);
-  return rows.map((r) => r.id);
-}
+/** One turn per segment; returns their refs ("@<start>"). */
+const seed = (sessionId: string, segs: Seg[]) => seedTranscript(sessionId, segs);
 
 /**
  * ~60 minutes of diarized interview: runs of same-speaker turns, many of them 1-3-word
@@ -51,10 +55,10 @@ function syntheticHour(): Seg[] {
 }
 
 describe('transcript reading', () => {
-  it('pages by start time, adds ids and paging numbers, keeps the default format', async () => {
+  it('pages by start time, adds paging numbers, keeps the default format', async () => {
     const { owner, session } = await studio();
     const agent = asAgent(owner);
-    const [a, b, c] = await seed(session.id, [
+    await seed(session.id, [
       { startSec: 0, endSec: 9, speaker: 'Dana', text: 'hello' },
       { startSec: 8.5, endSec: 12, speaker: '', text: 'straddles the boundary' },
       { startSec: 10, endSec: 20.25, speaker: 'Dana', text: 'second page' },
@@ -84,16 +88,12 @@ describe('transcript reading', () => {
     });
     expect(p3.text).toBe('[00:00:08 @8.5s] Speaker: straddles the boundary');
 
-    const withIds = await call(agent, 'transcript.text', { sessionId: session.id, ids: true });
-    expect(withIds.text.split('\n').map((l) => l.split(' ')[0])).toEqual([a, b, c]);
-
     const compact = await call(agent, 'transcript.text', {
       sessionId: session.id,
       format: 'compact',
-      ids: true,
     });
     expect(compact.text).toBe(
-      `@0.0 Dana: {${a}} hello\n@8.5 Speaker: {${b}} straddles the boundary\n@10.0 Dana: {${c}} second page`,
+      '@0.0 Dana: hello\n@8.5 Speaker: straddles the boundary\n@10.0 Dana: second page',
     );
 
     const outsider = await makeUser('outsider@example.com');
@@ -133,9 +133,9 @@ describe('transcript reading', () => {
     }
   });
 
-  it('compact with stampEverySec: 0 stamps every segment start and stays well under lines', async () => {
+  it('compact with stampEverySec: 0 stamps every turn and sentence start and stays well under lines', async () => {
     const { owner, session } = await studio();
-    const [a, b, c] = await seed(session.id, [
+    await seed(session.id, [
       { startSec: 0, endSec: 2, speaker: 'Dana', text: 'one' },
       { startSec: 2.5, endSec: 4, speaker: 'Dana', text: 'two' },
       { startSec: 5, endSec: 6, speaker: 'Tom', text: 'three' },
@@ -146,9 +146,6 @@ describe('transcript reading', () => {
       );
     expect(await text({})).toBe('@0.0 Dana: one two\n@5.0 Tom: three');
     expect(await text({ stampEverySec: 0 })).toBe('@0.0 Dana: one [@2.5] two\n@5.0 Tom: three');
-    expect(await text({ stampEverySec: 0, ids: true })).toBe(
-      `@0.0 Dana: {${a}} one {${b}@2.5} two\n@5.0 Tom: {${c}} three`,
-    );
     await failsWith(
       call(owner, 'transcript.text', { sessionId: session.id, stampEverySec: -1 }),
       'bad_request',
@@ -177,7 +174,7 @@ describe('transcript reading', () => {
     expect(stamped).toBeLessThan(lines * 0.85);
   });
 
-  it('transcript.find returns total, per-pattern counts and ids only', async () => {
+  it('transcript.find returns total, per-pattern counts and refs only', async () => {
     const { owner, session } = await studio();
     const [a, b, c] = await seed(session.id, [
       { startSec: 0, endSec: 1, speaker: 'Tom', text: 'Columbia again' },
@@ -192,7 +189,7 @@ describe('transcript reading', () => {
       limit: 1,
     });
     expect(limited.total).toBe(2);
-    expect('lines' in limited && limited.lines.map((l) => l.id)).toEqual([a]);
+    expect('lines' in limited && limited.lines.map((l) => l.ref)).toEqual([a]);
 
     expect(
       await call(owner, 'transcript.find', {
@@ -207,27 +204,27 @@ describe('transcript reading', () => {
         sessionId,
         pattern: '.',
         regex: true,
-        idsOnly: true,
+        refsOnly: true,
         toSec: 3,
       }),
     ).toEqual({
       total: 2,
       lines: [
-        { id: a, startSec: 0, speaker: 'Tom' },
-        { id: b, startSec: 2, speaker: 'Dana' },
+        { ref: a, startSec: 0, speaker: 'Tom' },
+        { ref: b, startSec: 2, speaker: 'Dana' },
       ],
     });
-    const idsLimited = await call(owner, 'transcript.find', {
+    const refsLimited = await call(owner, 'transcript.find', {
       sessionId,
       pattern: 'o',
-      idsOnly: true,
+      refsOnly: true,
       limit: 2,
     });
-    expect(idsLimited).toMatchObject({ total: 3, lines: [{ id: a }, { id: b }] });
+    expect(refsLimited).toMatchObject({ total: 3, lines: [{ ref: a }, { ref: b }] });
     expect(c).toBeDefined();
 
     await failsWith(
-      call(owner, 'transcript.find', { sessionId, pattern: 'x', countOnly: true, idsOnly: true }),
+      call(owner, 'transcript.find', { sessionId, pattern: 'x', countOnly: true, refsOnly: true }),
       'bad_request',
     );
   });
@@ -248,8 +245,8 @@ describe('transcript reading', () => {
     expect(res).toMatchObject({
       total: 2,
       lines: [
-        { id: a, reasons: ['question'], matches: ['and you were a surprise guest, right?'] },
-        { id: c, reasons: ['long'], matches: [] },
+        { ref: a, reasons: ['question'], matches: ['and you were a surprise guest, right?'] },
+        { ref: c, reasons: ['long'], matches: [] },
       ],
     });
     expect(
@@ -277,17 +274,17 @@ describe('transcript reading', () => {
       const res = await call(owner, 'transcript.find', {
         sessionId,
         pattern: 'columbia',
-        idsOnly: true,
+        refsOnly: true,
         fromSec,
         toSec,
       });
-      return 'lines' in res ? res.lines.map((l) => l.id) : [];
+      return 'lines' in res ? res.lines.map((l) => l.ref) : [];
     };
     // The straddling segment (8.5-12) is on the [0, 10) page only; toSec is exclusive.
     expect(await ids(0, 10)).toEqual([a, b]);
     expect(await ids(10, 20)).toEqual([c]);
     expect(await ids(9, 10)).toEqual([]);
     const got = await call(owner, 'transcript.get', { sessionId, fromSec: 10 });
-    expect(got.map((s) => s.id)).toEqual([c]);
+    expect(got.map((s) => `@${s.startSec.toFixed(1)}`)).toEqual([c]);
   });
 });

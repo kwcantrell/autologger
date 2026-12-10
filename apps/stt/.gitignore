@@ -1,0 +1,26 @@
+# environments and tools
+.venv/
+.tools/
+__pycache__/
+*.pyc
+.pytest_cache/
+.ruff_cache/
+# runtime data: jobs db, eval copies of AutoLogger audio/transcripts, runs
+data/
+# model weights and caches
+models/
+*.nemo
+*.ckpt
+*.safetensors
+*.bin
+*.onnx
+# audio (the one small generated test fixture is allowed back in)
+*.wav
+*.mp3
+*.m4a
+*.mp4
+*.webm
+*.ogg
+*.opus
+*.flac
+!tests/fixtures/dialog3.webm

@@ -19,3 +19,6 @@ Read ARCHITECTURE.md first. The rules that keep this codebase clean:
 - Schema changes: edit `apps/server/src/db/schema.ts`, then `npx drizzle-kit generate` in
   `apps/server`. Never edit generated migrations.
 - Tests: ops-level tests against real Postgres in `apps/server/src/test`. Keep them lean.
+- `apps/stt` is the Python speech-to-text service (its own `CLAUDE.md`, pyproject and CI job;
+  not an npm workspace). AutoLogger talks to it only through the contract in
+  `docs/developers/transcripts-v2.md`; a contract change updates both sides in one PR.

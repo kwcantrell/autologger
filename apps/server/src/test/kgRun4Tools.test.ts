@@ -2,13 +2,23 @@
 import { beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { newId } from '../core/ids.ts';
 import { db, schema } from '../db/client.ts';
-import { asAgent, call, failsWith, makeUser, resetDb, setupDb, studio } from './harness.ts';
+import {
+  asAgent,
+  call,
+  failsWith,
+  makeUser,
+  resetDb,
+  seedSegments,
+  setupDb,
+  studio,
+  turnsOf,
+} from './harness.ts';
 
 beforeAll(setupDb);
 beforeEach(resetDb);
 
 async function seed(sessionId: string, segs: [number, number, string, string][]) {
-  await db.insert(schema.transcriptSegments).values(
+  await seedSegments(
     segs.map(([startSec, endSec, speaker, text]) => ({
       id: newId('seg'),
       sessionId,
@@ -264,21 +274,18 @@ describe('verify tooling in one call (#435)', () => {
 });
 
 describe('small gaps (#436)', () => {
-  it('says where a refused atText is, and filters changes by text', async () => {
+  it('refuses a fromText from another turn, and filters changes by text', async () => {
     const { owner, session } = await studio();
     await seed(session.id, [
       [0, 5, 'Dana', 'So what happened then'],
       [5, 9, 'Tom', 'Well the Krisher thing happened'],
     ]);
     const agent = asAgent(owner);
-    const split = call(agent, 'transcript.splitSegment', {
-      segmentId: '@0.0',
+    const split = call(agent, 'transcript.edit', {
       sessionId: session.id,
-      atText: 'the Krisher thing',
+      edits: [{ at: '@0.0', fromText: 'the Krisher thing', speaker: 'Tom' }],
     });
-    await expect(split).rejects.toThrow(
-      /next turn, segment @5\.0 .*speaker "Tom".*name that segment/,
-    );
+    await expect(split).rejects.toThrow(/fromText "the Krisher thing" is not in that turn/);
     await call(agent, 'transcript.replace', {
       sessionId: session.id,
       rules: [{ find: 'Krisher', replace: 'Kreischer' }],
@@ -286,10 +293,7 @@ describe('small gaps (#436)', () => {
     const log = await call(agent, 'changes.list', { sessionId: session.id, text: 'krisher' });
     expect(log).toHaveLength(1);
     expect(log[0]).toMatchObject({
-      text: {
-        before: 'Well the Krisher thing happened',
-        after: 'Well the Kreischer thing happened',
-      },
+      text: { before: 'Krisher', after: 'Kreischer' },
     });
     expect(await call(agent, 'changes.list', { sessionId: session.id, text: 'nothing' })).toEqual(
       [],
@@ -478,31 +482,24 @@ describe('moments.search ranks on what a moment says; near-duplicates; aliases (
   });
 });
 
-describe('transcript.renameSpeaker ranges follow the printed stamps (#442)', () => {
-  it('renames a segment whose stamp rounds down at the range end, and counts each segment once', async () => {
+describe('transcript.edit stamps (#442)', () => {
+  it('finds the turn holding a printed stamp, also when it rounds', async () => {
     const { owner, session } = await studio();
     await seed(session.id, [
       [2360.85, 2362, 'Speaker 2', 'one'],
       [9.76, 12, 'Speaker 2', 'two'],
-      [40, 42, 'Speaker 2', 'three'],
     ]);
     const agent = asAgent(owner);
-    const printed = (2360.85).toFixed(1);
-    const input = {
+    await call(agent, 'transcript.edit', {
       sessionId: session.id,
-      ranges: [
-        { fromSec: Number(printed), toSec: Number(printed) + 0.1, from: 'Speaker 2', to: 'Bert' },
-        { fromSec: 9.8, toSec: 9.9, to: 'Tom' },
-        // A range ending at a printed stamp leaves that segment out.
-        { fromSec: 9.7, toSec: 9.8, to: 'Nobody' },
-        { fromSec: 0, toSec: 100, to: 'Crew' },
-        { fromSec: 0, toSec: 100, to: 'Tom' },
+      edits: [
+        { at: `@${(2360.85).toFixed(1)}`, speaker: 'Bert' },
+        { at: `@${(9.76).toFixed(1)}`, speaker: 'Tom' },
       ],
-    };
-    const dry = await call(agent, 'transcript.renameSpeaker', { ...input, dryRun: true });
-    const r = await call(agent, 'transcript.renameSpeaker', input);
-    expect([dry.updated, dry.perRange]).toEqual([r.updated, r.perRange]);
-    expect(r.perRange).toEqual([1, 1, 0, 2, 2]);
-    expect(r.updated).toBe(3);
+    });
+    expect((await turnsOf(session.id)).map((t) => [t.text, t.speaker])).toEqual([
+      ['two', 'Tom'],
+      ['one', 'Bert'],
+    ]);
   });
 });

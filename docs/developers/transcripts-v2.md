@@ -1,0 +1,404 @@
+# Transcripts v2 — design
+
+Status: proposal (2026-12-09). Replaces the Deepgram-shaped `transcript_segments` model with
+immutable STT **runs**, a time-anchored **edit layer**, a derived **read model**, team-level
+**speakers** with voiceprints, and a transcription service of our own (`apps/stt`, Python,
+referred to as `~/stt` below; started as a separate repo and moved into this one).
+
+## Why
+
+Everything AutoLogger builds (events, topics, recaps, the knowledge graph, moments search,
+compilations) is downstream of the transcript. Today's model fights those features:
+
+| Problem today                                                                                                                 | Consequence                                                                                                       |
+| ----------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------- |
+| One mutable table; `media.retranscribe` deletes every segment of the audio (`worker/handlers.ts`) without looking at `edited` | Better key terms or a better model wipe out all agent cleanup                                                     |
+| Speakers are free-text strings per segment                                                                                    | "Speaker 2" means nothing across episodes or to the wiki; agents spend most cleanup time relabelling              |
+| Corrections are post-hoc text fixes (key terms, show rules, find/replace)                                                     | The model never learns the show's people or vocabulary; there are no confidence scores, so agents read everything |
+| Segment = Deepgram utterance, edited via merge/split                                                                          | Display paragraphs and storage are the same thing; ids churn; tools are complex                                   |
+| Batch only                                                                                                                    | Operators logging live have no transcript                                                                         |
+| Words and speaker are the only signal                                                                                         | Laughter, applause, music, dead air, energy — what creators look for when clipping — are invisible                |
+
+What already works and must stay: **everything downstream anchors on session seconds**
+(events `atSec`, topics, wiki citations `[label](@sess:1664-1760)`, embedding windows,
+compilation ranges). v2 keeps session seconds as the only durable address.
+
+## Decisions
+
+| Area            | Decision                                                                                                                                                           |
+| --------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| Source of truth | Immutable STT runs + a time-anchored edit layer; the transcript agents read is derived                                                                             |
+| Corrections     | Time-anchored spans that re-apply to new runs when the words still match, otherwise flagged as conflicts                                                           |
+| Addressing      | Time + text only. Turns/paragraphs are derived views; no segment ids in tools                                                                                      |
+| Storage         | Run output as immutable compressed JSON in S3; Postgres holds the resolved read model and span tables                                                              |
+| Live            | Near-live: each recorder chunk is transcribed as it lands (provisional, visible to everyone, marked), then one final full-file pass                                |
+| Speakers        | Team-level speaker registry linked to wiki person pages; voiceprints opt-in per person, deletable                                                                  |
+| Auto-ID         | Auto-apply matches above a high threshold, suggest in the middle band, leave unknown below                                                                         |
+| Audio inputs    | Default: mixed mono/stereo (YouTube, files) and browser recording. Opt-in: multitrack (per-mic channels) and video, as extra evidence, not separate pipelines      |
+| Transcriber     | `~/stt` is the only API AutoLogger speaks. Any vendor fallback (Deepgram) is an adapter inside `~/stt`                                                             |
+| Adaptation      | Per-team: AutoLogger owns vocabulary, voiceprints and corrections and syncs a profile to `~/stt`, which may cache/build adapters but deletes everything on request |
+| Search          | Text + audio embedding windows from `~/stt`; `moments.search` blends text meaning, audio meaning and keywords                                                      |
+| Migration       | Existing Deepgram transcripts become runs; their change-log history becomes edits                                                                                  |
+
+"The app never calls an LLM" still holds: `~/stt` is a speech model that returns words, tags and
+vectors, never generated prose.
+
+## Data model
+
+```
+audio_segments ──< stt_runs (immutable; blob in S3)
+      │                 │
+      │ active_run_id ──┘
+      │
+sessions ──< transcript_edits (time-anchored, change-logged, undoable)
+      │
+      ├──< transcript_words   ┐
+      ├──< transcript_turns   ├─ read model = resolve(active runs, edits, speaker map)
+      ├──< transcript_spans   ┘   rebuilt per time range on every edit / run switch
+      └──< session_speakers  (run cluster → team speaker, auto | suggested | confirmed)
+
+teams ──< speakers ──< speaker_voiceprints (opt-in, deletable)
+             └── wiki_page_id (person page)
+```
+
+### `stt_runs`
+
+| column                                      | notes                                                                                           |
+| ------------------------------------------- | ----------------------------------------------------------------------------------------------- |
+| `id`, `session_id`, `audio_segment_id`      |                                                                                                 |
+| `kind`                                      | `chunk` (near-live, provisional), `final`, `imported` (Deepgram migration, `transcript.import`) |
+| `chunk_index`                               | for `chunk` runs                                                                                |
+| `model`, `model_version`, `profile_version` | what produced it; lets us compare runs                                                          |
+| `status`                                    | `queued`, `running`, `done`, `failed`                                                           |
+| `blob_key`                                  | S3 key of the run JSON (gzip)                                                                   |
+| `stats`                                     | word count, mean confidence, speakers found, duration                                           |
+
+`audio_segments.active_run_id` points at the run the read model uses. A `final` run replaces
+the segment's `chunk` runs. Older runs stay (cheap in S3) so a run can be compared or reverted.
+
+### Run format (`TranscriptRun` v1, in `packages/contract`)
+
+All times are **seconds from the start of the audio segment** (AutoLogger adds the segment's
+`startSec`). Arrays are columnar where large, to keep blobs small.
+
+```jsonc
+{
+  "schema": "transcript-run/1",
+  "model": "stt-v1", "modelVersion": "2026.12.1", "profileVersion": 14,
+  "durationSec": 7213.4,
+  "language": "en",
+  "words": {                       // columnar; index i is one word
+    "text":  ["So", "Dr.", "Ng", ...],
+    "start": [12.31, 12.52, 12.80, ...],
+    "end":   [12.48, 12.77, 13.02, ...],
+    "conf":  [0.98, 0.61, 0.44, ...],
+    "spk":   [0, 0, 0, ...],       // cluster index into `speakers`
+    "chan":  [0, 0, 0, ...],       // overlap lane: 0 = main, 1+ = simultaneous speech
+    "flags": [0, 0, 0, ...]        // bitset: 1 filler, 2 false start, 4 profanity, 8 punctuation-final, 16 in keyterm
+  },
+  "alternatives": [ { "i": 2, "alts": [["Ning", 0.31], ["Nguyen", 0.12]] } ],   // only for low-confidence words
+  "speakers": [
+    { "cluster": 0, "embedding": "<base64 f16>", "talkSec": 1830.2,
+      "match": { "speakerId": "spk_tom", "score": 0.91 } }                       // when the profile had voiceprints
+  ],
+  "spans": [   // everything non-lexical, one shape
+    { "kind": "laughter", "start": 301.2, "end": 304.0, "conf": 0.88, "spk": 1 },
+    { "kind": "applause" | "music" | "silence" | "crosstalk" | "noise" | "clipping"
+            | "level_drop" | "dead_air" | "shot_change" | "face" | "on_screen_text" , ... },
+    { "kind": "language", "start": 900, "end": 960, "value": "es" },
+    { "kind": "emotion", "start": 1201, "end": 1210, "value": "excited", "conf": 0.7 }
+  ],
+  "cutPoints": { "at": [13.05, 19.9, ...], "gapSec": [0.42, 0.88, ...] },        // clean edit points between words/breaths
+  "energy": { "hopSec": 1.0, "values": [ ... ] },                                  // loudness/arousal curve
+  "embeddings": {                                                                    // search by meaning and by sound
+    "text":  { "model": "…", "windows": [ { "start": 0, "end": 90, "v": "<b64>" } ] },
+    "audio": { "model": "…", "windows": [ { "start": 0, "end": 10, "v": "<b64>" } ] }
+  },
+  "chunkState": "<opaque>"          // chunk runs only: pass to the next chunk for consistent clusters
+}
+```
+
+### `transcript_edits`
+
+One row per correction, written through `ctx.record` (so the Agents tab can undo it).
+
+| column                               | notes                                                                                                                                         |
+| ------------------------------------ | --------------------------------------------------------------------------------------------------------------------------------------------- |
+| `session_id`, `start_sec`, `end_sec` | the span it covers, session seconds                                                                                                           |
+| `kind`                               | `text` (replace words), `speaker` (assign a speaker over the range), `delete` (drop words: crosstalk junk), `insert` (words the model missed) |
+| `from_text`                          | normalized words that were in the span when the edit was made: the **anchor fingerprint**                                                     |
+| `to_text` / `speaker_id`             | the result                                                                                                                                    |
+| `status`                             | `applied`, `conflict` (the words under it changed beyond tolerance), `satisfied` (the new run already says `to_text`)                         |
+| `scope`                              | `once`, or `promoted` when it was turned into team vocabulary                                                                                 |
+| `created_by`, `via`, `created_at`    | attribution, as the change log                                                                                                                |
+
+Re-anchoring when a new run becomes active, for each edit:
+
+1. Take the new run's words overlapping `[start_sec − 0.5, end_sec + 0.5]`.
+2. If they already equal `to_text` → `satisfied` (the edit taught the model something).
+3. Else if they match `from_text` with normalized edit distance ≤ 0.25 → re-apply, snapping
+   the span to the matched words' times → `applied`.
+4. Else search ±5 s for `from_text` (timings shift between models) → apply there, or
+   `conflict`. Conflicts never apply silently; `transcript.review` lists them.
+
+Speaker edits re-anchor by time overlap only (≥ 60 % of the span's words). Edits made on
+provisional chunk runs go through the same path when the final run lands.
+
+### Read model (Postgres)
+
+- `transcript_words` (`session_id`, `ord`, `start_sec`, `end_sec`, `text`, `speaker_id`,
+  `speaker_label`, `conf`, `flags`, `lane`, `edit_id`, `provisional`). Replaces the `words` jsonb.
+- `transcript_turns`: consecutive words of one speaker in one lane, broken at a speaker change, a
+  pause ≥ 2 s or 60 s length. Carries `text`, `tsvector`, `provisional`. This is what
+  `transcript.text`, full-text search, the embed job and the talk-time dashboard read. Turns
+  have no identity anyone depends on; they are rebuilt.
+- `transcript_spans`: the run's spans in session seconds (`kind`, `start_sec`, `end_sec`,
+  `conf`, `value`, `speaker_id`), plus agent/human spans later if wanted.
+- `transcript_vectors`: text and audio windows (replaces `transcript_windows`; `kind` column).
+
+`resolveTranscript(tx, sessionId, fromSec, toSec)` rebuilds the words, turns and spans of a range
+from the active runs + applied edits + speaker map, in the same transaction as the edit, then
+publishes `invalidate transcript`. It must be deterministic: same inputs, same rows.
+
+### Speakers
+
+- `speakers` (`id`, `team_id`, `name`, `wiki_page_id` nullable, `kind`: host | guest | other).
+- `speaker_voiceprints` (`speaker_id`, `embedding`, `model`, `source_session_id`, `consented_by`,
+  `consented_at`). Stored only after someone confirms the person in the UI or via
+  `speakers.confirm` with `enrollVoice: true`. `speakers.forgetVoice` deletes all prints and
+  re-syncs the `~/stt` profile.
+- `session_speakers` (`session_id`, `run_id`, `cluster`, `speaker_id` nullable, `source`:
+  `auto` | `suggested` | `confirmed`, `score`). Auto-apply at `score ≥ 0.85`, suggest at
+  0.65–0.85 (thresholds tuned on real data). Unmatched clusters show as "Speaker A/B".
+- Naming a cluster is an edit: it's recorded, undoable, and enrolls a voiceprint if the person
+  has consented.
+
+Once speakers are linked to wiki person pages, the knowledge graph gets "everything Tom said"
+straight from the data, without agents inferring it.
+
+## `~/stt` API
+
+HTTP + JSON, bearer token, one tenant per AutoLogger instance. AutoLogger always sends
+presigned S3 URLs; `~/stt` never holds AutoLogger credentials.
+
+### Profiles (team adaptation; AutoLogger is the system of record)
+
+```
+PUT    /v1/profiles/{profileId}          → { version }
+GET    /v1/profiles/{profileId}          → { version, adapterStatus }
+DELETE /v1/profiles/{profileId}          → 204   (must purge prints, corrections, adapters)
+```
+
+```jsonc
+{
+  "vocabulary": [ { "term": "Dr. Ng", "soundsLike": ["doctor ing"], "weight": 2 } ],
+  "speakers":   [ { "id": "spk_tom", "embeddings": ["<b64>", ...] } ],
+  "corrections": [ { "heard": "doctor ing", "meant": "Dr. Ng", "context": "…" } ],  // from promoted edits
+  "rules":      [ { "find": "…", "replace": "…" } ]                                 // today's show transcriptRules
+}
+```
+
+AutoLogger builds the profile from show/session key terms, wiki page titles (people, bits),
+confirmed voiceprints and promoted edits, and PUTs it when any of those change (debounced).
+
+### Jobs
+
+```
+POST /v1/jobs            → 202 { jobId, etaSec }
+GET  /v1/jobs/{jobId}    → { status, progress, etaSec, error? }
+POST /v1/jobs/{jobId}/cancel
+```
+
+```jsonc
+{
+  "mode": "final" | "chunk",
+  "audio": { "url": "<presigned GET>", "mimeType": "audio/webm",
+             "channels": [ { "index": 0, "speakerId": "spk_tom" } ] },      // optional multitrack hints
+  "video": { "url": "<presigned GET>" },                                      // optional
+  "profile": { "id": "team_x", "version": 14 },
+  "sessionTerms": ["Guest Name"],
+  "chunk": { "index": 7, "offsetSec": 420.0, "prevState": "<opaque>" },      // chunk mode only
+  "outputs": ["words", "alternatives", "speakers", "spans", "cutPoints",
+              "energy", "textEmbeddings", "audioEmbeddings"],
+  "result":   { "putUrl": "<presigned PUT for the run JSON>" },
+  "callback": { "url": "https://…/hooks/stt", "secret": "<per-job HMAC key>" }
+}
+```
+
+The result is a `TranscriptRun` written to `putUrl`. Then an HMAC-signed callback
+`{ jobId, status }` arrives; AutoLogger's worker also polls `GET /v1/jobs/{id}` as a fallback.
+Chunk jobs must finish in well under the chunk length (target < 10 s for a 60 s chunk).
+
+### Query embeddings
+
+```
+POST /v1/embed  { "texts": ["crowd erupts"], "space": "text" | "audio" } → { model, vectors }
+```
+
+`space: "audio"` embeds text into the joint audio-text space (CLAP-style) so a typed query can
+search audio windows. This can also replace `EMBED_URL` for text later; until then the run's
+`textEmbeddings` are optional and the existing embed job keeps working.
+
+### Contract rules for `~/stt`
+
+- Times are relative to the submitted audio; never resample time.
+- `speakers[].cluster` must be consistent across chunk jobs that chain `prevState`.
+- Every run records `model`/`modelVersion`/`profileVersion`.
+- Unknown `outputs` are ignored; missing optional outputs are omitted, not nulled.
+- A vendor fallback (Deepgram) lives inside `~/stt` and returns the same format (fields it
+  can't fill are omitted).
+
+## Pipelines
+
+**Import / upload (default).** `media.completeUpload` / YouTube import → worker `transcribe` job
+→ `POST /v1/jobs` (final) → callback → worker stores `stt_runs`, matches speakers, switches
+`active_run_id`, re-anchors edits, resolves the read model, queues `embed` (now mostly storing
+vectors the run already carries).
+
+**Live recording.** Each MediaRecorder chunk upload → `chunk` job chained with `prevState` →
+provisional words in the read model within seconds; operators and MCP agents see them flagged
+`provisional`. On stop, the chunks are concatenated server-side → one `final` job → it replaces
+the chunk runs; edits made live re-anchor.
+
+**Retranscribe.** Creates a new run; nothing is deleted. Edits re-anchor; conflicts show up in
+`transcript.review`. `transcript.runs` lists runs; `transcript.setActiveRun` switches back.
+
+## Ops (MCP surface)
+
+| Op                                                      | Replaces / notes                                                                                                                                                                                                  |
+| ------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `transcript.text`                                       | Same output shape, from turns; speaker names from the registry; `provisional` marker; options `spans: true` (inline `[laughter 2.8s]`), `lowConfidence: true` (mark doubtful words `⟨Ng?⟩`)                       |
+| `transcript.edit`                                       | Replaces `updateSegment(s)`, `mergeSegments`, `splitSegment`, `renameSpeaker`. `edits: [{ atSec \| fromSec,toSec, find?, replace?, text?, speaker? }]`; `find` scoped to the range; one change-log group per call |
+| `transcript.review`                                     | `kind: lowConfidence \| conflicts \| unknownSpeakers \| suggestedSpeakers`: the worklist for cleanup agents                                                                                                       |
+| `transcript.find`                                       | Searches turns; returns `@sec` refs, no ids                                                                                                                                                                       |
+| `transcript.spans`                                      | Non-speech, quality, emotion, cut points over a range, for clips and audio-issue events                                                                                                                           |
+| `transcript.runs`, `transcript.setActiveRun`            | Run history and rollback                                                                                                                                                                                          |
+| `transcript.promote`                                    | Turn an edit (or a find/replace) into team vocabulary/correction → profile sync                                                                                                                                   |
+| `speakers.list/create/update/confirm/merge/forgetVoice` | Team registry; `confirm` names a session cluster and optionally enrolls the voice                                                                                                                                 |
+| `moments.search`                                        | Adds audio windows and span kinds to the blend                                                                                                                                                                    |
+| `media.retranscribe`                                    | New run, never deletes                                                                                                                                                                                            |
+
+Clean break: the old ops are removed in the same change that adds `transcript.edit`, and the
+plugins' skills and agents are updated with it (no aliases, so agents never see two ways to do
+one thing). Skills (`transcript-cleanup`, `knowledge-graph`, `log-moments`) get
+updated: cleanup works from `transcript.review` rather than reading everything, and log-moments
+seeds from `transcript.spans` (laughter, applause).
+
+## Downstream effects
+
+- **Events, topics, wiki citations, compilations**: unchanged (session seconds).
+- **Embed job / moments search**: reads turns and run vectors; adds audio windows.
+- **Dashboards**: talk time by `speaker_id`; new queries over spans (laughter per speaker,
+  dead air).
+- **Knowledge graph**: person pages ↔ `speakers`; `graph_entities` can count appearances and talk
+  time from data.
+- **Change log**: entity `transcript_edit` replaces `transcript_segment`; revert = delete or
+  restore the edit row, then re-resolve the range.
+
+## Migration
+
+1. Per audio segment, write the current `transcript_segments` **as they were first
+   transcribed** into an `imported` run (model `deepgram/nova-3`). Reconstruct the originals from
+   the change log's first `before` snapshot of each segment; for segments without history, use
+   them as they are.
+2. Turn each segment's change-log history into `transcript_edits` (text diffs → `text` edits
+   over the changed words' times; speaker changes → `speaker` edits; merge/split → nothing,
+   because turns are derived now).
+3. Resolve; diff the resolved text against the current `transcript_segments` per session; any
+   session that doesn't match exactly keeps its current text as the run (edits baked in) and is
+   reported.
+4. Existing speaker labels that match a wiki person page title → create `speakers` (no
+   voiceprints; those come from the first `~/stt` run + confirmation).
+5. Drop `transcript_segments` and `transcript_windows` after one release.
+
+## Phases
+
+1. **Run + edit + read model** with Deepgram data migrated as `imported` runs; new
+   `transcript.edit`/`review`; old ops removed and plugins updated in the same release. No `~/stt` needed. This is the riskiest part
+   and is independent of the model.
+2. **`~/stt` batch** (`final` jobs, profiles with vocabulary/rules). Deepgram adapter in
+   `~/stt` until the model is good enough.
+3. **Speakers registry + voiceprints + auto-ID.**
+4. **Near-live chunks.**
+5. **Spans, cut points, energy, audio embeddings** in search and skills; per-team adapters.
+
+## Risks / open items
+
+- **Re-anchoring false positives** (an edit lands on the wrong repeated phrase). Mitigation:
+  tight time windows, conflicts never apply silently, a test corpus of real edited sessions.
+- **Timing drift between models** (±0.3 s typical, more on silence trimming): the ±5 s search
+  in step 4. Tune it, the re-anchoring distance and the speaker thresholds on the local
+  "YMH-import-base" team (18 real episodes) and its cleaned clones.
+- **Chunk diarization consistency**: depends on `prevState` + voiceprints; the final pass is
+  the backstop.
+- **Biometric consent**: decided: a host (any team member with write access to the show) may
+  confirm and enroll a guest's voice on their behalf; the consent row records who did. Retention
+  and export still need writing down.
+- **Read-model rebuild cost**: a 2 h episode is ~20k words, so a full rebuild is fine; range
+  rebuilds keep edits fast.
+- **Run blob growth with audio embeddings**: ~720 windows × 512 dims × f16 ≈ 0.7 MB per 2 h,
+  acceptable.
+
+## Phase 1 as built (differences from the plan above)
+
+Built on branch `transcripts-v2-phase1`. Where it differs from the sections above, this wins:
+
+- **No `transcript_words` table.** `transcript_turns.words` (jsonb `{w, s, e, c?}`) is the
+  word-level read model; nothing read words without their turn, and a 20k-row write per edit
+  bought nothing. Low-confidence queries run over that jsonb.
+- **Active run = `stt_runs.active`** (partial unique index per session + recording), not
+  `audio_segments.active_run_id`: session-level imports (no recording) need an active run too.
+- **Postgres keeps each run's lexical core** (`stt_runs.words/speakers/spans`, columnar jsonb), so
+  resolving never touches S3 and works without storage; the full TranscriptRun goes to S3 at
+  `sessions/<id>/runs/<runId>.json.gz` when storage is configured (the media sweep keeps it).
+- **Edit kinds are `text` and `speaker`.** Insert and delete are text edits with empty
+  `from_text` / `to_text`. Spans are the **midpoints** of the first and last word covered, so
+  an edit's words are exactly one contiguous stretch; an insertion sits between two midpoints.
+  Edits carry an overlap `lane`. Status `satisfied` = the new run already reads `to_text`.
+  Edits the worker makes from the show's rules are "quiet" (do not mark turns edited).
+- **Turns keep the transcriber's segmentation**: `WORD_FLAGS.turnStart` marks where Deepgram (an
+  utterance) or an imported cue started a segment; turns also break at speaker changes, recording
+  boundaries, 2 s pauses, and after 60 s at a sentence end / 120 s anywhere. Turn ids are derived
+  from session + lane + start.
+- **Overlapping imported lines go to overlap lanes** (`words.lane`), and edits apply per lane.
+- **`resolveTranscript(tx, sessionId)` rebuilds the whole session** (in memory, then writes only
+  changed turns); no range argument was needed (a 2 h session resolves in well under a second).
+- **Undo**: an edit cannot be undone while a later edit covers any of its words (the analogue of
+  "only the newest change to an item"). Run switches (`stt_run`) undo by switching back; the run
+  switched away from is kept so redo works.
+- **Speakers**: a name in `transcript.edit` finds or creates a team `speakers` row; generic labels
+  ("Speaker 3") stay label-only. `speakerLabel` renames map a transcriber's cluster for the session
+  (`session_speakers`), carried to a new run by time overlap.
+- **Ops**: `transcript.edit` (items `at` | `fromSec`+`toSec` | `speakerLabel`, with `find`/`replace`,
+  `text`, `speaker`, `fromText`), `transcript.review`, `transcript.runs`, `transcript.setActiveRun`,
+  `transcript.promote`. `transcript.get` stays (the web app). `transcript.find` `idsOnly` became
+  `refsOnly`; lines carry `ref` instead of `id`.
+- **Migration** (`src/transcript/migrateV2.ts`): the original transcription comes from each
+  segment's first logged `before`; the **net difference** to today's transcript becomes edits
+  (per changed stretch, plus session speaker names and speaker edits) rather than one edit per
+  historic change. Where lines break follows the original transcription (merges and splits were
+  re-segmenting, which turns now derive). Old `transcript_segment` change-log entries stay as
+  history; they cannot be undone and the web app shows them without an undo button. Sessions the
+  edits can't reproduce exactly are "baked" (today's text as the run, no edits).
+  - State per session in `transcript_migrations` (`done` with its outcome, or `failed` with the
+    error and `attempts`; tried at most 3 times).
+  - **Lazy**: every transcript read or write (`get`, `text`, `find` with sessionId, `review`,
+    `runs`, `edit`, `replace`, `import`, `media.retranscribe`, `media.embed`, `media.delete`, the
+    transcribe and embed jobs) calls `ensureMigrated` first, under the session's transcript
+    lock, so nobody sees an empty transcript for a session with legacy segments. A failure rolls
+    back to a savepoint and the session is baked instead; only if that fails is it recorded as
+    failed. Show- or team-wide `transcript.find`, `search` and `moments.search` don't migrate:
+    sessions not reached yet are missing from them until the background pass gets there.
+  - **Background**: the worker starts its job loop, then moves the rest one transaction per
+    session, logging progress and stopping between sessions on SIGTERM. One failing session never
+    stops the others. `node src/transcript/migrateV2.ts --dry-run` checks a database by hand and
+    exits 1 if any session failed.
+  - An embedding that was current before the move is marked current after it, so the move alone
+    triggers no re-embed.
+- **Locking**: every transcript writer (edit, replace, import, setActiveRun, media.delete, undo
+  of transcript changes, the transcribe job, the migration) takes
+  `pg_advisory_xact_lock(hashtext('transcript:' || sessionId))` (`transcript/lock.ts`). Edit order
+  comes from a database sequence (`transcript_edits.seq`).
+- **Undo**: `transcript.promote` is recorded (entity `show_transcription`, needs show
+  management to undo). The worker's rule edits are in the change log as the worker's (one group
+  per job). The later-edit check also guards redo and is per lane.

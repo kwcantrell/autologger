@@ -37,6 +37,9 @@ import {
 import { conflict, notFound } from '../core/errors.ts';
 import { type Ctx, defineOp, snapshot } from '../core/op.ts';
 import { schema } from '../db/client.ts';
+import { lockTranscript } from '../transcript/lock.ts';
+import { resolveTranscript } from '../transcript/resolve.ts';
+import { activateRun, deactivateRun } from '../transcript/runs.ts';
 import { iso, userRefs } from './map.ts';
 import { type Clock, clockOf, publishSession, rescaleElapsed } from './sessions.ts';
 import { indexWikiLinks } from './wiki.ts';
@@ -54,6 +57,8 @@ const TABLES: Record<
     softDelete?: boolean;
     /** Keep derived rows (an index) in step with a row an undo wrote back. */
     reindex?: (db: Ctx['db'], row: Record<string, unknown>) => Promise<void>;
+    /** Rebuild the session's transcript after undoing it (once per revert call). */
+    resolve?: boolean;
     /**
      * Changes to this entity snapshot only these columns (updates only): undo writes back just
      * them, and refuses when they no longer match the change's `after` (a write outside the change
@@ -64,7 +69,21 @@ const TABLES: Record<
 > = {
   event: { table: schema.events, live: 'event' },
   topic: { table: schema.topics, live: 'topic' },
-  transcript_segment: { table: schema.transcriptSegments, live: 'transcript_segment' },
+  // Pre-v2 segment edits stay in the log as history only: the segments table is no longer read,
+  // so undoChange refuses them (and the web app offers no undo for them).
+  transcript_segment: { table: schema.transcriptSegments, live: null },
+  // Transcript edits and speaker names: undo removes or restores the row, then the session's
+  // transcript is rebuilt (resolve).
+  transcript_edit: { table: schema.transcriptEdits, live: 'transcript', resolve: true },
+  session_speaker: { table: schema.sessionSpeakers, live: 'transcript', resolve: true },
+  // Run switches are undone by undoRunSwitch.
+  stt_run: { table: schema.sttRuns, live: 'transcript' },
+  // transcript.promote: the show's transcription settings (undo writes back just these).
+  show_transcription: {
+    table: schema.shows,
+    live: null,
+    fields: ['keyTerms', 'transcriptRules'],
+  },
   dashboard: { table: schema.dashboards, live: 'dashboard' },
   wiki_page: {
     table: schema.wikiPages,
@@ -84,6 +103,13 @@ const TABLES: Record<
     fields: ['status', 'error'],
   },
 };
+
+/** Undoing these rewrites a session transcript: under its transcript lock. */
+const TRANSCRIPT_ENTITIES = new Set<ChangeEntity>([
+  'transcript_edit',
+  'session_speaker',
+  'stt_run',
+]);
 
 const isUniqueViolation = (e: unknown) =>
   ((e as { cause?: { code?: string } })?.cause?.code ?? (e as { code?: string })?.code) === '23505';
@@ -127,7 +153,7 @@ function snapshotTime(r: ChangeRow): { frames?: number; sec?: number } | null {
   if (!snap || !r.sessionId) return null;
   if (r.entity === 'event')
     return typeof snap.timecodeFrames === 'number' ? { frames: snap.timecodeFrames } : null;
-  if (r.entity === 'topic' || r.entity === 'transcript_segment')
+  if (r.entity === 'topic' || r.entity === 'transcript_segment' || r.entity === 'transcript_edit')
     return typeof snap.startSec === 'number' ? { sec: snap.startSec } : null;
   return null;
 }
@@ -199,10 +225,11 @@ async function toChanges(
       : {}),
     ...(times.has(r.id) ? { atSec: times.get(r.id) } : {}),
     ...(r.entity === 'transcript_segment' ? segmentDiff(r) : {}),
+    ...(r.entity === 'transcript_edit' ? editDiff(r) : {}),
   }));
 }
 
-/** A transcript segment edit's text and speaker before → after, only what changed (#430). */
+/** A pre-v2 transcript segment edit's text and speaker before → after, only what changed (#430). */
 function segmentDiff(r: ChangeRow): Pick<Change, 'text' | 'speaker'> {
   const b = (r.before ?? {}) as { text?: unknown; speaker?: unknown };
   const a = (r.after ?? {}) as { text?: unknown; speaker?: unknown };
@@ -218,10 +245,28 @@ function segmentDiff(r: ChangeRow): Pick<Change, 'text' | 'speaker'> {
   };
 }
 
+/** A transcript edit's words and speaker before → after. */
+function editDiff(r: ChangeRow): Pick<Change, 'text' | 'speaker'> {
+  const e = (r.after ?? r.before ?? {}) as {
+    kind?: string;
+    fromText?: string;
+    toText?: string | null;
+    fromSpeaker?: string | null;
+    speakerLabel?: string | null;
+  };
+  const cut = (t: string | null | undefined) => {
+    const v = t ?? '';
+    return v.length > 500 ? `${v.slice(0, 499)}…` : v;
+  };
+  if (e.kind === 'speaker')
+    return { speaker: { before: cut(e.fromSpeaker), after: cut(e.speakerLabel) } };
+  return { text: { before: cut(e.fromText), after: cut(e.toText) } };
+}
+
 defineOp({
   name: 'changes.list',
   description:
-    'The change log: who changed what, from where (web, mcp agent, companion), newest first. Filter by session, show, surface (via: one value or a list, e.g. ["web", "companion"] for operators), MCP client or Companion device (clientName, as shown on each change: the MCP client name or the device name; shows_get lists a show\'s mcpClients and companionDevices), item kind (entity), one item (entityId: an event, topic, transcript segment or wiki page id — e.g. a segment id from transcript_find, to see its edits) or groupId. Transcript segment changes carry `text` and/or `speaker` as { before, after } for what they changed (text cut to 500 characters), so you can read the original line without undoing. `text` keeps only transcript segment changes whose text before or after contains that string (any case; pass sessionId, showId or groupId with it to keep it fast) — e.g. { sessionId, text: "Krisher" } answers where a transcript_replace changed a word, and how, in one call. Changes to session content carry atSec — seconds from the session start (as in transcript_text) of the event, topic or transcript segment they touched, read from the change\'s after snapshot (before for a delete); absent for other kinds and untimed events. entity audio_segment is a recording\'s transcription status (transcript_import with audioSegmentId marks it transcribed; undoing the import puts it back). sessionId: null lists only show-level changes — show wiki pages and event buttons (category), which belong to no session; with showId, that show\'s. teamId lists the team wiki\'s changes (team pages, and pages moved between a show and the team wiki). Every change one op call wrote shares a groupId (a bulk call such as transcript_renameSpeaker writes one change per segment). grouped: true (needs sessionId, showId or teamId) folds each group into one row — its newest change, with groupSize (how many changes match the filter, set when the group has more than one), groupUndone (how many of those are already undone) and, when the group also reaches other sessions, groupTotal (its size everywhere); revertedAt is then set only when the whole group is undone, and limit counts rows. Undo one change with changes_revert(changeId) or a whole op call with changes_revertGroup(groupId).',
+    'The change log: who changed what, from where (web, mcp agent, companion), newest first. Filter by session, show, surface (via: one value or a list, e.g. ["web", "companion"] for operators), MCP client or Companion device (clientName, as shown on each change: the MCP client name or the device name; shows_get lists a show\'s mcpClients and companionDevices), item kind (entity), one item (entityId: an event, topic, transcript edit or wiki page id) or groupId. Transcript edits (entity transcript_edit) carry `text` (the words before → after) or `speaker` (before → after) as { before, after } (cut to 500 characters), so you can read the original words without undoing; entity session_speaker is a speaker named for a whole session, stt_run a switch of the transcription a recording uses (transcript_import, transcript_setActiveRun); transcript_segment entries are edits from before transcripts were stored as edits (history only, not undoable). `text` keeps only transcript changes whose text before or after contains that string (any case; pass sessionId, showId or groupId with it to keep it fast) — e.g. { sessionId, text: "Krisher" } answers where a transcript_replace changed a word, and how, in one call. Changes to session content carry atSec — seconds from the session start (as in transcript_text) of the event, topic or transcript edit they touched, read from the change\'s after snapshot (before for a delete); absent for other kinds and untimed events. entity audio_segment is a recording\'s transcription status (transcript_import with audioSegmentId marks it transcribed; undoing the import puts it back). sessionId: null lists only show-level changes — show wiki pages and event buttons (category), which belong to no session; with showId, that show\'s. teamId lists the team wiki\'s changes (team pages, and pages moved between a show and the team wiki). Every change one op call wrote shares a groupId (a bulk call such as transcript_edit or transcript_replace writes one change per stored edit). grouped: true (needs sessionId, showId or teamId) folds each group into one row — its newest change, with groupSize (how many changes match the filter, set when the group has more than one), groupUndone (how many of those are already undone) and, when the group also reaches other sessions, groupTotal (its size everywhere); revertedAt is then set only when the whole group is undone, and limit counts rows. Undo one change with changes_revert(changeId) or a whole op call with changes_revertGroup(groupId).',
   kind: 'read',
   surfaces: ['web', 'mcp'],
   async run(
@@ -248,10 +293,17 @@ defineOp({
       entityId ? eq(changes.entityId, entityId) : undefined,
       // Transcript edits that touched this text, on either side of the change.
       text
-        ? and(
-            eq(changes.entity, 'transcript_segment'),
-            sql`(position(lower(${text}) in lower(coalesce(${changes.before}->>'text', ''))) > 0
-              or position(lower(${text}) in lower(coalesce(${changes.after}->>'text', ''))) > 0)`,
+        ? or(
+            and(
+              eq(changes.entity, 'transcript_segment'),
+              sql`(position(lower(${text}) in lower(coalesce(${changes.before}->>'text', ''))) > 0
+                or position(lower(${text}) in lower(coalesce(${changes.after}->>'text', ''))) > 0)`,
+            ),
+            and(
+              eq(changes.entity, 'transcript_edit'),
+              sql`(position(lower(${text}) in lower(coalesce(${changes.after}->>'fromText', ${changes.before}->>'fromText', ''))) > 0
+                or position(lower(${text}) in lower(coalesce(${changes.after}->>'toText', ${changes.before}->>'toText', ''))) > 0)`,
+            ),
           )
         : undefined,
     );
@@ -307,7 +359,7 @@ defineOp({
 defineOp({
   name: 'changes.revert',
   description:
-    'Undo one change. Only the most recent change to an item can be undone; undo newer ones first (a newer change that was already undone does not count). Bulk calls (transcript_renameSpeaker, transcript_replace, transcript_updateSegments, events_createMany …) write one change per item: undo the whole call with changes_revertGroup(groupId) instead.',
+    'Undo one change. Only the most recent change to an item can be undone; undo newer ones first (a newer change that was already undone does not count). Bulk calls (transcript_edit, transcript_replace, events_createMany …) write one change per item: undo the whole call with changes_revertGroup(groupId) instead.',
   kind: 'write',
   surfaces: ['web', 'mcp'],
   async run(ctx, { changeId }) {
@@ -353,7 +405,9 @@ defineOp({
         );
     }
 
-    const revertId = await undoChange(ctx, c);
+    const resolveLater = new Set<string>();
+    const revertId = await undoChange(ctx, c, resolveLater);
+    await resolveSessions(ctx, resolveLater);
     const [out] = await toChanges(
       ctx,
       await ctx.db.select().from(changes).where(eq(changes.id, revertId)),
@@ -365,7 +419,7 @@ defineOp({
 defineOp({
   name: 'changes.revertGroup',
   description:
-    'Undo every change one op call made, in one step — e.g. a transcript_renameSpeaker, transcript_replace or transcript_updateSegments call that touched hundreds of segments. groupId comes from changes_list (every change has one; grouped: true lists one row per call). All or nothing: if any item in the group was changed again later by another call, nothing is undone and it fails with conflict (undo the newer change first; later changes already undone do not count). Changes in the group that were already undone one by one are skipped. The undo is recorded as a new group (the returned groupId); reverting that group redoes the call. It undoes every change in the group, in every session it touched, and needs write access to each of those sessions (or the show); without it, it fails with not_found and nothing is undone. Returns how many changes were undone.',
+    'Undo every change one op call made, in one step — e.g. a transcript_edit or transcript_replace call that stored hundreds of edits. groupId comes from changes_list (every change has one; grouped: true lists one row per call). All or nothing: if any item in the group was changed again later by another call, nothing is undone and it fails with conflict (undo the newer change first; later changes already undone do not count). Changes in the group that were already undone one by one are skipped. The undo is recorded as a new group (the returned groupId); reverting that group redoes the call. It undoes every change in the group, in every session it touched, and needs write access to each of those sessions (or the show); without it, it fails with not_found and nothing is undone. Returns how many changes were undone.',
   kind: 'write',
   surfaces: ['web', 'mcp'],
   async run(ctx, { groupId }) {
@@ -418,23 +472,123 @@ defineOp({
     if (clock) await undoClockChange(ctx, clock);
     if (retimed.length) await undoRetimedEvents(ctx, retimed);
     const done = new Set([clock, ...retimed]);
+    const resolveLater = new Set<string>();
     // Newest first, so an item changed twice in the call ends up at its first `before`.
-    for (const c of pending) if (!done.has(c)) await undoChange(ctx, c);
+    for (const c of pending) if (!done.has(c)) await undoChange(ctx, c, resolveLater);
+    await resolveSessions(ctx, resolveLater);
     return { groupId: ctx.groupId, reverted: pending.length };
   },
 });
 
 async function requireRevertAccess(ctx: Ctx, c: ChangeRow): Promise<void> {
   if (c.sessionId) await requireSession(ctx, c.sessionId, 'write');
-  else if (c.showId) await requireShow(ctx, c.showId, c.entity === 'category' ? 'manage' : 'write');
+  else if (c.showId)
+    await requireShow(
+      ctx,
+      c.showId,
+      c.entity === 'category' || c.entity === 'show_transcription' ? 'manage' : 'write',
+    );
   // Team wiki changes (and moves between a show and the team wiki) also need team membership.
   if (c.teamId) await requireTeamRole(ctx, c.teamId, 'member');
 }
 
+/** Rebuild the transcripts of sessions whose edits an undo changed, and tell their clients. */
+async function resolveSessions(ctx: Ctx, ids: Set<string>) {
+  for (const id of ids) {
+    await resolveTranscript(ctx.db, id);
+    ctx.publish(`session:${id}`, { type: 'invalidate', entity: 'transcript' });
+  }
+}
+
+/**
+ * Undo a run switch (transcript.import, transcript.setActiveRun): the run active before it
+ * becomes active again (none: the recording has no transcript again). The run switched away
+ * from is kept (inactive), so redo (undoing the undo) switches back the same way. Edits are
+ * re-anchored either way.
+ */
+async function undoRunSwitch(ctx: Ctx, c: ChangeRow): Promise<string> {
+  if (c.sessionId) await lockTranscript(ctx.db, c.sessionId);
+  const before = (c.before ?? {}) as { activeRunId?: string | null };
+  const after = (c.after ?? {}) as { activeRunId?: string | null };
+  const runs = schema.sttRuns;
+  const [current] = after.activeRunId
+    ? await ctx.db.select().from(runs).where(eq(runs.id, after.activeRunId))
+    : [];
+  if (current && !current.active)
+    throw conflict('The transcript was switched to another run since; undo that first.');
+  const [target] = before.activeRunId
+    ? await ctx.db.select().from(runs).where(eq(runs.id, before.activeRunId))
+    : [];
+  if (before.activeRunId && !target) throw conflict('That earlier transcription no longer exists.');
+  if (target) await activateRun(ctx.db, target);
+  else if (current) await deactivateRun(ctx.db, current);
+  await ctx.db.update(changes).set({ revertedAt: new Date() }).where(eq(changes.id, c.id));
+  const revertId = await ctx.record({
+    entity: 'stt_run',
+    entityId: target?.id ?? c.entityId,
+    kind: 'update',
+    summary: `Undid: ${c.summary}`,
+    showId: c.showId,
+    teamId: c.teamId,
+    sessionId: c.sessionId,
+    before: { activeRunId: after.activeRunId ?? null },
+    after: { activeRunId: before.activeRunId ?? null },
+    revertOf: c.id,
+  });
+  if (c.sessionId) {
+    ctx.publish(`session:${c.sessionId}`, { type: 'invalidate', entity: 'transcript' });
+    await publishSession(ctx, c.sessionId);
+  }
+  return revertId;
+}
+
+/**
+ * A transcript edit's "item" is the words it covers: like a newer change to the same item, a
+ * later edit over any of those words (still in place) must be undone first.
+ */
+async function refuseIfEditedSince(ctx: Ctx, c: ChangeRow): Promise<void> {
+  const edits = schema.transcriptEdits;
+  // Undo of a create: the edit as it is; redo (undo of a delete): the edit about to come back.
+  const [row] = await ctx.db.select().from(edits).where(eq(edits.id, c.entityId));
+  const snap = (c.kind === 'delete' ? c.before : null) as {
+    sessionId: string;
+    seq: number;
+    lane: number;
+    startSec: number;
+    endSec: number;
+  } | null;
+  const own = row ?? snap;
+  if (!own) return;
+  const [later] = await ctx.db
+    .select({ id: edits.id })
+    .from(edits)
+    .where(
+      and(
+        eq(edits.sessionId, own.sessionId),
+        eq(edits.lane, own.lane ?? 0),
+        gt(edits.seq, own.seq),
+        sql`${edits.id} <> ${c.entityId}`,
+        sql`${edits.startSec} <= ${own.endSec} and ${edits.endSec} >= ${own.startSec}`,
+      ),
+    )
+    .limit(1);
+  if (later)
+    throw conflict(
+      'A later edit changed these words again; undo that one first (or the whole later call with changes_revertGroup).',
+    );
+}
+
 /** Restore the item to `c.before`, mark `c` undone and record the undo; returns its change id. */
-async function undoChange(ctx: Ctx, c: ChangeRow): Promise<string> {
+async function undoChange(ctx: Ctx, c: ChangeRow, resolveLater?: Set<string>): Promise<string> {
   if (c.entity === 'session') return undoClockChange(ctx, c);
-  const { table, live, softDelete, reindex, fields } = TABLES[c.entity];
+  if (c.entity === 'stt_run') return undoRunSwitch(ctx, c);
+  if (c.entity === 'transcript_segment')
+    throw conflict(
+      'This transcript change was made before transcripts were rebuilt as edits and can no longer be undone here; correct the text with transcript_edit instead.',
+    );
+  if (c.sessionId && TRANSCRIPT_ENTITIES.has(c.entity)) await lockTranscript(ctx.db, c.sessionId);
+  if (c.entity === 'transcript_edit') await refuseIfEditedSince(ctx, c);
+  const { table, live, softDelete, reindex, fields, resolve } = TABLES[c.entity];
   const idCol = table.id;
   const [current] = (await ctx.db.select().from(table).where(eq(idCol, c.entityId))) as
     | Record<string, unknown>[]
@@ -456,9 +610,11 @@ async function undoChange(ctx: Ctx, c: ChangeRow): Promise<string> {
     } else if (c.kind === 'update') {
       if (!visible) throw conflict('That item no longer exists.');
       const after = c.after as Record<string, unknown>;
-      if (fields?.some((f) => current?.[f] !== after?.[f]))
+      if (fields?.some((f) => JSON.stringify(current?.[f]) !== JSON.stringify(after?.[f])))
         throw conflict(
-          'The recording’s transcription status changed since (a transcription ran or is running); this change can no longer be undone.',
+          c.entity === 'audio_segment'
+            ? 'The recording’s transcription status changed since (a transcription ran or is running); this change can no longer be undone.'
+            : 'These settings changed again since; this change can no longer be undone.',
         );
       [restored] = (await ctx.db
         .update(table)
@@ -488,6 +644,10 @@ async function undoChange(ctx: Ctx, c: ChangeRow): Promise<string> {
     throw e;
   }
   if (restored && reindex) await reindex(ctx.db, restored);
+  if (resolve && c.sessionId) {
+    if (resolveLater) resolveLater.add(c.sessionId);
+    else await resolveSessions(ctx, new Set([c.sessionId]));
+  }
   await ctx.db.update(changes).set({ revertedAt: new Date() }).where(eq(changes.id, c.id));
   const revertId = await ctx.record({
     entity: c.entity,
@@ -508,11 +668,11 @@ async function undoChange(ctx: Ctx, c: ChangeRow): Promise<string> {
     ctx.publish(`session:${c.sessionId}`, { type: 'invalidate', entity: 'session' });
   // The session's transcriptStatus is derived from its recordings' statuses.
   if (c.sessionId && c.entity === 'audio_segment') await publishSession(ctx, c.sessionId);
-  if (c.entity === 'category' && c.showId)
+  if ((c.entity === 'category' || c.entity === 'show_transcription') && c.showId)
     ctx.publish(`show:${c.showId}`, {
       type: 'show_changed',
       showId: c.showId,
-      entity: 'category',
+      entity: c.entity === 'category' ? 'category' : 'show',
     });
   return revertId;
 }

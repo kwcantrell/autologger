@@ -1,47 +1,53 @@
 import { readFileSync } from 'node:fs';
 import type { OpInput } from '@autologger/contract';
-import { asc, eq, sql } from 'drizzle-orm';
+import { eq, sql } from 'drizzle-orm';
 import { beforeAll, beforeEach, describe, expect, it } from 'vitest';
-import { newId } from '../core/ids.ts';
+import type { Actor } from '../core/op.ts';
 import { db, schema } from '../db/client.ts';
-import { asAgent, call, failsWith, makeUser, resetDb, setupDb, studio } from './harness.ts';
+import {
+  asAgent,
+  call,
+  failsWith,
+  makeUser,
+  resetDb,
+  seedTranscript,
+  setupDb,
+  studio,
+  turnsOf,
+} from './harness.ts';
 
 beforeAll(setupDb);
 beforeEach(resetDb);
 
+/** n one-line turns, 10 s apart; returns their refs. */
 async function seed(sessionId: string, n: number) {
-  const rows = Array.from({ length: n }, (_, i) => ({
-    id: newId('seg'),
+  return seedTranscript(
     sessionId,
-    startSec: i * 10,
-    endSec: i * 10 + 9,
-    speaker: 'Speaker 1',
-    text: `line ${i}`,
-    words: [],
-  }));
-  await db.insert(schema.transcriptSegments).values(rows);
-  return rows.map((r) => r.id);
+    Array.from({ length: n }, (_, i) => ({
+      startSec: i * 10,
+      endSec: i * 10 + 9,
+      speaker: 'Speaker 1',
+      text: `line ${i}`,
+    })),
+  );
 }
 
-const speakers = async (sessionId: string) =>
-  (
-    await db
-      .select({ speaker: schema.transcriptSegments.speaker })
-      .from(schema.transcriptSegments)
-      .where(eq(schema.transcriptSegments.sessionId, sessionId))
-      .orderBy(asc(schema.transcriptSegments.startSec))
-  ).map((r) => r.speaker);
+const speakers = async (sessionId: string) => (await turnsOf(sessionId)).map((r) => r.speaker);
+const textAt = async (sessionId: string, i = 0) => (await turnsOf(sessionId))[i]!.text;
+
+/** A bulk call: one speaker edit per turn (n changes in one group). */
+const renameEach = (actor: Actor, sessionId: string, refs: string[]) =>
+  call(actor, 'transcript.edit', {
+    sessionId,
+    edits: refs.map((at) => ({ at, speaker: 'Dana' })),
+  });
 
 describe('change groups', () => {
   it('folds a bulk call into one row and undoes (and redoes) it in one call', async () => {
     const { owner, session } = await studio();
     const agent = asAgent(owner);
-    await seed(session.id, 4);
-    await call(agent, 'transcript.renameSpeaker', {
-      sessionId: session.id,
-      from: 'Speaker 1',
-      to: 'Dana',
-    });
+    const refs = await seed(session.id, 4);
+    await renameEach(agent, session.id, refs);
 
     const all = await call(owner, 'changes.list', { sessionId: session.id });
     expect(all).toHaveLength(4);
@@ -63,22 +69,21 @@ describe('change groups', () => {
       [4, true], // the rename, fully undone
     ]);
 
-    // Undoing the undo group redoes those three segments.
+    // Undoing the undo group redoes those three edits.
     await call(owner, 'changes.revertGroup', { groupId: undo.groupId });
     expect((await speakers(session.id)).filter((s) => s === 'Dana')).toHaveLength(3);
   });
 
   it('fails as a whole when an item changed later, and for users without access', async () => {
     const { owner, session } = await studio();
-    const [first] = await seed(session.id, 3);
-    await call(asAgent(owner), 'transcript.renameSpeaker', {
-      sessionId: session.id,
-      from: 'Speaker 1',
-      to: 'Dana',
-    });
+    const refs = await seed(session.id, 3);
+    await renameEach(asAgent(owner), session.id, refs);
     const [rename] = await call(owner, 'changes.list', { sessionId: session.id });
     const groupId = rename!.groupId!;
-    await call(owner, 'transcript.updateSegment', { segmentId: first!, text: 'edited later' });
+    await call(owner, 'transcript.edit', {
+      sessionId: session.id,
+      edits: [{ at: refs[0]!, text: 'edited later' }],
+    });
 
     await failsWith(call(owner, 'changes.revertGroup', { groupId }), 'conflict');
     expect(await speakers(session.id)).toEqual(['Dana', 'Dana', 'Dana']);
@@ -130,16 +135,13 @@ describe('change groups', () => {
 
   it('ignores a later change that was undone again (but not a redo)', async () => {
     const { owner, session } = await studio();
-    const [seg] = await seed(session.id, 2);
-    const text = async () =>
-      (
-        await db
-          .select({ text: schema.transcriptSegments.text })
-          .from(schema.transcriptSegments)
-          .where(eq(schema.transcriptSegments.id, seg!))
-      )[0]!.text;
+    const refs = await seed(session.id, 2);
+    const text = () => textAt(session.id);
     const edit = async (t: string) => {
-      await call(owner, 'transcript.updateSegment', { segmentId: seg!, text: t });
+      await call(owner, 'transcript.edit', {
+        sessionId: session.id,
+        edits: [{ at: refs[0]!, text: t, force: true }],
+      });
       return (await call(owner, 'changes.list', { sessionId: session.id }))[0]!;
     };
 
@@ -158,12 +160,8 @@ describe('change groups', () => {
     await failsWith(call(owner, 'changes.revert', { changeId: third.id }), 'conflict');
     expect(await text()).toBe('fourth edit');
 
-    // Group variant: rename → edit one segment → undo the edit → undo the rename.
-    await call(asAgent(owner), 'transcript.renameSpeaker', {
-      sessionId: session.id,
-      from: 'Speaker 1',
-      to: 'Dana',
-    });
+    // Group variant: rename → edit one turn → undo the edit → undo the rename.
+    await renameEach(asAgent(owner), session.id, refs);
     const [rename] = await call(owner, 'changes.list', { sessionId: session.id, grouped: true });
     const later = await edit('edited after the rename');
     await call(owner, 'changes.revert', { changeId: later.id });
@@ -175,16 +173,13 @@ describe('change groups', () => {
 
   it('ignores a later change whose redo was undone again', async () => {
     const { owner, session } = await studio();
-    const [seg] = await seed(session.id, 2);
-    const text = async () =>
-      (
-        await db
-          .select({ text: schema.transcriptSegments.text })
-          .from(schema.transcriptSegments)
-          .where(eq(schema.transcriptSegments.id, seg!))
-      )[0]!.text;
+    const refs = await seed(session.id, 2);
+    const text = () => textAt(session.id);
     const edit = async (t: string) => {
-      await call(owner, 'transcript.updateSegment', { segmentId: seg!, text: t });
+      await call(owner, 'transcript.edit', {
+        sessionId: session.id,
+        edits: [{ at: refs[0]!, text: t, force: true }],
+      });
       return (await call(owner, 'changes.list', { sessionId: session.id }))[0]!;
     };
 
@@ -200,11 +195,7 @@ describe('change groups', () => {
     expect(await text()).toBe('line 0');
 
     // Group variant: rename → edit → undo → redo → (blocked) → undo the redo → undo the rename.
-    await call(asAgent(owner), 'transcript.renameSpeaker', {
-      sessionId: session.id,
-      from: 'Speaker 1',
-      to: 'Dana',
-    });
+    await renameEach(asAgent(owner), session.id, refs);
     const [rename] = await call(owner, 'changes.list', { sessionId: session.id, grouped: true });
     const later = await edit('edited after the rename');
     const undoLater = await call(owner, 'changes.revert', { changeId: later.id });
@@ -219,10 +210,12 @@ describe('change groups', () => {
 
   it('undoes an item changed twice in one group back to its first state', async () => {
     const { owner, session } = await studio();
-    const [seg] = await seed(session.id, 1);
-    await call(owner, 'transcript.updateSegment', { segmentId: seg!, text: 'first edit' });
-    await call(owner, 'transcript.updateSegment', { segmentId: seg!, text: 'second edit' });
-    // No op writes one item twice today; join the two calls into one group to stand in for it.
+    const [ref] = await seed(session.id, 1);
+    const edit = (text: string) =>
+      call(owner, 'transcript.edit', { sessionId: session.id, edits: [{ at: ref!, text }] });
+    await edit('first edit');
+    await edit('second edit');
+    // Join the two calls into one group to stand in for one call writing the words twice.
     const log = await call(owner, 'changes.list', { sessionId: session.id });
     await db
       .update(schema.changes)
@@ -232,11 +225,7 @@ describe('change groups', () => {
     expect((await call(owner, 'changes.revertGroup', { groupId: log[1]!.groupId! })).reverted).toBe(
       2,
     );
-    const [row] = await db
-      .select({ text: schema.transcriptSegments.text })
-      .from(schema.transcriptSegments)
-      .where(eq(schema.transcriptSegments.id, seg!));
-    expect(row!.text).toBe('line 0');
+    expect(await textAt(session.id)).toBe('line 0');
   });
 
   it('undoes a show-level (category) group', async () => {
@@ -261,16 +250,10 @@ describe('change groups', () => {
   it('needs write access to every session in the group', async () => {
     const mine = await studio();
     const theirs = await studio();
-    await seed(mine.session.id, 2);
-    await seed(theirs.session.id, 2);
-    const rename = (s: typeof mine) =>
-      call(s.owner, 'transcript.renameSpeaker', {
-        sessionId: s.session.id,
-        from: 'Speaker 1',
-        to: 'Dana',
-      });
-    await rename(mine);
-    await rename(theirs);
+    const mineRefs = await seed(mine.session.id, 2);
+    const theirRefs = await seed(theirs.session.id, 2);
+    await renameEach(mine.owner, mine.session.id, mineRefs);
+    await renameEach(theirs.owner, theirs.session.id, theirRefs);
     // A group that reaches a session the caller cannot write.
     const [own] = await call(mine.owner, 'changes.list', { sessionId: mine.session.id });
     await db
