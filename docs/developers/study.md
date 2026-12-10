@@ -14,7 +14,7 @@ STUDY_PORT=8790
 STUDY_PUBLIC_URL=http://localhost:5183
 DEV_LOGIN=1
 STUDY_EXPORT_DIR=data/study-exports
-# optional: STUDY_REQUIRE_APPROVAL=1, SUPERADMIN_EMAILS=you@example.com,
+# optional: STUDY_REQUIRE_APPROVAL=0 (open sign-up), SUPERADMIN_EMAILS=you@example.com,
 # GOOGLE_CLIENT_ID / GOOGLE_CLIENT_SECRET, GITHUB_APP_ID / GITHUB_APP_PRIVATE_KEY_PATH,
 # S3_ENDPOINT=http://localhost:9010 S3_BUCKET=study S3_ACCESS_KEY_ID=study
 # S3_SECRET_ACCESS_KEY=study-secret S3_FORCE_PATH_STYLE=1 (raw document bytes; optional)
@@ -50,8 +50,9 @@ In the web app: **Connect an agent** → create a token, then in Claude Code:
 claude mcp add --transport http study http://localhost:5183/mcp --header "Authorization: Bearer <token>"
 ```
 
-OAuth clients (claude.ai connectors) can use the authorization server at the same origin; its
-consent page is not built in the Study web app yet, so use a token for now.
+OAuth clients (claude.ai connectors) use the authorization server at the same origin: add
+`<STUDY_PUBLIC_URL>/mcp` as a connector, sign in, and approve the agent on the consent page
+(`/oauth/consent`).
 
 ## The GitHub App (export)
 
@@ -83,5 +84,13 @@ Without an App (or for a space without a repository) exports go to a local bare 
 
 Create an OAuth client (Google Cloud console → APIs & services → Credentials → OAuth client ID,
 type Web application) with the redirect URI `<STUDY_PUBLIC_URL>/auth/google/callback`, and set
-`GOOGLE_CLIENT_ID` / `GOOGLE_CLIENT_SECRET`. New accounts are active at once unless
-`STUDY_REQUIRE_APPROVAL=1`.
+`GOOGLE_CLIENT_ID` / `GOOGLE_CLIENT_SECRET`. New accounts wait for a superadmin unless
+`STUDY_REQUIRE_APPROVAL=0` (open sign-up).
+
+## Settings and access
+
+`STUDY_DATABASE_URL` is required (`DATABASE_URL` is never read), `STUDY_PUBLIC_URL` is required in
+production, sign-up is approved (not open) by default, exports reach GitHub only for owners on
+`STUDY_EXPORT_OWNERS`, `DEV_LOGIN=1` refuses to start unless the public URL is localhost, and
+superadmins can read and manage every space, personal ones included. The table:
+[study-variant.md → Deployment settings and access](study-variant.md#deployment-settings-and-access-appsstudy).
