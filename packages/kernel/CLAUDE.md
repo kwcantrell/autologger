@@ -12,7 +12,8 @@ Step-by-step recipes (registering a scope kind, change entity or job kind): the
   writer and undo registry (`registerChangeEntity`, `revertChange`), scopes and authorization
   hooks (`registerScopeKind`, `requireScope`), the realtime bus (`publish`, `subscribe`,
   `scopeTopic`), the job queue (`claimJob` and friends, `useClaimPolicy`), the embedding client
-  (`embed`), and the kernel tables in the `kernel` Postgres schema (`src/schema.ts`).
+  (`embed`), the migration runner (`@autologger/kernel/migrate`: `runMigrationsLocked`,
+  `pendingMigrations`, `waitForMigrations`; the variant passes its folder and lock key), and the kernel tables in the `kernel` Postgres schema (`src/schema.ts`).
 - **Isn't:** anything that names a product noun (show, session, course, wiki). Those live in
   modules and variants and reach the kernel through hooks. If you need one here, add a hook.
 - `src/contract.ts` holds the wire types (RpcError, issues, Via); it must stay web-safe (zod
