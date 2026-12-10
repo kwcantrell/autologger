@@ -1,0 +1,190 @@
+// The space's documents: proposals waiting for a manager, approved documents (with fetch state)
+// and rejected ones, plus adding a document by URL.
+
+import type { Space } from '@autologger/study-server/contract';
+import { Badge, Button, Input } from '@autologger/ui';
+import { type FormEvent, useState } from 'react';
+import { Link } from 'wouter';
+import { type OpOutput, qk, useOp, useWrite } from '../api.ts';
+import {
+  ErrorText,
+  LabeledField,
+  LoadError,
+  Loading,
+  Muted,
+  Section,
+  TRUST_TONE,
+  when,
+} from '../parts.tsx';
+
+type Doc = OpOutput<'documents.list'>['documents'][number];
+const notFetchedYet = (d: Doc) => !d.lastFetchedAt && !d.fetchError;
+
+function useDocs(spaceId: string, status: 'proposed' | 'approved' | 'rejected', limit: number) {
+  return useOp(
+    qk.documents(spaceId, status),
+    'documents.list',
+    { spaceId, status, limit },
+    // Approved documents are fetched by the worker: poll until every one has been.
+    status === 'approved'
+      ? {
+          refetchInterval: (q) => (q.state.data?.documents.some(notFetchedYet) ? 4000 : false),
+        }
+      : {},
+  );
+}
+
+export function DocumentsScreen({ space }: { space: Space }) {
+  const spaceId = space.id;
+  const manage = space.access === 'manage';
+  const proposed = useDocs(spaceId, 'proposed', 100);
+  const approved = useDocs(spaceId, 'approved', 200);
+  const rejected = useDocs(spaceId, 'rejected', 100);
+  const invalidate = () => [qk.documentsAll(spaceId), qk.changes(spaceId)];
+  const approve = useWrite('documents.approve', invalidate);
+  const reject = useWrite('documents.reject', invalidate);
+  const propose = useWrite('documents.propose', invalidate);
+  const [url, setUrl] = useState('');
+  const submit = (e: FormEvent) => {
+    e.preventDefault();
+    if (url.trim()) propose.mutate({ spaceId, url }, { onSuccess: () => setUrl('') });
+  };
+  const deciding = approve.isPending || reject.isPending;
+
+  return (
+    <div className="flex flex-col gap-8">
+      <Section title={`Waiting for a decision${proposed.data ? ` (${proposed.data.total})` : ''}`}>
+        {!manage && <Muted>A space manager approves or rejects proposed documents.</Muted>}
+        {proposed.error ? (
+          <LoadError what="proposed documents" query={proposed} />
+        ) : !proposed.data ? (
+          <Loading />
+        ) : proposed.data.documents.length ? (
+          <ul className="flex flex-col gap-2">
+            {proposed.data.documents.map((d) => {
+              const name = d.title ?? d.url;
+              return (
+                <li
+                  key={d.id}
+                  className="flex flex-col gap-2 rounded-md border border-si-line bg-si-panel p-3 text-sm"
+                >
+                  <div className="flex flex-wrap items-center gap-3">
+                    <div className="min-w-0 flex-1">
+                      <div className="font-medium">{name}</div>
+                      <div className="break-all text-xs text-si-muted">
+                        {d.url}
+                        {d.proposedBy && ` · proposed by ${d.proposedBy}`}
+                      </div>
+                      {d.note && <div className="text-xs text-si-muted">{d.note}</div>}
+                    </div>
+                    {manage && (
+                      <>
+                        <Button
+                          size="sm"
+                          disabled={deciding}
+                          aria-label={`Approve ${name}`}
+                          onClick={() => approve.mutate({ documentId: d.id })}
+                        >
+                          {approve.isPending && approve.variables?.documentId === d.id
+                            ? 'Approving…'
+                            : 'Approve'}
+                        </Button>
+                        <Button
+                          size="sm"
+                          variant="ghost"
+                          disabled={deciding}
+                          aria-label={`Reject ${name}`}
+                          onClick={() => reject.mutate({ documentId: d.id })}
+                        >
+                          {reject.isPending && reject.variables?.documentId === d.id
+                            ? 'Rejecting…'
+                            : 'Reject'}
+                        </Button>
+                      </>
+                    )}
+                  </div>
+                  {approve.error && approve.variables?.documentId === d.id && (
+                    <ErrorText error={approve.error} />
+                  )}
+                  {reject.error && reject.variables?.documentId === d.id && (
+                    <ErrorText error={reject.error} />
+                  )}
+                </li>
+              );
+            })}
+          </ul>
+        ) : (
+          <Muted>Nothing waiting.</Muted>
+        )}
+      </Section>
+
+      <Section title={`Approved documents${approved.data ? ` (${approved.data.total})` : ''}`}>
+        <form onSubmit={submit} className="flex max-w-2xl flex-wrap items-end gap-2">
+          <LabeledField
+            id="doc-url"
+            label="Document URL"
+            hint="Fetched at once when its domain is on the allowlist; otherwise proposed for a manager to decide."
+            className="min-w-0 flex-1 basis-72"
+          >
+            <Input
+              id="doc-url"
+              type="url"
+              aria-describedby="doc-url-hint"
+              placeholder="https://…"
+              value={url}
+              onChange={(e) => setUrl(e.target.value)}
+            />
+          </LabeledField>
+          <Button type="submit" disabled={propose.isPending}>
+            {propose.isPending ? 'Adding…' : 'Add document'}
+          </Button>
+        </form>
+        <ErrorText error={propose.error} />
+        {approved.error ? (
+          <LoadError what="approved documents" query={approved} />
+        ) : !approved.data ? (
+          <Loading />
+        ) : approved.data.documents.length ? (
+          <ul className="flex flex-col gap-1 text-sm">
+            {approved.data.documents.map((d) => (
+              <li key={d.id} className="flex flex-wrap items-baseline gap-2">
+                <Link href={`/documents/${d.id}`}>{d.title ?? d.url}</Link>
+                {d.trust && (
+                  <Badge variant="outline" className={TRUST_TONE[d.trust]}>
+                    {d.trust}
+                  </Badge>
+                )}
+                {notFetchedYet(d) && <span className="text-si-muted">fetching…</span>}
+                {d.fetchError && <span className="text-destructive">{d.fetchError}</span>}
+              </li>
+            ))}
+          </ul>
+        ) : (
+          <Muted>No approved documents yet.</Muted>
+        )}
+      </Section>
+
+      <Section title={`Rejected${rejected.data ? ` (${rejected.data.total})` : ''}`}>
+        {rejected.error ? (
+          <LoadError what="rejected documents" query={rejected} />
+        ) : !rejected.data ? (
+          <Loading />
+        ) : rejected.data.documents.length ? (
+          <ul className="flex flex-col gap-1 text-sm">
+            {rejected.data.documents.map((d) => (
+              <li key={d.id} className="flex flex-wrap items-baseline gap-2">
+                <span>{d.title ?? d.url}</span>
+                <span className="break-all text-xs text-si-muted">
+                  {d.url}
+                  {d.decidedAt && ` · rejected ${when(d.decidedAt)}`}
+                </span>
+              </li>
+            ))}
+          </ul>
+        ) : (
+          <Muted>None rejected.</Muted>
+        )}
+      </Section>
+    </div>
+  );
+}

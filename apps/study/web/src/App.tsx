@@ -1,7 +1,6 @@
 // Study's web app: sign-in, your spaces, and per space its home, wiki, sources, documents, skills
 // and exports. Built from @autologger/ui's primitives and wiki views with Study's adapter.
 
-import { STUDY_KINDS } from '@autologger/study-server/contract';
 import {
   Badge,
   Button,
@@ -10,24 +9,34 @@ import {
   CardHeader,
   CardTitle,
   Input,
+  UiProvider,
   UiRoot,
 } from '@autologger/ui';
 import { BookOpen } from 'lucide-react';
-import { type FormEvent, type ReactNode, useState } from 'react';
-import { Link, Redirect, Route, Switch, useParams } from 'wouter';
-import { setCurrentSpace, studyUi } from './adapter.ts';
-import { errorMessage, RpcError, useCapabilities, useOp, useWrite } from './api.ts';
-import {
-  DocumentReader,
-  DocumentsScreen,
-  ExportsScreen,
-  SkillsScreen,
-  SourcesScreen,
-  SpaceHome,
-  TokensScreen,
-  WikiList,
-  WikiPageScreen,
-} from './screens.tsx';
+import { type FormEvent, lazy, type ReactNode, Suspense, useState } from 'react';
+import { Link, Redirect, Route, Switch, useLocation, useParams } from 'wouter';
+import { studyUi, useSpaceUi } from './adapter.ts';
+import { errorMessage, qk, RpcError, useCapabilities, useOp, useWrite } from './api.ts';
+import { ErrorText, LabeledField, LoadError, Loading, Muted, QueryState } from './parts.tsx';
+import { DocumentsScreen } from './screens/documents.tsx';
+import { SpaceHome } from './screens/home.tsx';
+import { SourcesScreen } from './screens/sources.tsx';
+import { TokensScreen } from './screens/tokens.tsx';
+import { WikiList } from './screens/wikiList.tsx';
+
+// The heavy screens (Markdown, diffs, the reader) load on first visit.
+const WikiPageScreen = lazy(() =>
+  import('./screens/wikiPage.tsx').then((m) => ({ default: m.WikiPageScreen })),
+);
+const DocumentReader = lazy(() =>
+  import('./screens/reader.tsx').then((m) => ({ default: m.DocumentReader })),
+);
+const SkillsScreen = lazy(() =>
+  import('./screens/skills.tsx').then((m) => ({ default: m.SkillsScreen })),
+);
+const ExportsScreen = lazy(() =>
+  import('./screens/exports.tsx').then((m) => ({ default: m.ExportsScreen })),
+);
 
 export function App() {
   return (
@@ -50,13 +59,15 @@ export function App() {
 
 /** Shows the sign-in screen until the session cookie names an active account. */
 function Gate({ children }: { children: ReactNode }) {
-  const me = useOp('me.get', {}, { retry: false });
+  const me = useOp(qk.me, 'me.get', {}, { retry: false });
   if (me.isPending) return <Shell>{null}</Shell>;
   if (me.error instanceof RpcError && me.error.code === 'unauthenticated') return <SignIn />;
   if (me.error)
     return (
       <Shell>
-        <p className="text-si-muted">{errorMessage(me.error)}</p>
+        <p role="alert" className="text-si-muted">
+          {errorMessage(me.error)}
+        </p>
       </Shell>
     );
   if (me.data.user.status === 'pending')
@@ -147,7 +158,11 @@ function SignIn() {
                 onChange={(e) => setEmail(e.target.value)}
               />
               <Button type="submit">Sign in</Button>
-              {error && <p className="text-sm text-destructive">{error}</p>}
+              {error && (
+                <p role="alert" className="text-sm text-destructive">
+                  {error}
+                </p>
+              )}
             </form>
           )}
           {caps.data && !caps.data.googleAuth && !caps.data.devLogin && (
@@ -163,8 +178,8 @@ function SignIn() {
 }
 
 function SpacesScreen() {
-  const spaces = useOp('spaces.list', {});
-  const create = useWrite('spaces.create');
+  const spaces = useOp(qk.spaces, 'spaces.list', {});
+  const create = useWrite('spaces.create', () => [qk.spaces]);
   const [name, setName] = useState('');
   const submit = (e: FormEvent) => {
     e.preventDefault();
@@ -179,9 +194,11 @@ function SpacesScreen() {
           them, its wiki and the skills built from it.
         </p>
       </div>
-      {spaces.isPending ? (
-        <p className="text-si-muted">Loading…</p>
-      ) : spaces.data?.length ? (
+      {spaces.error ? (
+        <LoadError what="your spaces" query={spaces} />
+      ) : !spaces.data ? (
+        <Loading />
+      ) : spaces.data.length ? (
         <ul className="grid gap-3 sm:grid-cols-2">
           {spaces.data.map((s) => (
             <li key={s.id}>
@@ -203,28 +220,26 @@ function SpacesScreen() {
       ) : (
         <p className="text-si-muted">No spaces yet. Create one below, or run the seed.</p>
       )}
-      <form onSubmit={submit} className="flex max-w-xl flex-wrap gap-2">
-        <label htmlFor="new-space" className="sr-only">
-          New space name
-        </label>
-        <Input
-          id="new-space"
-          className="min-w-0 flex-1"
-          placeholder="New space, e.g. Distributed systems reading"
-          value={name}
-          onChange={(e) => setName(e.target.value)}
-        />
+      <form onSubmit={submit} className="flex max-w-xl flex-wrap items-end gap-2">
+        <LabeledField id="new-space" label="New space" className="min-w-0 flex-1">
+          <Input
+            id="new-space"
+            placeholder="e.g. Distributed systems reading"
+            value={name}
+            onChange={(e) => setName(e.target.value)}
+          />
+        </LabeledField>
         <Button type="submit" disabled={create.isPending}>
-          Create space
+          {create.isPending ? 'Creating…' : 'Create space'}
         </Button>
       </form>
-      {create.error && <p className="text-sm text-destructive">{errorMessage(create.error)}</p>}
+      <ErrorText error={create.error} />
     </div>
   );
 }
 
 const TABS = [
-  ['', 'Home'],
+  ['/', 'Home'],
   ['/wiki', 'Wiki'],
   ['/sources', 'Sources'],
   ['/documents', 'Documents'],
@@ -232,60 +247,95 @@ const TABS = [
   ['/exports', 'Exports'],
 ] as const;
 
+/** Inside `nest`, wouter's location is relative to the space: "/", "/wiki/…". */
+function SpaceTabs() {
+  const [path] = useLocation();
+  return (
+    <nav aria-label="Space" className="-mx-1 flex gap-1 overflow-x-auto border-b border-si-line">
+      {TABS.map(([href, label]) => {
+        const active =
+          href === '/' ? path === '/' || path === '' : path === href || path.startsWith(`${href}/`);
+        return (
+          <Link
+            key={href}
+            href={href}
+            aria-current={active ? 'page' : undefined}
+            className={`shrink-0 border-b-2 px-3 py-2 text-sm ${active ? 'border-primary text-si-fg' : 'border-transparent text-si-muted hover:text-si-fg'}`}
+          >
+            {label}
+          </Link>
+        );
+      })}
+    </nav>
+  );
+}
+
 function SpaceLayout() {
   const { spaceId } = useParams<{ spaceId: string }>();
-  setCurrentSpace(spaceId);
-  const space = useOp('spaces.get', { spaceId });
-  if (space.isPending) return <p className="text-si-muted">Loading…</p>;
-  if (space.error) return <p className="text-si-muted">{errorMessage(space.error)}</p>;
-  const path = location.pathname.replace(`/s/${spaceId}`, '');
+  const ui = useSpaceUi(spaceId);
+  const space = useOp(qk.space(spaceId), 'spaces.get', { spaceId });
   return (
-    <div className="flex flex-col gap-5">
-      <div className="flex flex-wrap items-baseline gap-3">
-        <h1 className="text-2xl font-semibold text-balance">{space.data.name}</h1>
-        <Badge variant="outline">{space.data.code}</Badge>
-      </div>
-      <nav aria-label="Space" className="-mx-1 flex gap-1 overflow-x-auto border-b border-si-line">
-        {TABS.map(([href, label]) => {
-          const active = href === '' ? path === '' || path === '/' : path.startsWith(href);
-          return (
-            <Link
-              key={href}
-              href={href || '/'}
-              aria-current={active ? 'page' : undefined}
-              className={`shrink-0 border-b-2 px-3 py-2 text-sm ${active ? 'border-primary text-si-fg' : 'border-transparent text-si-muted hover:text-si-fg'}`}
-            >
-              {label}
-            </Link>
-          );
-        })}
-      </nav>
-      <Switch>
-        <Route path="/">
-          <SpaceHome space={space.data} />
-        </Route>
-        <Route path="/wiki">
-          <WikiList spaceId={spaceId} kinds={STUDY_KINDS} />
-        </Route>
-        <Route path="/wiki/:pageId">
-          {(p) => <WikiPageScreen spaceId={spaceId} pageId={p.pageId} />}
-        </Route>
-        <Route path="/sources">
-          <SourcesScreen space={space.data} />
-        </Route>
-        <Route path="/documents">
-          <DocumentsScreen spaceId={spaceId} />
-        </Route>
-        <Route path="/documents/:documentId">
-          {(p) => <DocumentReader spaceId={spaceId} documentId={p.documentId} />}
-        </Route>
-        <Route path="/skills">
-          <SkillsScreen spaceId={spaceId} />
-        </Route>
-        <Route path="/exports">
-          <ExportsScreen space={space.data} />
-        </Route>
-      </Switch>
+    <QueryState what="this space" query={space}>
+      {(s) => (
+        <UiProvider adapter={ui}>
+          <div className="flex flex-col gap-5">
+            <div className="flex flex-wrap items-baseline gap-3">
+              <h1 className="text-2xl font-semibold text-balance">{s.name}</h1>
+              <Badge variant="outline">{s.code}</Badge>
+            </div>
+            <SpaceTabs />
+            <Suspense fallback={<Loading />}>
+              <Switch>
+                <Route path="/">
+                  <SpaceHome space={s} />
+                </Route>
+                <Route path="/wiki">
+                  <WikiList spaceId={spaceId} />
+                </Route>
+                <Route path="/wiki/:pageId">
+                  {(p) => <WikiPageScreen key={p.pageId} space={s} pageId={p.pageId} />}
+                </Route>
+                <Route path="/sources">
+                  <SourcesScreen space={s} />
+                </Route>
+                <Route path="/documents">
+                  <DocumentsScreen space={s} />
+                </Route>
+                <Route path="/documents/:documentId">
+                  {(p) => <DocumentReader key={p.documentId} space={s} documentId={p.documentId} />}
+                </Route>
+                <Route path="/skills">
+                  <SkillsScreen space={s} />
+                </Route>
+                <Route path="/exports">
+                  <ExportsScreen space={s} />
+                </Route>
+                <Route path="/recordings/*">
+                  <NotFound>
+                    Recordings (lectures, talks) are not part of Study yet, so citations of them
+                    have nowhere to open.
+                  </NotFound>
+                </Route>
+                <Route>
+                  <NotFound>There is no such page in this space.</NotFound>
+                </Route>
+              </Switch>
+            </Suspense>
+          </div>
+        </UiProvider>
+      )}
+    </QueryState>
+  );
+}
+
+function NotFound({ children }: { children: ReactNode }) {
+  return (
+    <div className="flex flex-col items-start gap-2">
+      <h2 className="text-lg font-semibold">Not found</h2>
+      <Muted>{children}</Muted>
+      <Link href="/" className="text-sm text-primary">
+        Back to the space
+      </Link>
     </div>
   );
 }

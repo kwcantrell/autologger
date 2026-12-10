@@ -1,9 +1,11 @@
-// Typed client for Study's ops: POST /api/rpc/<op> → { ok, data } | { ok: false, error }, plus
-// TanStack Query hooks for the screens.
+// Typed client for Study's ops: POST /api/rpc/<op> → { ok, data } | { ok: false, error }, the
+// query key factory (qk) and the TanStack Query hooks the screens use. Writes invalidate only the
+// entities they change.
 
 import type { StudyOpName, StudyOpOutputs, studyOpInputs } from '@autologger/study-server/contract';
 import {
   QueryClient,
+  type QueryKey,
   type UseQueryOptions,
   useMutation,
   useQuery,
@@ -47,38 +49,95 @@ export async function rpc<N extends StudyOpName>(op: N, input: OpInput<N>): Prom
 
 export const errorMessage = (e: unknown) => (e instanceof Error ? e.message : String(e));
 
+/** Not found or no access: retrying can't help. */
+export const isMissing = (e: unknown) =>
+  e instanceof RpcError && ['not_found', 'forbidden', 'unauthenticated'].includes(e.code);
+
 export const queryClient = new QueryClient({
   defaultOptions: {
     queries: {
       staleTime: 10_000,
-      retry: (n, e) =>
-        !(e instanceof RpcError && ['not_found', 'unauthenticated'].includes(e.code)) && n < 2,
+      retry: (n, e) => !isMissing(e) && n < 2,
     },
   },
 });
 
-/** A read op as a query, keyed by op and input. */
+/** Query keys, by entity: a write invalidates the prefixes of what it changed. */
+export const qk = {
+  capabilities: ['capabilities'] as const,
+  me: ['me'] as const,
+  spaces: ['spaces'] as const,
+  space: (spaceId: string) => ['space', spaceId] as const,
+  /** A wiki's whole page list (every page, paged in): one entry per space or team. */
+  wikiList: (scope: string) => ['wiki', scope] as const,
+  wikiPage: (pageId: string) => ['wiki-page', pageId] as const,
+  wikiRevisions: (pageId: string) => ['wiki-revisions', pageId] as const,
+  lint: (spaceId: string) => ['wiki-lint', spaceId] as const,
+  changes: (spaceId: string) => ['changes', spaceId] as const,
+  sources: (spaceId: string) => ['sources', spaceId] as const,
+  documentsAll: (spaceId: string) => ['documents', spaceId] as const,
+  documents: (spaceId: string, status: string) => ['documents', spaceId, status] as const,
+  /** Every read of one document (the reader keys pages by their first section). */
+  document: (documentId: string) => ['document', documentId] as const,
+  jobs: (spaceId: string, kinds: string) => ['jobs', spaceId, kinds] as const,
+  jobsAll: (spaceId: string) => ['jobs', spaceId] as const,
+  exportCheckAll: (spaceId: string) => ['export-check', spaceId] as const,
+  exportCheck: (spaceId: string, version: string, exclude: readonly string[]) =>
+    ['export-check', spaceId, version, exclude] as const,
+  tokens: ['tokens'] as const,
+};
+
+/** A read op as a query under `key`. `input` null: not yet (disabled). */
 export function useOp<N extends StudyOpName>(
+  key: QueryKey,
   op: N,
   input: OpInput<N> | null,
   opts: Partial<UseQueryOptions<OpOutput<N>>> = {},
 ) {
   return useQuery<OpOutput<N>>({
-    queryKey: [op, input],
+    queryKey: key,
     queryFn: () => rpc(op, input as OpInput<N>),
     enabled: input !== null,
     ...opts,
   });
 }
 
-/** A write op; refetches every query when it succeeds (Study's screens are small). */
-export function useWrite<N extends StudyOpName>(op: N) {
+/** A write op; on success it invalidates the keys `invalidates` names (prefix match). */
+export function useWrite<N extends StudyOpName>(
+  op: N,
+  invalidates: (input: OpInput<N>, output: OpOutput<N>) => QueryKey[],
+) {
   const qc = useQueryClient();
   return useMutation<OpOutput<N>, Error, OpInput<N>>({
     mutationFn: (input) => rpc(op, input),
-    onSuccess: () => qc.invalidateQueries(),
+    onSuccess: (output, input) =>
+      Promise.all(invalidates(input, output).map((queryKey) => qc.invalidateQueries({ queryKey }))),
   });
 }
+
+type WikiListItem = OpOutput<'wiki.list'>['pages'][number];
+
+/** Every page of a space's wiki (or a team's, `{ teamId }`), 200 at a time. */
+async function listAllPages(scope: { showId: string } | { teamId: string }) {
+  const pages: WikiListItem[] = [];
+  for (let offset: number | null = 0; offset !== null; ) {
+    const r: OpOutput<'wiki.list'> = await rpc('wiki.list', { ...scope, limit: 200, offset });
+    pages.push(...r.pages);
+    offset = r.nextOffset;
+  }
+  return pages;
+}
+
+/** A space's wiki pages: the one cached list the home, wiki, resolver and skills screens share. */
+export const useWikiPages = (spaceId: string) =>
+  useQuery({ queryKey: qk.wikiList(spaceId), queryFn: () => listAllPages({ showId: spaceId }) });
+
+/** The team wiki's pages (the layer `[[links]]` fall back to). */
+export const useTeamWikiPages = (teamId: string) =>
+  useQuery({
+    queryKey: qk.wikiList(`team:${teamId}`),
+    queryFn: () => listAllPages({ teamId }),
+  });
 
 export interface Capabilities {
   googleAuth: boolean;
@@ -90,7 +149,7 @@ export interface Capabilities {
 
 export function useCapabilities() {
   return useQuery<Capabilities>({
-    queryKey: ['capabilities'],
+    queryKey: qk.capabilities,
     queryFn: async () =>
       ((await (await fetch('/api/capabilities')).json()) as { data: Capabilities }).data,
     staleTime: Number.POSITIVE_INFINITY,
