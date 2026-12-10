@@ -7,6 +7,7 @@ For each episode it writes:
   audio.<ext>         the session's audio (first audio segment)
   deepgram.json       raw Deepgram segments of `ses_raw` (start, end, speaker, text, words)
   clean.json          segments of `ses_clean` (agent-corrected copy of the same episode), when given
+  meta.json           title and key terms (session terms first, then the show's: what Deepgram got)
 
 Credentials come from the environment (or AutoLogger's .env via --env-file); nothing is stored.
 """
@@ -69,6 +70,11 @@ def main() -> None:
             dest = d / f"audio.{ext}"
             if not dest.exists():
                 s3.download_file(os.environ.get("S3_BUCKET", "autologger"), key, str(dest))
+            cur.execute("select s.title, s.key_terms, sh.key_terms from sessions s join shows sh on sh.id = s.show_id "
+                        "where s.id = %s", (raw,))
+            title, sterms, shterms = cur.fetchone()
+            (d / "meta.json").write_text(json.dumps({"title": title, "rawSession": raw, "cleanSession": clean or None,
+                                                     "keyTerms": [*(sterms or []), *(shterms or [])]}))
             (d / "deepgram.json").write_text(json.dumps({"session": raw, "durationSec": dur, "segments": segments(cur, raw)}))
             if clean:
                 (d / "clean.json").write_text(json.dumps({"session": clean, "segments": segments(cur, clean)}))
