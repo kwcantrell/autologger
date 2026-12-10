@@ -6,7 +6,8 @@ embeddings and voiceprint matches, non-speech spans), PUTs a `TranscriptRun` JSO
 URL and sends an HMAC-signed callback. A Deepgram adapter returns the same format as a fallback.
 
 - Contract: AutoLogger `docs/developers/transcripts-v2.md` ("Run format", "`~/stt` API").
-  Schema: `schema/transcript-run.v1.json`. Decisions beyond the doc (callback signing, error
+  Schema: `packages/transcripts/schema/transcript-run.v1.json` (generated from the zod contract in
+  `packages/transcripts/src/contract/transcriptRun.ts`; the API types are in `sttApi.ts` there). Decisions beyond the doc (callback signing, error
   codes, profile versions, voiceprint models and thresholds, `spk: -1`, rules staying in
   AutoLogger, `idempotencyKey`, `engine`, run `stats`): `CONTRACT-NOTES.md` (accepted).
 - Models and why, accurate mode, and how close we are to Deepgram: `docs/models.md`.

@@ -6,9 +6,10 @@ nothing else calls it). Python 3.12, uv-managed, FastAPI, NeMo/PyTorch on the GP
 ## The contract
 
 - Defined in AutoLogger `docs/developers/transcripts-v2.md` ("Run format (TranscriptRun v1)"
-  and "`~/stt` API"). Output is validated against `schema/transcript-run.v1.json`, a placeholder
-  until the tests point at `packages/transcripts/schema/transcript-run.v1.json`, which AutoLogger
-  generates (`npm run schema -w @autologger/transcripts`).
+  and "`~/stt` API"). The zod contract is `packages/transcripts/src/contract/transcriptRun.ts`
+  (the run) and `sttApi.ts` (profiles, jobs, callbacks); tests validate runs against the
+  generated `packages/transcripts/schema/transcript-run.v1.json`
+  (`npm run schema -w @autologger/transcripts`). `src/stt/schemas.py` mirrors `sttApi.ts`.
 - Gaps and extensions we implement are written up in `CONTRACT-NOTES.md`. Never deviate
   silently: a contract change needs the design doc, `packages/transcripts`, the schema, this
   service and AutoLogger's worker changed together. Use the `stt-contract-change` skill.

@@ -68,12 +68,13 @@ def fake_s3():
     s.server.shutdown()
 
 
-SCHEMA_PATH = Path(__file__).resolve().parents[1] / "schema" / "transcript-run.v1.json"
+# Generated from AutoLogger's zod contract (npm run schema -w @autologger/transcripts).
+SCHEMA_PATH = Path(__file__).resolve().parents[3] / "packages" / "transcripts" / "schema" / "transcript-run.v1.json"
 
 
 def assert_schema_valid(run: dict) -> None:
-    """Validate against schema/transcript-run.v1.json (to be replaced by the JSON Schema that
-    packages/transcripts generates) plus the cross-field checks of validate_run."""
+    """Validate against packages/transcripts/schema/transcript-run.v1.json (generated from the zod
+    contract AutoLogger reads runs with) plus the cross-field checks of validate_run."""
     import jsonschema
 
     from stt.run_format import validate_run

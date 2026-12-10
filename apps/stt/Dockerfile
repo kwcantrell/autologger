@@ -20,7 +20,6 @@ ENV UV_LINK_MODE=copy UV_COMPILE_BYTECODE=1 UV_PYTHON_DOWNLOADS=never \
 COPY pyproject.toml uv.lock ./
 RUN uv sync --frozen --no-dev --no-install-project
 COPY src ./src
-COPY schema ./schema
 RUN uv sync --frozen --no-dev
 
 EXPOSE 8090

@@ -4,9 +4,9 @@ The contract is AutoLogger's `docs/developers/transcripts-v2.md` ("Run format" a
 API"). These are gaps or problems found while implementing phase 2. Nothing here changes a
 field the doc defines; additions are optional fields.
 
-**Status (2026-12-10):** items 1-11 and 13-15 are **accepted** by the AutoLogger owner and
-implemented as described; they will be folded into the design doc after AutoLogger's phase 1
-merges. Item 12 (chunk decodability) is **open**. Voiceprint thresholds (item 6) default to
+**Status (2026-12-10):** items 1-11 and 13-16 are **accepted** by the AutoLogger owner,
+implemented, typed in `packages/transcripts` and folded into `docs/developers/transcripts-v2.md`.
+Item 12 (chunk decodability) is **open**. Voiceprint thresholds (item 6) default to
 0.70 auto / 0.50 suggest and are configuration (`STT_MATCH_AUTO`, `STT_MATCH_SUGGEST`), to be
 tuned on the YMH import base in phase 3.
 
@@ -103,9 +103,10 @@ tuned on the YMH import base in phase 3.
     clock. Containers with large start offsets (a MediaRecorder chunk N) are measured from
     their first sample, which is what `chunk.offsetSec` is for.
 
-## Proposed (new, 2026-12-10)
+## Accepted later (2026-12-10)
 
-16. **`quality` and `style` job options** (implemented, proposed). `quality: "fast"` (default:
+16. **`quality` and `style` job options** (accepted 2026-12-10: accurate mode is an opt-in per
+    show or session and a scheduled background re-run; fast stays the default). `quality: "fast"` (default:
     Parakeet-TDT, ~80× real time) or `"accurate"` (a speech LLM, Nemotron 3.5 Transcribe; much
     slower, loaded on demand). `style: "verbatim" | "clean"`: verbatim keeps fillers, repetitions
     and false starts (what quotes and citations need, and what AutoLogger's corrected transcripts
@@ -113,30 +114,20 @@ tuned on the YMH import base in phase 3.
     the accurate model follows it (default verbatim). The run's `modelVersion` names the ASR
     model that ran.
 
-## Reconciling with `packages/contract` (AutoLogger main, 2026-12-10)
+## Reconciled with `packages/transcripts` (done, 2026-12-10)
 
-AutoLogger now defines the run in `packages/contract/src/transcriptRun.ts` and exports
-`packages/contract/schema/transcript-run.v1.json`. Differences from this repo's
-`schema/transcript-run.v1.json` and what stt emits:
+The run and API contract now live in AutoLogger's zod types and stt follows them:
 
-| Field | packages/contract | stt | Action |
-| --- | --- | --- | --- |
-| `words.spk` | integer ≥ 0 | −1 = no cluster (accepted item 7) | contract: allow −1 (or stt omits `spk` when no speakers were requested; it must keep −1 for words outside every cluster) |
-| `words.chan` / `words.lane` | `lane` (0-7) | was `chan`; **renamed to `lane`** in stt | done in stt |
-| `words.conf/spk/lane/flags` | optional | always written | none (stt is stricter) |
-| `words.flags` | any int, bit 32 = turn start | bits 1-16; schema now allows 32 | none |
-| `speakerModel` (top level) | absent | emitted (accepted item 5) | contract: add `speakerModel: string` |
-| `stats` (top level) | absent | emitted (accepted item 13) | contract: add optional `stats` object |
-| `speakers[].label` | optional string | not emitted; schema allows it | none |
-| `speakers[].talkSec` | optional | always written | none |
-| `modelVersion`, `durationSec`, `language` | optional | always written | none |
-| `speakers`, `spans` | default `[]` | omitted when not requested (contract rule "omitted, not nulled") | none: both readings agree |
-| `alternatives[].alts` | ≤ 10 items, strings ≤ 200 | ≤ 3 | none |
-| string length caps (`model` 200, `language` 20, `speakerId` 64, span `value` 500, words 200) | present | absent in stt's schema | stt's schema adopts them when it switches to the generated file |
-| `$id` | `https://autologger.dev/schema/transcript-run.v1.json` | `https://autologger/schemas/...` | use the generated file |
-
-Accepted items that are not part of the run schema and need a home in `packages/contract`
-(job/profile/callback types, if AutoLogger types them there): profile `speakers[].embeddings[]`
-as `string | {v, model}` (item 5); job statuses `queued|running|done|failed|cancelled` and the
-error codes of item 2; callback headers (item 1); `idempotencyKey`, `engine` (items 9-10); and
-the proposed `quality`, `style` (item 16).
+- `packages/transcripts/src/contract/transcriptRun.ts`: `words.spk` allows −1 (item 7; the
+  read model gives such words no speaker), `speakerModel` (item 5) and `stats` (item 13) were
+  added; `words.lane` (stt renamed its `chan`), flag bit 32 and `speakers[].label` were already
+  there.
+- `packages/transcripts/src/contract/sttApi.ts`: profiles with voiceprints `string | {v, model}`,
+  job request (`idempotencyKey`, `engine`, `quality`, `style`), job statuses, error codes
+  (including `engine_unavailable`), callback body, `X-STT-Timestamp` / `X-STT-Signature` and the
+  signed payload, embed and health bodies. `src/stt/schemas.py` mirrors it.
+- stt's hand-kept `schema/transcript-run.v1.json` is gone; tests validate against the generated
+  `packages/transcripts/schema/transcript-run.v1.json`, so CI fails when the two sides drift.
+- Remaining differences are stricter-on-stt's-side only: stt always writes `conf`, `spk`, `lane`,
+  `flags`, `modelVersion`, `durationSec`, `language` and `talkSec`, which the contract leaves
+  optional.
