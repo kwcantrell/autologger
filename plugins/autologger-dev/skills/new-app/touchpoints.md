@@ -79,6 +79,17 @@ git grep -h -o -E "apps/<name>/[A-Za-z0-9_./-]*[A-Za-z0-9_]" -- . ':!package-loc
 sort -u /tmp/paths | while read p; do [ -e "$p" ] || echo "missing: $p"; done
 ```
 
+Check relative Markdown links too: a README or CLAUDE.md one folder deeper needs one more `../`
+(the AutoLogger move broke `importer/README.md`'s link to the docs):
+
+```bash
+python3 -c "import os,re,subprocess as s
+for f in s.check_output(['git','ls-files','*.md']).decode().split():
+  for m in re.finditer(r'\]\(((?:\.\.?/)[^)#\s]*)', open(f,errors='ignore').read()):
+    p=os.path.normpath(os.path.join(os.path.dirname(f),m.group(1)))
+    os.path.exists(p) or print('broken', f, m.group(1))"
+```
+
 Last, read every rewritten line in prose (`git diff -U0 -- '*.md'`), not only the paths: a
 sentence about the old layout can turn into nonsense (the AutoLogger move turned "rename
 `apps/server` + `apps/web`?" into a question about renaming `apps/autologger/server`). Rewrite

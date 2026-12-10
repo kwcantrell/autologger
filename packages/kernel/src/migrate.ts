@@ -43,7 +43,9 @@ export const readMigrationJournal = (folder: string): MigrationJournal =>
 /**
  * Tags of the migrations in the journal that the database (the kernel's `db`) has not applied
  * yet. Uses drizzle's own rule: a migration is applied when the newest
- * `drizzle.__drizzle_migrations.created_at` is at least its journal `when`.
+ * `drizzle.__drizzle_migrations.created_at` is at least its journal `when`. Reads the kernel's
+ * database handle: call it after the app has configured the kernel (`configureKernel`, which an
+ * app's db client module does on import).
  */
 export async function pendingMigrations(journal: MigrationJournal): Promise<string[]> {
   const [table] = await db.execute<{ name: string | null }>(
