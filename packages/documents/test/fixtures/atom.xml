@@ -1,0 +1,19 @@
+<?xml version="1.0" encoding="utf-8"?>
+<feed xmlns="http://www.w3.org/2005/Atom">
+  <title>Example Changelog</title>
+  <link href="https://docs.test/changelog" rel="alternate"/>
+  <updated>2025-12-03T09:00:00Z</updated>
+  <entry>
+    <title>Tool search is generally available</title>
+    <link rel="alternate" type="text/html" href="https://docs.test/changelog/tool-search"/>
+    <id>tag:docs.test,2025:tool-search</id>
+    <published>2025-12-03T09:00:00Z</published>
+    <author><name>Docs Team</name></author>
+  </entry>
+  <entry>
+    <title>Older entry</title>
+    <link href="https://docs.test/changelog/older"/>
+    <id>tag:docs.test,2025:older</id>
+    <updated>2025-11-01T09:00:00Z</updated>
+  </entry>
+</feed>

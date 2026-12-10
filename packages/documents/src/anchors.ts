@@ -7,8 +7,8 @@
 //    several occurrences are told apart by how well their surroundings match prefix/suffix,
 //    preferring the selector's section on a tie;
 // 2. fuzzy: no exact occurrence — the window of words closest to the quote (kernel `distance`
-//    over normalized tokens, at most FUZZY_MAX_DISTANCE), searched in the section first, then
-//    the whole text, starting from the quote's rarest words;
+//    over normalized tokens, at most FUZZY_MAX_DISTANCE: about a third of the words changed),
+//    searched in the section first, then the whole text, starting from the quote's rarest words;
 // 3. otherwise gone.
 //
 // Pure functions here (findQuote, makeSelector); resolveQuote / reanchor wrap them with the
@@ -41,7 +41,7 @@ export interface QuoteMatch {
   ambiguous: boolean;
 }
 
-export const FUZZY_MAX_DISTANCE = 0.25;
+export const FUZZY_MAX_DISTANCE = 0.35;
 export const CONTEXT_CHARS = 32;
 
 const canonChar = (c: string): string => {
@@ -125,8 +125,8 @@ function fuzzy(
   const starts = new Set<number>();
   for (const a of anchors)
     for (const [i, k] of toks.entries()) if (k.t === quote[a.qi]) starts.add(i - a.qi);
-  let best: { start: number; end: number; d: number } | null = null;
-  const slack = Math.max(1, Math.ceil(quote.length * 0.2));
+  let best: { s: number; len: number; d: number } | null = null;
+  const slack = Math.max(2, Math.ceil(quote.length * FUZZY_MAX_DISTANCE));
   for (const s0 of starts) {
     for (let s = s0 - slack; s <= s0 + slack; s++) {
       if (s < 0) continue;
@@ -137,11 +137,25 @@ function fuzzy(
           win.map((w) => w.t),
           quote,
         );
-        if (!best || d < best.d) best = { start: win[0]!.start, end: win[win.length - 1]!.end, d };
+        if (!best || d < best.d || (d === best.d && len > best.len)) best = { s, len, d };
       }
     }
   }
-  return best && best.d <= FUZZY_MAX_DISTANCE ? best : null;
+  if (!best || best.d > FUZZY_MAX_DISTANCE) return null;
+  // Distance is normalized by length, so a window that drops the quote's edge words can score
+  // better than the whole passage: extend to the quote's first/last word when it is close by.
+  let s = best.s;
+  let e = best.s + best.len - 1;
+  const first = quote[0];
+  const last = quote[quote.length - 1];
+  for (let k = 1; k <= slack && toks[s]!.t !== first; k++)
+    if (toks[best.s - k]?.t === first) s = best.s - k;
+  for (let k = 1; k <= slack && toks[e]!.t !== last; k++)
+    if (toks[best.s + best.len - 1 + k]?.t === last) {
+      e = best.s + best.len - 1 + k;
+      break;
+    }
+  return { start: toks[s]!.start, end: toks[e]!.end, d: best.d };
 }
 
 /**

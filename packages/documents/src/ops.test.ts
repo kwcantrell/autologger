@@ -1,0 +1,358 @@
+// The documents ops and jobs against real Postgres, a fake host and a local fixture server.
+
+import { readFileSync } from 'node:fs';
+import { type Actor, executeOp, type OpInput, type OpName, type Surface } from '@autologger/kernel';
+import { eq } from 'drizzle-orm';
+import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
+import {
+  db,
+  grant,
+  makeActor,
+  published,
+  queued,
+  resetDb,
+  setupDb,
+  sqlClient,
+} from '../test/db.ts';
+import { type FixtureServer, startFixtureServer } from '../test/server.ts';
+import { reanchor, resolveQuote } from './anchors.ts';
+import { runDocFetch, runFeedPoll } from './jobs.ts';
+import { clearRobotsCache } from './robots.ts';
+import { docSections, documents, feedItems } from './schema.ts';
+
+const fixture = (name: string) =>
+  readFileSync(new URL(`../test/fixtures/${name}`, import.meta.url));
+
+let srv: FixtureServer;
+beforeAll(async () => {
+  await setupDb();
+  srv = await startFixtureServer();
+});
+afterAll(async () => {
+  await srv.close();
+  await sqlClient.end();
+});
+beforeEach(async () => {
+  await resetDb();
+  srv.routes.clear();
+  clearRobotsCache();
+});
+
+const call = <N extends OpName>(
+  actor: Actor,
+  name: N,
+  input: OpInput<N>,
+  surface: Surface = 'web',
+) => executeOp(name, input, actor, surface);
+
+async function codeOf(p: Promise<unknown>): Promise<string> {
+  try {
+    await p;
+  } catch (e) {
+    return (e as { code?: string }).code ?? (e as Error).message;
+  }
+  return 'ok';
+}
+
+async function spaceWithAllowlist() {
+  const owner = await makeActor();
+  grant('spc_1', owner, 'manage');
+  await call(owner, 'sources.save', {
+    spaceId: 'spc_1',
+    sources: [
+      { kind: 'domain', value: 'https://www.docs.test/', trust: 'primary' },
+      { kind: 'domain', value: 'community.test', trust: 'community' },
+      { kind: 'rss', value: srv.url('docs.test', '/feed.xml'), trust: 'primary' },
+    ],
+  });
+  return owner;
+}
+
+describe('permissions', () => {
+  it('hides spaces from strangers and limits each level', async () => {
+    const owner = await spaceWithAllowlist();
+    const stranger = await makeActor();
+    const reader = await makeActor();
+    const agent = await makeActor('mcp');
+    grant('spc_1', reader, 'read');
+    grant('spc_1', agent, 'write');
+    const url = srv.url('docs.test', '/agents');
+
+    expect(await codeOf(call(stranger, 'documents.list', { spaceId: 'spc_1' }))).toBe('not_found');
+    expect(await codeOf(call(stranger, 'documents.propose', { spaceId: 'spc_1', url }))).toBe(
+      'not_found',
+    );
+    expect(await codeOf(call(reader, 'documents.propose', { spaceId: 'spc_1', url }))).toBe(
+      'forbidden',
+    );
+    expect(await codeOf(call(reader, 'sources.list', { spaceId: 'spc_1' }))).toBe('ok');
+
+    const { document } = await call(
+      agent,
+      'documents.propose',
+      { spaceId: 'spc_1', url: srv.url('elsewhere.test', '/x') },
+      'mcp',
+    );
+    // Approval and the allowlist are web-only, and need manage.
+    expect(await codeOf(call(agent, 'documents.approve', { documentId: document.id }, 'mcp'))).toBe(
+      'not_found',
+    );
+    expect(
+      await codeOf(call(agent, 'sources.save', { spaceId: 'spc_1', sources: [] }, 'mcp')),
+    ).toBe('not_found');
+    expect(await codeOf(call(agent, 'documents.approve', { documentId: document.id }))).toBe(
+      'forbidden',
+    );
+    expect(await codeOf(call(stranger, 'documents.read', { documentId: document.id }))).toBe(
+      'not_found',
+    );
+    expect(await codeOf(call(owner, 'documents.approve', { documentId: document.id }))).toBe('ok');
+  });
+});
+
+describe('proposing and approving', () => {
+  it('approves allowlisted primary domains at once and proposes the rest', async () => {
+    const owner = await spaceWithAllowlist();
+    const agent = await makeActor('mcp');
+    grant('spc_1', agent, 'write');
+
+    const listed = await call(
+      agent,
+      'documents.propose',
+      {
+        spaceId: 'spc_1',
+        url: `${srv.url('docs.test', '/agents')}?utm_source=x#top`,
+        note: 'core guidance',
+      },
+      'mcp',
+    );
+    expect(listed.document).toMatchObject({
+      status: 'approved',
+      trust: 'primary',
+      note: 'core guidance',
+    });
+    expect(listed.document.url).toBe(srv.url('docs.test', '/agents'));
+    expect(queued).toEqual([
+      expect.objectContaining({ kind: 'doc_fetch', payload: { documentId: listed.document.id } }),
+    ]);
+
+    const community = await call(
+      agent,
+      'documents.propose',
+      { spaceId: 'spc_1', url: 'https://community.test/post' },
+      'mcp',
+    );
+    expect(community.document).toMatchObject({ status: 'proposed', trust: 'community' });
+    const off = await call(
+      agent,
+      'documents.propose',
+      { spaceId: 'spc_1', url: 'https://unknown.test/a' },
+      'mcp',
+    );
+    expect(off.document).toMatchObject({ status: 'proposed', trust: null });
+
+    const again = await call(
+      agent,
+      'documents.propose',
+      { spaceId: 'spc_1', url: srv.url('docs.test', '/agents/') },
+      'mcp',
+    );
+    expect(again).toMatchObject({ created: false, document: { id: listed.document.id } });
+
+    const rejected = await call(owner, 'documents.reject', {
+      documentId: off.document.id,
+      note: 'not a lab',
+    });
+    expect(rejected).toMatchObject({
+      status: 'rejected',
+      decidedBy: owner.user.id,
+      note: 'not a lab',
+    });
+    expect(await codeOf(runDocFetch({ documentId: off.document.id }))).toBe(
+      'Only approved documents are fetched.',
+    );
+
+    const list = await call(agent, 'documents.list', { spaceId: 'spc_1', status: 'proposed' });
+    expect(list.documents.map((d) => d.url)).toEqual(['https://community.test/post']);
+    const changes = await sqlClient`select entity, kind, summary from kernel.changes order by at`;
+    expect(changes.filter((c) => c.entity === 'document').map((c) => c.kind)).toEqual([
+      'create',
+      'create',
+      'create',
+      'update',
+    ]);
+    expect(published.length).toBeGreaterThan(0);
+  });
+
+  it('validates and replaces the allowlist', async () => {
+    const owner = await spaceWithAllowlist();
+    expect(
+      await codeOf(
+        call(owner, 'sources.save', {
+          spaceId: 'spc_1',
+          sources: [{ kind: 'domain', value: 'localhost', trust: 'primary' }],
+        }),
+      ),
+    ).toBe('bad_request');
+    const { sources } = await call(owner, 'sources.list', { spaceId: 'spc_1' });
+    expect(sources.map((s) => [s.kind, s.value])).toContainEqual(['domain', 'docs.test']);
+    const kept = sources.find((s) => s.kind === 'domain' && s.value === 'docs.test')!;
+    const after = await call(owner, 'sources.save', {
+      spaceId: 'spc_1',
+      sources: [{ id: kept.id, kind: 'domain', value: 'docs.test', trust: 'reputable' }],
+    });
+    expect(after.sources.map((s) => [s.value, s.trust])).toEqual([['docs.test', 'reputable']]);
+  });
+});
+
+describe('fetching, reading, searching and diffing', () => {
+  it('fetches, extracts, reads by section, finds, re-fetches and diffs', async () => {
+    await spaceWithAllowlist();
+    const agent = await makeActor('mcp');
+    grant('spc_1', agent, 'write');
+    let html = fixture('article.html').toString('utf8');
+    srv.routes.set('docs.test/robots.txt', () => ({
+      headers: { 'content-type': 'text/plain' },
+      body: 'User-agent: *\nDisallow: /private\n',
+    }));
+    srv.routes.set('docs.test/agents', (req) =>
+      req.headers['if-none-match'] === `"${html.length}"`
+        ? { status: 304 }
+        : { body: html, headers: { etag: `"${html.length}"` } },
+    );
+    const { document } = await call(
+      agent,
+      'documents.propose',
+      { spaceId: 'spc_1', url: srv.url('docs.test', '/agents') },
+      'mcp',
+    );
+
+    expect(await runDocFetch({ documentId: document.id })).toMatch(/Extracted \d+ sections/);
+    const read = await call(
+      agent,
+      'documents.read',
+      { documentId: document.id, maxChars: 1000 },
+      'mcp',
+    );
+    expect(read.snapshot?.title).toContain('Building effective agents');
+    expect(read.outline.map((o) => o.heading)).toContain('Prompt chaining');
+    expect(read.sections.length).toBeGreaterThan(0);
+    expect(read.nextSection).not.toBeNull();
+    const rest = await call(
+      agent,
+      'documents.read',
+      { documentId: document.id, fromSection: read.nextSection! },
+      'mcp',
+    );
+    expect(rest.sections[0]!.path).toBe(read.nextSection);
+
+    const { hits } = await call(
+      agent,
+      'documents.find',
+      { spaceId: 'spc_1', query: 'prompt chaining' },
+      'mcp',
+    );
+    expect(hits[0]).toMatchObject({
+      documentId: document.id,
+      heading: 'Prompt chaining',
+      trust: 'primary',
+    });
+    expect(hits[0]!.snippet).toContain('«');
+
+    // Unchanged page: the conditional request answers 304, no new snapshot.
+    expect(await runDocFetch({ documentId: document.id })).toBe('Not modified');
+
+    // An anchor made on the first snapshot.
+    const firstSnap = read.snapshot!.id;
+    const sel = {
+      exact: 'Find the simplest solution possible, and only increase complexity when needed.',
+      sectionPath: '1.1',
+    };
+    expect((await resolveQuote(db as never, firstSnap, sel))?.method).toBe('exact');
+
+    // The page changes: a new snapshot, a diff, and the anchor re-anchors.
+    html = html
+      .replace(
+        'Find the simplest solution possible, and only increase complexity when needed.',
+        'Find the simplest solution possible, and only increase complexity when it is truly needed.',
+      )
+      .replace(
+        '<h3>Prompt chaining</h3>',
+        '<h3>Prompt chaining</h3><p>Add a gate between steps to check progress.</p>',
+      );
+    expect(await runDocFetch({ documentId: document.id })).toMatch(/Extracted/);
+    const [doc] = await db.select().from(documents).where(eq(documents.id, document.id));
+    expect(doc!.latestSnapshotId).not.toBe(firstSnap);
+    const diff = await call(agent, 'documents.diff', { documentId: document.id }, 'mcp');
+    expect(diff.fromSnapshotId).toBe(firstSnap);
+    const changed = diff.sections.map((s) => s.heading);
+    expect(changed).toEqual(expect.arrayContaining(['When to use agents', 'Prompt chaining']));
+    expect(diff.sections.find((s) => s.heading === 'Prompt chaining')!.excerpts[0]).toContain(
+      '+ Add a gate',
+    );
+
+    const moved = await reanchor(db as never, sel, doc!.latestSnapshotId!);
+    expect(moved.status).toBe('changed');
+    expect(moved.selector.exact).toBe(
+      'Find the simplest solution possible, and only increase complexity when it is truly needed.',
+    );
+    const gone = await reanchor(
+      db as never,
+      { exact: 'This sentence never existed in the article at all.' },
+      doc!.latestSnapshotId!,
+    );
+    expect(gone.status).toBe('gone');
+    expect(
+      await db.select().from(docSections).where(eq(docSections.snapshotId, firstSnap)),
+    ).not.toHaveLength(0);
+  });
+
+  it('respects robots.txt and records fetch errors', async () => {
+    await spaceWithAllowlist();
+    const agent = await makeActor('mcp');
+    grant('spc_1', agent, 'write');
+    srv.routes.set('docs.test/robots.txt', () => ({
+      headers: { 'content-type': 'text/plain' },
+      body: 'User-agent: *\nDisallow: /private\n',
+    }));
+    srv.routes.set('docs.test/private/x', () => ({ body: '<p>secret</p>' }));
+    const { document } = await call(
+      agent,
+      'documents.propose',
+      { spaceId: 'spc_1', url: srv.url('docs.test', '/private/x') },
+      'mcp',
+    );
+    expect(await codeOf(runDocFetch({ documentId: document.id }))).toMatch(/robots\.txt/);
+    const [doc] = await db.select().from(documents).where(eq(documents.id, document.id));
+    expect(doc!.fetchError).toMatch(/robots\.txt/);
+    expect(srv.requests.some((r) => r.path === '/private/x')).toBe(false);
+  });
+});
+
+describe('feeds', () => {
+  it('turns new feed items into documents and skips seen ones', async () => {
+    await spaceWithAllowlist();
+    const rss = fixture('rss.xml')
+      .toString('utf8')
+      .replaceAll('https://docs.test/', srv.url('docs.test', '/'));
+    srv.routes.set('docs.test/feed.xml', () => ({
+      headers: { 'content-type': 'application/rss+xml' },
+      body: rss,
+    }));
+    const [source] = await sqlClient`select id from documents.doc_sources where kind = 'rss'`;
+
+    expect(await runFeedPoll({ sourceId: source!.id })).toBe(
+      'Feed: 3 items, 3 new documents, 2 queued',
+    );
+    const docs = await db.select().from(documents);
+    const byUrl = Object.fromEntries(docs.map((d) => [d.url, d.status]));
+    expect(byUrl[srv.url('docs.test', '/engineering/writing-tools')]).toBe('approved'); // tracking param dropped
+    expect(byUrl['https://elsewhere.test/post']).toBe('proposed'); // off the allowlist's hosts
+    expect(queued.filter((j) => j.kind === 'doc_fetch')).toHaveLength(2);
+
+    expect(await runFeedPoll({ sourceId: source!.id })).toBe(
+      'Feed: 3 items, 0 new documents, 0 queued',
+    );
+    expect(await db.select().from(feedItems)).toHaveLength(3);
+  });
+});

@@ -3,7 +3,8 @@
 // - SSRF: the host is resolved by our own `lookup`, every address it resolves to is checked
 //   (private, loopback, link-local, carrier-grade NAT, multicast, metadata, unspecified and
 //   IPv4-mapped forms of them are refused), and the socket connects to the checked address, so a
-//   DNS answer that changes between check and connect (rebinding) cannot slip through.
+//   DNS answer that changes between check and connect (rebinding) cannot slip through. Each
+//   request opens its own connection (no keep-alive pool), so no socket skips the check.
 // - Redirects are followed by hand (at most `maxRedirects`), and each hop is checked again: its
 //   scheme, the caller's host policy (the allowlist) and its addresses.
 // - Limits: a timeout for the whole request, a byte cap while streaming, and a content-type
@@ -163,7 +164,14 @@ function oneRequest(
     }
     const req = lib.request(
       url,
-      { method: 'GET', headers, lookup: guardedLookup(resolver, allow), timeout: remaining },
+      {
+        method: 'GET',
+        headers,
+        lookup: guardedLookup(resolver, allow),
+        timeout: remaining,
+        // A fresh connection per request: a pooled socket would skip the address check.
+        agent: false,
+      },
       (res) => {
         const declared = Number(res.headers['content-length'] ?? 0);
         if (declared > maxBytes) {
