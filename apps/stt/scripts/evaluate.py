@@ -70,13 +70,128 @@ def in_ranges(words: list[dict], ranges: list[tuple[float, float]]) -> list[dict
     return out
 
 
+# Disfluencies and backchannels removed for the "clean" WER (both sides): fillers, short
+# acknowledgements, and immediate repeats of 1-6 words ("I I", "she doesn't she doesn't").
+DISFLUENT = {"um", "uh", "uhm", "umm", "erm", "er", "ah", "hmm", "hm", "mm", "mhm", "mhmm", "mmhmm", "uh-huh",
+             "uhhuh", "huh", "oh", "yes", "okay", "right", "wow", "whoa"}
+
+
+def clean_tokens(toks: list[str]) -> list[str]:
+    out = [t for t in toks if t not in DISFLUENT]
+    changed = True
+    while changed:
+        changed = False
+        for n in (6, 5, 4, 3, 2, 1):
+            i = 0
+            res: list[str] = []
+            while i < len(out):
+                if i + 2 * n <= len(out) and out[i:i + n] == out[i + n:i + 2 * n]:
+                    i += n  # drop the first copy
+                    changed = True
+                    continue
+                res.append(out[i])
+                i += 1
+            out = res
+    return out
+
+
 def wer(ref_text: str, hyp_text: str) -> dict:
-    r, h = " ".join(norm_tokens(ref_text)), " ".join(norm_tokens(hyp_text))
-    if not r:
+    rt, ht = norm_tokens(ref_text), norm_tokens(hyp_text)
+    if not rt:
         return {"wer": None, "refWords": 0}
-    o = jiwer.process_words(r, h)
-    return {"wer": round(o.wer, 4), "refWords": len(r.split()), "sub": o.substitutions, "del": o.deletions,
-            "ins": o.insertions}
+    o = jiwer.process_words(" ".join(rt), " ".join(ht) or "x")
+    rc, hc = clean_tokens(rt), clean_tokens(ht)
+    oc = jiwer.process_words(" ".join(rc), " ".join(hc) or "x") if rc else None
+    return {"wer": round(o.wer, 4), "werClean": round(oc.wer, 4) if oc else None, "refWords": len(rt),
+            "sub": o.substitutions, "del": o.deletions, "ins": o.insertions}
+
+
+def _clean_masked(pairs: list[tuple[str, bool]]) -> list[tuple[str, bool]]:
+    out = [p for p in pairs if p[0] not in DISFLUENT]
+    changed = True
+    while changed:
+        changed = False
+        for n in (6, 5, 4, 3, 2, 1):
+            i = 0
+            res: list[tuple[str, bool]] = []
+            while i < len(out):
+                if i + 2 * n <= len(out) and [t for t, _ in out[i:i + n]] == [t for t, _ in out[i + n:i + 2 * n]]:
+                    i += n
+                    changed = True
+                    continue
+                res.append(out[i])
+                i += 1
+            out = res
+    return out
+
+
+def subset_wer(segs: list[dict], hyp_text: str, clean: bool = False) -> dict:
+    """WER over the reference words of edited segments only, from ONE alignment of the whole
+    transcript against the whole reference, so word timing differences at segment edges don't
+    count (they would for a time-window cut). Insertions count when next to an edited word."""
+    pairs = [(t, bool(sg.get("edited"))) for sg in segs for t in norm_tokens(sg["text"])]
+    hyp = norm_tokens(hyp_text)
+    if clean:
+        pairs = _clean_masked(pairs)
+        hyp = clean_tokens(hyp)
+    ref = [t for t, _ in pairs]
+    mask = [m for _, m in pairs]
+    n = sum(mask)
+    if not n:
+        return {"wer": None, "refWords": 0}
+    o = jiwer.process_words(" ".join(ref), " ".join(hyp) or "x")
+    sub = dele = ins = 0
+    for c in o.alignments[0]:
+        if c.type == "substitute":
+            sub += sum(mask[c.ref_start_idx:c.ref_end_idx])
+        elif c.type == "delete":
+            dele += sum(mask[c.ref_start_idx:c.ref_end_idx])
+        elif c.type == "insert":
+            left = mask[c.ref_start_idx - 1] if c.ref_start_idx > 0 else False
+            right = mask[c.ref_start_idx] if c.ref_start_idx < len(mask) else False
+            if left or right:
+                ins += c.hyp_end_idx - c.hyp_start_idx
+    return {"wer": round((sub + dele + ins) / n, 4), "refWords": n, "sub": sub, "del": dele, "ins": ins}
+
+
+def term_scores(segs: list[dict], words: list[dict], terms: list[str], pad: float = 1.0) -> dict:
+    """Name/term accuracy: for each reference segment, occurrences of each vocabulary term in it
+    vs in the words within ±pad s. recall = found / in reference; precision = found / all the
+    occurrences the transcript has (unmatched ones are misplaced or bled terms)."""
+    tl = {tuple(norm_tokens(t)) for t in terms}
+    tl = {t for t in tl if t and len(" ".join(t)) >= 3}
+    if not tl:
+        return {}
+
+    def count(toks: list[str]) -> dict[tuple, int]:
+        c: dict[tuple, int] = {}
+        for t in tl:
+            n = len(t)
+            k = sum(1 for i in range(len(toks) - n + 1) if tuple(toks[i:i + n]) == t)
+            if k:
+                c[t] = k
+        return c
+
+    ws = sorted(words, key=lambda w: w["start"])
+    starts = np.array([w["start"] for w in ws])
+    ref_n = found = 0
+    per_term: dict[str, list[int]] = defaultdict(lambda: [0, 0])
+    for s in segs:
+        rc = count(norm_tokens(s["text"]))
+        if not rc:
+            continue
+        lo, hi = np.searchsorted(starts, s["start"] - pad), np.searchsorted(starts, s["end"] + pad)
+        hc = count([t for w in ws[lo:hi] for t in norm_tokens(w["text"])])
+        for t, k in rc.items():
+            f = min(k, hc.get(t, 0))
+            ref_n += k
+            found += f
+            per_term[" ".join(t)][0] += k
+            per_term[" ".join(t)][1] += f
+    total_h = sum(count([t for w in ws for t in norm_tokens(w["text"])]).values())
+    missed = sorted(((t, r - f) for t, (r, f) in per_term.items() if r > f), key=lambda kv: -kv[1])[:8]
+    return {"refOccurrences": ref_n, "recall": round(found / ref_n, 4) if ref_n else None,
+            "precision": round(found / total_h, 4) if total_h else None, "topMissed": missed}
 
 
 def word_correctness(ref_text: str, words: list[dict]) -> list[bool | None]:
@@ -160,6 +275,7 @@ def main() -> None:
     ap.add_argument("--edited-only", action="store_true")
     ap.add_argument("--calib", help="write (conf, correct) pairs here")
     ap.add_argument("--diar-ref", help="reference for speakers (default REF)")
+    ap.add_argument("--terms", help="profile.json (or a JSON list of terms) for name/term recall")
     a = ap.parse_args()
     run = json.load(open(a.run))
     ref = json.load(open(a.ref))
@@ -173,6 +289,11 @@ def main() -> None:
     out: dict = {"run": a.run, "model": run.get("model"), "durationSec": run.get("durationSec"),
                  "segments": len(segs)}
     out["wer"] = wer(ref_text, " ".join(w["text"] for w in hyp))
+    if a.edited_only:
+        all_text = " ".join(w["text"] for w in words)
+        sw = subset_wer(ref["segments"], all_text)
+        swc = subset_wer(ref["segments"], all_text, clean=True)
+        out["wer"] = {**sw, "werClean": swc["wer"], "werWindow": out["wer"]["wer"]}
     ok = word_correctness(ref_text, hyp)
     cal = calibration([w["conf"] for w in hyp], ok)
     if a.calib and cal:
@@ -184,6 +305,17 @@ def main() -> None:
         bw = dg_words(base)
         bh = in_ranges(bw, ranges) if a.edited_only else bw
         out["baselineWer"] = wer(ref_text, " ".join(w["text"] for w in bh))
+        if a.edited_only:
+            all_b = " ".join(w["text"] for w in bw)
+            sw = subset_wer(ref["segments"], all_b)
+            out["baselineWer"] = {**sw, "werClean": subset_wer(ref["segments"], all_b, clean=True)["wer"],
+                                  "werWindow": out["baselineWer"]["wer"]}
+    if a.terms:
+        tj = json.load(open(a.terms))
+        terms = tj if isinstance(tj, list) else [v["term"] for v in tj.get("vocabulary", [])]
+        out["terms"] = term_scores(segs, hyp, terms)
+        if a.baseline:
+            out["baselineTerms"] = term_scores(segs, bh, terms)
     dref = json.load(open(a.diar_ref)) if a.diar_ref else ref
     if "speakers" in run:
         out["diarization"] = diarization(dref, words)
