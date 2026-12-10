@@ -7,3 +7,5 @@ dist/
 coverage/
 .claude/worktrees/
 .claude/settings.local.json
+# Study run-time data: local export repositories (STUDY_EXPORT_DIR, default data/exports)
+apps/study/server/data/
