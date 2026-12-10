@@ -64,7 +64,9 @@ def create_app(s: Settings | None = None, start_worker: bool = True) -> FastAPI:
 
     @app.get("/healthz")
     def healthz():
-        return {"ok": True, "version": __version__, "backends": available_backends()}
+        return {"ok": True, "version": __version__, "backends": available_backends(),
+                "speakerModel": s.speaker_model,
+                "matchThresholds": {"auto": s.match_auto, "suggest": s.match_suggest}}
 
     # ---------------------------------------------------------------- profiles
 

@@ -139,7 +139,8 @@ class Run:
             "end": [r3(w.end) for w in ws],
             "conf": [round(float(w.conf), _CONF_ROUND) for w in ws],
             "spk": [int(w.spk) for w in ws],
-            "chan": [int(w.chan) for w in ws],
+            # "lane" in AutoLogger's packages/contract (the design doc's draft called it "chan")
+            "lane": [int(w.chan) for w in ws],
             "flags": [int(w.flags) for w in ws],
         }
         if "alternatives" in want and self.alternatives:
@@ -229,7 +230,7 @@ def validate_run(d: dict[str, Any]) -> list[str]:
         if v is None:
             errs.append(f"{k} is null (omit instead)")
     w = d.get("words") or {}
-    cols = ("text", "start", "end", "conf", "spk", "chan", "flags")
+    cols = ("text", "start", "end", "conf", "spk", "lane", "flags")
     n = len(w.get("text", []))
     for c in cols:
         if len(w.get(c, [])) != n:

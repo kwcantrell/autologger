@@ -6,9 +6,12 @@ embeddings and voiceprint matches, non-speech spans), PUTs a `TranscriptRun` JSO
 URL and sends an HMAC-signed callback. A Deepgram adapter returns the same format as a fallback.
 
 - Contract: AutoLogger `docs/developers/transcripts-v2.md` ("Run format", "`~/stt` API").
-  Schema: `schema/transcript-run.v1.json`. Open questions and proposed changes:
-  `CONTRACT-NOTES.md`.
-- Models and why: `docs/models.md`.
+  Schema: `packages/transcripts/schema/transcript-run.v1.json` (generated from the zod contract in
+  `packages/transcripts/src/contract/transcriptRun.ts`; the API types are in `sttApi.ts` there). Decisions beyond the doc (callback signing, error
+  codes, profile versions, voiceprint models and thresholds, `spk: -1`, rules staying in
+  AutoLogger, `idempotencyKey`, `engine`, run `stats`): `CONTRACT-NOTES.md` (accepted).
+- Models and why, accurate mode, and how close we are to Deepgram: `docs/models.md`.
+- What AutoLogger should send in a profile: `docs/profiles.md`.
 
 All paths below are relative to this directory.
 
@@ -36,6 +39,13 @@ The first job downloads the models from Hugging Face (~3 GB, cached in
 | `STT_SPEAKER_MODEL` | `nvidia/speakerverification_en_titanet_large` | |
 | `STT_TAGGER_MODEL` | `MIT/ast-finetuned-audioset-10-10-0.4593` | laughter/applause/music |
 | `STT_ENABLE_TAGGER` | `1` | |
+| `STT_BOOST_ALPHA` | `0.5` | key-term boosting strength (fast mode) |
+| `STT_SNAP_NAMES` | `1` | respell capitalized look-alikes of vocabulary names |
+| `STT_ACCURATE_MODEL` | `nvidia/NVIDIA-Nemotron-3.5-Transcribe-30B-A4B` | model for `quality: "accurate"` (a local directory works) |
+| `STT_ACCURATE_KEEP_LOADED` | `0` | keep the ~66 GB accurate model loaded between jobs |
+| `STT_ACCURATE_BATCH` / `STT_ACCURATE_PIECE_SEC` | `4` / `600` | accurate-mode batching |
+| `STT_MATCH_SUGGEST` | `0.50` | voiceprint `match` is emitted at or above this cosine score |
+| `STT_MATCH_AUTO` | `0.70` | score AutoLogger auto-applies at (reported by `/healthz`) |
 
 Docker (build context = this directory; GPU needs the NVIDIA Container Toolkit on the host):
 
@@ -49,13 +59,19 @@ docker run --gpus all -p 8090:8090 -e STT_TOKEN=change-me -v stt-data:/data \
 
 ```
 PUT    /v1/profiles/{id}       body: {vocabulary, speakers, corrections, rules} → {version}
+                               (rules are applied by AutoLogger; here only biasing phrases)
 GET    /v1/profiles/{id}       → {version, adapterStatus, counts}
 DELETE /v1/profiles/{id}       → 204 (purges prints, corrections, adapters)
-POST   /v1/jobs                → 202 {jobId, etaSec}
-GET    /v1/jobs/{id}           → {status, progress, etaSec?, stage?, error?, stats?}
+POST   /v1/jobs                → 202 {jobId, etaSec}   (optional idempotencyKey, engine,
+                               quality: fast|accurate, style: verbatim|clean)
+GET    /v1/jobs/{id}           → {status, progress, etaSec?, stage?, error?: {code, message}, stats?}
+
+Callbacks: POST {jobId, status, error?} with X-STT-Timestamp and
+X-STT-Signature: sha256=hex(HMAC-SHA256(secret, "<timestamp>." + body)).
+Results: gzip JSON PUT with Content-Encoding: gzip.
 POST   /v1/jobs/{id}/cancel
 POST   /v1/embed               → 501 for now
-GET    /healthz
+GET    /healthz                → {ok, backends, speakerModel, matchThresholds}
 ```
 
 Example (a local file served over HTTP stands in for presigned S3 URLs):
@@ -72,7 +88,11 @@ curl -s -X POST localhost:8090/v1/jobs -H "Authorization: Bearer change-me" -H '
 ```
 
 Offline, without the server: `.venv/bin/python -m stt.cli FILE --out run.json [--terms "A,B"]
-[--profile profile.json] [--backend local|deepgram]`.
+[--profile profile.json] [--backend local|deepgram] [--quality accurate --style verbatim]`.
+
+The accurate model's 67 GB weights download slowly through `hf_xet` on this machine; use
+`scripts/fetch_model.py nvidia/NVIDIA-Nemotron-3.5-Transcribe-30B-A4B data/models/nemotron-3.5-transcribe`
+and point `STT_ACCURATE_MODEL` at that directory.
 
 ## Test
 

@@ -145,7 +145,8 @@ class Worker:
             outputs = {o for o in req.get("outputs") or ["words"] if o in ALL_OUTPUTS} | {"words"}
             ctx = JobContext(outputs=outputs, profile=profile, profile_version=pversion,
                              session_terms=req.get("sessionTerms") or [], audio_path=str(src),
-                             mime_type=req["audio"].get("mimeType"), report=report, cancelled=cancelled)
+                             mime_type=req["audio"].get("mimeType"), report=report, cancelled=cancelled,
+                             quality=req.get("quality") or "fast", style=req.get("style"))
             t0 = time.time()
             try:
                 run = backend.transcribe(audio, ctx)
@@ -161,17 +162,19 @@ class Worker:
                 else:
                     raise
             proc = time.time() - t0
+            stats = {"durationSec": round(audio.duration, 1), "processSec": round(proc, 1),
+                     "rtf": round(proc / audio.duration, 4), "words": len(run.words),
+                     "meanConf": round(mean_conf(run.words), 3) if run.words else 0.0,
+                     "speakers": len(run.speakers or []), "backend": backend.name,
+                     "timings": {k: round(v, 2) for k, v in ctx.timings.items()}}
             body = run.to_dict(outputs)
+            body["stats"] = stats
             errs = validate_run(body)
             if errs:
                 raise RuntimeError(f"invalid run: {errs[:5]}")
             report("uploading", 0.97)
             self._put_result(req["result"]["putUrl"], body)
-            stats = {"durationSec": round(audio.duration, 1), "processSec": round(proc, 1),
-                     "totalSec": round(time.time() - t_start, 1), "rtf": round(proc / audio.duration, 4),
-                     "words": len(run.words), "meanConf": round(mean_conf(run.words), 3) if run.words else None,
-                     "speakers": len(run.speakers or []), "backend": backend.name,
-                     "timings": {k: round(v, 2) for k, v in ctx.timings.items()}}
+            stats = {**stats, "totalSec": round(time.time() - t_start, 1)}
             self.store.update_job(jid, status="done", progress=1.0, stage=None, stats=stats,
                                   model=f"{body['model']}@{body['modelVersion']}")
             self._avg_rtf = 0.8 * self._avg_rtf + 0.2 * stats["rtf"]

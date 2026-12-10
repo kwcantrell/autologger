@@ -11,9 +11,11 @@ every item below is handled (or explicitly not applicable).
 1. **Design doc**: update AutoLogger `docs/developers/transcripts-v2.md` ("Run format",
    "`~/stt` API", "Contract rules"). Move the item out of `CONTRACT-NOTES.md` (or mark it
    adopted) in the same change.
-2. **Contract types**: `packages/transcripts` (TypeScript/Zod) for the run and the job/profile
-   bodies. Once it exports JSON Schema, regenerate `schema/transcript-run.v1.json` from it;
-   until then edit the schema by hand and keep it in step.
+2. **Contract types**: `packages/transcripts/src/contract/transcriptRun.ts` (the run) and
+   `sttApi.ts` (profiles, jobs, callbacks, error codes). Regenerate
+   `packages/transcripts/schema/transcript-run.v1.json` with `npm run schema -w
+   @autologger/transcripts` (a vitest check fails when it is stale); stt's tests validate
+   against that file. Mirror API changes in `apps/stt/src/stt/schemas.py`.
 3. **Compatibility**: additions must be optional (omitted, never null) and ignorable by an
    older reader. Removing or retyping a field, a new required field, or new meaning for an
    existing value needs a new `schema` string (`transcript-run/2`) and AutoLogger reading both

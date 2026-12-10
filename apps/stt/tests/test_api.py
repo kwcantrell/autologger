@@ -59,12 +59,14 @@ def wait_status(client, jid, timeout=20.0):
 def test_auth_required(client):
     assert client.get("/v1/profiles/x").status_code == 401
     assert client.get("/v1/profiles/x", headers={"Authorization": "Bearer nope"}).status_code == 401
-    assert client.get("/healthz").status_code == 200
+    h = client.get("/healthz")
+    assert h.status_code == 200 and h.json()["matchThresholds"] == {"auto": 0.7, "suggest": 0.5}
 
 
 def test_profile_versions_and_delete(client):
     body = {"vocabulary": [{"term": "Dr. Ng", "soundsLike": ["doctor ing"], "weight": 2}],
-            "speakers": [{"id": "spk_tom", "embeddings": []}],
+            "speakers": [{"id": "spk_tom", "embeddings": [], "model": "titanet"},
+                         {"id": "spk_x", "embeddings": [{"v": "AAA=", "model": "titanet"}]}],
             "corrections": [{"heard": "doctor ing", "meant": "Dr. Ng"}], "rules": [{"find": "a", "replace": "b"}]}
     assert client.put("/v1/profiles/team_x", json=body, headers=H).json() == {"version": 1}
     assert client.put("/v1/profiles/team_x", json=body, headers=H).json() == {"version": 1}  # unchanged
@@ -97,6 +99,7 @@ def test_job_end_to_end_with_fake_backend(client, fake_s3):
     run = fake_s3.run_json("/runs/1.json")
     assert_schema_valid(run)
     assert run["profileVersion"] == 1 and run["words"]["text"] == ["hello", "world."]
+    assert run["stats"]["words"] == 2 and run["stats"]["backend"] == "fake"
     assert fake_s3.put_headers["/runs/1.json"]["Content-Encoding"] == "gzip"
     assert FakeBackend.seen["terms"] == ["Guest Name"]
     assert FakeBackend.seen["profile"]["vocabulary"][0]["term"] == "Dr. Ng"

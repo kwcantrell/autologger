@@ -34,7 +34,14 @@ Pick a spread: 2-speaker interview, 2-3 host banter, a crowded episode (4+ speak
 (`--env-file` points at the AutoLogger root `.env`; from `~/stt` before the move it was
 `/home/ymh/autologger/.env`.) Writes `data/eval/<name>/{audio.*,deepgram.json,clean.json,meta.json}`.
 
-## 3. Run and score
+## 3. Profiles (optional, read-only)
+
+```sh
+.venv/bin/python scripts/build_profile.py --out-name profile_all.json             # vocabulary from AutoLogger data
+.venv/bin/python scripts/build_profile.py --out-name profile_allc.json --corrections <tag>   # + corrections learned from runs <tag>
+```
+
+## 4. Run and score
 
 ```sh
 nvidia-smi                                              # GPU shared with Ollama: check it's free
@@ -45,11 +52,28 @@ nvidia-smi                                              # GPU shared with Ollama
 Logs go to `data/runs/<tag>_<name>.log`; the script prints one JSON row per episode and a
 Markdown table. Use the `stt-eval-runner` agent to keep that output out of the main context.
 
-## 4. Read the numbers honestly
+For many episodes or configurations, load models once and score afterwards:
+
+```sh
+.venv/bin/python scripts/batch_runs.py --tag v2 --profile profile_allc.json [--outputs words] [--quality accurate --style verbatim]
+.venv/bin/python scripts/run_eval.py --tag v2 --skip-run
+.venv/bin/python scripts/summarize.py base v2        # word-weighted comparison of tags
+```
+
+Accurate mode (66 GB model): run it under a memory watchdog that kills only your process:
+
+```sh
+cmd & P=$!; while kill -0 $P 2>/dev/null; do a=$(awk '/MemAvailable/{print int($2/1048576)}' /proc/meminfo); [ $a -lt 10 ] && kill -9 $P; sleep 2; done
+```
+
+## 5. Read the numbers honestly
 
 - `werVsDeepgram` is disagreement with Deepgram, not error: style differences count (Parakeet
   writes "going to" and drops repeated words and backchannels like "yeah"/"mhmm"). The scorer
   normalizes with Whisper's English normalizer plus `STYLE` in `scripts/evaluate.py`.
+- `cleanWer*`: the same after removing fillers, backchannels and 1-6 word repeats on both
+  sides (a style-insensitive view; false starts still count).
+- `termRecall*`: vocabulary names in the reference that stt also wrote within ±1 s.
 - `werEdited` / `dgWerEdited`: both against agent-corrected segments only (a few hundred to
   ~1000 words per episode). The corrections were made on Deepgram's output, so this favours
   Deepgram's wording; small samples, so look at the errors (step 5), not just the number.
@@ -60,7 +84,7 @@ Markdown table. Use the `stt-eval-runner` agent to keep that output out of the m
 - `confAuroc`: how well `conf` separates words that disagree with the reference (0.5 = useless).
 - `rtf` = processing seconds / audio seconds for the whole pipeline (models already loaded).
 
-## 5. Look at errors
+## 6. Look at errors
 
 ```sh
 .venv/bin/python scripts/evaluate.py data/runs/<tag>_<name>.json data/eval/<name>/clean.json --edited-only --baseline data/eval/<name>/deepgram.json
@@ -69,7 +93,7 @@ Markdown table. Use the `stt-eval-runner` agent to keep that output out of the m
 and print a few REF / OURS / DG triples for edited segments (see the snippet pattern in the
 git history of `scripts/`), or tally deleted/substituted tokens with `jiwer.process_words`.
 
-## 6. Report
+## 7. Report
 
 A table per episode (minutes, RTF, WER vs Deepgram, WER on corrected segments for both,
 diarization agreement for both, speakers found vs reference), what changed, and 3-5 concrete

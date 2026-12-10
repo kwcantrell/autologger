@@ -58,23 +58,60 @@ export function parseRunKey(key: string): { runId: string; cluster: number } | n
   return m ? { runId: m[1]!, cluster: Number(m[2]) } : null;
 }
 
-/** Words of one run in session seconds (offset by its recording's start). */
+/**
+ * Words of one run in session seconds (offset by its recording's start). A word the run put in
+ * no cluster (`spk` -1) takes the speaker of the nearest assigned word in its lane (the previous
+ * one, else the next), so a stray unassigned word does not split a turn; it has no speaker only
+ * when nothing in its lane is assigned.
+ */
 export function runWords(run: RunRow, offsetSec: number): RWord[] {
   const w = run.words;
-  return w.text.map((text, i) => {
+  const out: RWord[] = w.text.map((text, i) => {
     const c = w.conf?.[i];
+    const cluster = w.spk?.[i] ?? 0;
     return {
       w: text,
       s: w.start[i]! + offsetSec,
       e: w.end[i]! + offsetSec,
       ...(c === undefined ? {} : { c }),
-      k: `r:${run.id}:${w.spk?.[i] ?? 0}`,
+      k: cluster < 0 ? '' : `r:${run.id}:${cluster}`,
       lane: w.lane?.[i] ?? 0,
       a: run.audioSegmentId,
       ...(run.kind === 'chunk' ? { prov: true } : {}),
       ...((w.flags?.[i] ?? 0) & WORD_FLAGS.turnStart ? { b: true } : {}),
     };
   });
+  if (!w.spk?.some((c) => c < 0)) return out;
+  const order = out
+    .map((_, i) => i)
+    .sort((a, b) => out[a]!.lane - out[b]!.lane || out[a]!.s - out[b]!.s);
+  const unassigned = (i: number) => (w.spk?.[i] ?? 0) < 0;
+  // previous assigned key in the lane, then (for a lane that starts unassigned) the next
+  const fill = new Map<number, string>();
+  let lane = -1;
+  let prev = '';
+  for (const i of order) {
+    if (out[i]!.lane !== lane) {
+      lane = out[i]!.lane;
+      prev = '';
+    }
+    if (unassigned(i)) {
+      if (prev) fill.set(i, prev);
+    } else prev = out[i]!.k;
+  }
+  lane = -1;
+  let next = '';
+  for (const i of [...order].reverse()) {
+    if (out[i]!.lane !== lane) {
+      lane = out[i]!.lane;
+      next = '';
+    }
+    if (unassigned(i)) {
+      if (!fill.has(i) && next) fill.set(i, next);
+    } else next = out[i]!.k;
+  }
+  for (const [i, k] of fill) out[i] = { ...out[i]!, k };
+  return out;
 }
 
 /** Where each run's recording starts on the session clock (seconds), by recording id. */
@@ -305,6 +342,7 @@ export async function carrySpeakerMap(
     const out = new Map<number, [number, number][]>();
     run.words.text.forEach((_, i) => {
       const c = run.words.spk?.[i] ?? 0;
+      if (c < 0) return;
       out.set(c, [...(out.get(c) ?? []), [run.words.start[i]!, run.words.end[i]!]]);
     });
     return out;

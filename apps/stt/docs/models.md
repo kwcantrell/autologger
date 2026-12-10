@@ -56,6 +56,27 @@ Audio events / embeddings
   `space: "audio"`: planned for phase 5; same 10 s windows the contract's example uses.
 - **BEATs / PANNs**: alternatives to AST for tagging; AST is good enough to start.
 
+## Accurate mode (`quality: "accurate"`)
+
+| | Fast (default) | Accurate |
+| --- | --- | --- |
+| ASR | Parakeet-TDT 0.6B v2 | Nemotron 3.5 Transcribe 30B-A4B (bf16, Transformers) |
+| Wording | clean (drops repetitions, many backchannels) | `style: "verbatim"` (default) or `"clean"` by instruction |
+| Vocabulary | phrase-boosting tree | "Context terms" in the instruction (first 150) |
+| Word times | TDT timestamps | CTC timestamp head + forced alignment |
+| Word confidence | calibrated entropy confidence (AUROC ~0.84) | token probabilities, uncalibrated (AUROC ~0.63) |
+| Alternatives | N-best re-decoding | none |
+| ASR real-time factor | 0.003 (whole pipeline ~0.013) | 0.14-0.19 in batches of four 10 min pieces |
+| Memory | ~6 GB | ~66 GB of weights in unified memory; model load ~8 min from this disk |
+
+Accurate mode loads the model on demand and unloads it after the job unless
+`STT_ACCURATE_KEEP_LOADED=1` (the GPU is shared with Ollama); with it kept loaded a 3 h episode
+takes ~25-35 min. Diarization, spans and voiceprints run the same shared path.
+
+Canary-Qwen-2.5B was also tried (text only: no word times, ≤ 40 s per request): 4.3% / 8.8% WER
+against Deepgram on Tom Talks 18 / 2 Bears 30 vs Parakeet's 4.4% / 9.3%, at 10× Parakeet's time
+and 7 GB. Not worth a tier: no timestamps and no verbatim control.
+
 ## Adaptation per team
 
 AutoLogger owns the profile (vocabulary, voiceprints, corrections, rules) and PUTs it; `~/stt`
@@ -94,6 +115,38 @@ uses it at three levels, cheapest first:
    `crosstalk` spans.
 5. Evaluate every candidate with `scripts/evaluate.py` on the same episodes before switching
    the default; the run's `model`/`modelVersion` keep runs comparable.
+
+## Closing the gap with Deepgram (2026-12-10)
+
+Measured on all 18 episodes of the YMH import base (6 shows × 3), against agent-corrected copies
+(see `docs/profiles.md` for the profile recipe and the per-step table). WER on corrected segments,
+word-weighted:
+
+| Setup | 18 episodes | 5 episodes with accurate runs |
+| --- | --- | --- |
+| Fast, key terms only (before) | 10.7% (clean 9.6%) | 11.4% (clean 10.5%) |
+| Fast + full profile, name snapping, learned corrections | 10.3% (clean 9.3%) | 10.5% (clean 9.6%) |
+| Accurate, verbatim, same profile | – | **8.4%** (clean 8.5%) |
+| Deepgram nova-3 | 5.3% | 4.7% |
+
+- The biggest gap was **wording style, not recognition**: the corrected transcripts are
+  near-verbatim (they were made from Deepgram's verbatim output), and Parakeet writes clean text.
+  Two thirds of its deletions on corrected segments were repetitions, false starts and
+  backchannels. Removing fillers, backchannels and repeats from both sides ("clean WER") only
+  closes part of it, because false starts ("was like the I remember I was like") don't
+  normalize away. A verbatim-capable model is the lever: Nemotron verbatim halves deletions.
+- **Names** were the other visible error class (BlueChew, Skoal, Macroom, LeeAnn). Name recall on
+  corrected segments rose from 66.9% to 83.1% (Deepgram's original output: 62.2%), mostly from
+  the episode title, proper nouns from other episodes' corrections, and learned corrections.
+- Deepgram's numbers here are flattering by construction: corrections were made on its output, so
+  every word an agent left alone counts as right for Deepgram. The remaining 3-4 points are an upper
+  bound on the real gap.
+- Boost strength 0.5 is the default: 1.0 raises name recall to 84.7% but costs precision (0.76)
+  and WER (+0.2); 0.25 is within noise of 0.5.
+- Diarization agreement with the corrected labels averages 93.7% (Deepgram 97.0%, but the labels
+  are Deepgram's own, renamed). On History Hyenas (two hosts) stt disagrees on 14-25% of words;
+  long segments labelled "Chris" whose content is Yannis's history narration (Kierkegaard
+  episode, e.g. @1030 s, @1236 s) suggest reference errors, but this needs a listen.
 
 ## Measurements
 

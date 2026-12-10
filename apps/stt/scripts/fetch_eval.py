@@ -56,8 +56,11 @@ def main() -> None:
                       region_name="us-east-1", aws_access_key_id=os.environ["S3_ACCESS_KEY_ID"],
                       aws_secret_access_key=os.environ["S3_SECRET_ACCESS_KEY"],
                       config=boto3.session.Config(s3={"addressing_style": "path"}))
-    with psycopg.connect(DB) as conn, conn.cursor() as cur:
-        cur.execute("set default_transaction_read_only = on")
+    # Read-only before the first query: every transaction on this connection is read-only
+    # (server-side default via the startup options, and psycopg's own flag).
+    with psycopg.connect(DB, options="-c default_transaction_read_only=on") as conn:
+        conn.read_only = True
+        cur = conn.cursor()
         for spec in a.episodes:
             name, ids = spec.split("=", 1)
             raw, _, clean = ids.partition(":")

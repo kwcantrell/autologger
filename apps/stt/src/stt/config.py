@@ -24,6 +24,11 @@ class Settings:
     deepgram_api_key: str = field(default_factory=lambda: os.environ.get("DEEPGRAM_API_KEY", ""))
     device: str = field(default_factory=lambda: os.environ.get("STT_DEVICE", "cuda"))
     asr_model: str = field(default_factory=lambda: os.environ.get("STT_ASR_MODEL", "nvidia/parakeet-tdt-0.6b-v2"))
+    # quality "accurate": a speech LLM, loaded on demand (~60 GB in bf16) and unloaded after the job
+    # unless STT_ACCURATE_KEEP_LOADED=1, since the GPU memory is shared with other services.
+    accurate_model: str = field(default_factory=lambda: os.environ.get(
+        "STT_ACCURATE_MODEL", "nvidia/NVIDIA-Nemotron-3.5-Transcribe-30B-A4B"))
+    accurate_keep_loaded: bool = field(default_factory=lambda: _bool("STT_ACCURATE_KEEP_LOADED", False))
     speaker_model: str = field(default_factory=lambda: os.environ.get(
         "STT_SPEAKER_MODEL", "nvidia/speakerverification_en_titanet_large"))
     tagger_model: str = field(default_factory=lambda: os.environ.get(
@@ -31,6 +36,10 @@ class Settings:
     enable_tagger: bool = field(default_factory=lambda: _bool("STT_ENABLE_TAGGER", True))
     # Load models at startup instead of on the first job.
     preload: bool = field(default_factory=lambda: _bool("STT_PRELOAD", False))
+    # Voiceprint match thresholds (cosine, 0..1). `match` is emitted at or above `suggest`;
+    # AutoLogger auto-applies at or above `auto`. Defaults agreed 2026-12-10; tune on real data.
+    match_auto: float = field(default_factory=lambda: float(os.environ.get("STT_MATCH_AUTO", "0.70")))
+    match_suggest: float = field(default_factory=lambda: float(os.environ.get("STT_MATCH_SUGGEST", "0.50")))
     max_audio_bytes: int = field(default_factory=lambda: int(os.environ.get("STT_MAX_AUDIO_BYTES", str(4 << 30))))
     callback_timeout: float = 15.0
     callback_retries: int = 5

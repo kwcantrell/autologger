@@ -10,6 +10,7 @@ dependencies = [
     "pydantic>=2.7",
     "numpy>=1.26",
     "av>=13",
+    "jellyfish>=1.1",
 ]
 
 [dependency-groups]
@@ -20,6 +21,7 @@ gpu = [
     "nemo_toolkit[asr]>=2.5",
     "transformers>=4.45",
     "scikit-learn>=1.4",
+    "peft>=0.22.0",
 ]
 dev = [
     "boto3>=1.44.22",

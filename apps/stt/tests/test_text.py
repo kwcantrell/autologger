@@ -21,14 +21,10 @@ def test_sounds_like_maps_to_vocabulary_term():
     assert [w.text for w in out] == ["Bert", "Kreischer", "is"]
 
 
-def test_literal_rule_and_case():
-    profile = {"rules": [{"find": "dsdt", "replace": "ds dt"}]}
-    out, _ = apply_replacements(ws("Dsdt", "works"), profile_replacements(profile))
-    assert [w.text for w in out] == ["Ds", "dt", "works"]
-
-
-def test_regex_rules_are_skipped():
-    assert profile_replacements({"rules": [{"find": "a+", "replace": "b", "regex": True}]}) == []
+def test_rules_are_not_applied_only_used_as_phrases():
+    profile = {"rules": [{"find": "dsdt", "replace": "ds dt"}, {"find": "a+", "replace": "b", "regex": True}]}
+    assert profile_replacements(profile) == []
+    assert key_terms(profile, []) == ["ds dt"]
 
 
 def test_keyterm_casing_and_flag():
@@ -40,3 +36,21 @@ def test_keyterm_casing_and_flag():
 def test_key_terms_order_session_first_then_weight():
     p = {"vocabulary": [{"term": "a", "weight": 1}, {"term": "b", "weight": 3}]}
     assert key_terms(p, ["Guest", "b"]) == ["Guest", "b", "a"]
+
+
+def test_snap_names_respells_capitalized_lookalikes_only():
+    from stt.text import snap_names
+
+    out = snap_names(ws("I", "told", "Leanne,", "and", "Burt", "saw", "a", "bird", "and", "Lee", "Ann", "agreed"),
+                     ["LeeAnn", "Bert Kreischer"])
+    assert [w.text for w in out] == ["I", "told", "LeeAnn,", "and", "Bert", "saw", "a", "bird", "and", "LeeAnn", "agreed"]
+    assert out[2].flags & FLAG_KEYTERM
+    # unrelated capitalized words stay
+    assert [w.text for w in snap_names(ws("Deanne", "Netflix"), ["LeeAnn"])] == ["Deanne", "Netflix"]
+
+
+def test_snap_names_leaves_ordinary_and_initial_words():
+    from stt.text import snap_names
+
+    words = ws("Like,", "I", "said.", "And", "then", "Theo", "and", "Tom", "left", "like", "that")
+    assert [w.text for w in snap_names(words, ["Andy", "Tommy", "Lake Tahoe", "Theo"])] == [w.text for w in words]

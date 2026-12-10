@@ -24,6 +24,8 @@ class JobContext:
     mime_type: str | None = None
     report: Callable[[str, float], None] = lambda stage, progress: None
     cancelled: Callable[[], bool] = lambda: False
+    quality: str = "fast"  # "fast" | "accurate"
+    style: str | None = None  # "verbatim" | "clean"; None = the engine's default
     timings: dict[str, float] = field(default_factory=dict)  # stage → seconds, filled by the backend
 
     def check(self) -> None:

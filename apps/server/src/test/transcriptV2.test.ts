@@ -202,6 +202,56 @@ describe('re-anchoring across runs', () => {
 });
 
 describe('transcript.review lowConfidence and transcript.promote', () => {
+  async function sttRun(sessionId: string, text: string[], spk: number[]) {
+    await db.transaction(async (tx) => {
+      const row = await insertRun(tx, {
+        sessionId,
+        audioSegmentId: null,
+        kind: 'final',
+        run: {
+          schema: TRANSCRIPT_RUN_SCHEMA,
+          model: 'stt-v1',
+          words: {
+            text,
+            start: text.map((_, i) => i * 0.4),
+            end: text.map((_, i) => i * 0.4 + 0.35),
+            spk,
+          },
+          speakers: [
+            { cluster: 0, talkSec: 1 },
+            { cluster: 1, talkSec: 1 },
+          ],
+          speakerModel: 'nvidia/speakerverification_en_titanet_large',
+          stats: { words: text.length, backend: 'local' },
+          spans: [],
+        },
+      });
+      await activateRun(tx, row);
+    });
+  }
+
+  it('keeps a turn whole when an stt word mid-turn has spk -1', async () => {
+    const { owner, session } = await studio();
+    await sttRun(session.id, ['so', 'welcome', 'mhmm', 'back', 'everyone'], [0, 0, -1, 0, 0]);
+    const turns = await turnsOf(session.id);
+    expect(turns.map((t) => t.text)).toEqual(['so welcome mhmm back everyone']);
+    expect(turns[0]!.speakerKey).not.toBe('');
+    const text = await call(owner, 'transcript.text', { sessionId: session.id });
+    expect(text.text).toContain('mhmm');
+  });
+
+  it('gives a spk -1 word at a speaker change the previous speaker', async () => {
+    const { session } = await studio();
+    await sttRun(session.id, ['welcome', 'back', 'uh', 'thanks', 'man'], [0, 0, -1, 1, 1]);
+    const turns = await turnsOf(session.id);
+    expect(turns.map((t) => t.text)).toEqual(['welcome back uh', 'thanks man']);
+    expect(turns.every((t) => t.speakerKey !== '')).toBe(true);
+    // a run that assigns nothing has no speaker at all
+    const other = await studio();
+    await sttRun(other.session.id, ['just', 'words'], [-1, -1]);
+    expect((await turnsOf(other.session.id)).map((t) => t.speakerKey)).toEqual(['']);
+  });
+
   it('lists doubtful words and teaches the show a correction', async () => {
     const { owner, show, session } = await studio();
     await db.transaction(async (tx) => {

@@ -1,5 +1,8 @@
 """Word-level text adaptation from a team profile: corrections ("heard" → "meant"), vocabulary
-`soundsLike` spellings, literal replacement rules, key-term casing and the key-term flag.
+`soundsLike` spellings, key-term casing and the key-term flag.
+
+Show replacement `rules` are applied by AutoLogger (as edits in its read model, accepted in
+CONTRACT-NOTES.md); here they only contribute their replacement text as biasing phrases.
 
 Everything works on the word list so timings stay attached: a replaced run of words gets the
 time span of the words it replaces, split across the new words by character length.
@@ -7,6 +10,7 @@ time span of the words it replaces, split across the new words by character leng
 
 from __future__ import annotations
 
+import os
 import re
 from dataclasses import dataclass
 
@@ -125,8 +129,8 @@ def flag_keyterms(words: list[Word], terms: list[str]) -> list[Word]:
 
 
 def profile_replacements(profile: dict | None) -> list[Replacement]:
-    """Corrections, vocabulary soundsLike spellings and literal rules, in that order of
-    precedence. Regex rules are not applied here (see CONTRACT-NOTES.md)."""
+    """Corrections, then vocabulary soundsLike spellings. Show `rules` are not applied: AutoLogger
+    owns them (CONTRACT-NOTES.md, accepted)."""
     if not profile:
         return []
     reps: list[Replacement] = []
@@ -135,23 +139,18 @@ def profile_replacements(profile: dict | None) -> list[Replacement]:
     for v in profile.get("vocabulary") or []:
         for s in v.get("soundsLike") or []:
             reps.append(Replacement(tokens(s), v["term"], True, False, f"soundsLike:{s}"))
-    for r in profile.get("rules") or []:
-        if r.get("regex"):
-            continue
-        # Literal rules are matched on whole words here; AutoLogger's rules may also match inside
-        # words (wholeWord false), which AutoLogger can keep applying in its read model.
-        reps.append(Replacement(tokens(r["find"]), r.get("replace", ""), False,
-                                r.get("preserveCase", True) and not r.get("caseSensitive"),
-                                f"rule:{r['find']}"))
     return [r for r in reps if r.find]
 
 
 def key_terms(profile: dict | None, session_terms: list[str] | None) -> list[str]:
-    """Session terms first (they are the most specific), then profile vocabulary by weight."""
+    """Phrases to bias decoding toward: session terms first (the most specific), then profile
+    vocabulary by weight, then the replacement text of literal show rules (what the show wants
+    written, e.g. a name a rule fixes)."""
     out: list[str] = []
     seen: set[str] = set()
     vocab = sorted((profile or {}).get("vocabulary") or [], key=lambda v: -float(v.get("weight", 1)))
-    for t in [*(session_terms or []), *(v["term"] for v in vocab)]:
+    rule_terms = [r.get("replace", "") for r in (profile or {}).get("rules") or [] if not r.get("regex")]
+    for t in [*(session_terms or []), *(v["term"] for v in vocab), *rule_terms]:
         t = t.strip()
         if t and t.lower() not in seen:
             seen.add(t.lower())
@@ -159,6 +158,93 @@ def key_terms(profile: dict | None, session_terms: list[str] | None) -> list[str
     return out
 
 
+SNAP_NAMES = os.environ.get("STT_SNAP_NAMES", "1") == "1"  # off for experiments
+
+COMMON = {"the", "and", "that", "this", "with", "from", "have", "what", "when", "where", "there", "their", "they",
+          "about", "would", "could", "should", "like", "just", "know", "think", "right", "yeah", "okay", "show",
+          "story", "house", "comedy", "store", "cave", "bears", "mom's", "your", "talks", "hour", "history",
+          "trippin", "studios", "doctor", "uncle", "jesus", "christ", "texas", "religion", "judaism"}
+
+
+def _name_tokens(terms: list[str]) -> dict[str, str]:
+    """Proper-noun tokens of the key terms (capitalized, ≥ 4 letters, not common words):
+    lower-case form → spelling."""
+    out: dict[str, str] = {}
+    for t in terms:
+        for tok in t.split():
+            core = norm(tok)
+            core_cased = _LEAD.sub("", _TRAIL.sub("", tok))
+            if len(core) >= 4 and core_cased[:1].isupper() and core not in COMMON and core.replace("'", "").isalpha():
+                out.setdefault(core, core_cased)
+    return out
+
+
+def _similar(a: str, b: str) -> float:
+    """Spelling similarity for name snapping: Jaro-Winkler, accepted when the Metaphone codes match
+    (sounds alike) at ≥ 0.84 or when the spellings are nearly equal (≥ 0.93)."""
+    import jellyfish
+
+    jw = jellyfish.jaro_winkler_similarity(a, b)
+    if jw >= 0.93 or (jw >= 0.84 and jellyfish.metaphone(a) == jellyfish.metaphone(b)):
+        return jw
+    return 0.0
+
+
+def snap_names(words: list[Word], terms: list[str]) -> list[Word]:
+    """Respell capitalized mid-sentence words (and capitalized pairs, "Lee Ann") that look and
+    sound like a key-term name but are spelled differently: "Leanne" → "LeeAnn", "Kreisher" →
+    "Kreischer". Left alone: sentence-initial words, words shorter than 4 letters, words that also
+    occur in lower case in the same transcript (ordinary words: "Like", "Well", "God"), and
+    variants of each other ("Tom"/"Tommy", "Frank"/"Frank's")."""
+    names = _name_tokens(terms)
+    if not names:
+        return words
+    lower_seen = {w.text.strip(".,!?;:\"'()").lower() for w in words if w.text[:1].islower()}
+
+    def variant(a: str, b: str) -> bool:
+        return a.startswith(b) or b.startswith(a)
+
+    out: list[Word] = []
+    i = 0
+    while i < len(words):
+        w = words[i]
+        core = _LEAD.sub("", _TRAIL.sub("", w.text))
+        low = core.lower()
+        initial = i == 0 or words[i - 1].text.endswith((".", "?", "!", "…"))
+        cand = None
+        span = 1
+        if (core[:1].isupper() and not initial and low not in names and low not in lower_seen
+                and low.replace("'", "").isalpha()):
+            best = (0.0, "")
+            if len(low) >= 4:
+                best = max(((_similar(low, n), n) for n in names if not variant(low, n)), default=(0.0, ""))
+            if best[0] > 0:
+                cand = names[best[1]]
+            elif i + 1 < len(words):
+                nxt = _LEAD.sub("", _TRAIL.sub("", words[i + 1].text))
+                if nxt[:1].isupper() and not _TRAIL.search(w.text) and nxt.lower() not in lower_seen:
+                    joined = low + nxt.lower()
+                    best = max(((_similar(joined, n), n) for n in names), default=(0.0, ""))
+                    if best[0] >= 0.9:
+                        cand, span = names[best[1]], 2
+        if cand is None:
+            out.append(w)
+            i += 1
+            continue
+        last = words[i + span - 1]
+        trail = _TRAIL.search(last.text)
+        lead = _LEAD.match(w.text)
+        text = (lead.group(0) if lead else "") + cand + (trail.group(0) if trail else "")
+        out.append(Word(text, w.start, last.end, min(x.conf for x in words[i:i + span]), w.spk, w.chan,
+                        word_flags(text, True)))
+        i += span
+    return out
+
+
 def adapt(words: list[Word], profile: dict | None, session_terms: list[str] | None) -> list[Word]:
     words, _ = apply_replacements(words, profile_replacements(profile))
-    return flag_keyterms(words, key_terms(profile, session_terms))
+    terms = key_terms(profile, session_terms)
+    if SNAP_NAMES:
+        words = snap_names(words, terms)
+    return flag_keyterms(words, terms)
+

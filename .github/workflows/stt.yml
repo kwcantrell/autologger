@@ -6,7 +6,7 @@ on:
     paths: ["apps/stt/**", "packages/transcripts/**", "docs/developers/transcripts-v2.md"]
   push:
     branches: [main]
-    paths: ["apps/stt/**"]
+    paths: ["apps/stt/**", "packages/transcripts/**"]
 jobs:
   test:
     runs-on: ubuntu-latest
@@ -22,7 +22,8 @@ jobs:
         run: uv sync --frozen --python 3.12 --no-group gpu
       - name: Lint
         run: uv run --no-sync ruff check src tests scripts
-      - name: Tests (CPU)
+      # The tests validate stt's runs against the generated
+      # packages/transcripts/schema/transcript-run.v1.json (the main CI checks that file is
+      # up to date with the zod contract), so a contract change that stt doesn't follow fails here.
+      - name: Tests (CPU, runs validated against the generated schema)
         run: uv run --no-sync pytest -q
-      # TODO: diff apps/stt/schema/transcript-run.v1.json against the generated
-      # packages/transcripts/schema/transcript-run.v1.json (or point the tests at it).

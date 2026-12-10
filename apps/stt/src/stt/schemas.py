@@ -14,10 +14,16 @@ class VocabularyTerm(BaseModel):
     weight: float = 1.0
 
 
+class Voiceprint(BaseModel):
+    v: str  # base64 little-endian f16, L2-normalized
+    model: str | None = None  # speaker embedding model it came from
+
+
 class ProfileSpeaker(BaseModel):
     id: str = Field(min_length=1, max_length=128)
-    embeddings: list[str] = Field(default_factory=list, max_length=50)  # base64 f16
-    model: str | None = None  # speaker embedding model the prints came from (extension)
+    # base64 f16 strings (model from `model` below) or {v, model} objects
+    embeddings: list[str | Voiceprint] = Field(default_factory=list, max_length=50)
+    model: str | None = None  # speaker embedding model of the plain-string prints
 
 
 class Correction(BaseModel):
@@ -89,6 +95,9 @@ class JobIn(BaseModel):
     callback: CallbackIn | None = None
     # Extensions (see CONTRACT-NOTES.md): pick a backend, and make retried POSTs idempotent.
     engine: Literal["auto", "local", "deepgram"] | None = None
+    # Proposed extensions (CONTRACT-NOTES.md 16): model tier and wording style.
+    quality: Literal["fast", "accurate"] = "fast"
+    style: Literal["verbatim", "clean"] | None = None
     idempotencyKey: str | None = Field(default=None, max_length=200)
 
 

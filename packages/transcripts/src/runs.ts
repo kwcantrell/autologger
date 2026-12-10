@@ -20,7 +20,7 @@ function runStats(words: TranscriptRunWords, speakers: TranscriptRunSpeaker[]) {
   const conf = words.conf ?? [];
   return {
     words: words.text.length,
-    speakers: new Set(words.spk ?? []).size || speakers.length,
+    speakers: new Set((words.spk ?? []).filter((c) => c >= 0)).size || speakers.length,
     meanConf: conf.length
       ? Math.round((conf.reduce((n, c) => n + c, 0) / conf.length) * 1000) / 1000
       : null,
@@ -99,12 +99,15 @@ export function appendRun(base: RunRow, add: TranscriptRun): TranscriptRun {
   const labelOf = (cluster: number) =>
     base.speakers.find((s) => s.cluster === cluster)?.label ?? `Speaker ${cluster + 1}`;
   let nextCluster =
-    Math.max(-1, ...(base.words.spk ?? [0]), ...base.speakers.map((s) => s.cluster)) + 1;
+    Math.max(-1, ...(base.words.spk ?? [0]), ...base.speakers.map((s) => s.cluster)) + 1; // -1s don't raise it
   const mapAdd = new Map<number, number>();
   for (const s of add.speakers) {
     const label = s.label ?? `Speaker ${s.cluster + 1}`;
     const same = [
-      ...new Set([...(base.words.spk ?? []), ...base.speakers.map((x) => x.cluster)]),
+      ...new Set([
+        ...(base.words.spk ?? []).filter((c) => c >= 0),
+        ...base.speakers.map((x) => x.cluster),
+      ]),
     ].find((c) => labelOf(c) === label);
     if (same !== undefined) mapAdd.set(s.cluster, same);
     else {
