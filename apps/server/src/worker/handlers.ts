@@ -4,13 +4,15 @@
 import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { gzipSync } from 'node:zlib';
+import { gunzipSync, gzipSync } from 'node:zlib';
 import type { TranscriptRule } from '@autologger/contract';
 import { newId, PermanentError, setProgress } from '@autologger/kernel';
 import {
   deleteObject,
+  getObjectBytes,
   getObjectStream,
   presignServerGet,
+  presignServerPut,
   putObjectBody,
   putObjectFromFile,
   requireStorage,
@@ -56,10 +58,22 @@ import {
   runBlobKey,
   runRules,
 } from '@autologger/transcripts';
+import {
+  SttJobRequest,
+  type SttJobStatus,
+  TranscriptRun,
+} from '@autologger/transcripts/contract';
 import { and, eq, inArray, isNull, sql } from 'drizzle-orm';
 import { changeMessage, publish } from '../core/bus.ts';
 import { db, schema } from '../db/client.ts';
-import { embeddingsConfigured, env, storageConfigured, transcriptionConfigured } from '../env.ts';
+import {
+  deepgramConfigured,
+  embeddingsConfigured,
+  env,
+  storageConfigured,
+  sttConfigured,
+  transcriptionConfigured,
+} from '../env.ts';
 import {
   countKeyTerms,
   DEFAULT_TRANSCRIPTION_OPTIONS,
@@ -79,7 +93,16 @@ import {
   type JobRow,
   toJob,
 } from '../media/jobs.ts';
+import {
+  cancelSttJob,
+  getSttJob,
+  SttError,
+  sttPollDelayMs,
+  sttRetryable,
+  submitSttJob,
+} from '../media/stt.ts';
 import { lockSession } from '../media.ts';
+import { sessionTermsFor, syncTeamProfile } from '../transcription/profile.ts';
 import { toAudioSegment } from '../ops/map.ts';
 import { runEmbed } from './embed.ts';
 
@@ -154,32 +177,253 @@ const segmentIdOf = (job: JobRow) => (job.payload as { segmentId?: string }).seg
 /** One-off session key terms passed to `media.retranscribe`. */
 const keyTermsOf = (job: JobRow) => (job.payload as { keyTerms?: string[] }).keyTerms;
 
+/** What a transcribe job runs with: the job's overrides, else the session's, else the show's. */
+export async function transcriptionSettingsFor(
+  sessionId: string,
+  payload: TranscribePayload = {},
+): Promise<TranscriptionSettings | null> {
+  const [row] = await db
+    .select({
+      teamId: shows.teamId,
+      showEngine: shows.transcriptionEngine,
+      showQuality: shows.transcriptionQuality,
+      showStyle: shows.transcriptionStyle,
+      engine: sessions.transcriptionEngine,
+      quality: sessions.transcriptionQuality,
+      style: sessions.transcriptionStyle,
+    })
+    .from(sessions)
+    .innerJoin(shows, eq(shows.id, sessions.showId))
+    .where(eq(sessions.id, sessionId));
+  if (!row) return null;
+  return {
+    teamId: row.teamId,
+    engine: payload.engine ?? row.engine ?? row.showEngine,
+    quality: payload.quality ?? row.quality ?? row.showQuality,
+    style: payload.style ?? row.style ?? row.showStyle ?? null,
+  };
+}
+
+export interface TranscribePayload {
+  segmentId?: string;
+  keyTerms?: string[];
+  engine?: 'deepgram' | 'stt';
+  quality?: 'fast' | 'accurate';
+  style?: 'verbatim' | 'clean';
+  /** Set by the nightly accurate re-run. */
+  rerun?: boolean;
+  /** stt: the service's job, kept so a retried or recovered job resumes polling it. */
+  stt?: { jobId?: string; runId: string; profileVersion?: number };
+}
+export interface TranscriptionSettings {
+  teamId: string;
+  engine: 'deepgram' | 'stt';
+  quality: 'fast' | 'accurate';
+  style: 'verbatim' | 'clean' | null;
+}
+
+const payloadOf = (job: JobRow) => (job.payload ?? {}) as TranscribePayload;
+
+async function savePayload(job: JobRow, patch: Partial<TranscribePayload>): Promise<void> {
+  const payload = { ...payloadOf(job), ...patch };
+  (job as { payload: unknown }).payload = payload;
+  await db.update(jobs).set({ payload }).where(eq(jobs.id, job.id));
+}
+
+const STT_OUTPUTS: string[] = ['words', 'alternatives', 'speakers', 'spans', 'cutPoints', 'energy'];
+/** The result URL must outlive the queue wait and an accurate run of a long episode. */
+const STT_RESULT_URL_TTL_SEC = 12 * 3600;
+
+/**
+ * Transcribe one recording with the stt service: sync the team profile, submit (or resume) the
+ * service's job, poll it with backoff, then read and validate the run it PUT next to the audio.
+ * Errors follow the contract: every job error code but `internal` is permanent; `profile_*`
+ * re-sends the profile and resubmits (twice at most); `internal`, unknown codes and transport
+ * errors are retried by the job queue (bounded attempts), resuming the same service job when it
+ * is still running.
+ */
+async function transcribeWithStt(
+  job: JobRow,
+  seg: SegmentRow,
+  settings: TranscriptionSettings,
+  sessionTerms: string[],
+): Promise<{ run: TranscriptRun; runId: string; blobKey: string; note: string }> {
+  if (!sttConfigured)
+    throw new PermanentError(
+      'This show transcribes with stt, but the stt service is not configured on the worker (STT_URL).',
+    );
+  let state = payloadOf(job).stt;
+  if (!state?.runId) {
+    state = { runId: newId('run') };
+    await savePayload(job, { stt: state });
+  }
+  const runId = state.runId;
+  const resultKey = runBlobKey(seg.sessionId, runId);
+  let profile = await syncTeamProfile(db, settings.teamId);
+  let resubmits = 0;
+  const submit = async (): Promise<string> => {
+    const req = SttJobRequest.parse({
+      mode: 'final',
+      audio: { url: await presignServerGet(seg.objectKey), mimeType: seg.mimeType },
+      profile: { id: settings.teamId, version: profile.version },
+      sessionTerms,
+      outputs: STT_OUTPUTS,
+      result: {
+        putUrl: await presignServerPut(resultKey, {
+          contentType: 'application/json',
+          contentEncoding: 'gzip',
+          ttlSec: STT_RESULT_URL_TTL_SEC,
+        }),
+      },
+      idempotencyKey: `${job.id}:${runId}:${resubmits}`,
+      quality: settings.quality,
+      ...(settings.style ? { style: settings.style } : {}),
+    });
+    const created = await submitSttJob(req).catch((e) => {
+      throw sttFailure(e);
+    });
+    state = { ...state!, jobId: created.jobId, profileVersion: profile.version };
+    await savePayload(job, { stt: state });
+    return created.jobId;
+  };
+  let sttJobId = state.jobId ?? (await submit());
+  const deadline = Date.now() + env.stt.jobTimeoutMin * 60_000;
+  let polls = 0;
+  let transportErrors = 0;
+  let lastProgress = '';
+  for (;;) {
+    if (Date.now() > deadline) {
+      await cancelSttJob(sttJobId);
+      await savePayload(job, { stt: { runId: newId('run') } });
+      throw new PermanentError(
+        `stt did not finish within ${env.stt.jobTimeoutMin} min (STT_JOB_TIMEOUT_MIN); cancelled.`,
+      );
+    }
+    let st: SttJobStatus;
+    try {
+      st = await getSttJob(sttJobId);
+      transportErrors = 0;
+    } catch (e) {
+      if (e instanceof SttError && e.code === 'not_found' && resubmits < 2) {
+        // The service lost the job (restarted with a fresh store): submit it again.
+        resubmits++;
+        sttJobId = await submit();
+        continue;
+      }
+      if (sttRetryable(e) && ++transportErrors <= 10) {
+        await sleep(sttPollDelayMs(polls++));
+        continue;
+      }
+      throw sttFailure(e);
+    }
+    if (st.status === 'done') break;
+    if (st.status === 'failed' || st.status === 'cancelled') {
+      const code = st.error?.code ?? (st.status === 'cancelled' ? 'cancelled' : 'internal');
+      if ((code === 'profile_not_found' || code === 'profile_stale') && resubmits < 2) {
+        resubmits++;
+        profile = await syncTeamProfile(db, settings.teamId, { force: true });
+        sttJobId = await submit();
+        continue;
+      }
+      // A retry must not resume this finished service job: start from a fresh run next time.
+      await savePayload(job, { stt: { runId: newId('run') } });
+      if (st.status === 'cancelled')
+        throw new PermanentError('The stt job was cancelled on the service.');
+      throw sttFailure(new SttError(code, `stt: ${st.error?.message ?? code}`));
+    }
+    const pct = Math.round(st.progress * 100);
+    const progress = `stt ${settings.quality}: ${st.stage ?? st.status} ${pct}%${st.etaSec ? `, about ${Math.ceil(st.etaSec / 60)} min left` : ''}`;
+    if (progress !== lastProgress) {
+      lastProgress = progress;
+      await setProgress(job, progress);
+    }
+    await sleep(sttPollDelayMs(polls++));
+  }
+  await setProgress(job, 'Reading the stt result');
+  const bytes = await getObjectBytes(resultKey);
+  if (!bytes) throw new Error(`stt finished but its result ${resultKey} is not in storage.`);
+  const raw = bytes[0] === 0x1f && bytes[1] === 0x8b ? gunzipSync(bytes) : Buffer.from(bytes);
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(raw.toString('utf8'));
+  } catch {
+    throw new PermanentError('The stt result is not valid JSON.');
+  }
+  const checked = TranscriptRun.safeParse(parsed);
+  if (!checked.success) {
+    await deleteObject(resultKey).catch(() => {});
+    await savePayload(job, { stt: { runId: newId('run') } });
+    const issue = checked.error.issues[0];
+    throw new PermanentError(
+      `The stt result does not match TranscriptRun v1 (${issue?.path.join('.') || 'root'}: ${issue?.message ?? 'invalid'}).`,
+    );
+  }
+  const run = checked.data;
+  const note = `transcriber: stt ${run.model}${run.modelVersion ? `@${run.modelVersion}` : ''} (${settings.quality}${settings.style ? `, ${settings.style}` : ''}), profile v${profile.version} with ${profile.terms} terms`;
+  return { run, runId, blobKey: resultKey, note };
+}
+
+/** A service error as the queue should treat it: retried, or failed for good. */
+function sttFailure(e: unknown): Error {
+  if (sttRetryable(e)) return e instanceof Error ? e : new Error(String(e));
+  return new PermanentError((e as Error).message ?? String(e));
+}
+
+const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
+
 const transcribe: Handler = {
   async run(job) {
     if (!transcriptionConfigured)
-      throw new PermanentError('Transcription is not configured on the worker (DEEPGRAM_API_KEY).');
+      throw new PermanentError(
+        'Transcription is not configured on the worker (DEEPGRAM_API_KEY or STT_URL, and storage).',
+      );
     const segmentId = segmentIdOf(job);
     if (!segmentId) throw new PermanentError('Job payload has no segmentId.');
     const [seg] = await db.select().from(audioSegments).where(eq(audioSegments.id, segmentId));
     if (!seg) return 'Audio segment was deleted';
     if (seg.status === 'uploading')
       throw new PermanentError('The audio segment has not finished uploading.');
+    const settings = await transcriptionSettingsFor(seg.sessionId, payloadOf(job));
+    if (!settings) return 'Session was deleted';
 
     await updateSegment(seg.id, { status: 'transcribing', error: null });
     await setProgress(job, 'Transcribing');
-    const opts = await transcriptionOptionsFor(seg.sessionId, keyTermsOf(job));
-    const { body, size } = await getObjectStream(seg.objectKey);
-    const resp = await transcribeAudio(env.deepgramApiKey!, body, seg.mimeType, size, opts);
-    const runId = newId('run');
-    const run = deepgramToRun(resp);
-    // The full run (all it says, beyond the words the database keeps) next to the audio. Losing
-    // it only loses what the database does not keep, so a failed upload doesn't fail the job.
-    let blobKey: string | null = storageConfigured ? runBlobKey(seg.sessionId, runId) : null;
-    if (blobKey)
-      await putObjectBody(blobKey, gzipSync(JSON.stringify(run)), 'application/gzip').catch((e) => {
-        console.warn(`transcribe: could not store run ${runId}: ${(e as Error).message}`);
-        blobKey = null;
-      });
+    let run: TranscriptRun;
+    let runId: string;
+    let blobKey: string | null;
+    let transcriberNote: string | null;
+    let keyTerms: string[];
+    let quality: 'fast' | 'accurate' | null = null;
+    if (settings.engine === 'stt') {
+      keyTerms = await sessionTermsFor(db, seg.sessionId, keyTermsOf(job));
+      ({ run, runId, blobKey, note: transcriberNote } = await transcribeWithStt(
+        job,
+        seg,
+        settings,
+        keyTerms,
+      ));
+      quality = settings.quality;
+    } else {
+      if (!deepgramConfigured)
+        throw new PermanentError('Deepgram is not configured on the worker (DEEPGRAM_API_KEY).');
+      const opts = await transcriptionOptionsFor(seg.sessionId, keyTermsOf(job));
+      keyTerms = opts.keyTerms;
+      const { body, size } = await getObjectStream(seg.objectKey);
+      const resp = await transcribeAudio(env.deepgramApiKey!, body, seg.mimeType, size, opts);
+      runId = newId('run');
+      run = deepgramToRun(resp);
+      transcriberNote = describeTranscriber(resp);
+      // The full run (all it says, beyond the words the database keeps) next to the audio. Losing
+      // it only loses what the database does not keep, so a failed upload doesn't fail the job.
+      blobKey = storageConfigured ? runBlobKey(seg.sessionId, runId) : null;
+      if (blobKey)
+        await putObjectBody(blobKey, gzipSync(JSON.stringify(run)), 'application/gzip').catch(
+          (e) => {
+            console.warn(`transcribe: could not store run ${runId}: ${(e as Error).message}`);
+            blobKey = null;
+          },
+        );
+    }
     const rules = await transcriptRulesFor(seg.sessionId);
     if (rules.length) await setProgress(job, 'Applying replacement rules');
 
@@ -201,6 +445,7 @@ const transcribe: Handler = {
         run,
         blobKey,
         createdBy: job.actorId,
+        quality,
       });
       // Becomes the recording's transcript; earlier edits are re-anchored onto it (never lost).
       const anchored = await activateRun(tx, row);
@@ -245,7 +490,7 @@ const transcribe: Handler = {
         }
       }
       const texts = (await recordingTurns(tx, seg.id)).map((t) => t.text);
-      const duration = resp.metadata?.duration;
+      const duration = run.durationSec;
       const [updated] = await tx
         .update(audioSegments)
         .set({
@@ -276,9 +521,9 @@ const transcribe: Handler = {
       applied + conflict + satisfied
         ? `edits kept: ${applied} re-applied, ${satisfied} already right${conflict ? `, ${conflict} in conflict (transcript_review)` : ''}`
         : null,
-      describeKeyTermCounts(countKeyTerms(done.texts, selectKeyTerms(opts.keyTerms))),
-      describeGluedKeyTerms(gluedKeyTerms(done.texts, selectKeyTerms(opts.keyTerms))),
-      describeTranscriber(resp),
+      describeKeyTermCounts(countKeyTerms(done.texts, selectKeyTerms(keyTerms))),
+      describeGluedKeyTerms(gluedKeyTerms(done.texts, selectKeyTerms(keyTerms))),
+      transcriberNote,
     ].filter(Boolean);
     return `Transcribed ${done.words} word${done.words === 1 ? '' : 's'} in ${done.texts.length} turn${done.texts.length === 1 ? '' : 's'}${notes.map((n) => `; ${n}`).join('')}`;
   },

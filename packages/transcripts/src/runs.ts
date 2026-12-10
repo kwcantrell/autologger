@@ -159,6 +159,8 @@ export async function insertRun(
     blobKey?: string | null;
     createdBy?: string | null;
     id?: string;
+    /** stt runs: the quality the job asked for. */
+    quality?: 'fast' | 'accurate' | null;
   },
 ): Promise<RunRow> {
   const { run } = input;
@@ -172,6 +174,7 @@ export async function insertRun(
       model: run.model,
       modelVersion: run.modelVersion ?? null,
       profileVersion: run.profileVersion ?? null,
+      quality: input.quality ?? null,
       words: run.words,
       speakers: run.speakers,
       spans: run.spans,

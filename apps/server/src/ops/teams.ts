@@ -12,6 +12,8 @@ import { and, asc, eq, inArray } from 'drizzle-orm';
 import { requireTeamRole } from '../core/authz.ts';
 import { schema } from '../db/client.ts';
 import { deleteScopeRows } from '../db/scopeRows.ts';
+import { sttConfigured } from '../env.ts';
+import { forgetTeamProfile } from '../transcription/profile.ts';
 import { iso } from './map.ts';
 import { deleteSessionMedia, deleteShowMedia } from './sessions.ts';
 
@@ -208,6 +210,8 @@ defineOp({
       ctx,
       doomedShows.map((s) => s.id),
     );
+    // The transcription service caches the team's vocabulary: tell it to forget it.
+    if (sttConfigured) ctx.afterCommit(() => forgetTeamProfile(teamId));
     for (const m of members)
       ctx.publish(`user:${m.userId}`, { type: 'access_changed', userId: m.userId });
     return { deleted: true };

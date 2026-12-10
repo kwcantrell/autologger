@@ -63,6 +63,7 @@ import { requireSession, requireShow, requireTeamRole } from '../core/authz.ts';
 import { type BusMessage, changeMessage, subscribeAll, type Topic } from '../core/bus.ts';
 import { db, schema } from '../db/client.ts';
 import { embeddingsConfigured, env, storageConfigured, transcriptionConfigured } from '../env.ts';
+import { requireStt } from '../media/stt.ts';
 import {
   enqueueCommentsJob,
   enqueueEmbedJob,
@@ -96,8 +97,8 @@ function requireTranscription(): void {
   if (!transcriptionConfigured) {
     throw unavailable(
       storageConfigured
-        ? 'Transcription is not configured. Set DEEPGRAM_API_KEY.'
-        : 'Transcription needs media storage and Deepgram. Set S3_BUCKET, S3_ACCESS_KEY_ID, S3_SECRET_ACCESS_KEY and DEEPGRAM_API_KEY.',
+        ? 'Transcription is not configured. Set DEEPGRAM_API_KEY or STT_URL.'
+        : 'Transcription needs media storage and a transcriber. Set S3_BUCKET, S3_ACCESS_KEY_ID, S3_SECRET_ACCESS_KEY and DEEPGRAM_API_KEY (or STT_URL).',
     );
   }
 }
@@ -138,10 +139,23 @@ async function enqueueWaveform(ctx: Ctx, seg: SegmentRow): Promise<JobRow> {
   return job;
 }
 
-async function enqueueTranscribe(ctx: Ctx, seg: SegmentRow, keyTerms?: string[]): Promise<JobRow> {
+/** One-off transcription settings for a job (media.retranscribe), over the session's and show's. */
+interface TranscribeOverrides {
+  engine?: 'deepgram' | 'stt';
+  quality?: 'fast' | 'accurate';
+  style?: 'verbatim' | 'clean';
+}
+
+async function enqueueTranscribe(
+  ctx: Ctx,
+  seg: SegmentRow,
+  keyTerms?: string[],
+  overrides: TranscribeOverrides = {},
+): Promise<JobRow> {
   const existing = await activeTranscribeJob(ctx.db, seg.id);
-  // The active job runs with its own key terms; don't pretend this one-off list was applied.
-  if (existing && keyTerms)
+  const oneOff = keyTerms || overrides.engine || overrides.quality || overrides.style;
+  // The active job runs with its own settings; don't pretend this one-off request was applied.
+  if (existing && oneOff)
     throw conflict(
       'a transcription is already queued or running for this audio; retry when it finishes',
     );
@@ -150,7 +164,11 @@ async function enqueueTranscribe(ctx: Ctx, seg: SegmentRow, keyTerms?: string[])
     kind: 'transcribe',
     sessionId: seg.sessionId,
     actorId: ctx.actor.user.id,
-    payload: { segmentId: seg.id, keyTerms: keyTerms && [...new Set(keyTerms)] },
+    payload: {
+      segmentId: seg.id,
+      keyTerms: keyTerms && [...new Set(keyTerms)],
+      ...Object.fromEntries(Object.entries(overrides).filter(([, v]) => v !== undefined)),
+    },
   });
   publishJob(ctx, job);
   return job;
@@ -1005,11 +1023,12 @@ defineOp({
 defineOp({
   name: 'media.retranscribe',
   description:
-    "Transcribe one audio segment again, or every segment of the session when segmentId is omitted. Each transcription is stored as a new run (transcript_runs) and becomes the active one; corrections made with transcript_edit are kept: they are re-applied where their words are found again, skipped where the new transcription already gets them right, and listed as conflicts (transcript_review) where the words changed — never applied blindly. Uses the show's current transcription settings and the session's key terms; pass `keyTerms` to use that list instead of the session's for this run only (the show's terms are still added after them; same limits as sessions_update). A segment that already has a queued or running transcription keeps that job; with `keyTerms` that is a conflict error instead (retry when the job finishes). Returns the jobs; when a job is done, its `progress` (jobs_list) reports how often each key term occurs in the new transcript, listing terms that never occur first and at most 15 terms, e.g. \"key terms: Olu Dara ×0, Tom Segura ×41, +3 more\".",
+    "Transcribe one audio segment again, or every segment of the session when segmentId is omitted. Each transcription is stored as a new run (transcript_runs) and becomes the active one; corrections made with transcript_edit are kept: they are re-applied where their words are found again, skipped where the new transcription already gets them right, and listed as conflicts (transcript_review) where the words changed — never applied blindly. Uses the show's current transcription settings and the session's key terms; pass `keyTerms` to use that list instead of the session's for this run only (the show's terms are still added after them; same limits as sessions_update). A segment that already has a queued or running transcription keeps that job; with `keyTerms` that is a conflict error instead (retry when the job finishes). Returns the jobs; when a job is done, its `progress` (jobs_list) reports how often each key term occurs in the new transcript, listing terms that never occur first and at most 15 terms, e.g. \"key terms: Olu Dara ×0, Tom Segura ×41, +3 more\". One-off transcriber settings for this run only, over the session's and show's (sessions_update, shows_update): `engine` (`deepgram` | `stt`; `stt` fails with unavailable when the server has no stt service), `quality` (`fast` | `accurate`, stt only: accurate is slower and better on numbers and exact wording) and `style` (`verbatim` | `clean`, stt accurate only). Like `keyTerms`, they conflict with a transcription already queued or running for the segment.",
   kind: 'write',
   surfaces: ['web', 'mcp'],
-  async run(ctx, { sessionId, segmentId, keyTerms }) {
+  async run(ctx, { sessionId, segmentId, keyTerms, engine, quality, style }) {
     requireTranscription();
+    if (engine === 'stt') requireStt();
     await requireSession(ctx, sessionId, 'write');
     // Its edits must exist as edits before a new run re-anchors them.
     await ensureMigrated(ctx.db, sessionId);
@@ -1025,7 +1044,8 @@ defineOp({
     const eligible = rows.filter((r) => r.status !== 'uploading');
     if (segmentId && eligible.length === 0) throw conflict('This segment is still uploading.');
     const out: JobRow[] = [];
-    for (const seg of eligible) out.push(await enqueueTranscribe(ctx, seg, keyTerms));
+    for (const seg of eligible)
+      out.push(await enqueueTranscribe(ctx, seg, keyTerms, { engine, quality, style }));
     return out.map(toJob);
   },
 });

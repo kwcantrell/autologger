@@ -53,6 +53,12 @@ import type {
 export const EntityId = z.string().min(1).max(64);
 const id = EntityId;
 const name = z.string().trim().min(1).max(200);
+/** Who transcribes: Deepgram or the stt service (apps/stt). */
+const transcriptionEngine = z.enum(['deepgram', 'stt']);
+/** stt only: `fast` (default) or `accurate` (slower speech LLM, verbatim by default). */
+const transcriptionQuality = z.enum(['fast', 'accurate']);
+/** stt accurate only: keep fillers and repeats (`verbatim`) or drop them (`clean`). */
+const transcriptionStyle = z.enum(['verbatim', 'clean']);
 
 /** Show transcription key terms (Deepgram keyterm prompting caps a request at ~500 tokens). */
 /** Largest cookies.txt accepted by media.setYoutubeCookies (before filtering to YouTube/Google). */
@@ -174,6 +180,10 @@ export const opInputs = {
       })
       .optional(),
     transcriptRules: z.array(TranscriptRuleInput).max(MAX_TRANSCRIPT_RULES).optional(),
+    transcriptionEngine: transcriptionEngine.optional(),
+    transcriptionQuality: transcriptionQuality.optional(),
+    transcriptionStyle: transcriptionStyle.nullable().optional(),
+    accurateRerun: z.boolean().optional(),
   }),
   'media.youtubeAccess': z
     .object({ teamId: id.optional(), showId: id.optional() })
@@ -222,6 +232,9 @@ export const opInputs = {
     /** How logged events follow a frame rate / start timecode change (default keep_seconds). */
     retime: z.enum(['keep_seconds', 'keep_frames']).optional(),
     keyTerms: keyTermList.optional(),
+    transcriptionEngine: transcriptionEngine.nullable().optional(),
+    transcriptionQuality: transcriptionQuality.nullable().optional(),
+    transcriptionStyle: transcriptionStyle.nullable().optional(),
   }),
   'sessions.archive': z.object({ sessionId: id, archived: z.boolean() }),
   'sessions.delete': z.object({ sessionId: id }),
@@ -477,6 +490,9 @@ export const opInputs = {
     sessionId: id,
     segmentId: id.optional(),
     keyTerms: keyTermList.optional(),
+    engine: transcriptionEngine.optional(),
+    quality: transcriptionQuality.optional(),
+    style: transcriptionStyle.optional(),
   }),
   'media.rewaveform': z.object({ sessionId: id, segmentId: id.optional() }),
   'media.delete': z.object({ segmentId: id }),

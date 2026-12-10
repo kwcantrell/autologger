@@ -376,6 +376,28 @@ export async function presignServerGet(key: string): Promise<string> {
   });
 }
 
+/**
+ * A presigned PUT on the server's endpoint, for services the worker hands a result URL to (the
+ * transcription service PUTs its run here). The uploader must send exactly `contentType` and,
+ * when given, `contentEncoding`: both are signed.
+ */
+export async function presignServerPut(
+  key: string,
+  opts: { contentType: string; contentEncoding?: string; ttlSec?: number },
+): Promise<string> {
+  await ensureBucket();
+  return getSignedUrl(
+    server(),
+    new PutObjectCommand({
+      Bucket: bucket(),
+      Key: key,
+      ContentType: opts.contentType,
+      ...(opts.contentEncoding ? { ContentEncoding: opts.contentEncoding } : {}),
+    }),
+    { expiresIn: opts.ttlSec ?? PLAYBACK_URL_TTL_SEC },
+  );
+}
+
 /** Size of the object, or null when it does not exist. */
 export async function headObject(
   key: string,

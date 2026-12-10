@@ -316,6 +316,13 @@
       "when": 1796885662680,
       "tag": "0044_knowledge_study",
       "breakpoints": true
+    },
+    {
+      "idx": 45,
+      "version": "7",
+      "when": 1796888731440,
+      "tag": "0045_stt_integration",
+      "breakpoints": true
     }
   ]
 }

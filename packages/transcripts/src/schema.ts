@@ -84,6 +84,8 @@ export const sttRuns = transcripts.table(
     model: text('model').notNull(),
     modelVersion: text('model_version'),
     profileVersion: integer('profile_version'),
+    /** stt runs: the quality the job asked for (`fast` | `accurate`); null for other transcribers. */
+    quality: text('quality', { enum: ['fast', 'accurate'] }),
     status: text('status', { enum: ['queued', 'running', 'done', 'failed'] })
       .notNull()
       .default('done'),
