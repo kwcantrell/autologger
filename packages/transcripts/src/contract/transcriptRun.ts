@@ -32,8 +32,9 @@ export const TranscriptRunWords = z
     end: z.array(sec),
     /** Confidence 0–1 per word; omitted when the model gives none. */
     conf: z.array(z.number().min(0).max(1)).optional(),
-    /** Speaker cluster per word: an index into `speakers` (`cluster`). */
-    spk: z.array(z.number().int().min(0)).optional(),
+    /** Speaker cluster per word: an index into `speakers` (`cluster`); -1 when the word belongs
+     * to no cluster (it fell outside every diarized turn). */
+    spk: z.array(z.number().int().min(-1)).optional(),
     /** Overlap lane per word: 0 = main, 1+ = simultaneous speech. Omitted: all 0. */
     lane: z.array(z.number().int().min(0).max(7)).optional(),
     /** Bitset per word, see WORD_FLAGS. */
@@ -94,6 +95,22 @@ const EmbeddingWindows = z.object({
   windows: z.array(z.object({ start: sec, end: sec, v: b64 })),
 });
 
+/** Processing stats of the job that made the run (what `stt_runs.stats` can be filled from). */
+export const TranscriptRunStats = z.object({
+  durationSec: z.number().min(0).optional(),
+  processSec: z.number().min(0).optional(),
+  /** Processing seconds per audio second. */
+  rtf: z.number().min(0).optional(),
+  words: z.number().int().min(0).optional(),
+  meanConf: z.number().min(0).max(1).optional(),
+  speakers: z.number().int().min(0).optional(),
+  /** Which backend ran: "local" (stt's own models) or "deepgram" (the vendor fallback). */
+  backend: z.string().max(40).optional(),
+  /** Seconds per pipeline stage ("asr", "diarize", …). */
+  timings: z.record(z.string().max(40), z.number().min(0)).optional(),
+});
+export type TranscriptRunStats = z.infer<typeof TranscriptRunStats>;
+
 export const TranscriptRun = z.object({
   schema: z.literal(TRANSCRIPT_RUN_SCHEMA),
   /** Model family ("stt-v1", "deepgram/nova-3", "import/srt"). */
@@ -114,6 +131,9 @@ export const TranscriptRun = z.object({
     )
     .optional(),
   speakers: z.array(TranscriptRunSpeaker).default([]),
+  /** The speaker-embedding model `speakers[].embedding` comes from; voiceprints only compare
+   * within one model (e.g. "nvidia/speakerverification_en_titanet_large"). */
+  speakerModel: z.string().max(200).optional(),
   spans: z.array(TranscriptRunSpan).default([]),
   /** Clean edit points between words or breaths, with the gap length there. */
   cutPoints: z.object({ at: z.array(sec), gapSec: z.array(z.number().min(0)) }).optional(),
@@ -124,6 +144,7 @@ export const TranscriptRun = z.object({
     .optional(),
   /** Chunk runs only: opaque state to pass to the next chunk for consistent clusters. */
   chunkState: z.string().max(1_000_000).optional(),
+  stats: TranscriptRunStats.optional(),
 });
 export type TranscriptRun = z.infer<typeof TranscriptRun>;
 

@@ -3,6 +3,7 @@
 // zod and types only.
 
 export * from './ops.ts';
+export * from './sttApi.ts';
 export * from './transcriptRules.ts';
 export * from './transcriptRun.ts';
 export * from './types.ts';

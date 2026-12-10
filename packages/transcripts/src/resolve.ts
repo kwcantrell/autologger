@@ -63,12 +63,14 @@ export function runWords(run: RunRow, offsetSec: number): RWord[] {
   const w = run.words;
   return w.text.map((text, i) => {
     const c = w.conf?.[i];
+    const cluster = w.spk?.[i] ?? 0;
     return {
       w: text,
       s: w.start[i]! + offsetSec,
       e: w.end[i]! + offsetSec,
       ...(c === undefined ? {} : { c }),
-      k: `r:${run.id}:${w.spk?.[i] ?? 0}`,
+      // -1: the run put the word in no cluster, so it has no speaker
+      k: cluster < 0 ? '' : `r:${run.id}:${cluster}`,
       lane: w.lane?.[i] ?? 0,
       a: run.audioSegmentId,
       ...(run.kind === 'chunk' ? { prov: true } : {}),
@@ -305,6 +307,7 @@ export async function carrySpeakerMap(
     const out = new Map<number, [number, number][]>();
     run.words.text.forEach((_, i) => {
       const c = run.words.spk?.[i] ?? 0;
+      if (c < 0) return;
       out.set(c, [...(out.get(c) ?? []), [run.words.start[i]!, run.words.end[i]!]]);
     });
     return out;

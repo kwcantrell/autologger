@@ -202,6 +202,40 @@ describe('re-anchoring across runs', () => {
 });
 
 describe('transcript.review lowConfidence and transcript.promote', () => {
+  it('reads an stt run whose unassigned words have spk -1', async () => {
+    const { owner, session } = await studio();
+    await db.transaction(async (tx) => {
+      const row = await insertRun(tx, {
+        sessionId: session.id,
+        audioSegmentId: null,
+        kind: 'final',
+        run: {
+          schema: TRANSCRIPT_RUN_SCHEMA,
+          model: 'stt-v1',
+          words: {
+            text: ['so', 'welcome', 'back', 'mhmm', 'thanks', 'man'],
+            start: [0, 0.3, 0.7, 3.0, 5.0, 5.4],
+            end: [0.3, 0.7, 1.0, 3.2, 5.4, 5.8],
+            spk: [0, 0, 0, -1, 1, 1],
+          },
+          speakers: [
+            { cluster: 0, talkSec: 1 },
+            { cluster: 1, talkSec: 0.8 },
+          ],
+          speakerModel: 'nvidia/speakerverification_en_titanet_large',
+          stats: { words: 6, backend: 'local' },
+          spans: [],
+        },
+      });
+      await activateRun(tx, row);
+    });
+    const turns = await turnsOf(session.id);
+    expect(turns.map((t) => t.text)).toEqual(['so welcome back', 'mhmm', 'thanks man']);
+    expect(turns[1]!.speakerKey).toBe('');
+    const text = await call(owner, 'transcript.text', { sessionId: session.id });
+    expect(text.text).toContain('mhmm');
+  });
+
   it('lists doubtful words and teaches the show a correction', async () => {
     const { owner, show, session } = await studio();
     await db.transaction(async (tx) => {

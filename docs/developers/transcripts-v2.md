@@ -76,7 +76,7 @@ teams ──< speakers ──< speaker_voiceprints (opt-in, deletable)
 `audio_segments.active_run_id` points at the run the read model uses. A `final` run replaces
 the segment's `chunk` runs. Older runs stay (cheap in S3) so a run can be compared or reverted.
 
-### Run format (`TranscriptRun` v1, in `packages/contract`)
+### Run format (`TranscriptRun` v1, in `packages/transcripts/src/contract/transcriptRun.ts`)
 
 All times are **seconds from the start of the audio segment** (AutoLogger adds the segment's
 `startSec`). Arrays are columnar where large, to keep blobs small.
@@ -92,15 +92,18 @@ All times are **seconds from the start of the audio segment** (AutoLogger adds t
     "start": [12.31, 12.52, 12.80, ...],
     "end":   [12.48, 12.77, 13.02, ...],
     "conf":  [0.98, 0.61, 0.44, ...],
-    "spk":   [0, 0, 0, ...],       // cluster index into `speakers`
-    "chan":  [0, 0, 0, ...],       // overlap lane: 0 = main, 1+ = simultaneous speech
-    "flags": [0, 0, 0, ...]        // bitset: 1 filler, 2 false start, 4 profanity, 8 punctuation-final, 16 in keyterm
+    "spk":   [0, 0, -1, ...],      // cluster index into `speakers`; -1 = in no cluster (no speaker)
+    "lane":  [0, 0, 0, ...],       // overlap lane: 0 = main, 1+ = simultaneous speech
+    "flags": [0, 0, 0, ...]        // bitset: 1 filler, 2 false start, 4 profanity, 8 sentence end (. ? !), 16 key term, 32 turn start
   },
   "alternatives": [ { "i": 2, "alts": [["Ning", 0.31], ["Nguyen", 0.12]] } ],   // only for low-confidence words
   "speakers": [
     { "cluster": 0, "embedding": "<base64 f16>", "talkSec": 1830.2,
       "match": { "speakerId": "spk_tom", "score": 0.91 } }                       // when the profile had voiceprints
   ],
+  "speakerModel": "nvidia/speakerverification_en_titanet_large",                 // model of the embeddings
+  "stats": { "durationSec": 7213.4, "processSec": 95.1, "rtf": 0.013, "words": 21000,
+             "meanConf": 0.93, "speakers": 3, "backend": "local", "timings": { "asr": 20.1 } },
   "spans": [   // everything non-lexical, one shape
     { "kind": "laughter", "start": 301.2, "end": 304.0, "conf": 0.88, "spk": 1 },
     { "kind": "applause" | "music" | "silence" | "crosstalk" | "noise" | "clipping"
@@ -183,29 +186,39 @@ presigned S3 URLs; `~/stt` never holds AutoLogger credentials.
 
 ### Profiles (team adaptation; AutoLogger is the system of record)
 
+Types: `SttProfile` and friends in `packages/transcripts/src/contract/sttApi.ts`. What goes in a
+profile, measured: `apps/stt/docs/profiles.md`.
+
 ```
-PUT    /v1/profiles/{profileId}          → { version }
-GET    /v1/profiles/{profileId}          → { version, adapterStatus }
+PUT    /v1/profiles/{profileId}          → { version }        // assigned by ~/stt; an identical re-PUT keeps it
+GET    /v1/profiles/{profileId}          → { version, adapterStatus: none|training|ready, counts }
 DELETE /v1/profiles/{profileId}          → 204   (must purge prints, corrections, adapters)
 ```
 
 ```jsonc
 {
-  "vocabulary": [ { "term": "Dr. Ng", "soundsLike": ["doctor ing"], "weight": 2 } ],
-  "speakers":   [ { "id": "spk_tom", "embeddings": ["<b64>", ...] } ],
+  "vocabulary": [ { "term": "Dr. Ng", "soundsLike": ["doctor ing"], "weight": 2 } ],   // highest weight first
+  "speakers":   [ { "id": "spk_tom", "model": "<speakerModel>",
+                    "embeddings": ["<b64>", { "v": "<b64>", "model": "<speakerModel>" }] } ],
   "corrections": [ { "heard": "doctor ing", "meant": "Dr. Ng", "context": "…" } ],  // from promoted edits
-  "rules":      [ { "find": "…", "replace": "…" } ]                                 // today's show transcriptRules
-}
+  "rules":      [ { "find": "…", "replace": "…" } ]   // show rules: AutoLogger applies them itself;
+}                                                     // ~/stt only uses literal replacements as biasing phrases
 ```
 
-AutoLogger builds the profile from show/session key terms, wiki page titles (people, bits),
-confirmed voiceprints and promoted edits, and PUTs it when any of those change (debounced).
+AutoLogger builds the profile from show/session key terms, episode titles, wiki page titles
+(people, bits), proper nouns from corrected transcripts, confirmed voiceprints and promoted edits,
+and PUTs it when any of those change (debounced). Voiceprints from another embedding model than
+`~/stt`'s (`GET /healthz` → `speakerModel`) are skipped. `GET /healthz` also reports
+`matchThresholds` (`auto` 0.70, `suggest` 0.50; configurable, tuned in phase 3): runs carry
+`match` from `suggest` up, and AutoLogger auto-applies from `auto`.
 
 ### Jobs
 
+Types: `SttJobRequest`, `SttJobStatus`, `SttCallback`, `STT_ERROR_CODES` in `sttApi.ts`.
+
 ```
 POST /v1/jobs            → 202 { jobId, etaSec }
-GET  /v1/jobs/{jobId}    → { status, progress, etaSec, error? }
+GET  /v1/jobs/{jobId}    → { jobId, status, progress, etaSec?, stage?, error?: { code, message }, model?, stats? }
 POST /v1/jobs/{jobId}/cancel
 ```
 
@@ -215,19 +228,36 @@ POST /v1/jobs/{jobId}/cancel
   "audio": { "url": "<presigned GET>", "mimeType": "audio/webm",
              "channels": [ { "index": 0, "speakerId": "spk_tom" } ] },      // optional multitrack hints
   "video": { "url": "<presigned GET>" },                                      // optional
-  "profile": { "id": "team_x", "version": 14 },
+  "profile": { "id": "team_x", "version": 14 },     // version is a minimum (older on ~/stt → profile_stale)
   "sessionTerms": ["Guest Name"],
   "chunk": { "index": 7, "offsetSec": 420.0, "prevState": "<opaque>" },      // chunk mode only
   "outputs": ["words", "alternatives", "speakers", "spans", "cutPoints",
               "energy", "textEmbeddings", "audioEmbeddings"],
   "result":   { "putUrl": "<presigned PUT for the run JSON>" },
-  "callback": { "url": "https://…/hooks/stt", "secret": "<per-job HMAC key>" }
+  "callback": { "url": "https://…/hooks/stt", "secret": "<per-job HMAC key>" },
+  "engine": "auto" | "local" | "deepgram",          // optional; auto falls back to Deepgram on failure
+  "idempotencyKey": "<audioSegmentId>:<runId>",     // optional; a retried POST returns the same job
+  "quality": "fast" | "accurate",                   // default fast; accurate = speech LLM, opt-in per show/session
+  "style": "verbatim" | "clean"                     // accurate mode only (default verbatim); fast writes clean text
 }
 ```
 
-The result is a `TranscriptRun` written to `putUrl`. Then an HMAC-signed callback
-`{ jobId, status }` arrives; AutoLogger's worker also polls `GET /v1/jobs/{id}` as a fallback.
-Chunk jobs must finish in well under the chunk length (target < 10 s for a 60 s chunk).
+- **Statuses**: `queued`, `running`, `done`, `failed`, `cancelled`.
+- **Error codes** (`error.code`): `audio_fetch_failed`, `audio_too_large`, `audio_unreadable`,
+  `audio_empty`, `profile_not_found`, `profile_stale`, `result_upload_rejected`,
+  `deepgram_rejected`, `unsupported_mode`, `engine_unavailable`, `no_backend`, `internal`. All
+  are permanent except `internal`; `profile_*` mean "PUT the profile, then resubmit".
+  `unsupported_mode` and `engine_unavailable` also come back synchronously (HTTP 422). API errors
+  use the same `{ error: { code, message } }` body.
+- **Result**: a `TranscriptRun` PUT to `putUrl` as gzip JSON with `Content-Type:
+  application/json` and `Content-Encoding: gzip`; presign so those headers are allowed.
+- **Callback**: `POST callback.url` with `{ jobId, status, error? }` and headers
+  `X-STT-Timestamp: <unix seconds>`, `X-STT-Signature: sha256=<hex HMAC-SHA256(secret,
+  "<timestamp>." + raw body)>`. Reject timestamps more than 300 s off (replay protection).
+  Retried with backoff; AutoLogger's worker also polls `GET /v1/jobs/{id}` as a fallback.
+- Chunk jobs must finish in well under the chunk length (target < 10 s for a 60 s chunk). Open
+  question: only the first MediaRecorder chunk carries the WebM header; either the recorder
+  restarts per chunk or AutoLogger prepends the init segment (apps/stt CONTRACT-NOTES item 12).
 
 ### Query embeddings
 
@@ -237,7 +267,8 @@ POST /v1/embed  { "texts": ["crowd erupts"], "space": "text" | "audio" } → { m
 
 `space: "audio"` embeds text into the joint audio-text space (CLAP-style) so a typed query can
 search audio windows. This can also replace `EMBED_URL` for text later; until then the run's
-`textEmbeddings` are optional and the existing embed job keeps working.
+`textEmbeddings` are optional and the existing embed job keeps working. (Not implemented yet:
+501 `embedding_space_unavailable`.)
 
 ### Contract rules for `~/stt`
 
@@ -247,6 +278,9 @@ search audio windows. This can also replace `EMBED_URL` for text later; until th
 - Unknown `outputs` are ignored; missing optional outputs are omitted, not nulled.
 - A vendor fallback (Deepgram) lives inside `~/stt` and returns the same format (fields it
   can't fill are omitted).
+- The zod contract (`transcriptRun.ts`, `sttApi.ts`) is the source of truth;
+  `packages/transcripts/schema/transcript-run.v1.json` is generated from it and apps/stt's tests
+  validate runs against it. Decision log: `apps/stt/CONTRACT-NOTES.md`.
 
 ## Pipelines
 
