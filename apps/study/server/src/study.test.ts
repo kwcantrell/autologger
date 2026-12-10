@@ -9,7 +9,7 @@ import { readFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { configureDocuments } from '@autologger/documents';
-import { createAuthSession, upsertUser } from '@autologger/host';
+import { createAuthSession, mcpTools, upsertUser } from '@autologger/host';
 import { type Actor, claimJob, executeOp, type Surface } from '@autologger/kernel';
 import { sql } from 'drizzle-orm';
 import postgres from 'postgres';
@@ -340,6 +340,28 @@ describe('GitHub App push', () => {
       expect(
         await codeOf(call(owner, 'spaces.update', { spaceId: space.id, exportRepo })),
       ).not.toBe('ok');
+  });
+});
+
+describe('MCP tool list', () => {
+  it("describes the wiki tools in Study's words, not AutoLogger's", () => {
+    const wiki = mcpTools().tools.filter((t) => t.name.startsWith('wiki_'));
+    expect(wiki.length).toBeGreaterThanOrEqual(10);
+    for (const t of wiki) {
+      // Wire names (showId, sessionId, citesSession, unknown_session, goneSessions) are fine.
+      const prose = (t.description ?? '').replace(
+        /\b(showId|sessionId|citesSession|unknown_session|goneSessions)\b/g,
+        '',
+      );
+      expect(prose, t.name).not.toMatch(
+        /\bshows?\b|\bsessions?\b|shows_list|sessions_list|\/sessions\/|recaps?\b|episodes?\b|transcript_text/i,
+      );
+    }
+    const upsert = wiki.find((t) => t.name === 'wiki_upsert')!.description!;
+    for (const s of ['@doc:<documentId>#"exact quote"', '@<recordingId>:', '## Claims', '"skill"'])
+      expect(upsert).toContain(s);
+    // wiki_lint keeps the research note after Study's text.
+    expect(wiki.find((t) => t.name === 'wiki_lint')!.description).toContain(' study (this wiki');
   });
 });
 

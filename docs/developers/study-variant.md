@@ -278,6 +278,12 @@ real shows, main vs branch).
   kinds), `layout` (as before; Study adds practice/pattern/risk `Summary, Claims` and
   skill/agent `Instructions, Evals, Security review, Versions, Notes`), and `extensions`:
   `docCitations`, `claimKinds`, `skillKinds: { skill, agent }`, `claimStaleDays` (180).
+  `descriptions` (by op name) replaces the module's `wiki.*` op descriptions in the variant's
+  words: the module's text is AutoLogger's (shows, sessions, recaps). `variantDescribed` makes
+  each registered op read its description through `opDescription` when the tool list is built;
+  `wiki.lint` appends its `study` note after the override. Study's text is in
+  `apps/study/server/src/knowledgeDescriptions.ts`. AutoLogger passes none: its `listOps` / MCP
+  tool-list hash is unchanged.
 - **Citation kinds.** Rather than a registry refactor of the source-citation code (which every
   AutoLogger page, moment and compilation stands on), document citations are a second, separate
   parser (`contract/study.ts` `docCitations`) and index. Syntax:

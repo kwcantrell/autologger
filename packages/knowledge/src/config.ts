@@ -27,6 +27,12 @@ export interface KnowledgeConfig {
   kinds: readonly string[];
   /** Study extensions; unset (AutoLogger) leaves every one off. */
   extensions?: KnowledgeExtensions;
+  /**
+   * The module's op descriptions in the variant's words, by op name (e.g. 'wiki.upsert'): the MCP
+   * tool list shows these instead. An op without one keeps the module's text (AutoLogger's).
+   * wiki.lint's research note (the `study` part) is still appended after its override.
+   */
+  descriptions?: Readonly<Record<string, string>>;
 }
 
 /** Features a research variant turns on (docs/developers/study-variant.md). */
@@ -66,6 +72,27 @@ function configured() {
 /** The variant's host (throws when the module was not configured). */
 export const knowledgeHost = (): KnowledgeHost => configured().host;
 export const knowledgeConfig = (): KnowledgeConfig => configured().config;
+
+/** An op's description: the variant's override (config.descriptions), else the module's text. */
+export function opDescription(name: string, moduleText: string): string {
+  return current?.config.descriptions?.[name] ?? moduleText;
+}
+
+/**
+ * Make a registered op's description go through opDescription when it is read (the MCP tool
+ * list), not when the module is imported: the variant may configure after import. Takes the
+ * definition defineOp returned (the registry's own object).
+ */
+export function variantDescribed(registered: object): void {
+  const def = registered as { name: string; description: string };
+  const own = Object.getOwnPropertyDescriptor(def, 'description');
+  const moduleText = (): string => (own?.get ? own.get.call(def) : own?.value);
+  Object.defineProperty(def, 'description', {
+    get: () => opDescription(def.name, moduleText()),
+    enumerable: true,
+    configurable: true,
+  });
+}
 
 /** The configured extensions, or null when none is on (AutoLogger) or nothing is configured yet. */
 export function knowledgeExtensions(): KnowledgeExtensions | null {

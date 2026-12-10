@@ -19,6 +19,7 @@ import { STUDY_KINDS } from './contract.ts';
 import { env } from './env.ts';
 import { pushExportFor } from './github.ts';
 import type { JobKind } from './kernel.ts';
+import { STUDY_WIKI_DESCRIPTIONS } from './knowledgeDescriptions.ts';
 import { recordingEnds, sourceInfos, untranscribedRecordings } from './recordings.ts';
 import { spaces } from './schema.ts';
 import { requireSpace, teamRole } from './scopes.ts';
@@ -257,6 +258,8 @@ export const STUDY_KNOWLEDGE_CONFIG = {
     claimKinds: ['practice', 'pattern', 'risk'],
     skillKinds: { skill: 'skill', agent: 'agent' },
   },
+  // The wiki_* tool descriptions in Study's words (AutoLogger keeps the module's).
+  descriptions: STUDY_WIKI_DESCRIPTIONS,
 } as const;
 
 configureDocuments(studyDocumentsHost);

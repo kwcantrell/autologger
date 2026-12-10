@@ -23,7 +23,13 @@ import {
   type SQL,
   sql,
 } from 'drizzle-orm';
-import { knowledgeConfig, knowledgeExtensions, knowledgeHost } from '../config.ts';
+import {
+  knowledgeConfig,
+  knowledgeExtensions,
+  knowledgeHost,
+  opDescription,
+  variantDescribed,
+} from '../config.ts';
 import {
   claimTargets,
   doubleBracketCitations,
@@ -86,167 +92,172 @@ import {
   wikiNames,
 } from '../wiki.ts';
 
-defineOp({
-  name: 'wiki.list',
-  description:
-    'Wiki pages of a show (people, topics, recurring bits, session recaps, answered questions) — showId from shows_list — or, with teamId instead (from teams_list), of the team\'s shared wiki: people, bits and topics that span its shows, which every show page can [[link]] by title. Sorted by kind then title, as { pages, total, nextOffset }. Paged: limit (default 50, max 200) and offset; while nextOffset is not null, call again with offset = nextOffset. Metadata only by default. Bulk read: include "summary" adds each page\'s first paragraph (headings and metadata lines starting with a bold label like **Show:** skipped, max 400 chars); include "body" adds every page\'s full bodyMd (several KB each; a page of results stops early once its bodies pass about 40000 characters — continue from nextOffset) — narrow it with kind (e.g. "session" for all recaps, "question" for questions already answered — check these before answering one again) and a smaller limit. linksTo (a pageId of this show, from wiki_list / wiki_get) keeps the pages whose [[links]] point to that page: its full backlinks list (wiki_get lists only the first 50). ' +
-    "citesSession (a sessionId of any show of the team, from sessions_list — show pages may cite other shows' sessions) keeps the pages that cite that session (any citation form, any page kind) and adds to each page `citations`: [{ startSec, endSec?, label }] in body order, in seconds from the session start, plus `citationTotal`: that session's citations across all matching pages. Use it to see what the wiki already says about a session before answering again or rewriting its recap. " +
-    'countOnly: true (with citesSession) gives each page `citationCount` instead of `citations`; with limit 1, `total` (citing pages) and `citationTotal` measure coverage in one small call. ' +
-    'find (text, case-insensitive) keeps the pages with a body line containing it — as written in the raw Markdown or as read (links and citations shown as their labels, as in wiki_lint excerpts and moments_search context) — and adds to each `lines`: [{ line, markdown }], the raw Markdown of those lines (first 10 per page; line = 1-based line number). Use it to get the exact text for a wiki_patch `find` without reading whole pages: copy the part of `markdown` you change.',
-  kind: 'read',
-  surfaces: ['web', 'mcp'],
-  async run(
-    ctx,
-    {
-      showId,
-      teamId,
-      kind,
-      include,
-      linksTo,
-      citesSession,
-      countOnly,
-      find,
-      limit = 50,
-      offset = 0,
-    },
-  ): Promise<WikiList> {
-    const layer = await requireLayer(ctx, { showId, teamId }, 'read');
-    const found = find ? await pagesWithLines(ctx, layer, find, kind) : undefined;
-    let linking: SQL | undefined;
-    if (linksTo) {
-      const target = await loadPage(ctx, linksTo, 'read');
-      const targetLayer = await layerOf(ctx.db, target);
-      // A team page is linked from show pages too: list those of this show.
-      if (
-        !sameLayer(targetLayer, layer) &&
-        !(targetLayer.showId === null && targetLayer.teamId === layer.teamId)
-      )
-        throw badRequest('linksTo is a page no page of this wiki can link.');
-      linking = await linkingTo(ctx, target);
-      if (!linking) return { pages: [], total: 0, nextOffset: null };
-    }
-    if (countOnly && !citesSession) throw badRequest('countOnly needs citesSession.');
-    if (citesSession) {
-      const source = await requireSource(ctx, citesSession, 'read');
-      if (source.teamId !== layer.teamId)
-        throw badRequest('citesSession is a session of another team.');
-    }
-    const where = and(
-      live,
-      inLayer(layer),
-      kind ? eq(pages.kind, kind) : undefined,
-      linking,
-      citesSession
-        ? inArray(
-            pages.id,
-            ctx.db
-              .select({ id: citations.fromPageId })
-              .from(citations)
-              .where(eq(citations.sessionId, citesSession)),
-          )
-        : undefined,
-      found ? inArray(pages.id, found.size ? [...found.keys()] : ['']) : undefined,
-    );
-    const [{ total } = { total: 0 }] = await ctx.db
-      .select({ total: sql<number>`count(*)::int` })
-      .from(pages)
-      .where(where);
-    const rows = await ctx.db
-      .select()
-      .from(pages)
-      .where(where)
-      .orderBy(asc(pages.kind), asc(pages.title), asc(pages.id))
-      .limit(limit)
-      .offset(offset);
-    let list: WikiListItem[] = await summaries(ctx, rows);
-    if (found) list = list.map((p) => ({ ...p, lines: found.get(p.id) ?? [] }));
-    let citationTotal: number | undefined;
-    if (citesSession) {
-      const [{ n } = { n: 0 }] = await ctx.db
-        .select({ n: sql<number>`count(*)::int` })
-        .from(citations)
-        .where(
-          and(
-            eq(citations.sessionId, citesSession),
-            inArray(citations.fromPageId, ctx.db.select({ id: pages.id }).from(pages).where(where)),
-          ),
-        );
-      citationTotal = n;
-    }
-    if (citesSession && countOnly && rows.length) {
-      const counts = new Map<string, number>();
-      for (const c of await ctx.db
-        .select({ id: citations.fromPageId, n: sql<number>`count(*)::int` })
-        .from(citations)
-        .where(
-          and(
-            eq(citations.sessionId, citesSession),
-            inArray(
-              citations.fromPageId,
-              rows.map((r) => r.id),
-            ),
-          ),
+variantDescribed(
+  defineOp({
+    name: 'wiki.list',
+    description:
+      'Wiki pages of a show (people, topics, recurring bits, session recaps, answered questions) — showId from shows_list — or, with teamId instead (from teams_list), of the team\'s shared wiki: people, bits and topics that span its shows, which every show page can [[link]] by title. Sorted by kind then title, as { pages, total, nextOffset }. Paged: limit (default 50, max 200) and offset; while nextOffset is not null, call again with offset = nextOffset. Metadata only by default. Bulk read: include "summary" adds each page\'s first paragraph (headings and metadata lines starting with a bold label like **Show:** skipped, max 400 chars); include "body" adds every page\'s full bodyMd (several KB each; a page of results stops early once its bodies pass about 40000 characters — continue from nextOffset) — narrow it with kind (e.g. "session" for all recaps, "question" for questions already answered — check these before answering one again) and a smaller limit. linksTo (a pageId of this show, from wiki_list / wiki_get) keeps the pages whose [[links]] point to that page: its full backlinks list (wiki_get lists only the first 50). ' +
+      "citesSession (a sessionId of any show of the team, from sessions_list — show pages may cite other shows' sessions) keeps the pages that cite that session (any citation form, any page kind) and adds to each page `citations`: [{ startSec, endSec?, label }] in body order, in seconds from the session start, plus `citationTotal`: that session's citations across all matching pages. Use it to see what the wiki already says about a session before answering again or rewriting its recap. " +
+      'countOnly: true (with citesSession) gives each page `citationCount` instead of `citations`; with limit 1, `total` (citing pages) and `citationTotal` measure coverage in one small call. ' +
+      'find (text, case-insensitive) keeps the pages with a body line containing it — as written in the raw Markdown or as read (links and citations shown as their labels, as in wiki_lint excerpts and moments_search context) — and adds to each `lines`: [{ line, markdown }], the raw Markdown of those lines (first 10 per page; line = 1-based line number). Use it to get the exact text for a wiki_patch `find` without reading whole pages: copy the part of `markdown` you change.',
+    kind: 'read',
+    surfaces: ['web', 'mcp'],
+    async run(
+      ctx,
+      {
+        showId,
+        teamId,
+        kind,
+        include,
+        linksTo,
+        citesSession,
+        countOnly,
+        find,
+        limit = 50,
+        offset = 0,
+      },
+    ): Promise<WikiList> {
+      const layer = await requireLayer(ctx, { showId, teamId }, 'read');
+      const found = find ? await pagesWithLines(ctx, layer, find, kind) : undefined;
+      let linking: SQL | undefined;
+      if (linksTo) {
+        const target = await loadPage(ctx, linksTo, 'read');
+        const targetLayer = await layerOf(ctx.db, target);
+        // A team page is linked from show pages too: list those of this show.
+        if (
+          !sameLayer(targetLayer, layer) &&
+          !(targetLayer.showId === null && targetLayer.teamId === layer.teamId)
         )
-        .groupBy(citations.fromPageId))
-        counts.set(c.id, c.n);
-      list = list.map((p) => ({ ...p, citationCount: counts.get(p.id) ?? 0 }));
-    } else if (citesSession && rows.length) {
-      const ranges = new Map<string, NonNullable<WikiListItem['citations']>>();
-      for (const c of await ctx.db
+          throw badRequest('linksTo is a page no page of this wiki can link.');
+        linking = await linkingTo(ctx, target);
+        if (!linking) return { pages: [], total: 0, nextOffset: null };
+      }
+      if (countOnly && !citesSession) throw badRequest('countOnly needs citesSession.');
+      if (citesSession) {
+        const source = await requireSource(ctx, citesSession, 'read');
+        if (source.teamId !== layer.teamId)
+          throw badRequest('citesSession is a session of another team.');
+      }
+      const where = and(
+        live,
+        inLayer(layer),
+        kind ? eq(pages.kind, kind) : undefined,
+        linking,
+        citesSession
+          ? inArray(
+              pages.id,
+              ctx.db
+                .select({ id: citations.fromPageId })
+                .from(citations)
+                .where(eq(citations.sessionId, citesSession)),
+            )
+          : undefined,
+        found ? inArray(pages.id, found.size ? [...found.keys()] : ['']) : undefined,
+      );
+      const [{ total } = { total: 0 }] = await ctx.db
+        .select({ total: sql<number>`count(*)::int` })
+        .from(pages)
+        .where(where);
+      const rows = await ctx.db
         .select()
-        .from(citations)
-        .where(
-          and(
-            eq(citations.sessionId, citesSession),
-            inArray(
-              citations.fromPageId,
-              rows.map((r) => r.id),
+        .from(pages)
+        .where(where)
+        .orderBy(asc(pages.kind), asc(pages.title), asc(pages.id))
+        .limit(limit)
+        .offset(offset);
+      let list: WikiListItem[] = await summaries(ctx, rows);
+      if (found) list = list.map((p) => ({ ...p, lines: found.get(p.id) ?? [] }));
+      let citationTotal: number | undefined;
+      if (citesSession) {
+        const [{ n } = { n: 0 }] = await ctx.db
+          .select({ n: sql<number>`count(*)::int` })
+          .from(citations)
+          .where(
+            and(
+              eq(citations.sessionId, citesSession),
+              inArray(
+                citations.fromPageId,
+                ctx.db.select({ id: pages.id }).from(pages).where(where),
+              ),
             ),
-          ),
-        )
-        .orderBy(asc(citations.fromPageId), asc(citations.ord))) {
-        const of = ranges.get(c.fromPageId) ?? [];
-        of.push({
-          startSec: c.startSec,
-          ...(c.endSec != null ? { endSec: c.endSec } : {}),
-          label: c.label,
-        });
-        ranges.set(c.fromPageId, of);
+          );
+        citationTotal = n;
       }
-      list = list.map((p) => ({ ...p, citations: ranges.get(p.id) ?? [] }));
-    }
-    const nextOffset = offset + rows.length < total ? offset + rows.length : null;
-    if (include === 'body') {
-      // Bodies stop at LIST_BODY_MAX_CHARS (at least one page); nextOffset continues after them.
-      let size = 0;
-      let kept = 0;
-      while (kept < rows.length) {
-        size += rows[kept]!.bodyMd.length;
-        if (size > LIST_BODY_MAX_CHARS && kept > 0) break;
-        kept++;
+      if (citesSession && countOnly && rows.length) {
+        const counts = new Map<string, number>();
+        for (const c of await ctx.db
+          .select({ id: citations.fromPageId, n: sql<number>`count(*)::int` })
+          .from(citations)
+          .where(
+            and(
+              eq(citations.sessionId, citesSession),
+              inArray(
+                citations.fromPageId,
+                rows.map((r) => r.id),
+              ),
+            ),
+          )
+          .groupBy(citations.fromPageId))
+          counts.set(c.id, c.n);
+        list = list.map((p) => ({ ...p, citationCount: counts.get(p.id) ?? 0 }));
+      } else if (citesSession && rows.length) {
+        const ranges = new Map<string, NonNullable<WikiListItem['citations']>>();
+        for (const c of await ctx.db
+          .select()
+          .from(citations)
+          .where(
+            and(
+              eq(citations.sessionId, citesSession),
+              inArray(
+                citations.fromPageId,
+                rows.map((r) => r.id),
+              ),
+            ),
+          )
+          .orderBy(asc(citations.fromPageId), asc(citations.ord))) {
+          const of = ranges.get(c.fromPageId) ?? [];
+          of.push({
+            startSec: c.startSec,
+            ...(c.endSec != null ? { endSec: c.endSec } : {}),
+            label: c.label,
+          });
+          ranges.set(c.fromPageId, of);
+        }
+        list = list.map((p) => ({ ...p, citations: ranges.get(p.id) ?? [] }));
       }
+      const nextOffset = offset + rows.length < total ? offset + rows.length : null;
+      if (include === 'body') {
+        // Bodies stop at LIST_BODY_MAX_CHARS (at least one page); nextOffset continues after them.
+        let size = 0;
+        let kept = 0;
+        while (kept < rows.length) {
+          size += rows[kept]!.bodyMd.length;
+          if (size > LIST_BODY_MAX_CHARS && kept > 0) break;
+          kept++;
+        }
+        return {
+          pages: list.slice(0, kept).map((p, i) => ({ ...p, bodyMd: rows[i]!.bodyMd })),
+          total,
+          nextOffset: kept < rows.length ? offset + kept : nextOffset,
+          ...(citationTotal != null ? { citationTotal } : {}),
+        };
+      }
+      if (include === 'summary')
+        return {
+          pages: list.map((p, i) => ({ ...p, summary: firstParagraph(rows[i]!.bodyMd) })),
+          total,
+          nextOffset,
+          ...(citationTotal != null ? { citationTotal } : {}),
+        };
       return {
-        pages: list.slice(0, kept).map((p, i) => ({ ...p, bodyMd: rows[i]!.bodyMd })),
-        total,
-        nextOffset: kept < rows.length ? offset + kept : nextOffset,
-        ...(citationTotal != null ? { citationTotal } : {}),
-      };
-    }
-    if (include === 'summary')
-      return {
-        pages: list.map((p, i) => ({ ...p, summary: firstParagraph(rows[i]!.bodyMd) })),
+        pages: list,
         total,
         nextOffset,
         ...(citationTotal != null ? { citationTotal } : {}),
       };
-    return {
-      pages: list,
-      total,
-      nextOffset,
-      ...(citationTotal != null ? { citationTotal } : {}),
-    };
-  },
-});
+    },
+  }),
+);
 
 /** Slack for rounding when a citation's range is compared with the session's audio end. */
 const AUDIO_END_SLACK_SEC = 1;
@@ -677,9 +688,10 @@ const WIKI_LINT_DESCRIPTION =
 
 defineOp({
   name: 'wiki.lint',
-  // A getter: the Study note follows the config when the description is read, not import order.
+  // A getter: the variant's wording and the Study note follow the config when the description is
+  // read, not import order.
   get description() {
-    return WIKI_LINT_DESCRIPTION + studyLintNote();
+    return opDescription('wiki.lint', WIKI_LINT_DESCRIPTION) + studyLintNote();
   },
   kind: 'read',
   surfaces: ['web', 'mcp'],
@@ -868,27 +880,29 @@ defineOp({
   },
 });
 
-defineOp({
-  name: 'wiki.get',
-  description:
-    'Read a wiki page by pageId, or by showId + title (aliases match too; case and extra spaces are ignored, as in [[links]]; a title the show has no page for finds the team wiki\'s page, just as a [[link]] on a show page does — teamId is then set on the result), or by teamId + title for the team\'s shared wiki. Includes backlinkCount and backlinks (the pages linking here, first 50 by title; when backlinkCount is larger, wiki_list with linksTo = this pageId pages through all of them). To read many pages in one call use wiki_list with include "summary" or "body".',
-  kind: 'read',
-  surfaces: ['web', 'mcp'],
-  async run(ctx, { pageId, showId, teamId, title }) {
-    if (pageId) return fullPage(ctx, await loadPage(ctx, pageId, 'read'));
-    if ((!showId && !teamId) || !title)
-      throw badRequest('Give pageId, or showId (or teamId) and title.');
-    const layer = await requireLayer(ctx, { showId, teamId }, 'read');
-    const row = await findByTitle(ctx, layer, title, !layer.showId);
-    if (!row) throw notFound('Wiki page');
-    // A name only another show of the team uses resolves there, as a [[link]] does.
-    if (row.showId && row.showId !== layer.showId)
-      await requireSpace(ctx, row.showId, 'read').catch(() => {
-        throw notFound('Wiki page');
-      });
-    return fullPage(ctx, row);
-  },
-});
+variantDescribed(
+  defineOp({
+    name: 'wiki.get',
+    description:
+      'Read a wiki page by pageId, or by showId + title (aliases match too; case and extra spaces are ignored, as in [[links]]; a title the show has no page for finds the team wiki\'s page, just as a [[link]] on a show page does — teamId is then set on the result), or by teamId + title for the team\'s shared wiki. Includes backlinkCount and backlinks (the pages linking here, first 50 by title; when backlinkCount is larger, wiki_list with linksTo = this pageId pages through all of them). To read many pages in one call use wiki_list with include "summary" or "body".',
+    kind: 'read',
+    surfaces: ['web', 'mcp'],
+    async run(ctx, { pageId, showId, teamId, title }) {
+      if (pageId) return fullPage(ctx, await loadPage(ctx, pageId, 'read'));
+      if ((!showId && !teamId) || !title)
+        throw badRequest('Give pageId, or showId (or teamId) and title.');
+      const layer = await requireLayer(ctx, { showId, teamId }, 'read');
+      const row = await findByTitle(ctx, layer, title, !layer.showId);
+      if (!row) throw notFound('Wiki page');
+      // A name only another show of the team uses resolves there, as a [[link]] does.
+      if (row.showId && row.showId !== layer.showId)
+        await requireSpace(ctx, row.showId, 'read').catch(() => {
+          throw notFound('Wiki page');
+        });
+      return fullPage(ctx, row);
+    },
+  }),
+);
 
 /** wiki.list `find`: raw lines returned per page, and the longest kept of a line. */
 const FIND_LINES_MAX = 10;
@@ -943,35 +957,37 @@ async function pagesWithLines(
 /** wiki.list include "body": a page of bodies stops before passing this many characters. */
 const LIST_BODY_MAX_CHARS = 40_000;
 
-defineOp({
-  name: 'wiki.createUpload',
-  description:
-    "Send a long page body as a file instead of inlining it in a tool call (saves output tokens when you drafted the Markdown in a local file). showId from shows_list (needs write access to the show), or teamId for a page of the team wiki. Returns { uploadId, uploadUrl, expiresAt, curl }: PUT the UTF-8 Markdown file to uploadUrl (a short AutoLogger URL; no sign-in or headers needed, the uploadId in it is the credential) within 2 hours — `curl` is that command ready to run, `curl -sfT FILE <uploadUrl>` with FILE to replace by your file's path (e.g. recap.md) — then pass uploadId as bodyUploadId to wiki_upsert (instead of bodyMd) or as appendUploadId to wiki_patch (instead of append) for a page of this wiki. A PUT may be repeated (the last one counts) until a save uses the upload. For several pages, pass `count` (up to 50): `uploads` then lists that many { uploadId, uploadUrl }, one per page (the first is also the top-level uploadId), sharing expiresAt — run `curl -sfT <file> <uploadUrl>` for each. The file is read exactly as bodyMd would be (at most 100000 characters, same citation forms) and deleted once a save uses it, so each uploadId works once; an uploaded file left unused is removed after a few hours. Writes nothing else.",
-  kind: 'write',
-  surfaces: ['mcp'],
-  async run(ctx, { showId, teamId, count }) {
-    const layer = await requireLayer(ctx, { showId, teamId }, 'write');
-    const storage = knowledgeHost().storage;
-    storage.require();
-    const expires = new Date(Date.now() + storage.urlTtlSec * 1000);
-    // 26 random base32 characters (130 bits): the id is the upload's only credential.
-    const slots = Array.from({ length: count ?? 1 }, () => {
-      const id = newId('wup', 26);
-      return { id, objectKey: uploadKey(layer, id), expiresAt: expires };
-    });
-    await ctx.db.insert(wikiUploads).values(slots);
-    const uploads = slots.map((u) => ({
-      uploadId: u.id,
-      uploadUrl: storage.uploadUrl(u.id),
-    }));
-    return {
-      ...uploads[0]!,
-      expiresAt: expires.toISOString(),
-      curl: `curl -sfT FILE ${uploads[0]!.uploadUrl}`,
-      ...(count !== undefined ? { uploads } : {}),
-    };
-  },
-});
+variantDescribed(
+  defineOp({
+    name: 'wiki.createUpload',
+    description:
+      "Send a long page body as a file instead of inlining it in a tool call (saves output tokens when you drafted the Markdown in a local file). showId from shows_list (needs write access to the show), or teamId for a page of the team wiki. Returns { uploadId, uploadUrl, expiresAt, curl }: PUT the UTF-8 Markdown file to uploadUrl (a short AutoLogger URL; no sign-in or headers needed, the uploadId in it is the credential) within 2 hours — `curl` is that command ready to run, `curl -sfT FILE <uploadUrl>` with FILE to replace by your file's path (e.g. recap.md) — then pass uploadId as bodyUploadId to wiki_upsert (instead of bodyMd) or as appendUploadId to wiki_patch (instead of append) for a page of this wiki. A PUT may be repeated (the last one counts) until a save uses the upload. For several pages, pass `count` (up to 50): `uploads` then lists that many { uploadId, uploadUrl }, one per page (the first is also the top-level uploadId), sharing expiresAt — run `curl -sfT <file> <uploadUrl>` for each. The file is read exactly as bodyMd would be (at most 100000 characters, same citation forms) and deleted once a save uses it, so each uploadId works once; an uploaded file left unused is removed after a few hours. Writes nothing else.",
+    kind: 'write',
+    surfaces: ['mcp'],
+    async run(ctx, { showId, teamId, count }) {
+      const layer = await requireLayer(ctx, { showId, teamId }, 'write');
+      const storage = knowledgeHost().storage;
+      storage.require();
+      const expires = new Date(Date.now() + storage.urlTtlSec * 1000);
+      // 26 random base32 characters (130 bits): the id is the upload's only credential.
+      const slots = Array.from({ length: count ?? 1 }, () => {
+        const id = newId('wup', 26);
+        return { id, objectKey: uploadKey(layer, id), expiresAt: expires };
+      });
+      await ctx.db.insert(wikiUploads).values(slots);
+      const uploads = slots.map((u) => ({
+        uploadId: u.id,
+        uploadUrl: storage.uploadUrl(u.id),
+      }));
+      return {
+        ...uploads[0]!,
+        expiresAt: expires.toISOString(),
+        curl: `curl -sfT FILE ${uploads[0]!.uploadUrl}`,
+        ...(count !== undefined ? { uploads } : {}),
+      };
+    },
+  }),
+);
 
 const uploadKey = (layer: Layer, uploadId: string) =>
   knowledgeHost().storage.uploadKey(
@@ -1020,183 +1036,187 @@ async function dropUpload(ctx: Ctx, key: string | undefined) {
     .catch((e) => console.warn(`could not delete wiki upload ${key}: ${(e as Error).message}`));
 }
 
-defineOp({
-  name: 'wiki.upsert',
-  description:
-    'Create or update a wiki page in a show wiki (showId) or in the team\'s shared wiki (teamId, from teams_list; every team member can edit it). Use the team wiki for people, recurring bits and topics that appear in several shows of the team: a [[link]] on any show page reaches a team page by title or alias unless that show has its own page of that name. A team page, or a page of another show of the team, can also [[link]] a show page (a hub, recap or bit) by its title or alias when exactly one of the team\'s shows has a page of that name (and, for a show page, neither its own show nor the team wiki has one). Team pages can\'t be recaps (kind "session") and have no sessionId, so cite with the long or @<sessionId>: forms. Any page — show or team — may cite sessions of any show of the team (e.g. a guest\'s page in one show citing their appearance on another; such citations are moments of the citing show\'s graph too); a session outside the team, or of a show you can\'t read, is reported as unknown_session. Either way, a session can also be named by its show\'s code and episode number instead of its id: `[label](@HH-28:3173-3228)` (code from shows_list, episode from sessions_list) is rewritten on save to `@<sessionId>:3173-3228` when exactly one session of the team\'s shows has that code and episode (otherwise it is reported as unknown_session) — so a later wiki_patch `find` must use the stored id. Creating a show page whose title is a team page\'s fails with conflict (edit the team page instead, or move it with wiki_move). Without pageId, a page with the same title (or alias) in that wiki is updated (keeping its title), otherwise a new one is created; pass pageId to rename. bodyMd is raw Markdown, stored as sent (except the citation clamping below): write real newlines and quotes, not JSON escapes like \\n or \\". For a long body you drafted in a local file, pass bodyUploadId (from wiki_createUpload, after PUTting the file) instead of bodyMd so you do not resend it inline. Link pages with [[Title]] or [[Title|label]]. Kind "session" = a recap tied to sessionId; a session has at most one recap: creating a second one (another title, or another page moved onto that session) fails with conflict naming the existing recap — update that one. Kind "hub" = the show\'s main page (format, hosts, sponsors, episode guide): show wikis only, at most one per show (a second fails with conflict naming the first). Kind "question" = an answered question: title = the question as asked (e.g. "When did Dana talk about her dog?"), bodyMd = the answer with a citation for every claim. ' +
-    "Citations (prefer them to bare timecodes on every page kind) link a range of a session: [label](/sessions/<sessionId>?t=<startSec>&to=<endSec>), seconds from the session start (the @seconds of transcript_text), `to` optional and greater than t, e.g. [Dana on the dog](/sessions/ses_abc?t=754.2&to=811). The range must end within the session's audio (audioSeconds in sessions_get / sessions_list); a `to` up to 5 s past the end is clamped to it on save. The web shows a chip that plays the range. Short forms save tokens and work the same: on a page with a sessionId (every recap) [label](@<startSec>-<endSec>) or [@<startSec>-<endSec>] (no label) cite that session; on any page [label](@<sessionId>:<startSec>-<endSec>) or [@<sessionId>:<startSec>-<endSec>]; -<endSec> is optional. A sessionless short form on a page without a sessionId is a bad_request. " +
-    'Every save keeps a revision; to change a few sentences use wiki_patch instead of resending the body. baseRevision (optional; `revision` from wiki_get / wiki_list): when the page has moved on since (another save, or an undo) the call fails with conflict naming the current revision and who changed it, and nothing is saved — re-read, redo the edit, retry. Send it when rewriting a page you read earlier so a concurrent human edit is not overwritten; without it the last write wins. ' +
-    'Returns the saved page with body and backlinks, but agents get only { id, title, kind, revision, unresolvedLinks, citationCount, badCitations, clampedCitations, relabeledCitations } by default (compact; pass compact: false for the page), unresolvedLinks = [[link]] targets matching no page title or alias yet (create those pages or fix the links). Both shapes include citationCount (citations in the saved body, repeats counted); badCitations, the citations wiki_lint would flag, in body order: [{ sessionId, startSec, endSec?, label, problem }], problem "unknown_session" | "bad_range" | "past_end" | "label_mismatch" (see wiki_lint; the page is saved anyway, fix with wiki_patch; a `to`-less citation past the audio end is reported as past_end, not clamped); and clampedCitations: [{ sessionId, startSec, endSec (stored), sentEndSec, label }] — when not empty the stored body differs from what you sent, so a later wiki_patch `find` must use the stored `to`; and relabeledCitations: [{ sessionId, startSec, endSec?, label (stored), sentLabel }] — a citation whose label starts with a timecode (HH:MM:SS, or a range; an episode may come first, e.g. "YBT 28 · 1:12:27") that is more than a second off its range gets that timecode rewritten to the range on save (the rest of the label is kept), so you never need to fix label_mismatch yourself; a later `find` must use the stored label; and episodeRefs (only when the body named sessions as `@CODE-EP:`): [{ ref, sessionId }], each ref once — the body stores `@<sessionId>:` there; and brokenCitations (only when there are some): citations written in double brackets, e.g. `[[00:00:11]](@ses_…:11-20)`, which save NO citation (the [[…]] reads as a page link) — fix each to `[00:00:11](@ses_…:11-20)` with wiki_patch. and the page\'s own review items, as wiki_lint lists them: reviewItems (how many in all; 0 means the page was checked and has none) and, each only when the page has some, proseSeconds (excerpts where raw seconds are written in prose), wideCitations (citations over 180 s outside tables), toolWords (words like "transcript" or "labelled as" in prose), layout (where the page departs from its kind\'s fixed sections, as wiki_lint layout describes), tagWarnings { count, blocks: [{ excerpt, links, reason }] } and unheardLinks { count, items: [{ excerpt, sessionId, startSec, endSec?, links }] }, the first 5 of each — so you can fix a page right after saving it, without linting the whole wiki. unresolvedLinks is a snapshot at the moment of the save (pages other writers are saving in parallel may still be listed); run wiki_lint at the end as the final check. To change only a page\'s aliases, use wiki_patch { pageId, aliases }.',
-  kind: 'write',
-  surfaces: ['web', 'mcp'],
-  async run(ctx, input) {
-    const layer = await requireLayer(ctx, input, 'write');
-    if (!layer.showId && (input.kind === 'session' || input.sessionId))
-      throw badRequest(
-        'Team wiki pages are not tied to a session: session recaps (kind "session", sessionId) belong in the show wiki (showId).',
-      );
-    const upload = input.bodyUploadId
-      ? await readUpload(layer, input.bodyUploadId, 'bodyUploadId')
-      : undefined;
-    const bodyMd = upload?.text ?? input.bodyMd ?? '';
-    if (input.kind === 'session' && !input.sessionId)
-      throw badRequest('Session pages need a sessionId.');
-    if (input.kind === 'hub') {
-      if (!layer.showId)
-        throw badRequest("A hub is a show's main page: create it in the show wiki (showId).");
-      // The page this save updates (by pageId, else by title or alias as below) may be the hub.
-      const self = input.pageId ?? (await findByTitle(ctx, layer, input.title))?.id;
-      const [other] = await ctx.db
-        .select({ id: pages.id, title: pages.title })
-        .from(pages)
-        .where(
-          and(
-            live,
-            eq(pages.showId, layer.showId),
-            eq(pages.kind, 'hub'),
-            self ? ne(pages.id, self) : undefined,
-          ),
-        )
-        .limit(1);
-      if (other)
-        throw conflict(
-          `This show already has a hub, “${other.title}” (pageId ${other.id}); update it instead.`,
+variantDescribed(
+  defineOp({
+    name: 'wiki.upsert',
+    description:
+      'Create or update a wiki page in a show wiki (showId) or in the team\'s shared wiki (teamId, from teams_list; every team member can edit it). Use the team wiki for people, recurring bits and topics that appear in several shows of the team: a [[link]] on any show page reaches a team page by title or alias unless that show has its own page of that name. A team page, or a page of another show of the team, can also [[link]] a show page (a hub, recap or bit) by its title or alias when exactly one of the team\'s shows has a page of that name (and, for a show page, neither its own show nor the team wiki has one). Team pages can\'t be recaps (kind "session") and have no sessionId, so cite with the long or @<sessionId>: forms. Any page — show or team — may cite sessions of any show of the team (e.g. a guest\'s page in one show citing their appearance on another; such citations are moments of the citing show\'s graph too); a session outside the team, or of a show you can\'t read, is reported as unknown_session. Either way, a session can also be named by its show\'s code and episode number instead of its id: `[label](@HH-28:3173-3228)` (code from shows_list, episode from sessions_list) is rewritten on save to `@<sessionId>:3173-3228` when exactly one session of the team\'s shows has that code and episode (otherwise it is reported as unknown_session) — so a later wiki_patch `find` must use the stored id. Creating a show page whose title is a team page\'s fails with conflict (edit the team page instead, or move it with wiki_move). Without pageId, a page with the same title (or alias) in that wiki is updated (keeping its title), otherwise a new one is created; pass pageId to rename. bodyMd is raw Markdown, stored as sent (except the citation clamping below): write real newlines and quotes, not JSON escapes like \\n or \\". For a long body you drafted in a local file, pass bodyUploadId (from wiki_createUpload, after PUTting the file) instead of bodyMd so you do not resend it inline. Link pages with [[Title]] or [[Title|label]]. Kind "session" = a recap tied to sessionId; a session has at most one recap: creating a second one (another title, or another page moved onto that session) fails with conflict naming the existing recap — update that one. Kind "hub" = the show\'s main page (format, hosts, sponsors, episode guide): show wikis only, at most one per show (a second fails with conflict naming the first). Kind "question" = an answered question: title = the question as asked (e.g. "When did Dana talk about her dog?"), bodyMd = the answer with a citation for every claim. ' +
+      "Citations (prefer them to bare timecodes on every page kind) link a range of a session: [label](/sessions/<sessionId>?t=<startSec>&to=<endSec>), seconds from the session start (the @seconds of transcript_text), `to` optional and greater than t, e.g. [Dana on the dog](/sessions/ses_abc?t=754.2&to=811). The range must end within the session's audio (audioSeconds in sessions_get / sessions_list); a `to` up to 5 s past the end is clamped to it on save. The web shows a chip that plays the range. Short forms save tokens and work the same: on a page with a sessionId (every recap) [label](@<startSec>-<endSec>) or [@<startSec>-<endSec>] (no label) cite that session; on any page [label](@<sessionId>:<startSec>-<endSec>) or [@<sessionId>:<startSec>-<endSec>]; -<endSec> is optional. A sessionless short form on a page without a sessionId is a bad_request. " +
+      'Every save keeps a revision; to change a few sentences use wiki_patch instead of resending the body. baseRevision (optional; `revision` from wiki_get / wiki_list): when the page has moved on since (another save, or an undo) the call fails with conflict naming the current revision and who changed it, and nothing is saved — re-read, redo the edit, retry. Send it when rewriting a page you read earlier so a concurrent human edit is not overwritten; without it the last write wins. ' +
+      'Returns the saved page with body and backlinks, but agents get only { id, title, kind, revision, unresolvedLinks, citationCount, badCitations, clampedCitations, relabeledCitations } by default (compact; pass compact: false for the page), unresolvedLinks = [[link]] targets matching no page title or alias yet (create those pages or fix the links). Both shapes include citationCount (citations in the saved body, repeats counted); badCitations, the citations wiki_lint would flag, in body order: [{ sessionId, startSec, endSec?, label, problem }], problem "unknown_session" | "bad_range" | "past_end" | "label_mismatch" (see wiki_lint; the page is saved anyway, fix with wiki_patch; a `to`-less citation past the audio end is reported as past_end, not clamped); and clampedCitations: [{ sessionId, startSec, endSec (stored), sentEndSec, label }] — when not empty the stored body differs from what you sent, so a later wiki_patch `find` must use the stored `to`; and relabeledCitations: [{ sessionId, startSec, endSec?, label (stored), sentLabel }] — a citation whose label starts with a timecode (HH:MM:SS, or a range; an episode may come first, e.g. "YBT 28 · 1:12:27") that is more than a second off its range gets that timecode rewritten to the range on save (the rest of the label is kept), so you never need to fix label_mismatch yourself; a later `find` must use the stored label; and episodeRefs (only when the body named sessions as `@CODE-EP:`): [{ ref, sessionId }], each ref once — the body stores `@<sessionId>:` there; and brokenCitations (only when there are some): citations written in double brackets, e.g. `[[00:00:11]](@ses_…:11-20)`, which save NO citation (the [[…]] reads as a page link) — fix each to `[00:00:11](@ses_…:11-20)` with wiki_patch. and the page\'s own review items, as wiki_lint lists them: reviewItems (how many in all; 0 means the page was checked and has none) and, each only when the page has some, proseSeconds (excerpts where raw seconds are written in prose), wideCitations (citations over 180 s outside tables), toolWords (words like "transcript" or "labelled as" in prose), layout (where the page departs from its kind\'s fixed sections, as wiki_lint layout describes), tagWarnings { count, blocks: [{ excerpt, links, reason }] } and unheardLinks { count, items: [{ excerpt, sessionId, startSec, endSec?, links }] }, the first 5 of each — so you can fix a page right after saving it, without linting the whole wiki. unresolvedLinks is a snapshot at the moment of the save (pages other writers are saving in parallel may still be listed); run wiki_lint at the end as the final check. To change only a page\'s aliases, use wiki_patch { pageId, aliases }.',
+    kind: 'write',
+    surfaces: ['web', 'mcp'],
+    async run(ctx, input) {
+      const layer = await requireLayer(ctx, input, 'write');
+      if (!layer.showId && (input.kind === 'session' || input.sessionId))
+        throw badRequest(
+          'Team wiki pages are not tied to a session: session recaps (kind "session", sessionId) belong in the show wiki (showId).',
         );
-    }
-    if (input.sessionId) {
-      const source = await requireSource(ctx, input.sessionId, 'read');
-      if (source.showId !== layer.showId) throw badRequest('That session belongs to another show.');
-    }
-    const found = input.pageId
-      ? await loadPage(ctx, input.pageId, 'write')
-      : await findByTitle(ctx, layer, input.title);
-    if (found && !sameLayer(await layerOf(ctx.db, found), layer))
-      throw badRequest(
-        found.showId
-          ? 'That page belongs to another show (move it with wiki_move).'
-          : 'That page is in the team wiki: pass teamId (or move it with wiki_move).',
-      );
-    if (!found && input.baseRevision !== undefined)
-      throw conflict(
-        `No page titled “${input.title}” exists any more (renamed or deleted since revision ${input.baseRevision}). Nothing was saved; find it with wiki_list, or leave out baseRevision to create a new page.`,
-      );
-    const existing = found && (await lockAtRevision(ctx, found, input.baseRevision));
-    const clash = await findByTitle(ctx, layer, input.title);
-    if (clash && clash.id !== existing?.id)
-      throw conflict(`A page titled “${clash.title}” already exists.`);
-    if (layer.showId && normTitle(input.title) !== existing?.titleNorm) {
-      const team = await findByTitle(ctx, { showId: null, teamId: layer.teamId }, input.title);
-      if (team)
-        throw conflict(
-          `The team wiki has a page titled “${team.title}” (pageId ${team.id}), which [[${team.title}]] on this show's pages already links. Edit that page (wiki_upsert with teamId), or give this page another title.`,
+      const upload = input.bodyUploadId
+        ? await readUpload(layer, input.bodyUploadId, 'bodyUploadId')
+        : undefined;
+      const bodyMd = upload?.text ?? input.bodyMd ?? '';
+      if (input.kind === 'session' && !input.sessionId)
+        throw badRequest('Session pages need a sessionId.');
+      if (input.kind === 'hub') {
+        if (!layer.showId)
+          throw badRequest("A hub is a show's main page: create it in the show wiki (showId).");
+        // The page this save updates (by pageId, else by title or alias as below) may be the hub.
+        const self = input.pageId ?? (await findByTitle(ctx, layer, input.title))?.id;
+        const [other] = await ctx.db
+          .select({ id: pages.id, title: pages.title })
+          .from(pages)
+          .where(
+            and(
+              live,
+              eq(pages.showId, layer.showId),
+              eq(pages.kind, 'hub'),
+              self ? ne(pages.id, self) : undefined,
+            ),
+          )
+          .limit(1);
+        if (other)
+          throw conflict(
+            `This show already has a hub, “${other.title}” (pageId ${other.id}); update it instead.`,
+          );
+      }
+      if (input.sessionId) {
+        const source = await requireSource(ctx, input.sessionId, 'read');
+        if (source.showId !== layer.showId)
+          throw badRequest('That session belongs to another show.');
+      }
+      const found = input.pageId
+        ? await loadPage(ctx, input.pageId, 'write')
+        : await findByTitle(ctx, layer, input.title);
+      if (found && !sameLayer(await layerOf(ctx.db, found), layer))
+        throw badRequest(
+          found.showId
+            ? 'That page belongs to another show (move it with wiki_move).'
+            : 'That page is in the team wiki: pass teamId (or move it with wiki_move).',
         );
-    }
-    // One live recap per session (#429): a second one under another title is almost always a
-    // mistake (an agent that missed the existing recap).
-    if (input.kind === 'session' && input.sessionId && existing?.sessionId !== input.sessionId) {
-      const [recap] = await ctx.db
-        .select({ id: pages.id, title: pages.title })
-        .from(pages)
-        .where(
-          and(
-            live,
-            eq(pages.kind, 'session'),
-            eq(pages.sessionId, input.sessionId),
-            existing ? ne(pages.id, existing.id) : undefined,
-          ),
-        )
-        .limit(1);
-      if (recap)
+      if (!found && input.baseRevision !== undefined)
         throw conflict(
-          `Session ${input.sessionId} already has a recap, “${recap.title}” (pageId ${recap.id}). Update that page (wiki_upsert with its pageId — pass a new title there to rename it — or wiki_patch) instead of creating a second one. Nothing was saved.`,
+          `No page titled “${input.title}” exists any more (renamed or deleted since revision ${input.baseRevision}). Nothing was saved; find it with wiki_list, or leave out baseRevision to create a new page.`,
         );
-    }
-    // Matched by title/alias (no pageId): keep the canonical title; renaming needs an explicit pageId.
-    const title = existing && !input.pageId ? existing.title : input.title;
-    const clamp = await clampCitationEnds(
-      ctx,
-      layer,
-      bodyMd,
-      input.sessionId ?? existing?.sessionId ?? null,
-    );
-    const values = {
-      kind: input.kind,
-      title,
-      titleNorm: normTitle(title),
-      bodyMd: relabelCitations(clamp.bodyMd, input.sessionId ?? existing?.sessionId ?? null).bodyMd,
-      aliases: input.aliases ?? existing?.aliases ?? [],
-      sessionId: input.sessionId ?? existing?.sessionId ?? null,
-      updatedBy: ctx.actor.user.id,
-      updatedAt: new Date(),
-    };
-    checkShortCitations(values.bodyMd, values.sessionId);
-    let row: PageRow;
-    if (existing) {
-      [row] = (await ctx.db
-        .update(pages)
-        .set({ ...values, revision: await nextRevision(ctx, existing) })
-        .where(eq(pages.id, existing.id))
-        .returning()) as [PageRow];
-      await ctx.record({
-        entity: 'wiki_page',
-        entityId: row.id,
-        kind: 'update',
-        summary: `Edited wiki page “${row.title}”`,
-        showId: row.showId,
-        teamId: row.teamId,
-        sessionId: row.sessionId,
-        before: snapshot(existing),
-        after: snapshot(row),
-      });
-    } else {
-      [row] = (await ctx.db
-        .insert(pages)
-        .values({
-          id: newId('wiki'),
-          showId: layer.showId,
-          teamId: layer.showId ? null : layer.teamId,
-          ...values,
-          createdBy: ctx.actor.user.id,
-        })
-        .returning()) as [PageRow];
-      await ctx.record({
-        entity: 'wiki_page',
-        entityId: row.id,
-        kind: 'create',
-        summary: `Created wiki page “${row.title}”`,
-        showId: row.showId,
-        teamId: row.teamId,
-        sessionId: row.sessionId,
-        after: snapshot(row),
-      });
-    }
-    await addRevision(ctx, row);
-    await indexWikiLinks(ctx.db, row.id, row.bodyMd, row.sessionId);
-    const relabeled = relabelCitations(clamp.bodyMd, row.sessionId).relabeled;
-    const cited = await savedCitations(
-      ctx,
-      layer,
-      row.bodyMd,
-      row.sessionId,
-      clamp.clamped,
-      relabeled,
-      clamp.episodeRefs,
-    );
-    const review = await pageReview(ctx, layer, row);
-    await dropUpload(ctx, upload?.key);
-    if (input.compact)
-      return {
-        id: row.id,
-        title: row.title,
-        kind: row.kind,
-        revision: row.revision,
-        unresolvedLinks: await unresolvedTargets(ctx.db, layer, row.bodyMd, ctx),
-        ...cited,
-        ...review,
+      const existing = found && (await lockAtRevision(ctx, found, input.baseRevision));
+      const clash = await findByTitle(ctx, layer, input.title);
+      if (clash && clash.id !== existing?.id)
+        throw conflict(`A page titled “${clash.title}” already exists.`);
+      if (layer.showId && normTitle(input.title) !== existing?.titleNorm) {
+        const team = await findByTitle(ctx, { showId: null, teamId: layer.teamId }, input.title);
+        if (team)
+          throw conflict(
+            `The team wiki has a page titled “${team.title}” (pageId ${team.id}), which [[${team.title}]] on this show's pages already links. Edit that page (wiki_upsert with teamId), or give this page another title.`,
+          );
+      }
+      // One live recap per session (#429): a second one under another title is almost always a
+      // mistake (an agent that missed the existing recap).
+      if (input.kind === 'session' && input.sessionId && existing?.sessionId !== input.sessionId) {
+        const [recap] = await ctx.db
+          .select({ id: pages.id, title: pages.title })
+          .from(pages)
+          .where(
+            and(
+              live,
+              eq(pages.kind, 'session'),
+              eq(pages.sessionId, input.sessionId),
+              existing ? ne(pages.id, existing.id) : undefined,
+            ),
+          )
+          .limit(1);
+        if (recap)
+          throw conflict(
+            `Session ${input.sessionId} already has a recap, “${recap.title}” (pageId ${recap.id}). Update that page (wiki_upsert with its pageId — pass a new title there to rename it — or wiki_patch) instead of creating a second one. Nothing was saved.`,
+          );
+      }
+      // Matched by title/alias (no pageId): keep the canonical title; renaming needs an explicit pageId.
+      const title = existing && !input.pageId ? existing.title : input.title;
+      const clamp = await clampCitationEnds(
+        ctx,
+        layer,
+        bodyMd,
+        input.sessionId ?? existing?.sessionId ?? null,
+      );
+      const values = {
+        kind: input.kind,
+        title,
+        titleNorm: normTitle(title),
+        bodyMd: relabelCitations(clamp.bodyMd, input.sessionId ?? existing?.sessionId ?? null)
+          .bodyMd,
+        aliases: input.aliases ?? existing?.aliases ?? [],
+        sessionId: input.sessionId ?? existing?.sessionId ?? null,
+        updatedBy: ctx.actor.user.id,
+        updatedAt: new Date(),
       };
-    return { ...(await fullPage(ctx, row)), ...cited, ...review };
-  },
-});
+      checkShortCitations(values.bodyMd, values.sessionId);
+      let row: PageRow;
+      if (existing) {
+        [row] = (await ctx.db
+          .update(pages)
+          .set({ ...values, revision: await nextRevision(ctx, existing) })
+          .where(eq(pages.id, existing.id))
+          .returning()) as [PageRow];
+        await ctx.record({
+          entity: 'wiki_page',
+          entityId: row.id,
+          kind: 'update',
+          summary: `Edited wiki page “${row.title}”`,
+          showId: row.showId,
+          teamId: row.teamId,
+          sessionId: row.sessionId,
+          before: snapshot(existing),
+          after: snapshot(row),
+        });
+      } else {
+        [row] = (await ctx.db
+          .insert(pages)
+          .values({
+            id: newId('wiki'),
+            showId: layer.showId,
+            teamId: layer.showId ? null : layer.teamId,
+            ...values,
+            createdBy: ctx.actor.user.id,
+          })
+          .returning()) as [PageRow];
+        await ctx.record({
+          entity: 'wiki_page',
+          entityId: row.id,
+          kind: 'create',
+          summary: `Created wiki page “${row.title}”`,
+          showId: row.showId,
+          teamId: row.teamId,
+          sessionId: row.sessionId,
+          after: snapshot(row),
+        });
+      }
+      await addRevision(ctx, row);
+      await indexWikiLinks(ctx.db, row.id, row.bodyMd, row.sessionId);
+      const relabeled = relabelCitations(clamp.bodyMd, row.sessionId).relabeled;
+      const cited = await savedCitations(
+        ctx,
+        layer,
+        row.bodyMd,
+        row.sessionId,
+        clamp.clamped,
+        relabeled,
+        clamp.episodeRefs,
+      );
+      const review = await pageReview(ctx, layer, row);
+      await dropUpload(ctx, upload?.key);
+      if (input.compact)
+        return {
+          id: row.id,
+          title: row.title,
+          kind: row.kind,
+          revision: row.revision,
+          unresolvedLinks: await unresolvedTargets(ctx.db, layer, row.bodyMd, ctx),
+          ...cited,
+          ...review,
+        };
+      return { ...(await fullPage(ctx, row)), ...cited, ...review };
+    },
+  }),
+);
 
 /**
  * For a wiki.patch `find` that names sessions by episode ref (`@HH-28:`), which saves store as
@@ -1260,268 +1280,278 @@ function replaceOutsideLinks(body: string, find: string, replace: string) {
   return { body: out + body.slice(last), replaced, skipped };
 }
 
-defineOp({
-  name: 'wiki.patch',
-  description:
-    "Fix part of a wiki page without resending its body (pageId from wiki_list / wiki_get; no need to read the page first to append). edits: [{ find, replace, all? }] are exact, case-sensitive replacements applied in order; each `find` must occur exactly once at that point (otherwise bad_request saying how often it matched, with the stored form when the find names a session by episode ref; add surrounding text to make it unique), and nothing is saved unless every edit applies. all: true replaces every occurrence instead (at least one), except those inside [[links]] and inside the labels of links and citations (`[label](…)`; their targets are replaced), which it leaves alone — e.g. to link every mention at once (find `Dana Lee`, replace `[[Dana Lee]]`: an existing [[Dana Lee]] or [[Dana Lee's Podcast]] is not touched). To get a line's exact raw Markdown for a find, use wiki_list with `find` (its `lines`) instead of reading the whole page. aliases (optional) replaces the page's aliases without touching the body ([] removes them all; it may be the only thing passed). append (optional) adds Markdown on a new line at the end; appendUploadId (from wiki_createUpload, after PUTting the file) appends a long section from a file instead. Citations and their short forms are as in wiki_upsert; a citation `to` up to 5 s past its session's audio end is clamped (anywhere in the saved body) and listed in clampedCitations, so a `to=` in a later `find` must match the stored end. Saved as one new revision, undoable from the change log. baseRevision (optional, as in wiki_upsert): if the page has moved on since, conflict and nothing is saved; without it the edits apply to whatever the page holds now. Labels starting with a timecode that is off their range are rewritten to it, as in wiki_upsert. Returns the page summary without the body, plus citationCount, badCitations, clampedCitations, relabeledCitations, episodeRefs and the page's review items (reviewItems, proseSeconds, layout, tagWarnings, unheardLinks, as in wiki_upsert); agents get only { id, title, kind, revision, unresolvedLinks, citationCount, badCitations, clampedCitations, relabeledCitations } by default, like wiki_upsert (pass compact: false for the summary), unresolvedLinks = [[link]] targets in the saved body matching no page yet.",
-  kind: 'write',
-  surfaces: ['web', 'mcp'],
-  async run(
-    ctx,
-    { pageId, edits, append: appendMd, appendUploadId, aliases, baseRevision, compact },
-  ) {
-    const row = await lockAtRevision(ctx, await loadPage(ctx, pageId, 'write'), baseRevision);
-    const layer = await layerOf(ctx.db, row);
-    if (!edits.length && !appendMd && !appendUploadId && aliases === undefined)
-      throw badRequest('Give at least one edit, append, appendUploadId or aliases.');
-    const upload = appendUploadId
-      ? await readUpload(layer, appendUploadId, 'appendUploadId')
-      : undefined;
-    const append = upload?.text ?? appendMd;
-    let body = row.bodyMd;
-    for (const [i, e] of edits.entries()) {
-      if (e.all) {
-        const r = replaceOutsideLinks(body, e.find, e.replace);
-        if (r.replaced === 0)
-          throw badRequest(
-            r.skipped
-              ? `edits[${i}].find occurs only inside [[links]] or citation labels (${r.skipped} times), which all: true leaves alone; target one with a find that includes its brackets.`
-              : `edits[${i}].find was not found in the page (it must match exactly, including case and whitespace).${await storedRefHint(ctx, layer.teamId, e.find)}`,
-          );
-        body = r.body;
-        continue;
-      }
-      const n = occurrences(body, e.find);
-      if (n === 0 || (n > 1 && !e.all))
-        throw badRequest(
-          n === 0
-            ? `edits[${i}].find was not found in the page (it must match exactly, including case and whitespace).${await storedRefHint(ctx, layer.teamId, e.find)}`
-            : `edits[${i}].find matches ${n} times; include more surrounding text so it matches once, or pass all: true to replace every one.`,
-        );
-      const i0 = body.indexOf(e.find);
-      body = body.slice(0, i0) + e.replace + body.slice(i0 + e.find.length);
-    }
-    if (append) body = body && !body.endsWith('\n') ? `${body}\n${append}` : body + append;
-    const clamp = await clampCitationEnds(ctx, layer, body, row.sessionId);
-    const relabel = relabelCitations(clamp.bodyMd, row.sessionId);
-    body = relabel.bodyMd;
-    if (body.length > 100_000) throw badRequest('The page would exceed 100000 characters.');
-    checkShortCitations(body, row.sessionId);
-    const [after] = (await ctx.db
-      .update(pages)
-      .set({
-        bodyMd: body,
-        ...(aliases !== undefined ? { aliases } : {}),
-        revision: await nextRevision(ctx, row),
-        updatedBy: ctx.actor.user.id,
-        updatedAt: new Date(),
-      })
-      .where(eq(pages.id, row.id))
-      .returning()) as [PageRow];
-    await ctx.record({
-      entity: 'wiki_page',
-      entityId: row.id,
-      kind: 'update',
-      summary: `Edited wiki page “${row.title}”`,
-      showId: row.showId,
-      teamId: row.teamId,
-      sessionId: row.sessionId,
-      before: snapshot(row),
-      after: snapshot(after),
-    });
-    await addRevision(ctx, after);
-    await indexWikiLinks(ctx.db, after.id, after.bodyMd, after.sessionId);
-    const cited = await savedCitations(
+variantDescribed(
+  defineOp({
+    name: 'wiki.patch',
+    description:
+      "Fix part of a wiki page without resending its body (pageId from wiki_list / wiki_get; no need to read the page first to append). edits: [{ find, replace, all? }] are exact, case-sensitive replacements applied in order; each `find` must occur exactly once at that point (otherwise bad_request saying how often it matched, with the stored form when the find names a session by episode ref; add surrounding text to make it unique), and nothing is saved unless every edit applies. all: true replaces every occurrence instead (at least one), except those inside [[links]] and inside the labels of links and citations (`[label](…)`; their targets are replaced), which it leaves alone — e.g. to link every mention at once (find `Dana Lee`, replace `[[Dana Lee]]`: an existing [[Dana Lee]] or [[Dana Lee's Podcast]] is not touched). To get a line's exact raw Markdown for a find, use wiki_list with `find` (its `lines`) instead of reading the whole page. aliases (optional) replaces the page's aliases without touching the body ([] removes them all; it may be the only thing passed). append (optional) adds Markdown on a new line at the end; appendUploadId (from wiki_createUpload, after PUTting the file) appends a long section from a file instead. Citations and their short forms are as in wiki_upsert; a citation `to` up to 5 s past its session's audio end is clamped (anywhere in the saved body) and listed in clampedCitations, so a `to=` in a later `find` must match the stored end. Saved as one new revision, undoable from the change log. baseRevision (optional, as in wiki_upsert): if the page has moved on since, conflict and nothing is saved; without it the edits apply to whatever the page holds now. Labels starting with a timecode that is off their range are rewritten to it, as in wiki_upsert. Returns the page summary without the body, plus citationCount, badCitations, clampedCitations, relabeledCitations, episodeRefs and the page's review items (reviewItems, proseSeconds, layout, tagWarnings, unheardLinks, as in wiki_upsert); agents get only { id, title, kind, revision, unresolvedLinks, citationCount, badCitations, clampedCitations, relabeledCitations } by default, like wiki_upsert (pass compact: false for the summary), unresolvedLinks = [[link]] targets in the saved body matching no page yet.",
+    kind: 'write',
+    surfaces: ['web', 'mcp'],
+    async run(
       ctx,
-      layer,
-      after.bodyMd,
-      after.sessionId,
-      clamp.clamped,
-      relabel.relabeled,
-      clamp.episodeRefs,
-    );
-    const review = await pageReview(ctx, layer, after);
-    await dropUpload(ctx, upload?.key);
-    if (compact)
-      return {
-        id: after.id,
-        title: after.title,
-        kind: after.kind,
-        revision: after.revision,
-        unresolvedLinks: await unresolvedTargets(ctx.db, layer, after.bodyMd, ctx),
-        ...cited,
-        ...review,
-      };
-    const [summary] = await summaries(ctx, [after]);
-    return { ...summary!, ...cited, ...review };
-  },
-});
-
-defineOp({
-  name: 'wiki.delete',
-  description:
-    'Delete a wiki page. It disappears from the wiki, search and links, but keeps its revision history so the deletion can be undone from the change log.',
-  kind: 'write',
-  surfaces: ['web', 'mcp'],
-  async run(ctx, { pageId }) {
-    const row = await loadPage(ctx, pageId, 'write');
-    const [after] = await ctx.db
-      .update(pages)
-      .set({ deletedAt: new Date() })
-      .where(eq(pages.id, pageId))
-      .returning();
-    await ctx.record({
-      entity: 'wiki_page',
-      entityId: row.id,
-      kind: 'delete',
-      summary: `Deleted wiki page “${row.title}”`,
-      showId: row.showId,
-      teamId: row.teamId,
-      sessionId: row.sessionId,
-      before: snapshot(row),
-      after: snapshot(after),
-    });
-    return { deleted: true };
-  },
-});
-
-defineOp({
-  name: 'wiki.revisions',
-  description: 'Revision history of a wiki page, newest first.',
-  kind: 'read',
-  surfaces: ['web', 'mcp'],
-  async run(ctx, { pageId }) {
-    await loadPage(ctx, pageId, 'read');
-    const rows = await ctx.db
-      .select()
-      .from(revisions)
-      .where(eq(revisions.pageId, pageId))
-      .orderBy(desc(revisions.revision));
-    const users = await userRefs(
-      ctx.db,
-      rows.map((r) => r.authorId),
-    );
-    return rows.map((r) => ({
-      revision: r.revision,
-      title: r.title,
-      bodyMd: r.bodyMd,
-      author: r.authorId ? (users.get(r.authorId) ?? null) : null,
-      via: r.via,
-      at: r.at.toISOString(),
-    }));
-  },
-});
-
-defineOp({
-  name: 'wiki.restore',
-  description: 'Restore an earlier revision of a page (as a new revision).',
-  kind: 'write',
-  surfaces: ['web'],
-  async run(ctx, { pageId, revision }) {
-    const row = await loadPage(ctx, pageId, 'write');
-    const [rev] = await ctx.db
-      .select()
-      .from(revisions)
-      .where(and(eq(revisions.pageId, pageId), eq(revisions.revision, revision)));
-    if (!rev) throw notFound('Revision');
-    const [after] = (await ctx.db
-      .update(pages)
-      .set({
-        title: rev.title,
-        titleNorm: normTitle(rev.title),
-        bodyMd: rev.bodyMd,
-        aliases: rev.aliases,
-        revision: await nextRevision(ctx, row),
-        updatedBy: ctx.actor.user.id,
-        updatedAt: new Date(),
-      })
-      .where(eq(pages.id, pageId))
-      .returning()) as [PageRow];
-    await addRevision(ctx, after);
-    await indexWikiLinks(ctx.db, after.id, after.bodyMd, after.sessionId);
-    await ctx.record({
-      entity: 'wiki_page',
-      entityId: pageId,
-      kind: 'update',
-      summary: `Restored “${after.title}” to revision ${revision}`,
-      showId: row.showId,
-      teamId: row.teamId,
-      sessionId: row.sessionId,
-      before: snapshot(row),
-      after: snapshot(after),
-    });
-    return fullPage(ctx, after);
-  },
-});
-
-defineOp({
-  name: 'wiki.move',
-  description:
-    "Move a wiki page between a show wiki and the team's shared wiki, keeping its id, body, aliases and revision history (one new revision; undoable from the change log). pageId from wiki_list / wiki_get; then showId to move it into that show's wiki, or teamId (from teams_list, the page's own team) to move it into the team wiki. Use it to promote a person, bit or topic that turns out to span several shows: after the move, [[links]] to it on every show of the team resolve to it (unless a show has its own page of that name), and that show's other pages keep linking it. Session recaps and other pages tied to a session stay in their show. Fails with conflict when the destination already has a page of that title (merge them by hand: copy what you need with wiki_patch, then wiki_delete one); a show page can't take the title of a team page. Citations stay as written (show and team pages alike may cite sessions of any show of the team). Agents get the compact result by default, as for wiki_upsert.",
-  kind: 'write',
-  surfaces: ['web', 'mcp'],
-  async run(ctx, { pageId, showId, teamId, compact }) {
-    const row = await loadPage(ctx, pageId, 'write');
-    const from = await layerOf(ctx.db, row);
-    const to = await requireLayer(ctx, { showId, teamId }, 'write');
-    if (to.teamId !== from.teamId) throw badRequest('Pages move only within their team.');
-    if (sameLayer(from, to)) throw badRequest('The page is already in that wiki.');
-    if (row.sessionId || row.kind === 'session')
-      throw badRequest('A page tied to a session (a recap) stays in its show.');
-    if (row.kind === 'hub' && !to.showId)
-      throw badRequest("A hub is a show's main page and stays in a show wiki.");
-    const clash = await findByTitle(ctx, to, row.title);
-    if (clash)
-      throw conflict(
-        `${to.showId ? 'That show' : 'The team wiki'} already has a page titled “${clash.title}” (pageId ${clash.id}). Nothing was moved.`,
+      { pageId, edits, append: appendMd, appendUploadId, aliases, baseRevision, compact },
+    ) {
+      const row = await lockAtRevision(ctx, await loadPage(ctx, pageId, 'write'), baseRevision);
+      const layer = await layerOf(ctx.db, row);
+      if (!edits.length && !appendMd && !appendUploadId && aliases === undefined)
+        throw badRequest('Give at least one edit, append, appendUploadId or aliases.');
+      const upload = appendUploadId
+        ? await readUpload(layer, appendUploadId, 'appendUploadId')
+        : undefined;
+      const append = upload?.text ?? appendMd;
+      let body = row.bodyMd;
+      for (const [i, e] of edits.entries()) {
+        if (e.all) {
+          const r = replaceOutsideLinks(body, e.find, e.replace);
+          if (r.replaced === 0)
+            throw badRequest(
+              r.skipped
+                ? `edits[${i}].find occurs only inside [[links]] or citation labels (${r.skipped} times), which all: true leaves alone; target one with a find that includes its brackets.`
+                : `edits[${i}].find was not found in the page (it must match exactly, including case and whitespace).${await storedRefHint(ctx, layer.teamId, e.find)}`,
+            );
+          body = r.body;
+          continue;
+        }
+        const n = occurrences(body, e.find);
+        if (n === 0 || (n > 1 && !e.all))
+          throw badRequest(
+            n === 0
+              ? `edits[${i}].find was not found in the page (it must match exactly, including case and whitespace).${await storedRefHint(ctx, layer.teamId, e.find)}`
+              : `edits[${i}].find matches ${n} times; include more surrounding text so it matches once, or pass all: true to replace every one.`,
+          );
+        const i0 = body.indexOf(e.find);
+        body = body.slice(0, i0) + e.replace + body.slice(i0 + e.find.length);
+      }
+      if (append) body = body && !body.endsWith('\n') ? `${body}\n${append}` : body + append;
+      const clamp = await clampCitationEnds(ctx, layer, body, row.sessionId);
+      const relabel = relabelCitations(clamp.bodyMd, row.sessionId);
+      body = relabel.bodyMd;
+      if (body.length > 100_000) throw badRequest('The page would exceed 100000 characters.');
+      checkShortCitations(body, row.sessionId);
+      const [after] = (await ctx.db
+        .update(pages)
+        .set({
+          bodyMd: body,
+          ...(aliases !== undefined ? { aliases } : {}),
+          revision: await nextRevision(ctx, row),
+          updatedBy: ctx.actor.user.id,
+          updatedAt: new Date(),
+        })
+        .where(eq(pages.id, row.id))
+        .returning()) as [PageRow];
+      await ctx.record({
+        entity: 'wiki_page',
+        entityId: row.id,
+        kind: 'update',
+        summary: `Edited wiki page “${row.title}”`,
+        showId: row.showId,
+        teamId: row.teamId,
+        sessionId: row.sessionId,
+        before: snapshot(row),
+        after: snapshot(after),
+      });
+      await addRevision(ctx, after);
+      await indexWikiLinks(ctx.db, after.id, after.bodyMd, after.sessionId);
+      const cited = await savedCitations(
+        ctx,
+        layer,
+        after.bodyMd,
+        after.sessionId,
+        clamp.clamped,
+        relabel.relabeled,
+        clamp.episodeRefs,
       );
-    if (to.showId) {
-      const team = await findByTitle(ctx, { showId: null, teamId: to.teamId }, row.title);
-      if (team && team.id !== row.id)
+      const review = await pageReview(ctx, layer, after);
+      await dropUpload(ctx, upload?.key);
+      if (compact)
+        return {
+          id: after.id,
+          title: after.title,
+          kind: after.kind,
+          revision: after.revision,
+          unresolvedLinks: await unresolvedTargets(ctx.db, layer, after.bodyMd, ctx),
+          ...cited,
+          ...review,
+        };
+      const [summary] = await summaries(ctx, [after]);
+      return { ...summary!, ...cited, ...review };
+    },
+  }),
+);
+
+variantDescribed(
+  defineOp({
+    name: 'wiki.delete',
+    description:
+      'Delete a wiki page. It disappears from the wiki, search and links, but keeps its revision history so the deletion can be undone from the change log.',
+    kind: 'write',
+    surfaces: ['web', 'mcp'],
+    async run(ctx, { pageId }) {
+      const row = await loadPage(ctx, pageId, 'write');
+      const [after] = await ctx.db
+        .update(pages)
+        .set({ deletedAt: new Date() })
+        .where(eq(pages.id, pageId))
+        .returning();
+      await ctx.record({
+        entity: 'wiki_page',
+        entityId: row.id,
+        kind: 'delete',
+        summary: `Deleted wiki page “${row.title}”`,
+        showId: row.showId,
+        teamId: row.teamId,
+        sessionId: row.sessionId,
+        before: snapshot(row),
+        after: snapshot(after),
+      });
+      return { deleted: true };
+    },
+  }),
+);
+
+variantDescribed(
+  defineOp({
+    name: 'wiki.revisions',
+    description: 'Revision history of a wiki page, newest first.',
+    kind: 'read',
+    surfaces: ['web', 'mcp'],
+    async run(ctx, { pageId }) {
+      await loadPage(ctx, pageId, 'read');
+      const rows = await ctx.db
+        .select()
+        .from(revisions)
+        .where(eq(revisions.pageId, pageId))
+        .orderBy(desc(revisions.revision));
+      const users = await userRefs(
+        ctx.db,
+        rows.map((r) => r.authorId),
+      );
+      return rows.map((r) => ({
+        revision: r.revision,
+        title: r.title,
+        bodyMd: r.bodyMd,
+        author: r.authorId ? (users.get(r.authorId) ?? null) : null,
+        via: r.via,
+        at: r.at.toISOString(),
+      }));
+    },
+  }),
+);
+
+variantDescribed(
+  defineOp({
+    name: 'wiki.restore',
+    description: 'Restore an earlier revision of a page (as a new revision).',
+    kind: 'write',
+    surfaces: ['web'],
+    async run(ctx, { pageId, revision }) {
+      const row = await loadPage(ctx, pageId, 'write');
+      const [rev] = await ctx.db
+        .select()
+        .from(revisions)
+        .where(and(eq(revisions.pageId, pageId), eq(revisions.revision, revision)));
+      if (!rev) throw notFound('Revision');
+      const [after] = (await ctx.db
+        .update(pages)
+        .set({
+          title: rev.title,
+          titleNorm: normTitle(rev.title),
+          bodyMd: rev.bodyMd,
+          aliases: rev.aliases,
+          revision: await nextRevision(ctx, row),
+          updatedBy: ctx.actor.user.id,
+          updatedAt: new Date(),
+        })
+        .where(eq(pages.id, pageId))
+        .returning()) as [PageRow];
+      await addRevision(ctx, after);
+      await indexWikiLinks(ctx.db, after.id, after.bodyMd, after.sessionId);
+      await ctx.record({
+        entity: 'wiki_page',
+        entityId: pageId,
+        kind: 'update',
+        summary: `Restored “${after.title}” to revision ${revision}`,
+        showId: row.showId,
+        teamId: row.teamId,
+        sessionId: row.sessionId,
+        before: snapshot(row),
+        after: snapshot(after),
+      });
+      return fullPage(ctx, after);
+    },
+  }),
+);
+
+variantDescribed(
+  defineOp({
+    name: 'wiki.move',
+    description:
+      "Move a wiki page between a show wiki and the team's shared wiki, keeping its id, body, aliases and revision history (one new revision; undoable from the change log). pageId from wiki_list / wiki_get; then showId to move it into that show's wiki, or teamId (from teams_list, the page's own team) to move it into the team wiki. Use it to promote a person, bit or topic that turns out to span several shows: after the move, [[links]] to it on every show of the team resolve to it (unless a show has its own page of that name), and that show's other pages keep linking it. Session recaps and other pages tied to a session stay in their show. Fails with conflict when the destination already has a page of that title (merge them by hand: copy what you need with wiki_patch, then wiki_delete one); a show page can't take the title of a team page. Citations stay as written (show and team pages alike may cite sessions of any show of the team). Agents get the compact result by default, as for wiki_upsert.",
+    kind: 'write',
+    surfaces: ['web', 'mcp'],
+    async run(ctx, { pageId, showId, teamId, compact }) {
+      const row = await loadPage(ctx, pageId, 'write');
+      const from = await layerOf(ctx.db, row);
+      const to = await requireLayer(ctx, { showId, teamId }, 'write');
+      if (to.teamId !== from.teamId) throw badRequest('Pages move only within their team.');
+      if (sameLayer(from, to)) throw badRequest('The page is already in that wiki.');
+      if (row.sessionId || row.kind === 'session')
+        throw badRequest('A page tied to a session (a recap) stays in its show.');
+      if (row.kind === 'hub' && !to.showId)
+        throw badRequest("A hub is a show's main page and stays in a show wiki.");
+      const clash = await findByTitle(ctx, to, row.title);
+      if (clash)
         throw conflict(
-          `The team wiki has another page titled “${team.title}” (pageId ${team.id}). Nothing was moved.`,
+          `${to.showId ? 'That show' : 'The team wiki'} already has a page titled “${clash.title}” (pageId ${clash.id}). Nothing was moved.`,
         );
-    }
-    const [after] = (await ctx.db
-      .update(pages)
-      .set({
-        showId: to.showId,
-        teamId: to.showId ? null : to.teamId,
-        revision: await nextRevision(ctx, row),
-        updatedBy: ctx.actor.user.id,
-        updatedAt: new Date(),
-      })
-      .where(eq(pages.id, row.id))
-      .returning()) as [PageRow];
-    // Study: document citations resolve in the page's space, which just changed.
-    if (knowledgeExtensions()) await indexStudy(ctx.db, row.id);
-    await ctx.record({
-      entity: 'wiki_page',
-      entityId: row.id,
-      kind: 'update',
-      summary: to.showId
-        ? `Moved wiki page “${row.title}” from the team wiki to a show`
-        : `Moved wiki page “${row.title}” to the team wiki`,
-      // Listed in the show's change log and in the team's.
-      showId: from.showId ?? to.showId,
-      teamId: to.teamId,
-      before: snapshot(row),
-      after: snapshot(after),
-    });
-    await addRevision(ctx, after);
-    const cited = {
-      ...(await savedCitations(ctx, to, after.bodyMd, null, [])),
-      ...(await pageReview(ctx, to, after)),
-    };
-    if (compact)
-      return {
-        id: after.id,
-        title: after.title,
-        kind: after.kind,
-        revision: after.revision,
-        unresolvedLinks: await unresolvedTargets(ctx.db, to, after.bodyMd, ctx),
-        ...cited,
+      if (to.showId) {
+        const team = await findByTitle(ctx, { showId: null, teamId: to.teamId }, row.title);
+        if (team && team.id !== row.id)
+          throw conflict(
+            `The team wiki has another page titled “${team.title}” (pageId ${team.id}). Nothing was moved.`,
+          );
+      }
+      const [after] = (await ctx.db
+        .update(pages)
+        .set({
+          showId: to.showId,
+          teamId: to.showId ? null : to.teamId,
+          revision: await nextRevision(ctx, row),
+          updatedBy: ctx.actor.user.id,
+          updatedAt: new Date(),
+        })
+        .where(eq(pages.id, row.id))
+        .returning()) as [PageRow];
+      // Study: document citations resolve in the page's space, which just changed.
+      if (knowledgeExtensions()) await indexStudy(ctx.db, row.id);
+      await ctx.record({
+        entity: 'wiki_page',
+        entityId: row.id,
+        kind: 'update',
+        summary: to.showId
+          ? `Moved wiki page “${row.title}” from the team wiki to a show`
+          : `Moved wiki page “${row.title}” to the team wiki`,
+        // Listed in the show's change log and in the team's.
+        showId: from.showId ?? to.showId,
+        teamId: to.teamId,
+        before: snapshot(row),
+        after: snapshot(after),
+      });
+      await addRevision(ctx, after);
+      const cited = {
+        ...(await savedCitations(ctx, to, after.bodyMd, null, [])),
+        ...(await pageReview(ctx, to, after)),
       };
-    return { ...(await fullPage(ctx, after)), ...cited };
-  },
-});
+      if (compact)
+        return {
+          id: after.id,
+          title: after.title,
+          kind: after.kind,
+          revision: after.revision,
+          unresolvedLinks: await unresolvedTargets(ctx.db, to, after.bodyMd, ctx),
+          ...cited,
+        };
+      return { ...(await fullPage(ctx, after)), ...cited };
+    },
+  }),
+);
