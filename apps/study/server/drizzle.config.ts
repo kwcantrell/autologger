@@ -1,6 +1,6 @@
-// Study's migrations: generated from the kernel's, the knowledge module's and Study's own table
-// definitions — the same sources AutoLogger generates from, without AutoLogger's tables (shows,
-// sessions, events…). The documents module brings its own migrations (migrateDocuments).
+// Study's migrations: generated from the kernel's, the knowledge, media and transcripts modules'
+// and Study's own table definitions — the same sources AutoLogger generates from, without
+// AutoLogger's tables (shows, sessions, events…). The documents module brings its own migrations (migrateDocuments).
 import { defineConfig } from 'drizzle-kit';
 
 export default defineConfig({
@@ -8,6 +8,8 @@ export default defineConfig({
   schema: [
     '../../../packages/kernel/src/schema.ts',
     '../../../packages/knowledge/src/schema.ts',
+    '../../../packages/media/src/schema.ts',
+    '../../../packages/transcripts/src/schema.ts',
     './src/schema.ts',
   ],
   out: './drizzle',

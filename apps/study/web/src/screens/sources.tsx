@@ -15,7 +15,7 @@ import {
   when,
 } from '../parts.tsx';
 
-const KINDS = ['domain', 'rss', 'atom', 'arxiv_query', 'changelog'] as const;
+const KINDS = ['domain', 'rss', 'atom', 'arxiv_query', 'changelog', 'youtube_channel'] as const;
 const TIERS = ['primary', 'reputable', 'community'] as const;
 
 export function SourcesScreen({ space }: { space: Space }) {

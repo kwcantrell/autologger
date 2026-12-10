@@ -1,5 +1,6 @@
 // Study's background worker: document fetches and extraction, feed polls (scheduled here from
-// documents' dueFeeds, which also spaces arXiv API calls), and exports. Run it beside main.ts.
+// documents' dueFeeds, which also spaces arXiv API calls), exports, and recordings (YouTube
+// downloads and stt transcriptions, recordingJobs.ts). One job at a time. Run it beside main.ts.
 
 import { dueFeeds, runDocExtract, runDocFetch, runFeedPoll } from '@autologger/documents';
 import {
@@ -19,6 +20,7 @@ import { env } from './env.ts';
 import { enqueueJob } from './hosts.ts';
 import type { JobKind } from './kernel.ts';
 import { runMigrations } from './migrate.ts';
+import { runTranscribe, runYoutubeImport, transcribeFailed } from './recordingJobs.ts';
 
 const handlers: Record<JobKind, (job: JobRow) => Promise<string>> = {
   doc_fetch: (job) => runDocFetch(job.payload as { documentId?: string }),
@@ -34,6 +36,15 @@ const handlers: Record<JobKind, (job: JobRow) => Promise<string>> = {
       .where(eq(jobs.id, job.id));
     return `Pushed ${r.branch} and ${r.tag}`;
   },
+  youtube_import: runYoutubeImport,
+  transcribe: runTranscribe,
+  // Waveform peaks are not drawn in Study (the media module's kind; never queued).
+  waveform: async () => 'Skipped: Study draws no waveforms',
+};
+
+/** Called once a job has failed for good. */
+const onFinalFailure: Partial<Record<JobKind, (job: JobRow, message: string) => Promise<void>>> = {
+  transcribe: transcribeFailed,
 };
 
 /** Run one job to completion, recording success or failure (retried unless permanent). */
@@ -44,7 +55,8 @@ export async function runJob(job: JobRow): Promise<void> {
     await completeJob(job, (await handler(job)) || 'Done');
   } catch (e) {
     const message = e instanceof Error ? e.message : String(e);
-    await failJob(job, message, e instanceof PermanentError).catch(() => false);
+    const retried = await failJob(job, message, e instanceof PermanentError).catch(() => true);
+    if (!retried) await onFinalFailure[job.kind as JobKind]?.(job, message).catch(() => {});
     console.warn(`job ${job.id} (${job.kind}) failed: ${message}`);
   }
 }

@@ -503,7 +503,7 @@ defineOp({
 defineOp({
   name: 'jobs.list',
   description:
-    'Background work of a space, newest first: document fetches and extraction, feed polls and exports, with status (queued, running, done, failed), progress and error. Poll it to wait for a fetch. Export jobs (kind knowledge_export) carry `release`: the version exported and, once done, the git branch, tag and commit sha pushed (null before); other kinds have release null.',
+    'Background work of a space, newest first: document fetches and extraction, feed polls, exports, YouTube downloads (youtube_import) and transcriptions (transcribe), with status (queued, running, done, failed), progress and error. Poll it to wait for a fetch, or for a recording\'s transcript (recordingId, kinds ["youtube_import","transcribe"], status ["queued","running"]: empty when done; a failed job\'s error says why). recordingId is set on recording jobs. Export jobs (kind knowledge_export) carry `release`: the version exported and, once done, the git branch, tag and commit sha pushed (null before); other kinds have release null.',
   kind: 'read',
   surfaces: ['web', 'mcp'],
   async run(ctx, input) {
@@ -513,6 +513,7 @@ defineOp({
       .select({
         id: jobs.id,
         kind: jobs.kind,
+        recordingId: jobs.sessionId,
         status: jobs.status,
         progress: jobs.progress,
         error: jobs.error,
@@ -529,6 +530,7 @@ defineOp({
       .where(
         and(
           eq(jobs.showId, input.spaceId),
+          input.recordingId ? eq(jobs.sessionId, input.recordingId) : undefined,
           input.status?.length ? inArray(jobs.status, input.status) : undefined,
           input.kinds?.length ? inArray(jobs.kind, input.kinds) : undefined,
         ),
@@ -538,6 +540,7 @@ defineOp({
     return rows.map((j) => ({
       id: j.id,
       kind: j.kind,
+      recordingId: j.recordingId,
       status: j.status,
       progress: j.progress,
       error: j.error,
