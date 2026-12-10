@@ -1,0 +1,13 @@
+{
+  "$comment": "Proposed permissions for working on apps/study; merge into the root .claude/settings.json by hand (nested settings are not loaded from the repo root).",
+  "permissions": {
+    "allow": [
+      "Bash(npm test -w @autologger/study-server:*)",
+      "Bash(npm run typecheck -w @autologger/study-server:*)",
+      "Bash(npm run typecheck -w @autologger/study-web:*)",
+      "Bash(npm run build -w @autologger/study-web:*)",
+      "Bash(npm run db:generate -w @autologger/study-server:*)",
+      "Bash(docker compose -f compose.study.yaml:*)"
+    ]
+  }
+}
