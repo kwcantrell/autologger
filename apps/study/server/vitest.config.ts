@@ -8,10 +8,12 @@ export default defineConfig({
     fileParallelism: false,
     testTimeout: 30_000,
     env: {
-      // Never the shared autologger_test: Study's tables are a different set.
-      STUDY_DATABASE_URL:
-        process.env.TEST_DATABASE_URL ??
-        'postgres://autologger:autologger@localhost:54329/autologger_test_study',
+      // Never AutoLogger's test database: Study's migrations are a different set. CI's
+      // TEST_DATABASE_URL names AutoLogger's; Study uses a sibling database "<name>_study"
+      // (created by the tests when missing).
+      STUDY_DATABASE_URL: process.env.TEST_DATABASE_URL
+        ? `${process.env.TEST_DATABASE_URL.replace(/\/?$/, '')}_study`
+        : 'postgres://autologger:autologger@localhost:54329/autologger_test_study',
       DEV_LOGIN: '0',
       SUPERADMIN_EMAILS: '',
       S3_BUCKET: '',
