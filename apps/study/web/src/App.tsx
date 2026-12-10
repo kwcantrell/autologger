@@ -17,6 +17,7 @@ import { type FormEvent, lazy, type ReactNode, Suspense, useState } from 'react'
 import { Link, Redirect, Route, Switch, useLocation, useParams } from 'wouter';
 import { studyUi, useSpaceUi } from './adapter.ts';
 import { errorMessage, qk, RpcError, useCapabilities, useOp, useWrite } from './api.ts';
+import { ConsentScreen } from './ConsentScreen.tsx';
 import { ErrorText, LabeledField, LoadError, Loading, Muted, QueryState } from './parts.tsx';
 import { DocumentsScreen } from './screens/documents.tsx';
 import { SpaceHome } from './screens/home.tsx';
@@ -45,6 +46,7 @@ export function App() {
         <Switch>
           <Route path="/" component={SpacesScreen} />
           <Route path="/tokens" component={TokensScreen} />
+          <Route path="/oauth/consent" component={ConsentScreen} />
           <Route path="/s/:spaceId" nest>
             <SpaceLayout />
           </Route>
@@ -142,7 +144,15 @@ function SignIn() {
             and agents.
           </p>
           {caps.data?.googleAuth && (
-            <Button render={<a href="/auth/google/start">Continue with Google</a>} />
+            <Button
+              render={
+                <a
+                  href={`/auth/google/start?return=${encodeURIComponent(location.pathname + location.search)}`}
+                >
+                  Continue with Google
+                </a>
+              }
+            />
           )}
           {caps.data?.devLogin && (
             <form onSubmit={devLogin} className="flex flex-col gap-2">
