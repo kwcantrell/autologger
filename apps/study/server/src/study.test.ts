@@ -725,7 +725,7 @@ describe('ops for the web app', () => {
       { spaceId: space.id, url: 'https://elsewhere.test/paper', note: 'from the arXiv feed' },
       'mcp',
     );
-    const note = (input: Record<string, unknown>, actor = agent) =>
+    const note = (input: Record<string, unknown>, actor: Actor = agent) =>
       call(actor, 'documents.note', { documentId: document.id, ...input }, 'mcp');
     expect(
       await note({ note: 'off-topic: protein folding, not agents', topic: 'off-topic' }),
