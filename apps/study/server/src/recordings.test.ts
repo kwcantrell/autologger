@@ -12,6 +12,7 @@ import { gzipSync } from 'node:zlib';
 import { upsertUser } from '@autologger/host';
 import { type Actor, claimJob, executeOp, jobs, newId, type Surface } from '@autologger/kernel';
 import { audioSegments } from '@autologger/media/schema';
+import { sttRuns, transcriptTurns } from '@autologger/transcripts/schema';
 import { eq, sql } from 'drizzle-orm';
 import postgres from 'postgres';
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
@@ -64,6 +65,11 @@ const PROBED: Record<string, Partial<typeof TRUSTED>> = {
   probedVid01: TRUSTED,
   orphanVid01: {},
 };
+// Single videos: only a handle reported (no channel id); a community-tier channel.
+const SINGLES: Record<string, Partial<typeof TRUSTED>> = {
+  handleOnly1: { channelHandle: '@HandleOnly' },
+  communVid01: { channelId: 'UCcommunitycommunitycomm', channelHandle: '@Commons' },
+};
 const downloads: string[] = [];
 vi.mock('../../../../packages/media/src/youtube.ts', async (orig) => {
   const mod = await orig<typeof import('../../../../packages/media/src/youtube.ts')>();
@@ -77,7 +83,7 @@ vi.mock('../../../../packages/media/src/youtube.ts', async (orig) => {
         durationSec: 600,
         uploadDate: '2026-11-02',
         channelName: 'A channel',
-        ...(VIDEOS[id] ?? PROBED[id]),
+        ...(VIDEOS[id] ?? PROBED[id] ?? SINGLES[id]),
       };
     },
     listPlaylist: async (_bin: string, url: string) =>
@@ -593,6 +599,67 @@ describe('recordings', () => {
         ],
       }),
     ]);
+  });
+
+  it('trust tiers, handle matches, human-only decisions and a clean delete', async () => {
+    const owner = await signUp('tiers-owner@example.test');
+    const agent = asAgent(owner);
+    const space = await call(owner, 'spaces.create', { name: 'Tiers' });
+    await call(owner, 'sources.save', {
+      spaceId: space.id,
+      add: [
+        { kind: 'youtube_channel', value: '@handleonly', trust: 'reputable' },
+        { kind: 'youtube_channel', value: 'UCcommunitycommunitycomm', trust: 'community' },
+      ],
+    });
+    // A handle matches case-insensitively even when the video reports no channel id.
+    const byHandle = await call(agent, 'recordings.importYoutube', {
+      spaceId: space.id,
+      url: 'https://youtu.be/handleOnly1',
+    });
+    expect(byHandle.recording).toMatchObject({ status: 'approved', trust: 'reputable' });
+    expect(byHandle.jobId).toBeTruthy();
+    // A community-tier channel waits for a person.
+    const community = await call(agent, 'recordings.importYoutube', {
+      spaceId: space.id,
+      url: 'https://youtu.be/communVid01',
+    });
+    expect(community.recording).toMatchObject({ status: 'proposed', trust: 'community' });
+    expect(community.jobId).toBeNull();
+    expect(community.recording.note).toContain('community');
+    // A proposed recording is not transcribed, not even on request.
+    expect(
+      await codeOf(call(agent, 'recordings.retranscribe', { recordingId: community.recording.id })),
+    ).toBe('bad_request');
+    // Agents cannot make trust decisions (the ops are not on MCP, and refuse an MCP actor).
+    for (const op of ['recordings.approve', 'recordings.reject', 'recordings.delete'])
+      for (const surface of ['mcp', 'web'] as const)
+        expect(['not_found', 'forbidden']).toContain(
+          await codeOf(call(agent, op, { recordingId: community.recording.id }, surface)),
+        );
+    expect(
+      (await call(owner, 'recordings.get', { recordingId: community.recording.id })).status,
+    ).toBe('proposed');
+
+    // Delete after transcription: no audio, run or transcript rows and no stored objects remain.
+    expect(await drainJobs()).toEqual(['youtube_import', 'transcribe']);
+    const id = byHandle.recording.id;
+    const prefix = `spaces/${space.id}/recordings/${id}/`;
+    const stored = () => [...objects.keys()].filter((k) => k.startsWith(prefix));
+    const rows = async () => ({
+      audio: (await db.select().from(audioSegments).where(eq(audioSegments.sessionId, id))).length,
+      runs: (await db.select().from(sttRuns).where(eq(sttRuns.sessionId, id))).length,
+      turns: (await db.select().from(transcriptTurns).where(eq(transcriptTurns.sessionId, id)))
+        .length,
+    });
+    expect(stored().length).toBeGreaterThanOrEqual(2); // audio and the run
+    expect(await rows()).toMatchObject({ audio: 1, runs: 1 });
+    expect((await rows()).turns).toBeGreaterThan(0);
+    await call(owner, 'recordings.delete', { recordingId: id });
+    await new Promise((r) => setTimeout(r, 20)); // afterCommit storage cleanup
+    expect(stored()).toEqual([]);
+    expect(await rows()).toEqual({ audio: 0, runs: 0, turns: 0 });
+    expect(await codeOf(call(owner, 'recordings.get', { recordingId: id }))).toBe('not_found');
   });
 
   it('uploads a file: a person’s is transcribed, an agent’s waits for approval', async () => {
