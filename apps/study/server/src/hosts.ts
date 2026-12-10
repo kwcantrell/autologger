@@ -1,0 +1,225 @@
+// Study as host of the documents and knowledge modules: its spaces are their spaces, the wiki's
+// document citations resolve through the documents module, and exports go to a GitHub App push
+// (or a local bare repository). Imported first by ops/index.ts, so both modules are configured
+// before any op runs.
+
+import { configureDocuments, type DocumentsHost, reanchor } from '@autologger/documents';
+import { docSnapshots, documents } from '@autologger/documents/schema';
+import { type DbOrTx, jobs, newId, publish, scopeTopic, unavailable } from '@autologger/kernel';
+import {
+  configureKnowledge,
+  type DocAnchor,
+  type KnowledgeHost,
+  SKILL_SECTIONS,
+} from '@autologger/knowledge';
+import { and, eq, inArray, sql } from 'drizzle-orm';
+import { STUDY_KINDS } from './contract.ts';
+import { env } from './env.ts';
+import { pushExportFor } from './github.ts';
+import type { JobKind } from './kernel.ts';
+import { spaces } from './schema.ts';
+import { requireSpace, teamRole } from './scopes.ts';
+
+/** Queue a background job for a space (the worker polls the queue). */
+export async function enqueueJob(
+  db: DbOrTx,
+  job: { kind: JobKind; spaceId: string; payload: unknown; actorId: string | null },
+): Promise<string> {
+  const id = newId('job');
+  await db.insert(jobs).values({
+    id,
+    kind: job.kind,
+    showId: job.spaceId,
+    payload: job.payload as Record<string, unknown>,
+    actorId: job.actorId,
+  });
+  return id;
+}
+
+const invalidate = (spaceId: string, entity: string, id?: string) =>
+  publish(scopeTopic('space', spaceId), { type: 'invalidate', entity, id });
+
+export const studyDocumentsHost: DocumentsHost = {
+  async requireSpace(ctx, spaceId, need) {
+    const { space } = await requireSpace(ctx, spaceId, need);
+    return { teamId: space.teamId };
+  },
+  publish(_ctx, spaceId, change) {
+    invalidate(spaceId, change.entity, change.id);
+  },
+  notify(spaceId, documentId) {
+    invalidate(spaceId, 'document', documentId);
+  },
+  async enqueue(db, job) {
+    await enqueueJob(db, {
+      kind: job.kind,
+      spaceId: job.spaceId,
+      payload: job.payload,
+      actorId: job.actorId,
+    });
+  },
+  storageKey: (spaceId, documentId, snapshotId, ext) =>
+    `spaces/${spaceId}/documents/${documentId}/${snapshotId}.${ext}`,
+};
+
+const noAnchor = {
+  snapshotId: null,
+  sectionPath: null,
+  title: null,
+  url: null,
+  trust: null,
+  changedAt: null,
+} as const;
+
+export const studyKnowledgeHost: KnowledgeHost = {
+  async teamSpaces(db, teamId) {
+    return (await db.select({ id: spaces.id }).from(spaces).where(eq(spaces.teamId, teamId))).map(
+      (r) => r.id,
+    );
+  },
+
+  async readableSpaces(ctx, teamId) {
+    // Space access follows the team role: a member reads every space of the team.
+    if (!(await teamRole(ctx, teamId))) return [];
+    return this.teamSpaces(ctx.db, teamId);
+  },
+
+  async lockSpace(db, spaceId) {
+    const rows = await db.execute(
+      sql`select 1 from study.spaces where id = ${spaceId} for key share`,
+    );
+    return rows.length > 0;
+  },
+
+  async spaceTeam(db, spaceId) {
+    const [s] = await db
+      .select({ teamId: spaces.teamId })
+      .from(spaces)
+      .where(eq(spaces.id, spaceId));
+    return s?.teamId ?? null;
+  },
+
+  async space(ctx, spaceId) {
+    const [s] = await ctx.db
+      .select({ id: spaces.id, name: spaces.name, code: spaces.code })
+      .from(spaces)
+      .where(eq(spaces.id, spaceId));
+    return s ?? null;
+  },
+
+  // Recordings (talks, lectures) come with the media and transcripts modules in a follow-up:
+  // until then a space has no time-ranged sources to cite.
+  spaceSources: async () => [],
+  readableSources: async () => [],
+  sourceEnds: async () => new Map(),
+  sourceRefs: async () => new Map(),
+  sourceText: async () => new Map(),
+  taggedMoments: async () => ({ moments: [], untagged: new Set() }),
+
+  storage: {
+    require() {
+      throw unavailable('Wiki uploads are not available in Study yet.');
+    },
+    head: async () => null,
+    getBytes: async () => null,
+    delete: async () => {},
+    uploadKey: (wiki, uploadId) =>
+      'showId' in wiki
+        ? `spaces/${wiki.showId}/wiki/${uploadId}`
+        : `teams/${wiki.teamId}/wiki/${uploadId}`,
+    uploadUrl: (uploadId) => `${env.publicUrl}/api/wiki-uploads/${uploadId}`,
+    maxBytes: 0,
+    urlTtlSec: 0,
+  },
+
+  publicUrl: () => env.publicUrl,
+
+  async docAnchors(db, spaceId, refs): Promise<DocAnchor[]> {
+    const ids = [...new Set(refs.map((r) => r.docId))];
+    const rows = ids.length
+      ? await db
+          .select({
+            id: documents.id,
+            title: documents.title,
+            url: documents.url,
+            trust: documents.trust,
+            latest: documents.latestSnapshotId,
+            fetchedAt: docSnapshots.fetchedAt,
+            hasText: sql<boolean>`${docSnapshots.text} is not null`,
+          })
+          .from(documents)
+          .leftJoin(docSnapshots, eq(docSnapshots.id, documents.latestSnapshotId))
+          .where(and(eq(documents.spaceId, spaceId), inArray(documents.id, ids)))
+      : [];
+    const byId = new Map(rows.map((r) => [r.id, r]));
+    const out: DocAnchor[] = [];
+    for (const ref of refs) {
+      const d = byId.get(ref.docId);
+      if (!d) {
+        out.push({ status: 'unknown_document', ...noAnchor });
+        continue;
+      }
+      const meta = {
+        title: d.title,
+        url: d.url,
+        trust: d.trust,
+        changedAt: d.fetchedAt ?? null,
+      };
+      if (!d.latest || !d.hasText) {
+        out.push({ status: 'no_text', snapshotId: null, sectionPath: null, ...meta });
+        continue;
+      }
+      const { status, match } = await reanchor(
+        db,
+        {
+          exact: ref.exact,
+          prefix: ref.prefix,
+          suffix: ref.suffix,
+          sectionPath: ref.sectionPath ?? null,
+          snapshotId: ref.snapshotId ?? undefined,
+        },
+        d.latest,
+      );
+      out.push({
+        status,
+        snapshotId: d.latest,
+        sectionPath: match?.sectionPath ?? null,
+        ...meta,
+      });
+    }
+    return out;
+  },
+
+  pushExport: (spaceId, release) => pushExportFor(spaceId, release),
+
+  async enqueueExport(db, job) {
+    return enqueueJob(db, {
+      kind: 'knowledge_export',
+      spaceId: job.spaceId,
+      payload: job,
+      actorId: job.actorId,
+    });
+  },
+};
+
+/** Study's knowledge configuration: its page kinds, their sections and the research extensions. */
+export const STUDY_KNOWLEDGE_CONFIG = {
+  scopes: { team: 'team', space: 'space', source: 'recording' },
+  labels: { space: 'space', source: 'recording' },
+  kinds: STUDY_KINDS,
+  layout: {
+    practice: ['Summary', 'Claims'],
+    pattern: ['Summary', 'Claims'],
+    risk: ['Summary', 'Claims'],
+    skill: SKILL_SECTIONS,
+    agent: SKILL_SECTIONS,
+  },
+  extensions: {
+    docCitations: true,
+    claimKinds: ['practice', 'pattern', 'risk'],
+    skillKinds: { skill: 'skill', agent: 'agent' },
+  },
+} as const;
+
+configureDocuments(studyDocumentsHost);
+configureKnowledge(studyKnowledgeHost, STUDY_KNOWLEDGE_CONFIG);

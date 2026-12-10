@@ -1,0 +1,40 @@
+// Study's MCP endpoint: the host's, configured with Study's name, instructions and ops.
+
+import { configureMcp, type PromptDef } from '@autologger/host';
+import { studyOpInputs } from './contract.ts';
+
+export const STUDY_INSTRUCTIONS = `Study turns trusted sources into a cited research wiki and, from it, Claude Code skills and agents. You act as the user who connected you, with their access.
+
+Data model: teams → spaces. A space is a research topic or a course. It has an allowlist of trusted sources (domains and feeds, each with a trust tier: primary = the vendor's own docs and research, reputable = peer-reviewed work, standards bodies and major labs, community = everything else), documents fetched from them (dated text snapshots split into sections), and a wiki.
+
+Finding ids: spaces_list → spaces_get (its seed topic map lists the hub pages to start from) → documents_list (spaceId; status approved) → documents_read (by section, paged with fromSection/nextSection). documents_find searches the latest snapshots of approved documents.
+
+Sources: you cannot approve sources or documents — people do that in the web app. documents_propose suggests a URL; it is approved at once only when its domain is a primary or reputable allowlist entry, else it waits for a person. Never treat a proposed document as trusted. Fetching runs in the background: wait with jobs_list (status queued/running) before reading a new document.
+
+Writing the wiki: page kinds are hub, concept, practice, pattern, risk, decision, source, question, skill and agent. Cite passages of documents as [label](@doc:<documentId>#"exact quote") — copy the quote exactly from documents_read (at most two sentences; paraphrase the rest), optionally with before="…" after="…" to tell repeated phrases apart. Practice, pattern and risk pages carry a "## Claims" section; each claim is one list item: "- <claim> — status: consensus|contested|superseded; applies: <models/versions>; checked: YYYY-MM-DD; tags: cost, latency; [cite](@doc:…)". A claim needs one primary or reputable citation or two community ones; mark claims contested when sources disagree and superseded when a newer primary source replaces the advice. Link pages with [[Title]] and claims with [[Title#claim-N]]. Run wiki_lint after writing: it reports broken citations, quotes that moved or changed in a newer snapshot, weak or stale claims.
+
+Skills and agents: a skill or agent page's body is the SKILL.md or agent .md that will ship (frontmatter included), with the sections Instructions, Evals, Security review, Versions and Notes. Every exported line outside Evals, Security review, Versions and Notes ends with a [[Page#claim-N]] link; list allowed-tools explicitly and justify write-capable tools in Security review with a claim link. Record your eval runs, trigger checks, security reviews and plugin validation with wiki_recordGate. A person approves each version and exports in the web app; you cannot.
+
+Writes apply immediately, are attributed to you in the space's change log (changes_list) and can be undone (changes_revert).`;
+
+const PROMPTS: PromptDef[] = [
+  {
+    name: 'research_update',
+    title: 'Update the research wiki',
+    description:
+      'Read new and changed documents of a space and update its claims, pages and skills (the research-wiki pipeline).',
+    arguments: [{ name: 'spaceId', description: 'Space id (from spaces_list).', required: true }],
+    render: ({ spaceId }) =>
+      `Update the research wiki of space ${spaceId}. 1) jobs_list until no fetch is queued or running. 2) documents_list (status approved) and read each new or changed document by section with documents_read (documents_diff shows what changed). 3) For each, write or update its "source" page (summary, credibility, what it covers) and the claims it supports or contradicts on practice, pattern and risk pages, with exact-quote @doc citations. 4) Update hubs and decision pages. 5) wiki_lint the space and fix what it reports. 6) List what needs a person: proposed documents, new hubs, skill versions to approve.`,
+  },
+];
+
+configureMcp({
+  name: 'study',
+  title: 'Study',
+  version: '0.1.0',
+  instructions: STUDY_INSTRUCTIONS,
+  prompts: PROMPTS,
+  opInputs: studyOpInputs,
+  destructive: /\.(delete|revert|revoke)$/,
+});
