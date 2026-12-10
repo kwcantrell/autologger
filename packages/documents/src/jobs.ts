@@ -3,31 +3,37 @@
 // one-line result and throws PermanentError when retrying cannot help.
 //
 // - doc_fetch {documentId}: an approved document, fetched under the space's allowlist, robots.txt
-//   and the SSRF guard (net.ts); arXiv papers try their HTML version, then the PDF. Unchanged
+//   (checked on every redirect hop) and the SSRF guard (net.ts); arXiv papers try their HTML
+//   version, then the PDF. Unchanged
 //   bytes (304, or the same sha256) add no snapshot. New bytes go to object storage and a
 //   doc_extract job is queued (without storage the text is extracted at once and no bytes kept).
-// - doc_extract {snapshotId}: bytes → text + sections; the newest extracted snapshot becomes the
-//   document's latest.
-// - feed_poll {sourceId}: a feed's new items become documents (approved when the feed is
-//   primary/reputable, else proposed) and approved ones are queued for fetching. A `changelog`
-//   source is one page re-fetched on every poll.
+// - doc_extract {snapshotId}: bytes → text + sections, in a worker thread with a timeout and a
+//   memory cap (extractRun.ts); the newest extracted snapshot becomes the document's latest.
+// - feed_poll {sourceId}: a feed's new items become documents — approved when the feed is
+//   primary/reputable AND the item's host is one of the space's `domain` entries, else proposed —
+//   and approved ones are queued for fetching. A `changelog` source is one page re-fetched on
+//   every poll. arXiv API requests are spaced ≥ 3 s apart across all spaces and workers
+//   (rateLimit.ts).
 
 import { createHash } from 'node:crypto';
 import { db, newId, PermanentError } from '@autologger/kernel';
 import { getObjectBytes, putObjectBody, storageAvailable } from '@autologger/kernel/storage';
-import { and, asc, desc, eq, isNull, lt, or, sql } from 'drizzle-orm';
+import { and, desc, eq, isNull, lt, notInArray, or, sql } from 'drizzle-orm';
 import { documentsHost, documentsSettings } from './config.ts';
 import {
   allowedHosts,
+  domainHosts,
   hostAllowed,
   insertDocument,
   type SourceRow,
   sourceHost,
   spaceSources,
 } from './documents.ts';
-import { extractDocument } from './extract.ts';
+import { ExtractRefused } from './extract.ts';
+import { extractIsolated } from './extractRun.ts';
 import { parseFeed } from './feeds.ts';
 import { type FetchPolicy, FetchRefused, guardedFetch } from './net.ts';
+import { ARXIV_API_HOST, waitForHostSlot } from './rateLimit.ts';
 import { robotsAllows } from './robots.ts';
 import { docSections, docSnapshots, docSources, documents, feedItems } from './schema.ts';
 import { arxivCandidates, arxivId, arxivQueryUrl, hostMatches, normalizeUrl } from './urls.ts';
@@ -56,9 +62,13 @@ const EXT: Record<string, string> = {
   'text/markdown': 'md',
 };
 
-function policyFor(hosts: string[]): FetchPolicy {
+/**
+ * The fetch policy for a job: `hosts` (the allowlist for this fetch) and robots.txt checked on
+ * every hop, the first URL and each redirect, except on `robotsExempt` hosts (the arXiv API).
+ */
+function policyFor(hosts: string[], robotsExempt: string[] = []): FetchPolicy {
   const s = documentsSettings();
-  return {
+  const base: FetchPolicy = {
     allowHost: (h) => hostAllowed(hosts, h),
     userAgent: s.userAgent,
     maxBytes: s.maxBytes,
@@ -66,6 +76,14 @@ function policyFor(hosts: string[]): FetchPolicy {
     maxRedirects: s.maxRedirects,
     ...(s.resolver ? { resolver: s.resolver } : {}),
     ...(s.allowAddress ? { allowAddress: s.allowAddress } : {}),
+  };
+  return {
+    ...base,
+    async onHop(url) {
+      if (robotsExempt.includes(url.hostname)) return;
+      if (!(await robotsAllows(url.toString(), s.userAgent, base)))
+        throw new FetchRefused('robots', `robots.txt of ${url.origin} disallows ${url}`);
+    },
   };
 }
 
@@ -99,7 +117,25 @@ async function setFetchError(documentId: string, message: string | null): Promis
 async function saveExtraction(snapshotId: string, bytes: Uint8Array): Promise<string> {
   const [snap] = await db.select().from(docSnapshots).where(eq(docSnapshots.id, snapshotId));
   if (!snap) return 'Snapshot was deleted';
-  const extracted = await extractDocument(bytes, snap.contentType, snap.finalUrl);
+  const settings = documentsSettings();
+  let extracted: Awaited<ReturnType<typeof extractIsolated>>;
+  try {
+    extracted = await extractIsolated(bytes, snap.contentType, snap.finalUrl, {
+      limits: settings.extractLimits,
+      timeoutMs: settings.extractTimeoutMs,
+      maxMemoryMb: settings.extractMemoryMb,
+    });
+  } catch (e) {
+    // Hostile or oversized input (caps, timeout, out of memory): retrying the same bytes can't help.
+    const message =
+      e instanceof ExtractRefused ? `Extraction refused (${e.code}): ${e.message}` : String(e);
+    await db
+      .update(docSnapshots)
+      .set({ extractError: message.slice(0, 1000) })
+      .where(eq(docSnapshots.id, snapshotId));
+    await setFetchError(snap.documentId, message);
+    throw new PermanentError(message);
+  }
   if (!extracted) {
     await db
       .update(docSnapshots)
@@ -167,7 +203,6 @@ export async function runDocFetch(payload: { documentId?: string }): Promise<str
   const [doc] = await db.select().from(documents).where(eq(documents.id, documentId));
   if (!doc) return 'Document was deleted';
   if (doc.status !== 'approved') throw new PermanentError('Only approved documents are fetched.');
-  const settings = documentsSettings();
   const policy = policyFor(allowedHosts(await spaceSources(db, doc.spaceId), doc));
   const [latest] = await db
     .select()
@@ -180,8 +215,6 @@ export async function runDocFetch(payload: { documentId?: string }): Promise<str
   let lastError: FetchRefused | Error | null = null;
   for (const [i, url] of candidates.entries()) {
     try {
-      if (!(await robotsAllows(url, settings.userAgent, policy)))
-        throw new FetchRefused('robots', `robots.txt of ${new URL(url).origin} disallows ${url}`);
       const sameUrl = latest && latest.finalUrl === url;
       const res = await guardedFetch(url, {
         ...policy,
@@ -269,11 +302,15 @@ export async function runFeedPoll(payload: { sourceId?: string }): Promise<strin
   const host = documentsHost();
   const settings = documentsSettings();
   const sources = await spaceSources(db, source.spaceId);
-  const hosts = [
-    ...new Set(sources.map(sourceHost).filter((h): h is string => !!h)),
-    'export.arxiv.org',
-  ];
-  const policy = policyFor(hosts);
+  // Item URLs are judged against `domain` entries only; the feed's own host is reachable for
+  // polling the feed itself (and the arXiv API only for arxiv_query sources).
+  const domains = domainHosts(sources);
+  const feedHost = sourceHost(source);
+  const apiExempt = source.kind === 'arxiv_query';
+  const policy = policyFor(
+    [...domains, ...(feedHost ? [feedHost] : [])],
+    apiExempt ? [ARXIV_API_HOST] : [],
+  );
   const polled = { lastPolledAt: new Date(), updatedAt: new Date() };
 
   if (source.kind === 'changelog') {
@@ -306,12 +343,12 @@ export async function runFeedPoll(payload: { sourceId?: string }): Promise<strin
   const feedUrl = source.kind === 'arxiv_query' ? arxivQueryUrl(source.value) : source.value;
   let res: Awaited<ReturnType<typeof guardedFetch>>;
   try {
-    // The arXiv API is exempt: export.arxiv.org's robots.txt addresses crawlers, while API access
-    // is governed by arXiv's API terms (at most one request every 3 s; feeds poll hourly or less).
-    // Every other feed, and every document fetch including arXiv papers, honours robots.txt.
-    const apiExempt = source.kind === 'arxiv_query';
-    if (!apiExempt && !(await robotsAllows(feedUrl, settings.userAgent, policy)))
-      throw new FetchRefused('robots', `robots.txt disallows ${feedUrl}`);
+    // The arXiv API is exempt from robots.txt: export.arxiv.org's robots.txt addresses crawlers,
+    // while API access is governed by arXiv's API terms — at most one request every 3 s, which
+    // waitForHostSlot enforces across all spaces and workers (a source polls at most every 15
+    // min, and dueFeeds hands out one arXiv source per call). Every other feed, and every
+    // document fetch including arXiv papers, honours robots.txt on every hop.
+    if (apiExempt) await waitForHostSlot(ARXIV_API_HOST, settings.arxivApiIntervalMs);
     res = await guardedFetch(feedUrl, {
       ...policy,
       contentTypes: FEED_CONTENT_TYPES,
@@ -361,7 +398,7 @@ export async function runFeedPoll(payload: { sourceId?: string }): Promise<strin
       .returning();
     if (!fresh) continue;
     // An item off the allowlist's hosts is only proposed, whatever the feed's trust.
-    const onList = hosts.some((h) => hostMatches(new URL(url).hostname, h));
+    const onList = domains.some((h) => hostMatches(new URL(url).hostname, h));
     const { row, created } = await insertDocument(db, {
       spaceId: source.spaceId,
       teamId: source.teamId,
@@ -397,24 +434,28 @@ export async function runFeedPoll(payload: { sourceId?: string }): Promise<strin
 
 /**
  * Feeds due for polling (never polled, or polled longer ago than their interval), oldest first.
- * The variant's scheduler queues a feed_poll for each.
+ * The variant's scheduler queues a feed_poll for each. At most ONE `arxiv_query` source is
+ * returned per call, so a scheduler tick never queues a burst of arXiv API requests (and
+ * waitForHostSlot spaces whatever does queue up).
  */
 export async function dueFeeds(limit = 100): Promise<SourceRow[]> {
-  return db
-    .select()
-    .from(docSources)
-    .where(
-      and(
-        sql`${docSources.kind} <> 'domain'`,
-        or(
-          isNull(docSources.lastPolledAt),
-          lt(
-            docSources.lastPolledAt,
-            sql`now() - make_interval(mins => ${docSources.pollIntervalMin})`,
-          ),
-        ),
-      ),
-    )
-    .orderBy(asc(docSources.lastPolledAt))
-    .limit(limit);
+  const due = or(
+    isNull(docSources.lastPolledAt),
+    lt(docSources.lastPolledAt, sql`now() - make_interval(mins => ${docSources.pollIntervalMin})`),
+  );
+  const [feeds, arxiv] = await Promise.all([
+    db
+      .select()
+      .from(docSources)
+      .where(and(notInArray(docSources.kind, ['domain', 'arxiv_query']), due))
+      .orderBy(sql`${docSources.lastPolledAt} asc nulls first`)
+      .limit(limit),
+    db
+      .select()
+      .from(docSources)
+      .where(and(eq(docSources.kind, 'arxiv_query'), due))
+      .orderBy(sql`${docSources.lastPolledAt} asc nulls first`)
+      .limit(1),
+  ]);
+  return [...arxiv, ...feeds].slice(0, limit);
 }

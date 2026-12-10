@@ -52,6 +52,14 @@ describe('isPublicAddress', () => {
     ['::ffff:127.0.0.1', false],
     ['::ffff:10.0.0.1', false],
     ['224.0.0.1', false],
+    // IPv4-compatible IPv6 (::/96) and other embedded-IPv4 forms
+    ['::a00:1', false],
+    ['::7f00:1', false],
+    ['::a9fe:a9fe', false],
+    ['::', false],
+    ['64:ff9b::a00:1', false],
+    ['2002:a00:1::1', false],
+    ['2001::a00:1', false],
     ['8.8.8.8', true],
     ['2606:4700:4700::1111', true],
     ['not-an-ip', false],
@@ -159,6 +167,44 @@ describe('guardedFetch', () => {
         guardedFetch(srv.url('docs.test', '/png'), policy({ contentTypes: ['text/html'] })),
       ),
     ).toBe('content_type');
+  });
+
+  it('refuses a disallowed content type from the headers, before reading the body', async () => {
+    srv.routes.set('/big-png', () => ({
+      body: Buffer.alloc(50_000, 'a'),
+      headers: { 'content-type': 'image/png' },
+    }));
+    // The size cap would trip if the body were read: the type is refused first.
+    expect(
+      await refused(
+        guardedFetch(
+          srv.url('docs.test', '/big-png'),
+          policy({ contentTypes: ['text/html'], maxBytes: 1000 }),
+        ),
+      ),
+    ).toBe('content_type');
+  });
+
+  it('calls onHop for the first URL and every redirect hop', async () => {
+    srv.routes.set('/hop1', () => ({ status: 302, headers: { location: '/hop2' } }));
+    srv.routes.set('/hop2', () => ({ status: 302, headers: { location: '/private/end' } }));
+    srv.routes.set('/private/end', () => ({ body: 'secret' }));
+    const seen: string[] = [];
+    const code = await refused(
+      guardedFetch(
+        srv.url('docs.test', '/hop1'),
+        policy({
+          async onHop(url) {
+            seen.push(url.pathname);
+            if (url.pathname.startsWith('/private'))
+              throw new FetchRefused('robots', `disallowed ${url}`);
+          },
+        }),
+      ),
+    );
+    expect(code).toBe('robots');
+    expect(seen).toEqual(['/hop1', '/hop2', '/private/end']);
+    expect(srv.requests.some((r) => r.path === '/private/end')).toBe(false);
   });
 
   it('answers notModified for a conditional request', async () => {

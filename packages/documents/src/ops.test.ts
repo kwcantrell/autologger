@@ -16,9 +16,10 @@ import {
 } from '../test/db.ts';
 import { type FixtureServer, startFixtureServer } from '../test/server.ts';
 import { reanchor, resolveQuote } from './anchors.ts';
-import { runDocFetch, runFeedPoll } from './jobs.ts';
+import { dueFeeds, runDocFetch, runFeedPoll } from './jobs.ts';
+import { waitForHostSlot } from './rateLimit.ts';
 import { clearRobotsCache } from './robots.ts';
-import { docSections, documents, feedItems } from './schema.ts';
+import { docSections, docSources, documents, feedItems } from './schema.ts';
 
 const fixture = (name: string) =>
   readFileSync(new URL(`../test/fixtures/${name}`, import.meta.url));
@@ -354,5 +355,112 @@ describe('feeds', () => {
       'Feed: 3 items, 0 new documents, 0 queued',
     );
     expect(await db.select().from(feedItems)).toHaveLength(3);
+  });
+});
+
+describe('review fixes', () => {
+  it('checks robots.txt on every redirect hop of a document fetch', async () => {
+    await spaceWithAllowlist();
+    const agent = await makeActor('mcp');
+    grant('spc_1', agent, 'write');
+    srv.routes.set('docs.test/robots.txt', () => ({
+      headers: { 'content-type': 'text/plain' },
+      body: 'User-agent: *\nDisallow: /private\n',
+    }));
+    srv.routes.set('docs.test/open', () => ({
+      status: 302,
+      headers: { location: '/private/doc' },
+    }));
+    srv.routes.set('docs.test/private/doc', () => ({ body: '<p>secret</p>' }));
+    const { document } = await call(
+      agent,
+      'documents.propose',
+      { spaceId: 'spc_1', url: srv.url('docs.test', '/open') },
+      'mcp',
+    );
+    expect(await codeOf(runDocFetch({ documentId: document.id }))).toMatch(/robots\.txt/);
+    expect(srv.requests.some((r) => r.path === '/private/doc')).toBe(false);
+  });
+
+  it("auto-approves feed items only on domain entries, not on a feed's shared host", async () => {
+    const owner = await makeActor();
+    grant('spc_2', owner, 'manage');
+    await call(owner, 'sources.save', {
+      spaceId: 'spc_2',
+      sources: [
+        { kind: 'rss', value: srv.url('shared.test', '/someone/feed.xml'), trust: 'primary' },
+      ],
+    });
+    const rss = `<rss><channel><item><link>${srv.url('shared.test', '/someone/post')}</link></item><item><link>${srv.url('shared.test', '/stranger/post')}</link></item></channel></rss>`;
+    srv.routes.set('shared.test/someone/feed.xml', () => ({
+      headers: { 'content-type': 'application/rss+xml' },
+      body: rss,
+    }));
+    const [source] = await db.select().from(docSources).where(eq(docSources.spaceId, 'spc_2'));
+    expect(await runFeedPoll({ sourceId: source!.id })).toBe(
+      'Feed: 2 items, 2 new documents, 0 queued',
+    );
+    const docs = await db.select().from(documents).where(eq(documents.spaceId, 'spc_2'));
+    expect(docs.map((d) => d.status)).toEqual(['proposed', 'proposed']);
+  });
+
+  it('lets only managers read rejected documents, and searches list literally', async () => {
+    const owner = await spaceWithAllowlist();
+    const agent = await makeActor('mcp');
+    grant('spc_1', agent, 'write');
+    const { document } = await call(
+      agent,
+      'documents.propose',
+      { spaceId: 'spc_1', url: 'https://unknown.test/100%_sure' },
+      'mcp',
+    );
+    await call(
+      agent,
+      'documents.propose',
+      { spaceId: 'spc_1', url: 'https://unknown.test/100x1sure' },
+      'mcp',
+    );
+    const hits = await call(agent, 'documents.list', { spaceId: 'spc_1', query: '100%_' }, 'mcp');
+    expect(hits.documents.map((d) => d.id)).toEqual([document.id]);
+
+    await call(owner, 'documents.reject', { documentId: document.id });
+    expect(await codeOf(call(agent, 'documents.read', { documentId: document.id }, 'mcp'))).toBe(
+      'not_found',
+    );
+    expect(await codeOf(call(agent, 'documents.diff', { documentId: document.id }, 'mcp'))).toBe(
+      'not_found',
+    );
+    expect((await call(owner, 'documents.read', { documentId: document.id })).document.status).toBe(
+      'rejected',
+    );
+  });
+
+  it('spaces arXiv API requests across callers, and hands out one arXiv feed per dueFeeds call', async () => {
+    const host = `ratelimit-${Date.now()}.test`;
+    const stamps: number[] = [];
+    await Promise.all(
+      [0, 1, 2].map(async () => {
+        await waitForHostSlot(host, 300);
+        stamps.push(performance.now());
+      }),
+    );
+    stamps.sort((a, b) => a - b);
+    expect(stamps[1]! - stamps[0]!).toBeGreaterThanOrEqual(280);
+    expect(stamps[2]! - stamps[1]!).toBeGreaterThanOrEqual(280);
+
+    const owner = await makeActor();
+    grant('spc_3', owner, 'manage');
+    await call(owner, 'sources.save', {
+      spaceId: 'spc_3',
+      sources: [
+        { kind: 'arxiv_query', value: 'cat:cs.CR', trust: 'reputable' },
+        { kind: 'arxiv_query', value: 'cat:cs.AI', trust: 'reputable' },
+        { kind: 'rss', value: srv.url('docs.test', '/a.xml'), trust: 'primary' },
+        { kind: 'rss', value: srv.url('docs.test', '/b.xml'), trust: 'primary' },
+      ],
+    });
+    const due = await dueFeeds();
+    expect(due.filter((d) => d.kind === 'arxiv_query')).toHaveLength(1);
+    expect(due.filter((d) => d.kind === 'rss')).toHaveLength(2);
   });
 });

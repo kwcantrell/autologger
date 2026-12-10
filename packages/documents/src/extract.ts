@@ -7,10 +7,106 @@
 //   when its titles are found as lines, else from numbered heading lines ("3.2 Method"); without
 //   either, each page is a section ("p3").
 // - Plain text: one section per paragraph group under a heading-looking line, else one section.
+//
+// Fetched bytes are hostile input. Limits (ExtractLimits) are checked before parsing — HTML
+// size, element count and nesting depth (deep nesting makes Readability quadratic and overflows
+// the stack), PDF page count — and after — total characters and sections. A breach throws
+// ExtractRefused. Jobs run extraction in a worker thread with a timeout and a memory cap too
+// (extractWorker.ts), so nothing here can block the worker's event loop.
 
 import { Readability } from '@mozilla/readability';
 import { parseHTML } from 'linkedom';
 import { extractOutline, extractText, getDocumentProxy } from 'unpdf';
+
+/** Extraction refused or failed for a reason retrying cannot fix. */
+export class ExtractRefused extends Error {
+  readonly code: string;
+  constructor(code: string, message: string) {
+    super(message);
+    this.code = code;
+  }
+}
+
+export interface ExtractLimits {
+  /** HTML bytes handed to the parser. */
+  maxHtmlBytes: number;
+  /** Start tags in the HTML. */
+  maxElements: number;
+  /** Element nesting depth (elements with optional end tags and void elements not counted). */
+  maxDepth: number;
+  maxPdfPages: number;
+  /** Characters of extracted text, and sections. */
+  maxChars: number;
+  maxSections: number;
+}
+
+export const DEFAULT_EXTRACT_LIMITS: ExtractLimits = {
+  maxHtmlBytes: 5 * 1024 * 1024,
+  maxElements: 150_000,
+  maxDepth: 256,
+  maxPdfPages: 500,
+  maxChars: 3_000_000,
+  maxSections: 2_000,
+};
+
+// Void elements and elements whose end tag may be omitted: they don't deepen the nesting count.
+const NO_DEPTH = new Set(
+  'area base br col embed hr img input link meta param source track wbr p li dt dd tr td th thead tbody tfoot colgroup caption option optgroup rt rp html head body'.split(
+    ' ',
+  ),
+);
+
+/** Size, element-count and nesting checks before any HTML parser sees the text. */
+export function preflightHtml(html: string, limits: ExtractLimits): void {
+  const bytes = Buffer.byteLength(html);
+  if (bytes > limits.maxHtmlBytes)
+    throw new ExtractRefused(
+      'too_large',
+      `HTML is ${bytes} bytes (limit ${limits.maxHtmlBytes} for extraction)`,
+    );
+  const stack: string[] = [];
+  let elements = 0;
+  let lower: string | null = null;
+  const tag = /<(\/?)([a-zA-Z][a-zA-Z0-9-]*)\b[^>]*?(\/?)>|<!--[\s\S]*?-->/g;
+  for (let m = tag.exec(html); m; m = tag.exec(html)) {
+    if (!m[2]) continue; // a comment
+    const name = m[2].toLowerCase();
+    if (m[1]) {
+      // Close up to the matching open tag (tolerates misnesting like real parsers).
+      const at = stack.lastIndexOf(name);
+      if (at >= 0) stack.length = at;
+      continue;
+    }
+    if (++elements > limits.maxElements)
+      throw new ExtractRefused('too_many_elements', `HTML has over ${limits.maxElements} elements`);
+    if (m[3] || NO_DEPTH.has(name)) continue;
+    if (name === 'script' || name === 'style') {
+      // Skip raw text up to the closing tag.
+      lower ??= html.toLowerCase();
+      const end = lower.indexOf(`</${name}`, tag.lastIndex);
+      tag.lastIndex = end < 0 ? html.length : end;
+      continue;
+    }
+    stack.push(name);
+    if (stack.length > limits.maxDepth)
+      throw new ExtractRefused('too_deep', `HTML nests elements more than ${limits.maxDepth} deep`);
+  }
+}
+
+/** Character and section caps on an extraction result. */
+function checkOutput(r: Extracted, limits: ExtractLimits): Extracted {
+  if (r.text.length > limits.maxChars)
+    throw new ExtractRefused(
+      'too_much_text',
+      `Extracted text is ${r.text.length} characters (limit ${limits.maxChars})`,
+    );
+  if (r.sections.length > limits.maxSections)
+    throw new ExtractRefused(
+      'too_many_sections',
+      `Extracted ${r.sections.length} sections (limit ${limits.maxSections})`,
+    );
+  return r;
+}
 
 export interface Section {
   path: string;
@@ -134,7 +230,22 @@ function walk(el: El, out: SectionBuilder): void {
 }
 
 /** HTML → article text and sections. `url` resolves relative links (licence). */
-export function extractHtml(html: string, url: string): Extracted {
+export function extractHtml(
+  html: string,
+  url: string,
+  limits: ExtractLimits = DEFAULT_EXTRACT_LIMITS,
+): Extracted {
+  preflightHtml(html, limits);
+  try {
+    return checkOutput(parseArticle(html, url), limits);
+  } catch (e) {
+    if (e instanceof RangeError)
+      throw new ExtractRefused('too_deep', `HTML is too deeply nested to parse (${e.message})`);
+    throw e;
+  }
+}
+
+function parseArticle(html: string, url: string): Extracted {
   const { document } = parseHTML(html);
   const licenceEl =
     document.querySelector('link[rel~="license"]') ??
@@ -171,8 +282,16 @@ export function extractHtml(html: string, url: string): Extracted {
 const NUMBERED_HEADING = /^((?:\d+|[A-Z])(?:\.\d+){0,3})\.?\s+(\p{Lu}[^\n]{1,90})$/u;
 
 /** PDF bytes → text with sections from the outline, numbered headings, or pages. */
-export async function extractPdf(bytes: Uint8Array): Promise<Extracted> {
+export async function extractPdf(
+  bytes: Uint8Array,
+  limits: ExtractLimits = DEFAULT_EXTRACT_LIMITS,
+): Promise<Extracted> {
   const pdf = await getDocumentProxy(new Uint8Array(bytes));
+  if (pdf.numPages > limits.maxPdfPages)
+    throw new ExtractRefused(
+      'too_many_pages',
+      `PDF has ${pdf.numPages} pages (limit ${limits.maxPdfPages})`,
+    );
   const { text: pages } = await extractText(pdf, { mergePages: false });
   let outlineTitles: string[] = [];
   try {
@@ -239,11 +358,19 @@ export async function extractPdf(bytes: Uint8Array): Promise<Extracted> {
     }
   }
   const { text, sections } = builder.finish();
-  return { title, text, sections, licence: null, extractor };
+  return checkOutput({ title, text, sections, licence: null, extractor }, limits);
 }
 
 /** Plain text → sections under heading-looking lines (markdown "#", or numbered). */
-export function extractPlain(body: string): Extracted {
+export function extractPlain(
+  body: string,
+  limits: ExtractLimits = DEFAULT_EXTRACT_LIMITS,
+): Extracted {
+  if (body.length > limits.maxChars)
+    throw new ExtractRefused(
+      'too_much_text',
+      `Text is ${body.length} characters (limit ${limits.maxChars})`,
+    );
   const builder = new SectionBuilder(null);
   for (const chunk of body.replace(/\r\n?/g, '\n').split(/\n{2,}/)) {
     const first = chunk.trim().split('\n')[0] ?? '';
@@ -252,7 +379,10 @@ export function extractPlain(body: string): Extracted {
     else builder.block(chunk);
   }
   const { text, sections } = builder.finish();
-  return { title: null, text, sections, licence: null, extractor: `${EXTRACTOR_VERSION}/text` };
+  return checkOutput(
+    { title: null, text, sections, licence: null, extractor: `${EXTRACTOR_VERSION}/text` },
+    limits,
+  );
 }
 
 /** Extract by content type; null when the type has no extractor. */
@@ -260,11 +390,17 @@ export async function extractDocument(
   bytes: Uint8Array,
   contentType: string,
   url: string,
+  limits: ExtractLimits = DEFAULT_EXTRACT_LIMITS,
 ): Promise<Extracted | null> {
-  if (contentType === 'application/pdf') return extractPdf(bytes);
+  if (contentType === 'application/pdf') return extractPdf(bytes, limits);
+  const isHtml = contentType === 'text/html' || contentType === 'application/xhtml+xml';
+  const isText = contentType === 'text/plain' || contentType === 'text/markdown';
+  if (!isHtml && !isText) return null;
+  if (isHtml && bytes.length > limits.maxHtmlBytes)
+    throw new ExtractRefused(
+      'too_large',
+      `HTML is ${bytes.length} bytes (limit ${limits.maxHtmlBytes} for extraction)`,
+    );
   const text = new TextDecoder('utf-8').decode(bytes);
-  if (contentType === 'text/html' || contentType === 'application/xhtml+xml')
-    return extractHtml(text, url);
-  if (contentType === 'text/plain' || contentType === 'text/markdown') return extractPlain(text);
-  return null;
+  return isHtml ? extractHtml(text, url, limits) : extractPlain(text, limits);
 }

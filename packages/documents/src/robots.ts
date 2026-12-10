@@ -27,6 +27,7 @@ export async function robotsAllows(
     try {
       const res = await guardedFetch(`${origin}/robots.txt`, {
         ...policy,
+        onHop: undefined, // no robots check for robots.txt itself
         etag: null,
         lastModified: null,
         contentTypes: [],

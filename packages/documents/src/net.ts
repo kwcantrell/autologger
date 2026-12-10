@@ -8,7 +8,10 @@
 // - Redirects are followed by hand (at most `maxRedirects`), and each hop is checked again: its
 //   scheme, the caller's host policy (the allowlist) and its addresses.
 // - Limits: a timeout for the whole request, a byte cap while streaming, and a content-type
-//   allowlist. Conditional requests (If-None-Match / If-Modified-Since) answer `notModified`.
+//   allowlist checked from the headers before the body is read. Conditional requests
+//   (If-None-Match / If-Modified-Since) answer `notModified`.
+// - Hosts are matched by name: any port on an allowed host is allowed (the address checks still
+//   apply). `onHop` runs before every request (the jobs check robots.txt there).
 
 import { lookup as dnsLookup } from 'node:dns/promises';
 import http from 'node:http';
@@ -59,8 +62,16 @@ const BLOCKED_RANGES = new Set([
 export function isPublicAddress(address: string): boolean {
   if (!ipaddr.isValid(address)) return false;
   let ip = ipaddr.parse(address);
-  if (ip.kind() === 'ipv6' && (ip as ipaddr.IPv6).isIPv4MappedAddress())
-    ip = (ip as ipaddr.IPv6).toIPv4Address();
+  if (ip.kind() === 'ipv6') {
+    const v6 = ip as ipaddr.IPv6;
+    // IPv4-compatible (::/96, deprecated) and the unspecified/loopback addresses in it: ipaddr.js
+    // reports e.g. ::a00:1 (= 10.0.0.1) as unicast, so refuse the whole /96 outright.
+    if (v6.parts.slice(0, 6).every((p) => p === 0)) return false;
+    if (v6.isIPv4MappedAddress()) ip = v6.toIPv4Address();
+    // Any other IPv6 must be plain global unicast (embedded-IPv4 forms — NAT64, 6to4, Teredo,
+    // SIIT — have their own ranges and are refused below).
+    else if (v6.range() !== 'unicast') return false;
+  }
   const range = ip.range();
   if (BLOCKED_RANGES.has(range)) return false;
   // Cloud metadata endpoints that sit in ordinary-looking ranges.
@@ -84,6 +95,12 @@ export interface FetchPolicy {
   /** Conditional request validators from the previous fetch. */
   etag?: string | null;
   lastModified?: string | null;
+  /**
+   * Called before every request — the first URL and each redirect hop — after the scheme and
+   * host checks; throw (a FetchRefused) to stop. The jobs check robots.txt here, so a redirect
+   * cannot lead into a disallowed path.
+   */
+  onHop?: (url: URL) => Promise<void>;
 }
 
 export interface FetchResult {
@@ -173,6 +190,20 @@ function oneRequest(
         agent: false,
       },
       (res) => {
+        const status = res.statusCode ?? 0;
+        // Only a 2xx body is ever used: answer redirects, 304s and errors from the headers.
+        if (status < 200 || status >= 300) {
+          res.destroy();
+          resolve({ status, headers: res.headers, body: Buffer.alloc(0) });
+          return;
+        }
+        // Refuse an unwanted type before reading a byte of the body.
+        const type = contentTypeOf(res.headers);
+        if (policy.contentTypes?.length && !policy.contentTypes.includes(type)) {
+          res.destroy();
+          reject(new FetchRefused('content_type', `Content type ${type} is not accepted`));
+          return;
+        }
         const declared = Number(res.headers['content-length'] ?? 0);
         if (declared > maxBytes) {
           res.destroy();
@@ -213,10 +244,18 @@ function oneRequest(
   });
 }
 
-const header = (h: http.IncomingHttpHeaders, name: string): string | null => {
+function header(h: http.IncomingHttpHeaders, name: string): string | null {
   const v = h[name];
   return Array.isArray(v) ? (v[0] ?? null) : (v ?? null);
-};
+}
+
+/** The response's media type: lowercase, without parameters. */
+function contentTypeOf(h: http.IncomingHttpHeaders): string {
+  return (header(h, 'content-type') ?? 'application/octet-stream')
+    .split(';')[0]!
+    .trim()
+    .toLowerCase();
+}
 
 /** GET a URL under the policy (see the file comment). Throws FetchRefused or an HTTP error. */
 export async function guardedFetch(rawUrl: string, policy: FetchPolicy): Promise<FetchResult> {
@@ -230,6 +269,7 @@ export async function guardedFetch(rawUrl: string, policy: FetchPolicy): Promise
       throw new FetchRefused('credentials', 'URLs with credentials are refused');
     if (!policy.allowHost(url.hostname))
       throw new FetchRefused('host', `${url.hostname} is not on the space's allowlist`);
+    await policy.onHop?.(url);
     const res = await oneRequest(url, policy, deadline);
     if ([301, 302, 303, 307, 308].includes(res.status)) {
       const location = header(res.headers, 'location');
@@ -248,12 +288,7 @@ export async function guardedFetch(rawUrl: string, policy: FetchPolicy): Promise
       return { ...base, notModified: true, contentType: '', body: Buffer.alloc(0) };
     if (res.status < 200 || res.status >= 300)
       throw new FetchRefused(`http_${res.status}`, `HTTP ${res.status} from ${url}`);
-    const contentType = (header(res.headers, 'content-type') ?? 'application/octet-stream')
-      .split(';')[0]!
-      .trim()
-      .toLowerCase();
-    if (policy.contentTypes?.length && !policy.contentTypes.includes(contentType))
-      throw new FetchRefused('content_type', `Content type ${contentType} is not accepted`);
-    return { ...base, notModified: false, contentType, body: res.body };
+    // (The content type was checked from the headers before the body was read.)
+    return { ...base, notModified: false, contentType: contentTypeOf(res.headers), body: res.body };
   }
 }

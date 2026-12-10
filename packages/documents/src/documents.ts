@@ -66,10 +66,10 @@ export const toSnapshotInfo = (r: SnapshotRow): SnapshotInfo => ({
 
 const TRUST_RANK: Record<TrustTier, number> = { primary: 3, reputable: 2, community: 1 };
 
-/** The host a source admits: a domain entry's domain, or a feed URL's host. */
+/** The host a source is served from: a domain entry's domain, a feed URL's host, or arXiv's API. */
 export function sourceHost(s: Pick<SourceRow, 'kind' | 'value'>): string | null {
   if (s.kind === 'domain') return s.value;
-  if (s.kind === 'arxiv_query') return 'arxiv.org';
+  if (s.kind === 'arxiv_query') return 'export.arxiv.org';
   try {
     return hostOf(s.value).replace(/^www\./, '');
   } catch {
@@ -96,19 +96,18 @@ export function defaultApproval(c: ApprovalCandidate): DocumentStatus {
     : 'proposed';
 }
 
+/** The domains of a space's `domain` entries: what its documents may be fetched from. */
+export const domainHosts = (sources: SourceRow[]): string[] =>
+  sources.filter((s) => s.kind === 'domain').map((s) => s.value);
+
 /**
- * Hosts a document's fetch may reach: the space's allowlisted domains, its feeds' hosts, and the
- * document's own host once it is approved (a human approval of an off-list URL allows that host
- * for that document).
+ * Hosts a document's fetch may reach: the space's allowlisted domains (`domain` entries only — a
+ * feed on a shared host such as github.com or medium.com does not open that whole host) and the
+ * document's own host, since it is approved (a human approval of an off-list URL allows that one
+ * document, not its domain).
  */
 export function allowedHosts(sources: SourceRow[], doc: Pick<DocumentRow, 'url'>): string[] {
-  const hosts = new Set<string>();
-  for (const s of sources) {
-    const h = sourceHost(s);
-    if (h) hosts.add(h);
-  }
-  hosts.add(hostOf(doc.url).replace(/^www\./, ''));
-  return [...hosts];
+  return [...new Set([...domainHosts(sources), hostOf(doc.url).replace(/^www\./, '')])];
 }
 
 export const hostAllowed = (hosts: string[], host: string): boolean =>

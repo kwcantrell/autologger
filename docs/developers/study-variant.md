@@ -201,23 +201,40 @@ Each step is its own PR, reviewed like steps 1–3 of the platform plan.
 - **Jobs** are plain handlers the variant's worker calls: `runDocFetch`, `runDocExtract`,
   `runFeedPoll`, plus `dueFeeds()` for the variant's scheduler. Fetch results (snapshots, feed
   items) are source data and are not change-logged, like transcript runs.
-- **Fetching rules.** Only `approved` documents are fetched. A fetch may reach the space's
-  allowlisted domains, its feeds' hosts and the document's own host (so a human approval of an
-  off-list URL allows that one document, not its domain). Every hop, including redirects, is
-  checked against those hosts and against public addresses only (`guardedFetch`: private,
-  loopback, link-local, CGNAT, metadata, IPv4-mapped and other special ranges refused after DNS
-  resolution, on the address actually connected; one connection per request, no keep-alive pool).
-  robots.txt is honoured for every document and feed — **except the arXiv API**
-  (`arxiv_query` sources): `export.arxiv.org/robots.txt` disallows crawlers, while API access is
-  governed by arXiv's API terms (≤ 1 request / 3 s; polls are ≥ 15 min apart).
+- **Fetching rules.** Only `approved` documents are fetched. A document fetch may reach the
+  space's `domain` entries and the document's own host (so a human approval of an off-list URL
+  allows that one document, not its domain) — **not** its feeds' hosts: a trusted feed on a shared
+  host (github.com, medium.com) must not open that whole host. Polling a feed may reach the feed's
+  own host (and `export.arxiv.org` only for `arxiv_query` sources). Any port on an allowed host is
+  allowed (hosts are matched by name; the address checks below still apply). Every hop, including
+  redirects, is checked against those hosts, against robots.txt, and against public addresses only
+  (`guardedFetch`: private, loopback, link-local, CGNAT, metadata, IPv4-mapped and IPv4-compatible
+  `::/96` and every non-global-unicast IPv6 range refused after DNS resolution, on the address
+  actually connected; one connection per request, no keep-alive pool). The content type is checked
+  from the response headers before the body is read.
+- **robots.txt** is honoured on every hop for every document and feed — **except the arXiv API**
+  (`arxiv_query` sources): `export.arxiv.org/robots.txt` addresses crawlers, while API access is
+  governed by arXiv's API terms (≤ 1 request / 3 s). A shared limiter (`waitForHostSlot`: a
+  Postgres advisory lock per host plus `documents.host_requests.last_request_at`, on the database
+  clock) spaces arXiv API requests ≥ 3 s apart across all spaces and worker processes; a source
+  polls at most every 15 min, and `dueFeeds` hands out one `arxiv_query` source per call.
 - **Feeds.** Items become documents `approved` only when the feed is primary/reputable **and** the
-  item's host is on the allowlist's hosts; otherwise `proposed`. A `changelog` source is one page
-  re-fetched on every poll (changes show up as new snapshots and in `documents.diff`).
+  item's host is one of the space's `domain` entries; otherwise `proposed`. A `changelog` source is
+  one page re-fetched on every poll (changes show up as new snapshots and in `documents.diff`).
+- **Extraction limits.** Fetched bytes are hostile input. Before parsing: HTML ≤ 5 MB,
+  ≤ 150k elements, nesting ≤ 256 (void elements and those with optional end tags not counted;
+  deep nesting made Readability quadratic — 22 s on 2,000 nested divs — and overflowed the stack
+  at 8,000); PDF ≤ 500 pages. After: ≤ 3M characters and ≤ 2,000 sections. Extraction runs in a
+  worker thread with a 30 s timeout and a 512 MB heap cap; a breach, timeout, stack overflow or
+  out-of-memory is a permanent extract failure (`doc_snapshots.extract_error`,
+  `documents.fetch_error`). All limits are settings.
 - **Ops.** `documents.approve`, `documents.reject` and `sources.save` are **web-only** and need
   `manage`: the trust decisions stay human. `documents.read` returns the full outline every time
   and pages section texts by `fromSection` / `nextSection` with a character budget.
   `documents.find` searches the latest snapshot of approved documents (websearch syntax, `«…»`
-  snippets). `documents.diff` matches sections by path, then heading, and returns word counts and
+  snippets). Rejected documents are readable (`documents.read` / `diff`) only by space managers;
+  others get `not_found`, as `find` never returns them. `documents.list`'s `query` is a literal
+  substring (`%` and `_` escaped). `documents.diff` matches sections by path, then heading, and returns word counts and
   up to three excerpts per changed section.
 - **Anchors.** The plan said "the same matching as transcript re-anchoring". The generic part
   (normalized tokens, word distance, token diff) moved into the kernel (`packages/kernel/src/text.ts`),

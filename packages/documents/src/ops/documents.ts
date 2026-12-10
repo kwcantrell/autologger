@@ -43,6 +43,25 @@ async function loadDocument(
   return doc;
 }
 
+/**
+ * A document for reading its text (documents.read, documents.diff). A rejected document is the
+ * reviewers' business: only space managers may read it; everyone else gets not_found, as
+ * documents.find never returns it.
+ */
+async function loadReadable(ctx: Ctx, documentId: string): Promise<DocumentRow> {
+  const doc = await loadDocument(ctx, documentId, 'read');
+  if (doc.status === 'rejected')
+    await host()
+      .requireSpace(ctx, doc.spaceId, 'manage')
+      .catch(() => {
+        throw notFound('Document');
+      });
+  return doc;
+}
+
+/** `ilike` pattern for a literal substring (%, _ and \\ escaped). */
+const likeLiteral = (s: string) => `%${s.replace(/[\\%_]/g, '\\$&')}%`;
+
 async function decide(
   ctx: Ctx,
   documentId: string,
@@ -172,7 +191,10 @@ defineOp({
       eq(documents.spaceId, input.spaceId),
       input.status ? eq(documents.status, input.status) : undefined,
       input.query
-        ? or(ilike(documents.title, `%${input.query}%`), ilike(documents.url, `%${input.query}%`))
+        ? or(
+            ilike(documents.title, likeLiteral(input.query)),
+            ilike(documents.url, likeLiteral(input.query)),
+          )
         : undefined,
     );
     const [rows, [total]] = await Promise.all([
@@ -193,11 +215,11 @@ defineOp({
   name: 'documents.read',
   description:
     'Read a document\'s extracted text by section. Returns the snapshot read (latest unless snapshotId is given; a snapshot is a dated fetch whose bytes changed), the last 10 snapshots (ids for documents.diff), the full outline (every section\'s path such as "2.1" or "p3" for PDF pages, heading and page), and section texts starting at `fromSection` (default the first) up to about maxChars characters (default 40000) — continue with nextSection until it is null. ' +
-    "Each section gives its character range [start, end) in the snapshot's text: cite passages by quoting them exactly (a quote anchor survives later re-fetches). snapshot is null until the first fetch finishes (see documents.list fetchError).",
+    "Each section gives its character range [start, end) in the snapshot's text: cite passages by quoting them exactly (a quote anchor survives later re-fetches). snapshot is null until the first fetch finishes (see documents.list fetchError). Rejected documents are readable only by space owners/admins (not_found for others).",
   kind: 'read',
   surfaces: WRITE_SURFACES,
   async run(ctx, input) {
-    const doc = await loadDocument(ctx, input.documentId, 'read');
+    const doc = await loadReadable(ctx, input.documentId);
     const recent = await ctx.db
       .select()
       .from(docSnapshots)
@@ -305,7 +327,7 @@ defineOp({
   kind: 'read',
   surfaces: WRITE_SURFACES,
   async run(ctx, input) {
-    const doc = await loadDocument(ctx, input.documentId, 'read');
+    const doc = await loadReadable(ctx, input.documentId);
     const snaps = await ctx.db
       .select({ id: docSnapshots.id, fetchedAt: docSnapshots.fetchedAt })
       .from(docSnapshots)

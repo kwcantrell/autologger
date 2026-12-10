@@ -171,3 +171,12 @@ export const feedItems = documentsSchema.table(
   },
   (t) => [uniqueIndex('feed_items_source_url').on(t.sourceId, t.url)],
 );
+
+/**
+ * When the module last sent a request to a rate-limited host (the arXiv API): with an advisory
+ * lock per host, it spaces requests across every space and worker process (rateLimit.ts).
+ */
+export const hostRequests = documentsSchema.table('host_requests', {
+  host: text('host').primaryKey(),
+  lastRequestAt: ts('last_request_at').notNull(),
+});

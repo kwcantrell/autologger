@@ -88,7 +88,7 @@ export function setupDb(): Promise<void> {
 
 export async function resetDb(): Promise<void> {
   await db.execute(
-    sql`truncate documents.doc_sources, documents.documents, documents.doc_snapshots, documents.doc_sections, documents.feed_items, kernel.changes cascade`,
+    sql`truncate documents.doc_sources, documents.documents, documents.doc_snapshots, documents.doc_sections, documents.feed_items, documents.host_requests, kernel.changes cascade`,
   );
   await db.execute(
     sql`insert into kernel.teams (id, name) values ('team_docs', 'Docs team') on conflict do nothing`,

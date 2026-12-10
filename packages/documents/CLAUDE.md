@@ -21,14 +21,18 @@ AutoLogger does not use this module; the Study variant (`apps/study`, later) wil
 
 ```
 src/contract/   op schemas (documentOpInputs) and wire types — zod only, web-safe
-src/schema.ts   five tables, pgSchema('documents'); no FKs leave the schema
+src/schema.ts   six tables, pgSchema('documents'); no FKs leave the schema
 drizzle/        the module's OWN migrations (drizzle.config.ts here); src/migrate.ts applies them
 src/host.ts     DocumentsHost: spaces/access, realtime, job queue, storage keys, approval policy
 src/config.ts   configureDocuments(host, settings)
 src/net.ts      guardedFetch: SSRF guard, redirects, limits, conditional requests
 src/robots.ts   robots.txt (RFC 9309), cached per origin
 src/urls.ts     URL/domain normalization, allowlist host matching, arXiv URL shapes
-src/extract.ts  HTML (Readability + linkedom), PDF (unpdf), plain text → text + sections
+src/extract.ts  HTML (Readability + linkedom), PDF (unpdf), plain text → text + sections,
+                with input/output caps (ExtractLimits, preflightHtml)
+src/extractRun.ts extractIsolated: extraction in a worker thread (extractWorker.ts) with a
+                timeout and a heap cap
+src/rateLimit.ts waitForHostSlot: per-host request spacing across processes (the arXiv API)
 src/feeds.ts    RSS / Atom / arXiv API parsing (fast-xml-parser)
 src/anchors.ts  findQuote / makeSelector (pure), resolveQuote / reanchor (db)
 src/jobs.ts     runDocFetch / runDocExtract / runFeedPoll / dueFeeds — the variant's worker calls them
@@ -44,9 +48,16 @@ The package root registers nothing; ops register when the variant imports
 - **Import only `@autologger/kernel`, your own files and libraries** (Biome enforces it). Never
   `apps/*`, `@autologger/contract` or another module.
 - **Every outbound request goes through `guardedFetch`** with the space's allowlist as
-  `allowHost`, and every document fetch checks `robotsAllows` first. Never use `fetch()` or
-  `http.request` directly, never re-enable keep-alive agents (a pooled socket skips the address
-  check), never relax `isPublicAddress` outside tests.
+  `allowHost` and robots.txt checked in `onHop` (every hop, redirects included; jobs.ts
+  `policyFor`). Document fetches may reach `domain` entries and the document's own host only —
+  never feed hosts. Never use `fetch()` or `http.request` directly, never re-enable keep-alive
+  agents (a pooled socket skips the address check), never relax `isPublicAddress` outside tests.
+  Any port on an allowed host is allowed (by design).
+- **Fetched bytes are hostile.** Extraction runs through `extractIsolated` (worker thread,
+  timeout, heap cap) with `ExtractLimits`; never call a parser on fetched bytes in the job
+  worker's own thread, and never raise a limit without a test of the pathological case.
+- **The arXiv API** goes through `waitForHostSlot` (≥ 3 s apart across all workers); it is the
+  only robots.txt exemption.
 - **Only approved documents are fetched.** Agents (MCP) may propose; approve/reject and
   `sources.save` are web-only and need `manage`. Keep it that way: the allowlist is the human's
   trust decision.
