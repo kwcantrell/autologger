@@ -99,6 +99,10 @@ apps/web            the SPA: AutoLogger's routes, data hooks and screens, built 
                     (src/styles.css imports the shared theme; src/app/uiAdapter.ts is its
                     UiProvider adapter)
 apps/companion      Bitfocus Companion module (WebSocket client)
+apps/study/server   the Study variant's API, worker, migrations and seed (research wikis from
+                    trusted documents, exported as Claude skills; docs/developers/study.md)
+apps/study/web      Study's web app on @autologger/ui
+packages/host       the web host every variant serves: sign-in, tokens, OAuth, MCP, RPC
 apps/stt            speech-to-text service (Python, GPU; own image): jobs + profiles API,
                     see docs/developers/transcripts-v2.md
 ```

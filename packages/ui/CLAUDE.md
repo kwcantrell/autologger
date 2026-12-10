@@ -23,14 +23,14 @@ Each app wraps its tree once in `<UiRoot adapter={…}>` (adapter + tooltip prov
 tooltip and toast hosts). The adapter is the app's **full** `UiAdapter`, defined at **module
 scope** (an inline object literal is new every render and defeats the provider's memo):
 
-| Member                    | Purpose                                                                       |
-| ------------------------- | ----------------------------------------------------------------------------- |
-| `Link`                    | the app's router link (renders `<a href>`)                                    |
-| `wikiPageHref(pageId)`    | a wiki page's URL (`[[Title]]`, `/wiki/<id>` links, backlinks)                |
-| `sessionHref(sessionId)`  | a session's (lecture's) URL (`/sessions/<id>` links, "Open session")          |
-| `sourceCitationHref(ref)` | a recording citation's URL; `ref.href` is the URL as written, when it was one |
-| `docCitationHref?(ref)`   | a document citation's URL; leave it out and `@doc:` citations stay text       |
-| `kindLabel(kind)`         | a wiki page kind's label (the app owns its kinds)                             |
+| Member                    | Purpose                                                                    |
+| ------------------------- | -------------------------------------------------------------------------- |
+| `Link`                    | the app's router link (renders `<a href>`)                                 |
+| `wikiPageHref(pageId)`    | a wiki page's URL (`[[Title]]`, `/wiki/<id>` links, backlinks)             |
+| `sessionHref(sessionId)`  | a session's (lecture's) URL (`/sessions/<id>` links, "Open session")       |
+| `sourceCitationHref(ref)` | a recording citation's URL (`ref.href`: as written); null: a chip, no link |
+| `docCitationHref?(ref)`   | a document citation's URL; leave it out and `@doc:` citations stay text    |
+| `kindLabel(kind)`         | a wiki page kind's label (the app owns its kinds)                          |
 
 Only links, URLs and labels belong here. **Data is props**: pages, resolvers, `sessionTitle`,
 `docTitle`, callbacks. A nested `UiProvider` overrides members of its parent's adapter. Without

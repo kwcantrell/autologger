@@ -85,6 +85,16 @@ describe('WikiMarkdown and UiProvider', () => {
     expect(html).toContain('href="/study/lectures/s2#5-"');
   });
 
+  it('renders recording citations as plain chips when sourceCitationHref returns null', () => {
+    const html = render(
+      <UiProvider adapter={{ ...study, sourceCitationHref: () => null }}>
+        <WikiMarkdown body="Cited [x](@s2:12-30)." resolve={resolve} />
+      </UiProvider>,
+    );
+    expect(html).toContain('<span data-slot="wiki-citation"');
+    expect(html).not.toContain('/study/lectures/s2');
+  });
+
   it('renders document citations as chips, titled by the docTitle prop', () => {
     const html = render(
       <UiProvider adapter={study}>

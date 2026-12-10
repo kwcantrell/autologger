@@ -337,7 +337,8 @@ function CitationChip({
   endSec,
   children,
 }: {
-  href: string;
+  /** Null: the variant has no recording pages, so the chip is plain text. */
+  href: string | null;
   title: string | null | undefined;
   startSec: number;
   endSec?: number;
@@ -349,15 +350,24 @@ function CitationChip({
       : fmtSec(startSec);
   const name = title === undefined ? 'Session' : (title ?? 'Unknown session');
   const { Link } = useUi();
+  const body = (
+    <>
+      <PlayIcon aria-hidden="true" className="size-3 shrink-0 self-center text-si-dim" />
+      <span className={cn('min-w-0 truncate', title === null && 'text-si-dim')}>{name}</span>
+      <span className="shrink-0 font-mono text-[0.75rem] text-si-muted tabular-nums">{range}</span>
+    </>
+  );
   return (
     <Tooltip content={children} disabled={children == null || children === ''}>
-      <Link href={href} data-slot="wiki-citation" className={CHIP_CLASS}>
-        <PlayIcon aria-hidden="true" className="size-3 shrink-0 self-center text-si-dim" />
-        <span className={cn('min-w-0 truncate', title === null && 'text-si-dim')}>{name}</span>
-        <span className="shrink-0 font-mono text-[0.75rem] text-si-muted tabular-nums">
-          {range}
+      {href === null ? (
+        <span data-slot="wiki-citation" className={CHIP_CLASS}>
+          {body}
         </span>
-      </Link>
+      ) : (
+        <Link href={href} data-slot="wiki-citation" className={CHIP_CLASS}>
+          {body}
+        </Link>
+      )}
     </Tooltip>
   );
 }
