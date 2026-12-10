@@ -27,14 +27,62 @@ export function appJwt(appId: string, privateKeyPem: string, now = Date.now()): 
   return `${head}.${body}.${b64url(sig)}`;
 }
 
+/** Agents can read job errors: details go to the server log, the job gets this. */
+const NOT_SET_UP =
+  'The GitHub App is not configured correctly on this server (see the server log).';
+
+function appKey(): string {
+  try {
+    return readFileSync(env.github.privateKeyPath!, 'utf8');
+  } catch (e) {
+    console.error('github app: cannot read the private key', e);
+    throw unavailable(NOT_SET_UP);
+  }
+}
+
+/**
+ * The export owner of `repo` must be on the operator's allowlist (STUDY_EXPORT_OWNERS) and the
+ * installation must belong to that owner: a space cannot borrow another account's installation.
+ */
+export async function checkInstallation(
+  installationId: string,
+  repo: string,
+  fetchImpl: typeof fetch = fetch,
+  jwt: () => string = () => appJwt(env.github.appId!, appKey()),
+): Promise<void> {
+  const owner = repo.split('/')[0]!.toLowerCase();
+  if (!env.github.exportOwners.includes(owner))
+    throw badRequest(
+      `Exports to ${owner} are not allowed on this server (the operator lists allowed owners in STUDY_EXPORT_OWNERS).`,
+    );
+  const res = await fetchImpl(
+    `${env.github.apiUrl}/app/installations/${encodeURIComponent(installationId)}`,
+    {
+      headers: {
+        Accept: 'application/vnd.github+json',
+        Authorization: `Bearer ${jwt()}`,
+        'X-GitHub-Api-Version': '2022-11-28',
+      },
+    },
+  );
+  if (!res.ok) {
+    console.error(`github app: installation ${installationId} lookup failed (${res.status})`);
+    throw badRequest('That GitHub App installation was not found for this App.');
+  }
+  const body = (await res.json()) as { account?: { login?: string } };
+  if (body.account?.login?.toLowerCase() !== owner)
+    throw badRequest(`That installation does not belong to ${owner}.`);
+}
+
 /** A one-hour installation access token, limited to `repo` and contents: write. */
 export async function installationToken(
   installationId: string,
   repo: string,
   fetchImpl: typeof fetch = fetch,
 ): Promise<string> {
-  if (!githubConfigured) throw unavailable('The GitHub App is not configured on this server.');
-  const key = readFileSync(env.github.privateKeyPath!, 'utf8');
+  if (!githubConfigured) throw unavailable(NOT_SET_UP);
+  await checkInstallation(installationId, repo, fetchImpl);
+  const key = appKey();
   const res = await fetchImpl(
     `${env.github.apiUrl}/app/installations/${encodeURIComponent(installationId)}/access_tokens`,
     {
@@ -50,10 +98,12 @@ export async function installationToken(
       }),
     },
   );
-  if (!res.ok)
+  if (!res.ok) {
+    console.error(`github app: token for installation ${installationId} refused (${res.status})`);
     throw unavailable(
-      `GitHub refused an installation token (${res.status}). Check the App installation id and that the App is installed on ${repo}.`,
+      `GitHub refused an installation token for ${repo}: is the App installed on it?`,
     );
+  }
   const { token } = (await res.json()) as { token?: string };
   if (!token) throw unavailable('GitHub returned no installation token.');
   return token;
