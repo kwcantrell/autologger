@@ -46,6 +46,10 @@ packages/knowledge  the knowledge module (see Platform modules): wiki pages, rev
                     uploads, citations, lint and the knowledge graph, with its tables in the
                     `knowledge` Postgres schema; reaches sessions, transcripts and storage
                     only through its host, which apps/server/src/knowledge.ts implements
+packages/documents  the documents module (see Platform modules and the Study variant): a
+                    space's trusted sources, documents and their dated snapshots, extracted
+                    sections, feeds and quote anchors, with its own migrations; not used by
+                    AutoLogger
 packages/contract   Zod schemas + types shared by server, web and companion:
                     entities, op inputs, dashboard spec, WS messages, timecode math
 apps/server         HTTP/WS/MCP server and the worker (same codebase, two entrypoints): the

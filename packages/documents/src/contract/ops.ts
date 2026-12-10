@@ -1,0 +1,90 @@
+// The documents module's ops: input schemas and output types. A variant composes
+// documentOpInputs into its op catalog.
+
+import { z } from 'zod';
+import type {
+  DocSourceInfo,
+  DocumentDiffResult,
+  DocumentFindHit,
+  DocumentInfo,
+  DocumentReadResult,
+  ProposeResult,
+} from './types.ts';
+
+const id = z.string().min(1).max(64);
+const note = z.string().trim().max(2000).optional();
+
+export const SOURCE_KIND_VALUES = ['domain', 'rss', 'atom', 'arxiv_query', 'changelog'] as const;
+export const TRUST_TIER_VALUES = ['primary', 'reputable', 'community'] as const;
+export const MAX_SOURCES_PER_SPACE = 200;
+export const READ_DEFAULT_CHARS = 40_000;
+
+export const SourceInput = z.object({
+  /** Keep to update an existing entry; omit to add one. */
+  id: id.optional(),
+  kind: z.enum(SOURCE_KIND_VALUES),
+  value: z.string().trim().min(1).max(2000),
+  trust: z.enum(TRUST_TIER_VALUES),
+  label: z.string().trim().max(200).optional(),
+  notes: z.string().trim().max(2000).optional(),
+  pollIntervalMin: z
+    .number()
+    .int()
+    .min(15)
+    .max(7 * 24 * 60)
+    .optional(),
+});
+
+export const documentOpInputs = {
+  'documents.propose': z.object({
+    spaceId: id,
+    url: z.string().trim().min(1).max(2000),
+    title: z.string().trim().max(500).optional(),
+    note,
+  }),
+  'documents.approve': z.object({ documentId: id, note }),
+  'documents.reject': z.object({ documentId: id, note }),
+  'documents.list': z.object({
+    spaceId: id,
+    status: z.enum(['proposed', 'approved', 'rejected']).optional(),
+    query: z.string().trim().max(200).optional(),
+    limit: z.number().int().min(1).max(200).default(50),
+    offset: z.number().int().min(0).default(0),
+  }),
+  'documents.read': z.object({
+    documentId: id,
+    snapshotId: id.optional(),
+    fromSection: z.string().trim().min(1).max(40).optional(),
+    maxChars: z.number().int().min(1000).max(100_000).default(READ_DEFAULT_CHARS),
+  }),
+  'documents.find': z.object({
+    spaceId: id,
+    query: z.string().trim().min(1).max(500),
+    documentId: id.optional(),
+    limit: z.number().int().min(1).max(100).default(20),
+  }),
+  'documents.diff': z.object({
+    documentId: id,
+    fromSnapshotId: id.optional(),
+    toSnapshotId: id.optional(),
+  }),
+  'sources.list': z.object({ spaceId: id }),
+  'sources.save': z.object({
+    spaceId: id,
+    sources: z.array(SourceInput).max(MAX_SOURCES_PER_SPACE),
+  }),
+} as const;
+
+export type DocumentOpName = keyof typeof documentOpInputs;
+
+export interface DocumentOpOutputs {
+  'documents.propose': ProposeResult;
+  'documents.approve': DocumentInfo;
+  'documents.reject': DocumentInfo;
+  'documents.list': { documents: DocumentInfo[]; total: number };
+  'documents.read': DocumentReadResult;
+  'documents.find': { hits: DocumentFindHit[] };
+  'documents.diff': DocumentDiffResult;
+  'sources.list': { sources: DocSourceInfo[] };
+  'sources.save': { sources: DocSourceInfo[] };
+}

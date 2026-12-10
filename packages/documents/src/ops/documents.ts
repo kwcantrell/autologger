@@ -1,0 +1,527 @@
+// The documents.* and sources.* ops. Registered when the variant imports
+// `@autologger/documents/ops/documents`; helpers are in ../documents.ts, everything outside the
+// module goes through the host.
+
+import {
+  badRequest,
+  type Ctx,
+  defineOp,
+  diffTokens,
+  newId,
+  notFound,
+  snapshot,
+} from '@autologger/kernel';
+import { and, asc, count, desc, eq, ilike, inArray, or, sql } from 'drizzle-orm';
+import { documentsHost } from '../config.ts';
+import type { DocumentStatus, SectionDiff, SectionText } from '../contract/types.ts';
+import {
+  bestDomainSource,
+  type DocumentRow,
+  defaultApproval,
+  insertDocument,
+  normalizeSourceValue,
+  spaceSources,
+  toDocumentInfo,
+  toSnapshotInfo,
+  toSourceInfo,
+} from '../documents.ts';
+import { docSections, docSnapshots, docSources, documents } from '../schema.ts';
+import { hostOf, normalizeUrl } from '../urls.ts';
+
+const host = documentsHost;
+const WRITE_SURFACES = ['web', 'mcp'] as const;
+const HUMAN_ONLY = ['web'] as const;
+
+async function loadDocument(
+  ctx: Ctx,
+  documentId: string,
+  need: 'read' | 'write' | 'manage',
+): Promise<DocumentRow> {
+  const [doc] = await ctx.db.select().from(documents).where(eq(documents.id, documentId));
+  if (!doc) throw notFound('Document');
+  await host().requireSpace(ctx, doc.spaceId, need);
+  return doc;
+}
+
+/**
+ * A document for reading its text (documents.read, documents.diff). A rejected document is the
+ * reviewers' business: only space managers may read it; everyone else gets not_found, as
+ * documents.find never returns it.
+ */
+async function loadReadable(ctx: Ctx, documentId: string): Promise<DocumentRow> {
+  const doc = await loadDocument(ctx, documentId, 'read');
+  if (doc.status === 'rejected')
+    await host()
+      .requireSpace(ctx, doc.spaceId, 'manage')
+      .catch(() => {
+        throw notFound('Document');
+      });
+  return doc;
+}
+
+/** `ilike` pattern for a literal substring (%, _ and \\ escaped). */
+const likeLiteral = (s: string) => `%${s.replace(/[\\%_]/g, '\\$&')}%`;
+
+async function decide(
+  ctx: Ctx,
+  documentId: string,
+  status: Exclude<DocumentStatus, 'proposed'>,
+  note: string | undefined,
+) {
+  const doc = await loadDocument(ctx, documentId, 'manage');
+  const [row] = await ctx.db
+    .update(documents)
+    .set({
+      status,
+      decidedBy: ctx.actor.user.id,
+      decidedAt: new Date(),
+      ...(note !== undefined ? { note } : {}),
+      updatedAt: new Date(),
+    })
+    .where(eq(documents.id, doc.id))
+    .returning();
+  await ctx.record({
+    entity: 'document',
+    entityId: doc.id,
+    kind: 'update',
+    summary: `${status === 'approved' ? 'Approved' : 'Rejected'} ${doc.title ?? doc.url}`,
+    showId: doc.spaceId,
+    teamId: doc.teamId,
+    before: snapshot(doc),
+    after: snapshot(row),
+  });
+  if (status === 'approved' && doc.status !== 'approved')
+    await host().enqueue(ctx.db, {
+      kind: 'doc_fetch',
+      payload: { documentId: doc.id },
+      spaceId: doc.spaceId,
+      teamId: doc.teamId,
+      actorId: ctx.actor.user.id,
+    });
+  host().publish(ctx, doc.spaceId, { entity: 'document', id: doc.id });
+  return toDocumentInfo(row!);
+}
+
+defineOp({
+  name: 'documents.propose',
+  description:
+    "Add a web page, blog post, paper or PDF to a space's documents by URL (spaceId from the variant's space listing). " +
+    'If the URL\'s domain is on the space\'s allowlist (sources.list) at trust "primary" or "reputable", the document is approved at once and the server fetches it in the background (robots.txt respected; a dated snapshot of its text is kept); otherwise it waits as "proposed" until a space owner/admin approves it in the web app — agents cannot approve. ' +
+    'arXiv links (abs/pdf/html) are fetched as the HTML version when arXiv has one, else the PDF. The URL is normalized (fragment and tracking parameters dropped); proposing a URL already in the space returns the existing document (created: false). ' +
+    '`note` says why the document matters (shown to the reviewer). Read the text with documents.read once lastFetchedAt / latestSnapshotId are set (fetching usually takes seconds). Recorded in the change log.',
+  kind: 'write',
+  surfaces: WRITE_SURFACES,
+  async run(ctx, input) {
+    const { teamId } = await host().requireSpace(ctx, input.spaceId, 'write');
+    const url = normalizeUrl(input.url);
+    const urlHost = hostOf(url);
+    const source = bestDomainSource(await spaceSources(ctx.db, input.spaceId), urlHost);
+    const candidate = {
+      spaceId: input.spaceId,
+      url,
+      host: urlHost,
+      source: source ? { id: source.id, kind: source.kind, trust: source.trust } : null,
+      via: ctx.actor.via,
+    };
+    const status = (await host().approvalPolicy?.(ctx, candidate)) ?? defaultApproval(candidate);
+    const { row, created } = await insertDocument(ctx.db, {
+      spaceId: input.spaceId,
+      teamId,
+      url,
+      title: input.title ?? null,
+      sourceId: source?.id ?? null,
+      trust: source?.trust ?? null,
+      status,
+      note: input.note ?? null,
+      proposedBy: ctx.actor.user.id,
+      proposedVia: ctx.actor.via,
+    });
+    if (created) {
+      await ctx.record({
+        entity: 'document',
+        entityId: row.id,
+        kind: 'create',
+        summary: `${status === 'approved' ? 'Added' : 'Proposed'} ${row.title ?? url}`,
+        showId: row.spaceId,
+        teamId,
+        before: null,
+        after: snapshot(row),
+      });
+      if (row.status === 'approved')
+        await host().enqueue(ctx.db, {
+          kind: 'doc_fetch',
+          payload: { documentId: row.id },
+          spaceId: row.spaceId,
+          teamId,
+          actorId: ctx.actor.user.id,
+        });
+      host().publish(ctx, row.spaceId, { entity: 'document', id: row.id });
+    }
+    return { document: toDocumentInfo(row), created };
+  },
+});
+
+defineOp({
+  name: 'documents.approve',
+  description:
+    'Approve a proposed document (space owner/admin, web app only): the server then fetches it. Approving an off-allowlist URL allows fetching that one document (not its whole domain).',
+  kind: 'write',
+  surfaces: HUMAN_ONLY,
+  run: (ctx, input) => decide(ctx, input.documentId, 'approved', input.note),
+});
+
+defineOp({
+  name: 'documents.reject',
+  description:
+    'Reject a proposed document (space owner/admin, web app only), with an optional note for the proposer. A rejected document is never fetched.',
+  kind: 'write',
+  surfaces: HUMAN_ONLY,
+  run: (ctx, input) => decide(ctx, input.documentId, 'rejected', input.note),
+});
+
+defineOp({
+  name: 'documents.list',
+  description:
+    "List a space's documents, newest first: id, url, title, status (proposed/approved/rejected), trust tier of the allowlist entry it came through, latestSnapshotId (null until fetched), lastFetchedAt and fetchError. Filter by status or by `query` (case-insensitive, in title or URL); page with limit/offset (total = all matches).",
+  kind: 'read',
+  surfaces: WRITE_SURFACES,
+  async run(ctx, input) {
+    await host().requireSpace(ctx, input.spaceId, 'read');
+    const where = and(
+      eq(documents.spaceId, input.spaceId),
+      input.status ? eq(documents.status, input.status) : undefined,
+      input.query
+        ? or(
+            ilike(documents.title, likeLiteral(input.query)),
+            ilike(documents.url, likeLiteral(input.query)),
+          )
+        : undefined,
+    );
+    const [rows, [total]] = await Promise.all([
+      ctx.db
+        .select()
+        .from(documents)
+        .where(where)
+        .orderBy(desc(documents.createdAt), desc(documents.id))
+        .limit(input.limit)
+        .offset(input.offset),
+      ctx.db.select({ n: count() }).from(documents).where(where),
+    ]);
+    return { documents: rows.map(toDocumentInfo), total: total?.n ?? 0 };
+  },
+});
+
+defineOp({
+  name: 'documents.read',
+  description:
+    'Read a document\'s extracted text by section. Returns the snapshot read (latest unless snapshotId is given; a snapshot is a dated fetch whose bytes changed), the last 10 snapshots (ids for documents.diff), the full outline (every section\'s path such as "2.1" or "p3" for PDF pages, heading and page), and section texts starting at `fromSection` (default the first) up to about maxChars characters (default 40000) — continue with nextSection until it is null. ' +
+    "Each section gives its character range [start, end) in the snapshot's text: cite passages by quoting them exactly (a quote anchor survives later re-fetches). snapshot is null until the first fetch finishes (see documents.list fetchError). Rejected documents are readable only by space owners/admins (not_found for others).",
+  kind: 'read',
+  surfaces: WRITE_SURFACES,
+  async run(ctx, input) {
+    const doc = await loadReadable(ctx, input.documentId);
+    const recent = await ctx.db
+      .select()
+      .from(docSnapshots)
+      .where(eq(docSnapshots.documentId, doc.id))
+      .orderBy(desc(docSnapshots.fetchedAt))
+      .limit(10);
+    const snapId = input.snapshotId ?? doc.latestSnapshotId;
+    let snap = snapId ? recent.find((s) => s.id === snapId) : undefined;
+    if (snapId && !snap) {
+      [snap] = await ctx.db
+        .select()
+        .from(docSnapshots)
+        .where(and(eq(docSnapshots.id, snapId), eq(docSnapshots.documentId, doc.id)));
+      if (!snap) throw notFound('Snapshot');
+    }
+    const base = {
+      document: toDocumentInfo(doc),
+      snapshots: recent.map(toSnapshotInfo),
+    };
+    if (!snap) return { ...base, snapshot: null, outline: [], sections: [], nextSection: null };
+    const rows = await ctx.db
+      .select()
+      .from(docSections)
+      .where(eq(docSections.snapshotId, snap.id))
+      .orderBy(asc(docSections.ordinal));
+    let from = 0;
+    if (input.fromSection) {
+      from = rows.findIndex((r) => r.path === input.fromSection);
+      if (from < 0) throw badRequest(`No section ${input.fromSection} in this snapshot.`);
+    }
+    const sections: SectionText[] = [];
+    let used = 0;
+    let i = from;
+    for (; i < rows.length; i++) {
+      const r = rows[i]!;
+      if (sections.length && used + r.text.length > input.maxChars) break;
+      sections.push({
+        path: r.path,
+        heading: r.heading,
+        level: r.level,
+        page: r.page,
+        start: r.start,
+        end: r.end,
+        text: r.text,
+      });
+      used += r.text.length;
+    }
+    return {
+      ...base,
+      snapshot: toSnapshotInfo(snap),
+      outline: rows.map((r) => ({
+        path: r.path,
+        heading: r.heading,
+        level: r.level,
+        page: r.page,
+      })),
+      sections,
+      nextSection: rows[i]?.path ?? null,
+    };
+  },
+});
+
+defineOp({
+  name: 'documents.find',
+  description:
+    'Full-text search (English stemming; words ANDed, "quoted phrases" and OR allowed, as web search syntax) over the latest snapshot of every approved document in a space, or one document (documentId). Returns sections ranked by relevance: documentId, title, url, trust tier, snapshotId, sectionPath, heading and a snippet with matches marked «…». Read the whole section with documents.read fromSection.',
+  kind: 'read',
+  surfaces: WRITE_SURFACES,
+  async run(ctx, input) {
+    await host().requireSpace(ctx, input.spaceId, 'read');
+    const q = sql`websearch_to_tsquery('english', ${input.query})`;
+    const rows = await ctx.db
+      .select({
+        documentId: documents.id,
+        title: documents.title,
+        url: documents.url,
+        trust: documents.trust,
+        snapshotId: docSections.snapshotId,
+        sectionPath: docSections.path,
+        heading: docSections.heading,
+        snippet: sql<string>`ts_headline('english', ${docSections.text}, ${q}, 'StartSel=«,StopSel=»,MaxWords=40,MinWords=15,MaxFragments=2')`,
+      })
+      .from(docSections)
+      .innerJoin(documents, eq(documents.latestSnapshotId, docSections.snapshotId))
+      .where(
+        and(
+          eq(documents.spaceId, input.spaceId),
+          eq(documents.status, 'approved'),
+          input.documentId ? eq(documents.id, input.documentId) : undefined,
+          sql`${docSections.search} @@ ${q}`,
+        ),
+      )
+      .orderBy(sql`ts_rank(${docSections.search}, ${q}) desc`, asc(docSections.ordinal))
+      .limit(input.limit);
+    return { hits: rows };
+  },
+});
+
+const MAX_EXCERPTS = 3;
+
+defineOp({
+  name: 'documents.diff',
+  description:
+    'What changed in a document between two snapshots, by section (default: the latest snapshot against the one before it; ids from documents.read snapshots). Sections are matched by path, then by heading; each changed section reports words removed/added and up to 3 excerpts ("- old words" / "+ new words"), plus added and removed sections. Use it to update claims and citations after a source changed.',
+  kind: 'read',
+  surfaces: WRITE_SURFACES,
+  async run(ctx, input) {
+    const doc = await loadReadable(ctx, input.documentId);
+    const snaps = await ctx.db
+      .select({ id: docSnapshots.id, fetchedAt: docSnapshots.fetchedAt })
+      .from(docSnapshots)
+      .where(and(eq(docSnapshots.documentId, doc.id), sql`${docSnapshots.text} is not null`))
+      .orderBy(desc(docSnapshots.fetchedAt));
+    const toId = input.toSnapshotId ?? snaps[0]?.id;
+    const toIdx = snaps.findIndex((s) => s.id === toId);
+    if (!toId || toIdx < 0) throw notFound('Snapshot');
+    const fromId = input.fromSnapshotId ?? snaps[toIdx + 1]?.id;
+    if (!fromId)
+      throw badRequest('This document has only one extracted snapshot; nothing to diff.');
+    if (!snaps.some((s) => s.id === fromId)) throw notFound('Snapshot');
+    const rows = await ctx.db
+      .select()
+      .from(docSections)
+      .where(inArray(docSections.snapshotId, [fromId, toId]))
+      .orderBy(asc(docSections.ordinal));
+    const before = rows.filter((r) => r.snapshotId === fromId);
+    const after = rows.filter((r) => r.snapshotId === toId);
+    const matched = new Set<string>();
+    const out: SectionDiff[] = [];
+    let unchanged = 0;
+    for (const a of after) {
+      const b =
+        before.find((x) => !matched.has(x.id) && x.path === a.path) ??
+        before.find((x) => !matched.has(x.id) && x.heading === a.heading);
+      if (!b) {
+        out.push({
+          path: a.path,
+          heading: a.heading,
+          change: 'added',
+          removedWords: 0,
+          addedWords: a.text.split(/\s+/).filter(Boolean).length,
+          excerpts: [],
+        });
+        continue;
+      }
+      matched.add(b.id);
+      if (b.text === a.text) {
+        unchanged++;
+        continue;
+      }
+      const ta = b.text.split(/\s+/).filter(Boolean);
+      const tb = a.text.split(/\s+/).filter(Boolean);
+      const hunks = diffTokens(ta, tb);
+      if (!hunks.length) {
+        unchanged++;
+        continue;
+      }
+      out.push({
+        path: a.path,
+        heading: a.heading,
+        change: 'changed',
+        removedWords: hunks.reduce((n, h) => n + (h.i1 - h.i0), 0),
+        addedWords: hunks.reduce((n, h) => n + h.added.length, 0),
+        excerpts: hunks.slice(0, MAX_EXCERPTS).map((h) => {
+          const old = ta.slice(h.i0, h.i1).join(' ').slice(0, 300);
+          const neu = h.added.join(' ').slice(0, 300);
+          return [old && `- ${old}`, neu && `+ ${neu}`].filter(Boolean).join('\n');
+        }),
+      });
+    }
+    for (const b of before)
+      if (!matched.has(b.id))
+        out.push({
+          path: b.path,
+          heading: b.heading,
+          change: 'removed',
+          removedWords: b.text.split(/\s+/).filter(Boolean).length,
+          addedWords: 0,
+          excerpts: [],
+        });
+    return {
+      documentId: doc.id,
+      fromSnapshotId: fromId,
+      toSnapshotId: toId,
+      unchangedSections: unchanged,
+      sections: out,
+    };
+  },
+});
+
+defineOp({
+  name: 'sources.list',
+  description:
+    'A space\'s allowlist: what it trusts. kind "domain" (value: a domain such as anthropic.com — pages there and on its subdomains may be fetched, and are approved at once when trust is primary or reputable), "rss"/"atom" (a feed URL), "arxiv_query" (an arXiv API search such as cat:cs.CR AND abs:"prompt injection") or "changelog" (one page re-fetched on every poll); trust "primary" (the vendor\'s own docs and research), "reputable" (peer-reviewed, standards bodies, major labs) or "community". Feeds are polled every pollIntervalMin minutes (lastPolledAt, pollError). Only owners/admins change it, in the web app.',
+  kind: 'read',
+  surfaces: WRITE_SURFACES,
+  async run(ctx, input) {
+    await host().requireSpace(ctx, input.spaceId, 'read');
+    const rows = await ctx.db
+      .select()
+      .from(docSources)
+      .where(eq(docSources.spaceId, input.spaceId))
+      .orderBy(asc(docSources.kind), asc(docSources.value));
+    return { sources: rows.map(toSourceInfo) };
+  },
+});
+
+defineOp({
+  name: 'sources.save',
+  description:
+    "Replace a space's allowlist (space owner/admin, web app only): entries with an id are updated, entries without one added, and existing entries left out are removed. Domains are stored bare (no scheme or www.).",
+  kind: 'write',
+  surfaces: HUMAN_ONLY,
+  async run(ctx, input) {
+    const { teamId } = await host().requireSpace(ctx, input.spaceId, 'manage');
+    const existing = await spaceSources(ctx.db, input.spaceId);
+    const byId = new Map(existing.map((s) => [s.id, s]));
+    const keep = new Set<string>();
+    const seen = new Set<string>();
+    const now = new Date();
+    for (const s of input.sources) {
+      let value: string;
+      try {
+        value = normalizeSourceValue(s.kind, s.value);
+      } catch (e) {
+        throw badRequest(`Invalid ${s.kind} source "${s.value}": ${(e as Error).message}`);
+      }
+      const key = `${s.kind}\u0000${value}`;
+      if (seen.has(key)) throw badRequest(`Duplicate source ${s.kind} ${value}.`);
+      seen.add(key);
+      const fields = {
+        kind: s.kind,
+        value,
+        trust: s.trust,
+        label: s.label ?? null,
+        notes: s.notes ?? null,
+        ...(s.pollIntervalMin ? { pollIntervalMin: s.pollIntervalMin } : {}),
+        updatedAt: now,
+      };
+      const old = s.id ? byId.get(s.id) : undefined;
+      if (s.id && !old) throw notFound('Source');
+      if (old) {
+        keep.add(old.id);
+        const [row] = await ctx.db
+          .update(docSources)
+          .set(fields)
+          .where(eq(docSources.id, old.id))
+          .returning();
+        if (
+          JSON.stringify(snapshot(old)) !==
+          JSON.stringify(snapshot({ ...row!, updatedAt: old.updatedAt }))
+        )
+          await ctx.record({
+            entity: 'doc_source',
+            entityId: old.id,
+            kind: 'update',
+            summary: `Changed source ${value}`,
+            showId: input.spaceId,
+            teamId,
+            before: snapshot(old),
+            after: snapshot(row),
+          });
+      } else {
+        const [row] = await ctx.db
+          .insert(docSources)
+          .values({
+            id: newId('dsr'),
+            spaceId: input.spaceId,
+            teamId,
+            approvedBy: ctx.actor.user.id,
+            ...fields,
+          })
+          .returning();
+        keep.add(row!.id);
+        await ctx.record({
+          entity: 'doc_source',
+          entityId: row!.id,
+          kind: 'create',
+          summary: `Added source ${value}`,
+          showId: input.spaceId,
+          teamId,
+          before: null,
+          after: snapshot(row),
+        });
+      }
+    }
+    for (const old of existing)
+      if (!keep.has(old.id)) {
+        await ctx.db.delete(docSources).where(eq(docSources.id, old.id));
+        await ctx.record({
+          entity: 'doc_source',
+          entityId: old.id,
+          kind: 'delete',
+          summary: `Removed source ${old.value}`,
+          showId: input.spaceId,
+          teamId,
+          before: snapshot(old),
+          after: null,
+        });
+      }
+    host().publish(ctx, input.spaceId, { entity: 'doc_source', id: input.spaceId });
+    const rows = await spaceSources(ctx.db, input.spaceId);
+    return { sources: rows.map(toSourceInfo) };
+  },
+});

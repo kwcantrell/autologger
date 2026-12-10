@@ -1,0 +1,112 @@
+// Wire types of the documents module (zod-free types only; web-safe).
+
+export type SourceKind = 'domain' | 'rss' | 'atom' | 'arxiv_query' | 'changelog';
+export type TrustTier = 'primary' | 'reputable' | 'community';
+export type DocumentStatus = 'proposed' | 'approved' | 'rejected';
+
+export interface DocSourceInfo {
+  id: string;
+  spaceId: string;
+  kind: SourceKind;
+  value: string;
+  trust: TrustTier;
+  label: string | null;
+  notes: string | null;
+  pollIntervalMin: number;
+  lastPolledAt: string | null;
+  pollError: string | null;
+}
+
+export interface DocumentInfo {
+  id: string;
+  spaceId: string;
+  url: string;
+  title: string | null;
+  authors: string[];
+  publishedAt: string | null;
+  status: DocumentStatus;
+  /** Trust tier of the allowlist entry it came through; null for a one-off human approval. */
+  trust: TrustTier | null;
+  sourceId: string | null;
+  note: string | null;
+  proposedBy: string | null;
+  decidedBy: string | null;
+  decidedAt: string | null;
+  latestSnapshotId: string | null;
+  lastFetchedAt: string | null;
+  fetchError: string | null;
+  createdAt: string;
+}
+
+export interface SnapshotInfo {
+  id: string;
+  fetchedAt: string;
+  finalUrl: string;
+  contentType: string;
+  title: string | null;
+  licence: string | null;
+  /** Characters of extracted text; null until extracted. */
+  chars: number | null;
+}
+
+export interface SectionText {
+  path: string;
+  heading: string;
+  level: number;
+  page: number | null;
+  /** Character range in the snapshot's text (what quote anchors resolve to). */
+  start: number;
+  end: number;
+  text: string;
+}
+
+export interface DocumentReadResult {
+  document: DocumentInfo;
+  /** The snapshot read (latest unless snapshotId was given); null before the first fetch. */
+  snapshot: SnapshotInfo | null;
+  /** Newest first, at most 10: ids for documents.diff. */
+  snapshots: SnapshotInfo[];
+  /** Every section's path and heading (the outline), always complete. */
+  outline: { path: string; heading: string; level: number; page: number | null }[];
+  /** Section texts from `fromSection`, up to about maxChars. */
+  sections: SectionText[];
+  /** Pass as fromSection to read on; null at the end. */
+  nextSection: string | null;
+}
+
+export interface DocumentFindHit {
+  documentId: string;
+  title: string | null;
+  url: string;
+  trust: TrustTier | null;
+  snapshotId: string;
+  sectionPath: string;
+  heading: string;
+  /** Matching words marked with «…». */
+  snippet: string;
+}
+
+export interface SectionDiff {
+  path: string;
+  heading: string;
+  change: 'added' | 'removed' | 'changed';
+  /** Words removed and added (changed sections). */
+  removedWords: number;
+  addedWords: number;
+  /** The first few changed passages: `- old words` / `+ new words`. */
+  excerpts: string[];
+}
+
+export interface DocumentDiffResult {
+  documentId: string;
+  fromSnapshotId: string;
+  toSnapshotId: string;
+  unchangedSections: number;
+  sections: SectionDiff[];
+}
+
+export interface ProposeResult {
+  document: DocumentInfo;
+  /** False when the URL was already in the space (its existing row is returned). */
+  created: boolean;
+}

@@ -1,0 +1,80 @@
+# @autologger/documents — working notes for agents
+
+The documents module: a space's **allowlist** of trusted sources (domains and feeds), its
+**documents** (proposed → approved/rejected by a human), dated **snapshots** of their extracted
+text cut into **sections**, **feed items**, and **quote anchors** that let citations survive
+re-fetches. Designs: `docs/developers/study-variant.md` (why, and "Documents as built") and
+`docs/developers/platform-modules.md` (the module boundary). Same shape as `packages/transcripts`.
+
+AutoLogger does not use this module; the Study variant (`apps/study`, later) will.
+
+## Vocabulary
+
+- **Space**: where documents are collected (a Study course or research topic); belongs to a
+  team; resolved by the host. **Source**: an allowlist entry (`domain`, `rss`, `atom`,
+  `arxiv_query`, `changelog`) with a trust tier (`primary`, `reputable`, `community`).
+- **Snapshot**: one fetch whose bytes changed (sha256); raw bytes in object storage, extracted
+  text in `doc_snapshots.text`, sections are character ranges of it (`doc_sections`, with their
+  text copied for search). **Selector**: W3C TextQuoteSelector + section path + snapshot id.
+
+## Layout
+
+```
+src/contract/   op schemas (documentOpInputs) and wire types — zod only, web-safe
+src/schema.ts   six tables, pgSchema('documents'); no FKs leave the schema
+drizzle/        the module's OWN migrations (drizzle.config.ts here); src/migrate.ts applies them
+src/host.ts     DocumentsHost: spaces/access, realtime, job queue, storage keys, approval policy
+src/config.ts   configureDocuments(host, settings)
+src/net.ts      guardedFetch: SSRF guard, redirects, limits, conditional requests
+src/robots.ts   robots.txt (RFC 9309), cached per origin
+src/urls.ts     URL/domain normalization, allowlist host matching, arXiv URL shapes
+src/extract.ts  HTML (Readability + linkedom), PDF (unpdf), plain text → text + sections,
+                with input/output caps (ExtractLimits, preflightHtml)
+src/extractRun.ts extractIsolated: extraction in a worker thread (extractWorker.ts) with a
+                timeout and a heap cap
+src/rateLimit.ts waitForHostSlot: per-host request spacing across processes (the arXiv API)
+src/feeds.ts    RSS / Atom / arXiv API parsing (fast-xml-parser)
+src/anchors.ts  findQuote / makeSelector (pure), resolveQuote / reanchor (db)
+src/jobs.ts     runDocFetch / runDocExtract / runFeedPoll / dueFeeds — the variant's worker calls them
+src/documents.ts helpers (no side effects);  src/ops/documents.ts  documents.* and sources.* ops
+src/changes.ts  documentChangeEntities for the variant to register
+```
+
+The package root registers nothing; ops register when the variant imports
+`@autologger/documents/ops/documents`.
+
+## Rules
+
+- **Import only `@autologger/kernel`, your own files and libraries** (Biome enforces it). Never
+  `apps/*`, `@autologger/contract` or another module.
+- **Every outbound request goes through `guardedFetch`** with the space's allowlist as
+  `allowHost` and robots.txt checked in `onHop` (every hop, redirects included; jobs.ts
+  `policyFor`). Document fetches may reach `domain` entries and the document's own host only —
+  never feed hosts. Never use `fetch()` or `http.request` directly, never re-enable keep-alive
+  agents (a pooled socket skips the address check), never relax `isPublicAddress` outside tests.
+  Any port on an allowed host is allowed (by design).
+- **Fetched bytes are hostile.** Extraction runs through `extractIsolated` (worker thread,
+  timeout, heap cap) with `ExtractLimits`; never call a parser on fetched bytes in the job
+  worker's own thread, and never raise a limit without a test of the pathological case.
+- **The arXiv API** goes through `waitForHostSlot` (≥ 3 s apart across all workers); it is the
+  only robots.txt exemption.
+- **Only approved documents are fetched.** Agents (MCP) may propose; approve/reject and
+  `sources.save` are web-only and need `manage`. Keep it that way: the allowlist is the human's
+  trust decision.
+- **Copyright**: snapshots are private to the space. Nothing here serves snapshot text publicly;
+  exports (knowledge module) carry short quotes only.
+- **Writes are change-logged** (`ctx.record`, entities `document`, `doc_source`; the space id goes
+  in `showId`). Jobs write without the change log (fetch results are source data, like
+  transcripts' runs).
+- Erasable TypeScript only; relative imports end in `.ts`.
+- Schema changes: edit `src/schema.ts`, then `npx drizzle-kit generate` **in packages/documents**
+  (not apps/server); never edit generated migrations.
+
+## Testing
+
+- `npm test -w @autologger/documents`. Pure tests need nothing; `src/ops.test.ts` needs Postgres
+  (`TEST_DATABASE_URL`, your own database — it applies apps/server's migration SQL for the kernel
+  tables, then this module's). No internet: `test/server.ts` is a local fixture server reached
+  through a fake resolver (`*.test` → 127.0.0.1) with `fixtureOnly` as the address rule.
+- `npm run smoke -w @autologger/documents -- <scratch db url>`: opt-in live fetch of a few real
+  public pages (not in CI). Keep request volume tiny.

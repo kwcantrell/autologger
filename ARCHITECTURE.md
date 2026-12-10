@@ -60,6 +60,13 @@ packages/media      the media module: recordings (audio_segments) and their wave
                     comments and compilations ops and the worker jobs are AutoLogger's).
                     Reaches sessions and shows only through its host (src/host.ts); imports
                     only @autologger/kernel (storage: @autologger/kernel/storage)
+packages/documents  the documents module (for the Study variant; AutoLogger does not use it):
+                    a space's allowlist (domains, feeds), documents proposed/approved/rejected,
+                    dated snapshots with extracted text and sections, feed items, quote anchors;
+                    guarded fetching (SSRF guard, robots.txt), HTML/PDF extraction, feed
+                    polling; documents.* and sources.* ops a variant registers. Its tables in
+                    the `documents` schema with its OWN migrations (packages/documents/drizzle);
+                    imports only @autologger/kernel
 packages/contract   Zod schemas + types shared by server, web and companion:
                     entities, op inputs, dashboard spec, WS messages, timecode math
 apps/server         HTTP/WS/MCP server and the worker (same codebase, two entrypoints): the

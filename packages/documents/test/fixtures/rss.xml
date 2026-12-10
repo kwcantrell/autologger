@@ -1,0 +1,23 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<rss version="2.0" xmlns:dc="http://purl.org/dc/elements/1.1/">
+  <channel>
+    <title>Example Lab Engineering</title>
+    <link>https://docs.test/blog</link>
+    <description>Engineering posts</description>
+    <item>
+      <title>Writing tools for agents</title>
+      <link>https://docs.test/engineering/writing-tools?utm_source=rss</link>
+      <pubDate>Tue, 02 Dec 2025 10:00:00 GMT</pubDate>
+      <dc:creator>Ada Example</dc:creator>
+    </item>
+    <item>
+      <title>Effective context engineering &amp; you</title>
+      <link>/engineering/context</link>
+      <pubDate>Mon, 01 Dec 2025 10:00:00 GMT</pubDate>
+    </item>
+    <item>
+      <title>A guest post elsewhere</title>
+      <link>https://elsewhere.test/post</link>
+    </item>
+  </channel>
+</rss>

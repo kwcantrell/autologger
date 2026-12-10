@@ -192,6 +192,47 @@
           }
         }
       }
+    },
+    {
+      "includes": ["packages/documents/**"],
+      "linter": {
+        "rules": {
+          "style": {
+            "noRestrictedImports": {
+              "level": "error",
+              "options": {
+                "paths": {
+                  "@autologger/contract": "A module knows no variant: its wire types go in packages/documents/src/contract.",
+                  "@autologger/server": "A module never imports a variant (it asks its host, src/host.ts).",
+                  "@autologger/web": "A module never imports a variant.",
+                  "@autologger/knowledge": "Documents never imports another module: the variant links them through its hosts.",
+                  "@autologger/transcripts": "Documents never imports another module: the variant links them through its hosts.",
+                  "@autologger/media": "Documents never imports another module: the variant links them through its hosts."
+                },
+                "patterns": [
+                  {
+                    "group": [
+                      "@autologger/knowledge/*",
+                      "@autologger/transcripts/*",
+                      "@autologger/media/*",
+                      "@autologger/contract/*"
+                    ],
+                    "message": "Documents never imports another module or the variant's contract."
+                  },
+                  {
+                    "group": ["**/apps/**"],
+                    "message": "A module never imports from apps/* (the variant implements src/host.ts instead)."
+                  },
+                  {
+                    "group": ["../../../**"],
+                    "message": "A module imports only its own files, @autologger/kernel and libraries."
+                  }
+                ]
+              }
+            }
+          }
+        }
+      }
     }
   ]
 }
