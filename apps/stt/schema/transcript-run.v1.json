@@ -43,7 +43,7 @@
         "end",
         "conf",
         "spk",
-        "chan",
+        "lane",
         "flags"
       ],
       "properties": {
@@ -83,20 +83,23 @@
           },
           "description": "Cluster index into speakers, or -1 when no cluster applies (CONTRACT-NOTES.md 7)."
         },
-        "chan": {
-          "type": "array",
-          "items": {
-            "type": "integer",
-            "minimum": 0
-          }
-        },
         "flags": {
           "type": "array",
           "items": {
             "type": "integer",
             "minimum": 0,
-            "maximum": 31
-          }
+            "maximum": 63
+          },
+          "description": "Bitset: 1 filler, 2 false start, 4 profanity, 8 sentence end, 16 key term, 32 turn start (packages/contract WORD_FLAGS)."
+        },
+        "lane": {
+          "type": "array",
+          "items": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 7
+          },
+          "description": "Overlap lane per word: 0 = main, 1+ = simultaneous speech (packages/contract name)."
         }
       },
       "additionalProperties": false
@@ -172,6 +175,10 @@
                 "maximum": 1
               }
             }
+          },
+          "label": {
+            "type": "string",
+            "maxLength": 80
           }
         }
       }

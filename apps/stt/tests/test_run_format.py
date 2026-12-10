@@ -34,7 +34,7 @@ def test_serializes_contract_shape():
     assert_schema_valid(d)
     assert d["schema"] == "transcript-run/1"
     assert d["profileVersion"] == 4
-    assert set(d["words"]) == {"text", "start", "end", "conf", "spk", "chan", "flags"}
+    assert set(d["words"]) == {"text", "start", "end", "conf", "spk", "lane", "flags"}
     assert d["words"]["text"] == ["So", "Dr.", "Ng", "Yeah."]
     assert d["alternatives"] == [{"i": 2, "alts": [["Ning", 0.31]]}]
     assert d["speakers"][0]["match"] == {"speakerId": "spk_tom", "score": 0.91}
