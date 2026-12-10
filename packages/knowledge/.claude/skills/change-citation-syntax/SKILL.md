@@ -1,6 +1,6 @@
 ---
 name: change-citation-syntax
-description: Change how wiki pages cite source time ranges in the AutoLogger knowledge module — a new citation form, a new short ref (like `@CODE-12:`), or a change to how citations are parsed, indexed, clamped or linted. Use when touching wikiLinks.ts parsing, the wiki_citations index or citation lint.
+description: Change how wiki pages cite things in the AutoLogger knowledge module — source time ranges (`@session:start-end`, short refs like `@CODE-12:`) or document quotes (`@doc:<id>#"quote"`, Study extensions) — a new citation form or kind, or a change to how citations are parsed, indexed, clamped, re-anchored or linted. Use when touching wikiLinks.ts or contract/study.ts parsing, the wiki_citations / wiki_doc_citations indexes or citation lint.
 ---
 
 # Changing citation syntax
@@ -22,6 +22,24 @@ re-reads every stored page. Read `packages/knowledge/CLAUDE.md` first.
   to the source id on save.
 - **Save checks and lint** (`src/ops/wiki.ts`): clamping to the audio end (host `sourceEnds`),
   `citationProblem`, unheard links (host `sourceText`).
+
+## Citation kinds
+
+There are two kinds, each with its own parser and index, so a change to one cannot move the
+other:
+
+- **source** (time ranges of recordings; AutoLogger's only kind): everything above.
+- **doc** (Study extensions, on only with `extensions.docCitations`):
+  `[label](@doc:<docId>#"exact" before="…" after="…")`, parsed by `docCitations` in
+  `src/contract/study.ts`, indexed in `wiki_doc_citations` by `indexStudy` (`src/study.ts`, called
+  from `indexWikiLinks`), resolved and re-anchored only through the optional host function
+  `docAnchors`, linted in `studyLint` (moved / changed / gone / stale_snapshot /
+  unknown_document / no_text). Claims (`parseClaims`) read doc citations on their lines.
+
+A new kind follows the doc kind's pattern: its own parser (its syntax must not match
+`CITATION_LINK`), its own index table, host functions for anything outside the module, lint under
+`wiki.lint`'s `study` part, and the variant switch in `KnowledgeExtensions`. Prove AutoLogger
+unchanged (`apps/server/src/test/knowledgeStudyOff.test.ts`, a `listOps` diff against main).
 
 ## Steps
 

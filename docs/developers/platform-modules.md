@@ -510,6 +510,18 @@ A research or Student variant wants papers and posts beside recordings. As a sib
 - **Search by meaning** reuses the kernel embedding client; the variant decides how document
   chunks rank against transcript windows (moments stay variant-owned).
 
+## Variant extensions (Study, 2026-12-10)
+
+A module can carry features only one variant uses, switched on by that variant's config, as long
+as the other variants' op catalog and outputs stay byte-identical: the knowledge module's Study
+extensions (doc citations, claims, skill/agent pages, gates, export) are the first. Rules that
+kept AutoLogger unchanged: build op input schemas from config with a function that returns the
+existing catalog object for the existing config (`knowledgeOpInputsFor`); put the variant-only
+ops in their own file the other variant never imports (`ops/study.ts`); add output under one
+optional key (`wiki.lint` → `study`) and description text only when on; prefer sibling tables
+to widening columns other variants read. Details: study-variant.md, "Knowledge additions as
+built".
+
 ## Open questions
 
 - **Rename** `apps/server` + `apps/web` to `apps/autologger-*`? Cosmetic; defer.

@@ -18,6 +18,12 @@ function linkableText(bodyMd: string): string {
   return bodyMd.replace(FENCED_CODE, '').replace(CODE_SPAN, '').replace(/\\\|/g, '|');
 }
 
+/** A body with code blocks and spans blanked to spaces (newlines kept): offsets stay offsets. */
+export function maskCode(bodyMd: string): string {
+  const blank = (code: string) => code.replace(/[^\n]/g, ' ');
+  return bodyMd.replace(FENCED_CODE, blank).replace(CODE_SPAN, blank);
+}
+
 /** Distinct link targets of a page body, trimmed as written, in order of first appearance. */
 export function wikiLinkTargets(bodyMd: string): string[] {
   const seen = new Map<string, string>();

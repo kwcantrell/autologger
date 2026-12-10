@@ -256,3 +256,111 @@ Each step is its own PR, reviewed like steps 1–3 of the platform plan.
   from /engineering to /research, same allowlisted domain) → 18 sections, 17.7k characters;
   arXiv 2310.06770 → its HTML version, 46 numbered sections, 126k characters; an arXiv API query →
   25 items, all proposed (community tier).
+
+## Knowledge additions as built (build-order step 3, 2026-12-10)
+
+Everything is in `packages/knowledge` and stays **off** unless the variant passes
+`extensions` to `configureKnowledge` (AutoLogger doesn't): its op list, op schemas and
+descriptions, `wiki.lint` output and the parsing of existing pages are byte-identical to before
+(evidence in the PR: a `listOps` diff and `wiki.lint` / `wiki.get` / `graph.entities` on eight
+real shows, main vs branch).
+
+- **Switches** (`KnowledgeConfig`): `kinds` (the page kinds; the variant builds its op inputs with
+  `knowledgeOpInputsFor(kinds)`, which returns AutoLogger's catalog object itself for AutoLogger's
+  kinds), `layout` (as before; Study adds practice/pattern/risk `Summary, Claims` and
+  skill/agent `Instructions, Evals, Security review, Versions, Notes`), and `extensions`:
+  `docCitations`, `claimKinds`, `skillKinds: { skill, agent }`, `claimStaleDays` (180).
+- **Citation kinds.** Rather than a registry refactor of the source-citation code (which every
+  AutoLogger page, moment and compilation stands on), document citations are a second, separate
+  parser (`contract/study.ts` `docCitations`) and index. Syntax:
+  `[label](@doc:<docId>#"exact quote")`, optionally `before="…" after="…"` for the selector's
+  prefix/suffix. AutoLogger's citation regex cannot match it (`@doc:…#"…"` contains a quote and
+  spaces), so existing parsing is untouched.
+- **Index: `wiki_doc_citations`, not new columns on `wiki_citations`.** The design said `kind` +
+  `selector` on `wiki_citations`; its `session_id`/`start_sec` are NOT NULL and read by every
+  source query (moments, graph, compilations, lint), so making them nullable would have touched
+  all of AutoLogger. A sibling table keeps them as they are. Rows store the selector as written
+  plus `snapshot_id`/`section_path` where the quote was found when the page was saved.
+- **Host functions** (all optional; only a variant with the extensions on supplies them):
+  `docAnchors(db, spaceId, refs)` → per quote `{ status: same|moved|changed|gone|unknown_document|no_text,
+  snapshotId, sectionPath, title, url, trust, changedAt }` (Study wires it to documents'
+  `resolveQuote` / `reanchor` and the allowlist's trust tier); `pushExport(spaceId, release)`;
+  `enqueueExport(db, job)`.
+- **Lint states** (`wiki.lint` → `study.docCitations`): `moved`, `changed`, `gone`,
+  `stale_snapshot` (the quote is still there but the page was saved against an older snapshot:
+  save it again), `unknown_document`, `no_text`.
+- **Claims.** `## Claims` items in `claimKinds` pages:
+  `- <claim> — status: consensus|contested|superseded; applies: <versions>; checked: YYYY-MM-DD;
+  tags: cost, latency; [cite](@doc:…) …`, optional `{#claim-N}` anchor (else `claim-<position>`).
+  Indexed in `wiki_claims` on every body write and undo; `changed_at` moves only when text,
+  status or applies change. `[[Page#claim-N]]` links the page (with extensions on, link targets
+  drop the `#fragment` when resolving; AutoLogger still treats `Page#claim-N` as a title). Lint:
+  malformed items, a citation from a primary or reputable source or two community ones
+  (recording citations count as community), `checked` older than `claimStaleDays`, a cited
+  document changed after `checked`.
+- **Skill and agent pages** (`contract/study.ts` `skillIssues`, `study.ts` `skillReport`): the
+  app-side gates — traceability, versions (a `## Versions` section; a cited claim or document
+  changed after the last approval), privilege (`allowed-tools` / `tools` listed; `Write`, `Edit`,
+  `MultiEdit`, `NotebookEdit`, unrestricted `Bash`, `Bash(*)` or a wildcard tool justified in
+  `## Security review` with a claim link; `Bash(npm test:*)` is narrow and fine), copyright (no
+  quote over 50 words or 2 sentences: doc-citation quotes, blockquotes, quoted text), cost (a
+  cited claim tagged cost/latency needs a `## Notes` mention).
+- **Agent-side gates** (`wiki_gate_results`, op `wiki.recordGate`, web + MCP, write access):
+  `evals`, `trigger`, `security`, `validation`, each `pass | pass_with_notes | fail` with a run id.
+  **Current** = the newest result of that gate checked the page's current revision and is newer
+  than every claim the page cites (`isCurrent`). Missing, failed or stale gates are listed by
+  lint and block export.
+- **Approval** (`wiki_approvals`, op `wiki.approve`, web only, manage access, change-logged):
+  approves the current revision; export ships a page only while its approved revision is its
+  current one.
+- **Export** (`knowledge.export`, web only, manage): builds the tree
+  (`.claude-plugin/plugin.json`, `skills/<name>/SKILL.md` + `EVALS.md` + `SECURITY.md`,
+  `agents/<name>.md` + `<name>.evals.md`, `SOURCES.md` with each cited claim and its documents),
+  with `[[Page#claim-N]]` rewritten to "(Page, claim N)". Pages never approved are listed
+  (`ships: false`) and left out; any shipping page with an issue makes `ok` false and nothing
+  is queued. `dryRun` reports only. Otherwise the op queues the job (`enqueueExport`, the checked
+  tree in the payload) and the worker runs `runKnowledgeExport` → `pushExport`. Reference push:
+  `exportGit.ts` `gitPushExport({ remote })` — a parentless commit on `release/<version>` plus tag
+  `v<version>`, explicit refspecs, no `--force`; an existing release branch or tag fails with
+  conflict. The GitHub App implementation belongs to `apps/study`.
+- **Registration.** `ops/study.ts` is imported only by a variant with the extensions on; it also
+  exports `wikiGateResultChangeEntity` and `wikiApprovalChangeEntity` for `registerChangeEntity`.
+  Migration `0044_knowledge_study` (in AutoLogger's folder, like the other knowledge tables) adds
+  the four tables; they stay empty in AutoLogger.
+- **Not done here:** the web screens for approval and gate state (`apps/study`, after
+  `packages/ui`); feeding gate results from an eval runner (the research-wiki skill records
+  them with `wiki.recordGate`).
+
+### Hardening after review (#459)
+
+- **Everything exported is traced.** Outside `## Evals`, `## Security review`, `## Versions` and
+  `## Notes`, every exported line of a skill or agent page ends with a `[[Page#claim-N]]` link:
+  instructions, text before the first heading, other headings. A code block there needs a claim
+  link on the line right after it. Any `##` section other than the five is an issue.
+- **Frontmatter.** `allowed-tools` / `tools` are read as Claude Code does (comma- and/or
+  space-separated, `[…]` lists, `Bash(git status:*)` kept whole). Any key beyond `name`,
+  `description`, the tool keys, `model`, `color`, `version`, `license`, `argument-hint` and
+  `when_to_use` (e.g. `hooks`, `mcpServers`, `permissionMode`) can widen what the skill does and
+  needs a justification line with a claim link under `## Security review`.
+- **Approval policy.** A revision may be approved again (one row per approval; the newest
+  counts), which is how a versions issue (a cited claim or source changed) clears. A page approved
+  earlier but edited since blocks the whole release (the safe default); a manager who means to
+  ship without it passes its id in `knowledge.export` `exclude`, and the report lists it under
+  `excluded`. Approvals are a person's decision: `wiki.approve` is web only, and undoing or
+  redoing a `wiki_approval` change from MCP is refused (`forbidden`, the change entity's
+  `beforeRevert`).
+- **Evidence changes count.** A claim's `changed_at` moves when its text, status, applies-to,
+  `checked` date, tags or cited documents change.
+- **Export copyright.** A cited claim over 50 words or 2 sentences blocks the pages that cite it
+  (SOURCES.md would quote it). Shipped files carry citations as plain text: a document citation
+  becomes its label and the document's title, never the internal id.
+- **Team pages.** Document citations need a space; on a team page they lint as `team_page`.
+  Moving a page between the team wiki and a space re-indexes them.
+- **Gate records.** `details` at most 20,000 characters; at most 30 results per page per hour
+  (`conflict`).
+- **Export repository.** Paths may not contain `..`, a `.git` segment or any dot segment except
+  `.claude-plugin`; git runs with no user or system config, no hooks and no signing.
+- **Linear parsers.** The heading pattern (also on every AutoLogger save), the claim field and
+  `[[…]]` / `|` / trailing-punctuation patterns were replaced with linear scanners; tests time
+  100k-character hostile lines (all under 12 ms), and fuzzing showed identical results to the old
+  patterns on normal input.

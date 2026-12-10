@@ -10,10 +10,20 @@
 export * from './cleanup.ts';
 export * from './config.ts';
 export * from './contract/index.ts';
+export { type GitExportOptions, gitPushExport } from './exportGit.ts';
 export * from './graph.ts';
 export * from './host.ts';
 export * from './moments.ts';
 export { KNOWLEDGE_SCHEMA, knowledge } from './schema.ts';
+export {
+  buildExport,
+  type ClaimInfo,
+  type GateState,
+  gateStates,
+  isCurrent,
+  type SkillReport,
+  skillReport,
+} from './study.ts';
 export {
   backfillWikiLinks,
   firstParagraph,

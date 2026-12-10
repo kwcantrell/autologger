@@ -52,9 +52,29 @@ The package root (`@autologger/knowledge`) registers nothing on import; tables a
   variant owns the migrations folder). Moving tables between schemas prompts interactively
   ("renamed from public"); never edit generated migrations.
 
+## Variant extensions (Study)
+
+`configureKnowledge(host, { kinds, layout, extensions })` turns on the research variant's
+features: `@doc:` quote citations (`wiki_doc_citations`), `## Claims` (`wiki_claims`,
+`[[Page#claim-N]]`), skill/agent pages with app-side checks, agent-side gate results
+(`wiki_gate_results`), approvals (`wiki_approvals`) and `knowledge.export`. Design and as-built:
+`docs/developers/study-variant.md` ("Knowledge additions as built").
+
+- **AutoLogger leaves them off and must not change.** Its op catalog (`knowledgeOpInputs`),
+  descriptions, `wiki.lint` output and parsing stay byte-identical: gate new behaviour on
+  `knowledgeExtensions()` (null when off), add output only under `wiki.lint`'s `study` key, keep
+  Study ops in `src/ops/study.ts` (AutoLogger never imports it). `apps/server/src/test/
+  knowledgeStudyOff.test.ts` guards this; diff `listOps` against main for any change here.
+- Parsing and the app-side checks are pure (`src/contract/study.ts`); indexes, lint, gate
+  currency and the export tree are in `src/study.ts`; documents are reached only through the
+  optional host functions `docAnchors`, `pushExport`, `enqueueExport`.
+
 ## Testing
 
 - `npm test -w @autologger/knowledge`: parsing (contract) and the module against a **fake host**
   (`src/host.test.ts`, a course/lecture variant). No database.
 - The ops run against real Postgres in `apps/server/src/test` (wiki, teamWiki, graph, kg*,
   scopeRows): use your own test database (`TEST_DATABASE_URL`).
+- The Study extensions run against real Postgres here too (`src/study.ops.test.ts`, harness
+  `test/db.ts`: AutoLogger's migrations as SQL, a fake course variant, a local bare git repo for
+  export). Same `TEST_DATABASE_URL` rule.

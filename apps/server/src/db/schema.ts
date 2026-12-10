@@ -41,10 +41,16 @@ export {
   users,
   workers,
 } from '@autologger/kernel';
-// The knowledge module's tables (wiki), in the `knowledge` schema.
+// The knowledge module's tables (wiki), in the `knowledge` schema. The last four belong to its
+// Study extensions, which AutoLogger leaves off: they exist here (migrations are this folder's)
+// and stay empty.
 export {
   knowledge,
+  wikiApprovals,
   wikiCitations,
+  wikiClaims,
+  wikiDocCitations,
+  wikiGateResults,
   wikiLinks,
   wikiPages,
   wikiRevisions,

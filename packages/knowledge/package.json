@@ -8,7 +8,8 @@
     "./contract": "./src/contract/index.ts",
     "./schema": "./src/schema.ts",
     "./ops/wiki": "./src/ops/wiki.ts",
-    "./ops/graph": "./src/ops/graph.ts"
+    "./ops/graph": "./src/ops/graph.ts",
+    "./ops/study": "./src/ops/study.ts"
   },
   "scripts": {
     "typecheck": "tsc -p .",
@@ -18,5 +19,8 @@
     "@autologger/kernel": "*",
     "drizzle-orm": "^0.45.0",
     "zod": "^4.1.0"
+  },
+  "devDependencies": {
+    "postgres": "^3.4.7"
   }
 }

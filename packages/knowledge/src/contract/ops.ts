@@ -18,6 +18,9 @@ import type {
 const id = z.string().min(1).max(64);
 const compact = z.boolean().default(false);
 
+/** AutoLogger's page kinds (the schemas below spell them out; a variant passes its own). */
+export const WIKI_KINDS = ['person', 'topic', 'bit', 'session', 'question', 'hub'] as const;
+
 export const knowledgeOpInputs = {
   // ── wiki ──────────────────────────────────────────────────
   'wiki.list': z
@@ -167,6 +170,106 @@ export const knowledgeOpInputs = {
     offset: z.number().int().min(0).max(1000000).default(0),
   }),
 } as const;
+
+/**
+ * The module's op inputs with the variant's page kinds in wiki.list / wiki.upsert `kind`. For
+ * AutoLogger's kinds it returns knowledgeOpInputs itself, so its schemas stay byte-identical.
+ */
+export function knowledgeOpInputsFor(kinds: readonly string[]): typeof knowledgeOpInputs {
+  const same = kinds.length === WIKI_KINDS.length && kinds.every((k, i) => k === WIKI_KINDS[i]);
+  if (same) return knowledgeOpInputs;
+  if (!kinds.length) throw new Error('knowledgeOpInputsFor: no page kinds');
+  const kind = z.enum(kinds as [string, ...string[]]);
+  // safeExtend keeps the refinements (exactly one of showId / teamId…).
+  const widen = (s: unknown) => s as z.ZodObject<z.ZodRawShape>;
+  return {
+    ...knowledgeOpInputs,
+    'wiki.list': widen(knowledgeOpInputs['wiki.list']).safeExtend({ kind: kind.optional() }),
+    'wiki.upsert': widen(knowledgeOpInputs['wiki.upsert']).safeExtend({ kind }),
+  } as unknown as typeof knowledgeOpInputs;
+}
+
+// ── Study extensions: registered only by a variant that turns them on (ops/study.ts) ──
+
+export const GATES = ['evals', 'trigger', 'security', 'validation'] as const;
+export type Gate = (typeof GATES)[number];
+
+export const studyKnowledgeOpInputs = {
+  'wiki.recordGate': z.object({
+    pageId: id,
+    /** evals (plugin eval suite), trigger (description check), security (review), validation (plugin validator). */
+    gate: z.enum(GATES),
+    result: z.enum(['pass', 'pass_with_notes', 'fail']),
+    /** Your run's id (e.g. the eval run or session id), so a result can be traced. */
+    runId: z.string().trim().min(1).max(200),
+    /** The page revision you checked (default: the current one). */
+    revision: z.number().int().min(1).optional(),
+    details: z.string().max(20_000).optional(),
+  }),
+  'wiki.approve': z.object({
+    pageId: id,
+    /** The revision you reviewed; it must still be the page's current one. */
+    revision: z.number().int().min(1),
+    note: z.string().max(2000).optional(),
+  }),
+  'knowledge.export': z.object({
+    showId: id,
+    /** The release version (semver, e.g. 1.4.0): the branch `release/<version>` and tag `v<version>`. */
+    version: z
+      .string()
+      .regex(/^\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?$/, 'version must be semver, e.g. 1.4.0'),
+    /** Report what would ship and every gate's result without pushing anything. */
+    dryRun: z.boolean().default(false),
+    /** Pages (ids) to leave out on purpose, e.g. one approved but edited since; the report lists them. */
+    exclude: z.array(id).max(200).optional(),
+  }),
+} as const;
+
+export interface GateRecord {
+  id: string;
+  pageId: string;
+  gate: Gate;
+  result: 'pass' | 'pass_with_notes' | 'fail';
+  revision: number;
+  runId: string;
+  createdAt: string;
+  /** Newer than the page's last body change and every claim it cites. */
+  current: boolean;
+}
+
+export interface ExportPageReport {
+  pageId: string;
+  title: string;
+  kind: string;
+  /** The approved revision that would ship (null: never approved). */
+  approvedRevision: number | null;
+  /** It has an approval (its newest), so it ships unless excluded or it has issues. */
+  ships: boolean;
+  /** Left out on purpose (`exclude`). */
+  excluded: boolean;
+  /** Why the page can't ship: app-side issues, stale or failed agent gates, approval. */
+  issues: { gate: string; message: string }[];
+}
+
+export interface ExportResult {
+  version: string;
+  dryRun: boolean;
+  /** False when any page has issues: nothing is pushed. */
+  ok: boolean;
+  pages: ExportPageReport[];
+  /** Page ids left out on purpose (`exclude`). */
+  excluded: string[];
+  /** The plugin tree that ships (paths and sizes). */
+  files: { path: string; bytes: number }[];
+  /** The export job (not dryRun, ok); its result has the pushed branch, tag and commit. */
+  jobId: string | null;
+}
+
+export interface StudyKnowledgeOpOutputs {
+  'wiki.recordGate': GateRecord;
+  'wiki.approve': { pageId: string; revision: number; approvedAt: string };
+  'knowledge.export': ExportResult;
+}
 
 export type CompactWikiPage = Pick<WikiPage, 'id' | 'title' | 'kind' | 'revision'> & {
   /** [[link]] targets in the body that match no page title or alias in the show. */
