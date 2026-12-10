@@ -4,12 +4,12 @@
 // skill gates → approval → export to a local bare repository.
 
 import { execFileSync } from 'node:child_process';
-import { generateKeyPairSync } from 'node:crypto';
+import { createHash, generateKeyPairSync, randomBytes } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { configureDocuments } from '@autologger/documents';
-import { upsertUser } from '@autologger/host';
+import { createAuthSession, upsertUser } from '@autologger/host';
 import { type Actor, claimJob, executeOp, type Surface } from '@autologger/kernel';
 import { sql } from 'drizzle-orm';
 import postgres from 'postgres';
@@ -516,5 +516,91 @@ describe('revert safety', () => {
     );
     await call(owner, 'changes.revert', { changeId: added.id });
     expect((await call(owner, 'sources.list', { spaceId: space.id })).sources).toEqual([]);
+  });
+});
+
+describe('OAuth connectors', () => {
+  it('connects an agent through the consent page, with Study’s own session cookie', async () => {
+    const app = createApp();
+    const base = 'http://localhost:5183';
+    const user = await signUp('oauth@example.test');
+    const space = await call(user, 'spaces.create', { name: 'OAuth', code: 'OAU' });
+    const json = { 'content-type': 'application/json' };
+    const reg = await app.request('/oauth/register', {
+      method: 'POST',
+      headers: json,
+      body: JSON.stringify({ client_name: 'Claude', redirect_uris: ['https://claude.ai/cb'] }),
+    });
+    const client = (await reg.json()) as { client_id: string };
+    expect(reg.status).toBe(201);
+    const verifier = randomBytes(32).toString('base64url');
+    const authorize = new URL(`${base}/oauth/authorize`);
+    for (const [k, v] of Object.entries({
+      response_type: 'code',
+      client_id: client.client_id,
+      redirect_uri: 'https://claude.ai/cb',
+      code_challenge: createHash('sha256').update(verifier).digest('base64url'),
+      code_challenge_method: 'S256',
+      state: 'st',
+      scope: 'study',
+      resource: `${base}/mcp`,
+    }))
+      authorize.searchParams.set(k, v);
+    const auth = await app.request(authorize.pathname + authorize.search);
+    const consent = new URL(auth.headers.get('location')!);
+    expect(`${consent.origin}${consent.pathname}`).toBe(`${base}/oauth/consent`);
+    const requestId = consent.searchParams.get('request')!;
+
+    // What the consent page reads and posts. AutoLogger's cookie name is not Study's.
+    const token = await createAuthSession(user.user.id);
+    const wrongCookie = { cookie: `al_session=${token}` };
+    const cookie = { cookie: `study_session=${token}` };
+    expect(
+      (await app.request(`/api/oauth/requests/${requestId}`, { headers: wrongCookie })).status,
+    ).toBe(401);
+    const info = await app.request(`/api/oauth/requests/${requestId}`, { headers: cookie });
+    expect(await info.json()).toMatchObject({
+      ok: true,
+      data: { clientName: 'Claude', redirectHost: 'claude.ai', scope: 'study' },
+    });
+    const decision = await app.request(`/api/oauth/requests/${requestId}/decision`, {
+      method: 'POST',
+      headers: { ...cookie, ...json },
+      body: JSON.stringify({ approve: true }),
+    });
+    const back = new URL(
+      ((await decision.json()) as { data: { redirectTo: string } }).data.redirectTo,
+    );
+    expect(back.searchParams.get('state')).toBe('st');
+
+    const tok = await app.request('/oauth/token', {
+      method: 'POST',
+      headers: { 'content-type': 'application/x-www-form-urlencoded' },
+      body: new URLSearchParams({
+        grant_type: 'authorization_code',
+        code: back.searchParams.get('code')!,
+        code_verifier: verifier,
+        redirect_uri: 'https://claude.ai/cb',
+        client_id: client.client_id,
+        resource: `${base}/mcp`,
+      }),
+    });
+    const { access_token } = (await tok.json()) as { access_token: string };
+    expect(tok.status).toBe(200);
+    const mcp = await app.request('/mcp', {
+      method: 'POST',
+      headers: {
+        ...json,
+        accept: 'application/json, text/event-stream',
+        authorization: `Bearer ${access_token}`,
+      },
+      body: JSON.stringify({
+        jsonrpc: '2.0',
+        id: 1,
+        method: 'tools/call',
+        params: { name: 'spaces_get', arguments: { spaceId: space.id } },
+      }),
+    });
+    expect(await mcp.text()).toContain(space.id);
   });
 });
