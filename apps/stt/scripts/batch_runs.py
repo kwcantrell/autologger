@@ -44,7 +44,7 @@ def main() -> None:
     for n in names:
         d = ev / n
         meta = json.loads((d / "meta.json").read_text())
-        profile = json.loads((d / a.profile).read_text()) if a.profile else None
+        profile = json.loads((d / a.profile).read_text()) if a.profile and (d / a.profile).exists() else None
         t0 = time.time()
         audio = decode(next(d.glob("audio.*")))
         ctx = JobContext(outputs=set(a.outputs.split(",")), profile=profile, session_terms=meta.get("keyTerms", []),

@@ -108,8 +108,7 @@ class NemotronAsr:
         max_new = int(len(x) / 16000 * TOKENS_PER_SEC) + 64
         with torch.inference_mode():
             out = m.generate(**inputs, max_new_tokens=max_new, do_sample=False,
-                             return_word_timestamp_logits=True, output_scores=True,
-                             return_dict_in_generate=True)
+                             return_word_timestamp_logits=True, output_scores=True)
         gen = out.sequences[:, inputs.input_ids.shape[1]:]
         text = proc.decode(gen, skip_special_tokens=False)[0]
         pad = proc.tokenizer.pad_token or ""
