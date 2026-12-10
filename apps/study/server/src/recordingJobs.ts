@@ -1,7 +1,7 @@
 // The worker's recording jobs: youtube_import (yt-dlp downloads a video's audio, stores it as the
 // recording's audio file, queues its transcription) and transcribe (apps/stt through the
-// transcripts module's pipeline: runSttJob, then storeTranscribedRun). One job at a time per
-// worker; machine writes, not in the change log (the space's rules have none in Study).
+// transcripts module's pipeline: runSttJob, then storeTranscribedRun). They run in the
+// worker's recording slots (worker.ts); machine writes, not in the change log (the space's rules have none in Study).
 
 import {
   type JobRow,

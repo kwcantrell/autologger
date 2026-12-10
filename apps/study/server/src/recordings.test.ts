@@ -10,8 +10,9 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { gzipSync } from 'node:zlib';
 import { upsertUser } from '@autologger/host';
-import { type Actor, claimJob, executeOp, type Surface } from '@autologger/kernel';
-import { sql } from 'drizzle-orm';
+import { type Actor, claimJob, executeOp, jobs, newId, type Surface } from '@autologger/kernel';
+import { audioSegments } from '@autologger/media/schema';
+import { eq, sql } from 'drizzle-orm';
 import postgres from 'postgres';
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 
@@ -132,7 +133,7 @@ vi.mock('../../../../packages/media/src/youtube.ts', async (orig) => {
 const { db, sqlClient } = await import('./db.ts');
 const { env } = await import('./env.ts');
 const { runMigrations } = await import('./migrate.ts');
-const { runJob } = await import('./worker.ts');
+const { runJob, createSlots, recover } = await import('./worker.ts');
 const { sttTiming } = await import('./recordingJobs.ts');
 const { createApp } = await import('./app.ts');
 
@@ -443,6 +444,98 @@ describe('recordings', () => {
     expect(
       (await call(agent, 'recordings.get', { recordingId: orphan.recordingId })).audio,
     ).toEqual([]);
+  });
+
+  it('keeps a slot for documents while a long transcription runs, and heartbeats it', async () => {
+    const owner = await signUp('worker-owner@example.test');
+    const space = await call(owner, 'spaces.create', { name: 'Worker slots' });
+    const up = await call(owner, 'recordings.createUpload', {
+      spaceId: space.id,
+      title: 'Long lecture',
+      fileName: 'long.mp3',
+      mimeType: 'audio/mpeg',
+      sizeBytes: 3,
+    });
+    const job = (kind: string, minutesAgo: number, extra: Record<string, unknown> = {}) => ({
+      id: newId('job'),
+      kind: kind as never,
+      showId: space.id,
+      sessionId: up.recording.id,
+      payload: { segmentId: up.audioId },
+      runAfter: new Date(Date.now() - minutesAgo * 60_000),
+      createdAt: new Date(Date.now() - minutesAgo * 60_000),
+      ...extra,
+    });
+    const long1 = job('transcribe', 3);
+    const long2 = job('transcribe', 2);
+    const fetch = job('doc_fetch', 1, { sessionId: null, payload: {} });
+    await db.insert(jobs).values([long1, long2, fetch]);
+
+    let finishLong: () => void = () => {};
+    const ran: string[] = [];
+    const slots = createSlots({
+      concurrency: 2,
+      recordingSlots: 1,
+      heartbeatMs: 20,
+      handlers: {
+        transcribe: (j) => {
+          ran.push(j.id);
+          return new Promise((r) => {
+            finishLong = () => r('long done');
+          });
+        },
+        doc_fetch: async (j) => {
+          ran.push(j.id);
+          return 'fetched';
+        },
+      },
+    });
+    const status = async (id: string) => (await db.select().from(jobs).where(eq(jobs.id, id)))[0]!;
+
+    // One transcription takes the recording slot; the doc fetch still gets the other slot.
+    expect((await slots.fill()).map((j) => j.id)).toEqual([long1.id, fetch.id]);
+    await slots.active.get(fetch.id)?.done;
+    expect((await status(fetch.id)).status).toBe('done');
+    expect((await status(long1.id)).status).toBe('running');
+    // The second transcription waits for the recording slot.
+    expect(await slots.fill()).toEqual([]);
+    expect((await status(long2.id)).status).toBe('queued');
+
+    // The heartbeat keeps the running job's lock fresh, so recovery leaves it alone.
+    await db
+      .update(jobs)
+      .set({ lockedAt: new Date(Date.now() - 30 * 60_000) })
+      .where(eq(jobs.id, long1.id));
+    await new Promise((r) => setTimeout(r, 80));
+    expect(Date.now() - (await status(long1.id)).lockedAt!.getTime()).toBeLessThan(5_000);
+    await recover();
+    expect((await status(long1.id)).status).toBe('running');
+
+    finishLong();
+    await slots.active.get(long1.id)?.done;
+    expect((await status(long1.id)).status).toBe('done');
+    expect((await slots.fill()).map((j) => j.id)).toEqual([long2.id]);
+    finishLong();
+    await slots.active.get(long2.id)?.done;
+    expect(ran).toEqual([long1.id, fetch.id, long2.id]);
+
+    // A transcription a dead worker left running, out of attempts: recovery fails it and marks
+    // its audio failed (not left "transcribing").
+    await db
+      .update(audioSegments)
+      .set({ status: 'transcribing' })
+      .where(eq(audioSegments.id, up.audioId));
+    const dead = job('transcribe', 60, {
+      status: 'running',
+      attempts: 3,
+      lockedAt: new Date(Date.now() - 60 * 60_000),
+    });
+    await db.insert(jobs).values(dead);
+    await recover();
+    expect((await status(dead.id)).status).toBe('failed');
+    const rec = await call(owner, 'recordings.get', { recordingId: up.recording.id });
+    expect(rec.audio).toEqual([expect.objectContaining({ status: 'failed' })]);
+    expect(rec.transcriptStatus).toBe('failed');
   });
 
   it('uploads a file: a person’s is transcribed, an agent’s waits for approval', async () => {

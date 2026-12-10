@@ -461,7 +461,13 @@ same as before, and its suite passes).
   sign-in when set, else `YTDLP_COOKIES_FILE`), stores the audio under
   `spaces/<space>/recordings/<rec>/`, fills length and date, and queues `transcribe`; runs
   land at `…/runs/<runId>.json.gz`. A transcription that fails for good marks the audio
-  `failed` with the error. One job at a time per worker.
+  `failed` with the error, also when `recoverStuckJobs` fails it after a worker died. A
+  worker runs `STUDY_WORKER_CONCURRENCY` jobs at once (default 3, at least 2), and
+  `youtube_import` / `transcribe` fill at most `STUDY_TRANSCRIBE_SLOTS` of them (default 1,
+  at most concurrency − 1), so a transcription polling stt for hours never starves document
+  fetches, feed polls or exports. As in AutoLogger's worker, a running job's `lockedAt` is
+  refreshed every 60 s, so recovery never requeues a live transcription (which would submit
+  it to stt twice).
 - **Citations and lint.** The knowledge host resolves recordings for `readableSources`,
   `sourceEnds` (the audio's end) and `sourceText` (the transcripts module's `rangeTexts`), so
   `wiki.lint` reports `past_end`, `unknown_session` (a deleted recording) and unheard links on

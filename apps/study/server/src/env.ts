@@ -18,6 +18,13 @@ function required(name: string, why: string): string {
   return v;
 }
 
+/** Total worker slots (≥ 2) and recording slots (1 … total − 1). */
+export function workerSlots(total: number, recording: number) {
+  const concurrency = Math.max(2, Math.floor(total) || 3);
+  const recordingSlots = Math.min(concurrency - 1, Math.max(1, Math.floor(recording) || 1));
+  return { concurrency, recordingSlots };
+}
+
 export const env = {
   // Never DATABASE_URL: on a shared machine that is AutoLogger's database.
   databaseUrl: required(
@@ -67,6 +74,16 @@ export const env = {
   /** Where exports go when a space has no GitHub repository: one bare repo per space. */
   exportDir: resolve(process.env.STUDY_EXPORT_DIR ?? 'data/exports'),
   webDist: process.env.STUDY_WEB_DIST ?? null,
+  /**
+   * Worker slots (STUDY_WORKER_CONCURRENCY, default 3, at least 2) and how many of them recording
+   * jobs (YouTube downloads and stt transcriptions, which can poll stt for hours) may fill
+   * (STUDY_TRANSCRIBE_SLOTS, default 1). The rest are kept for document fetches, feed polls and
+   * exports, so recordings never starve them.
+   */
+  worker: workerSlots(
+    Number(process.env.STUDY_WORKER_CONCURRENCY ?? 3),
+    Number(process.env.STUDY_TRANSCRIBE_SLOTS ?? 1),
+  ),
   /** Feed polling: how often the worker asks for due feeds. */
   feedTickSec: Number(process.env.STUDY_FEED_TICK_SEC ?? 60),
   /**

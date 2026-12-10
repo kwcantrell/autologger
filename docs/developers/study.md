@@ -51,6 +51,9 @@ needs:
   from its venv (`apps/stt/README.md`; it listens on :8090) or the dev stack's
   `compose.dev.yaml --profile stt`. Without it, recordings download but are not transcribed.
   Jobs ask for `fast` quality unless an import or `recordings.retranscribe` says `accurate`.
+  The worker runs `STUDY_WORKER_CONCURRENCY` jobs at once (default 3); downloads and
+  transcriptions use at most `STUDY_TRANSCRIBE_SLOTS` of them (default 1), so the rest stay
+  free for document fetches, feed polls and exports.
 - **yt-dlp** on the worker (`YTDLP_PATH`, default `yt-dlp`). YouTube may refuse a server
   without a sign-in: the media module passes the team's YouTube sign-in
   (`media.team_youtube_cookies`; Study has no op to set it yet) or a server-wide
