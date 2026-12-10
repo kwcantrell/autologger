@@ -364,3 +364,37 @@ real shows, main vs branch).
   `[[…]]` / `|` / trailing-punctuation patterns were replaced with linear scanners; tests time
   100k-character hostile lines (all under 12 ms), and fuzzing showed identical results to the old
   patterns on normal input.
+
+## UI as built (build-order step 4a, 2026-12-10)
+
+`packages/ui` (`@autologger/ui`) is the browser code AutoLogger and `apps/study` share. AutoLogger's
+web app is unchanged: the built CSS is byte-identical to main, per-chunk JS is the same size
+(2146.9 → 2150.2 kB raw, 697.3 → 696.5 kB gzip; the extra raw bytes are the provider and document
+citation code), and screenshots of eight screens at 1440 and 390 px match main pixel for pixel
+(desktop differs only by rendering noise of 1/255 that main also shows against itself).
+
+| Export | What |
+| --- | --- |
+| `@autologger/ui` | primitives (button, dialog, select, sheet, tabs, sidebar, …), `cn`, `createStore`/`useStore`, `UiProvider`/`useUi` |
+| `@autologger/ui/patterns` | responsive `Dialog`, `useConfirm`, `useTextPrompt`, `Tooltip`, toasts, `LoadErrorAlert`, breakpoints, Markdown table renderers |
+| `@autologger/ui/feed` | the timecoded feed table (columns, cells, jump button, toolbars) and server-draft helpers |
+| `@autologger/ui/wiki` | `WikiMarkdown`, `WikiPageHeader`, `BacklinksSection`, `WikiEditor`, `WikiConflictNotice`, the revision diff, `WIKI_KIND_LABEL`, resolver types |
+| `@autologger/ui/transcript` | `SegmentRow` (one speaker turn) and its columns |
+| `@autologger/ui/styles.css` | the Tailwind v4 theme, tokens and fonts |
+
+- **Theme.** The theme imports Tailwind's utilities with `source(none)`; each app's entry CSS
+  imports it and adds `@source` for its own `src` and `packages/ui/src` (AutoLogger:
+  `apps/web/src/styles.css`).
+- **Provider, not RPC.** The views never import a variant's router, RPC client or routes. A
+  variant passes `UiProvider` an adapter: `Link` (its router link), `wikiPageHref`,
+  `sessionHref`, `sourceCitationHref`, and for documents `docCitationHref` + `docTitle`. Without a
+  provider (tests, mocks) links are plain `<a>` and URLs are AutoLogger's. Data stays with the
+  variant: pages, resolvers and session titles are props (`WikiEditor` takes `sessionTitle`).
+- **Document citations.** `WikiMarkdown` renders `[label](@doc:<id>#"quote")` as a document chip
+  only when the adapter has `docCitationHref`; AutoLogger has none, so those stay the text they
+  were.
+- **What stayed in apps/web.** Screens that fetch and save (the wiki route, page view, history
+  sheet, dialogs; the Transcript tab) and anything AutoLogger-specific (compilations, Make video,
+  the session workspace). Study builds its own screens from the shared views.
+- **Boundary.** A Biome rule lets `packages/ui` import only its own files, `@autologger/contract`,
+  module `/contract` subpaths and UI libraries (no `@/`, `apps/`, server entries).

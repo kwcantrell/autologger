@@ -50,6 +50,9 @@ packages/documents  the documents module (see Platform modules and the Study var
                     space's trusted sources, documents and their dated snapshots, extracted
                     sections, feeds and quote anchors, with its own migrations; not used by
                     AutoLogger
+packages/ui         shared web UI for variant apps: the design system and theme, dialogs and
+                    toasts, the feed table and the wiki and transcript views; variants pass
+                    their links and URLs in through UiProvider
 packages/contract   Zod schemas + types shared by server, web and companion:
                     entities, op inputs, dashboard spec, WS messages, timecode math
 apps/server         HTTP/WS/MCP server and the worker (same codebase, two entrypoints): the
@@ -66,7 +69,8 @@ apps/server         HTTP/WS/MCP server and the worker (same codebase, two entryp
   src/ws            session WebSocket + companion WebSocket
   src/mcp           MCP server (tools generated from the ops registry) + OAuth AS
   src/worker        job runner: transcribe, youtube import, waveforms, compilations
-apps/web            the SPA (this documentation is part of it, from docs/)
+apps/web            the SPA (this documentation is part of it, from docs/), built on
+                    @autologger/ui
 apps/companion      Bitfocus Companion module (WebSocket client)
 apps/importer       the local import helper (autologger-import)
 ```
