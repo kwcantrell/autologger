@@ -10,14 +10,14 @@ referred to as `~/stt` below; started as a separate repo and moved into this one
 Everything AutoLogger builds (events, topics, recaps, the knowledge graph, moments search,
 compilations) is downstream of the transcript. Today's model fights those features:
 
-| Problem today | Consequence |
-| --- | --- |
-| One mutable table; `media.retranscribe` deletes every segment of the audio (`worker/handlers.ts`) without looking at `edited` | Better key terms or a better model wipe out all agent cleanup |
-| Speakers are free-text strings per segment | "Speaker 2" means nothing across episodes or to the wiki; agents spend most cleanup time relabelling |
-| Corrections are post-hoc text fixes (key terms, show rules, find/replace) | The model never learns the show's people or vocabulary; there are no confidence scores, so agents read everything |
-| Segment = Deepgram utterance, edited via merge/split | Display paragraphs and storage are the same thing; ids churn; tools are complex |
-| Batch only | Operators logging live have no transcript |
-| Words and speaker are the only signal | Laughter, applause, music, dead air, energy — what creators look for when clipping — are invisible |
+| Problem today                                                                                                                 | Consequence                                                                                                       |
+| ----------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------- |
+| One mutable table; `media.retranscribe` deletes every segment of the audio (`worker/handlers.ts`) without looking at `edited` | Better key terms or a better model wipe out all agent cleanup                                                     |
+| Speakers are free-text strings per segment                                                                                    | "Speaker 2" means nothing across episodes or to the wiki; agents spend most cleanup time relabelling              |
+| Corrections are post-hoc text fixes (key terms, show rules, find/replace)                                                     | The model never learns the show's people or vocabulary; there are no confidence scores, so agents read everything |
+| Segment = Deepgram utterance, edited via merge/split                                                                          | Display paragraphs and storage are the same thing; ids churn; tools are complex                                   |
+| Batch only                                                                                                                    | Operators logging live have no transcript                                                                         |
+| Words and speaker are the only signal                                                                                         | Laughter, applause, music, dead air, energy — what creators look for when clipping — are invisible                |
 
 What already works and must stay: **everything downstream anchors on session seconds**
 (events `atSec`, topics, wiki citations `[label](@sess:1664-1760)`, embedding windows,
@@ -25,20 +25,20 @@ compilation ranges). v2 keeps session seconds as the only durable address.
 
 ## Decisions
 
-| Area | Decision |
-| --- | --- |
-| Source of truth | Immutable STT runs + a time-anchored edit layer; the transcript agents read is derived |
-| Corrections | Time-anchored spans that re-apply to new runs when the words still match, otherwise flagged as conflicts |
-| Addressing | Time + text only. Turns/paragraphs are derived views; no segment ids in tools |
-| Storage | Run output as immutable compressed JSON in S3; Postgres holds the resolved read model and span tables |
-| Live | Near-live: each recorder chunk is transcribed as it lands (provisional, visible to everyone, marked), then one final full-file pass |
-| Speakers | Team-level speaker registry linked to wiki person pages; voiceprints opt-in per person, deletable |
-| Auto-ID | Auto-apply matches above a high threshold, suggest in the middle band, leave unknown below |
-| Audio inputs | Default: mixed mono/stereo (YouTube, files) and browser recording. Opt-in: multitrack (per-mic channels) and video, as extra evidence, not separate pipelines |
-| Transcriber | `~/stt` is the only API AutoLogger speaks. Any vendor fallback (Deepgram) is an adapter inside `~/stt` |
-| Adaptation | Per-team: AutoLogger owns vocabulary, voiceprints and corrections and syncs a profile to `~/stt`, which may cache/build adapters but deletes everything on request |
-| Search | Text + audio embedding windows from `~/stt`; `moments.search` blends text meaning, audio meaning and keywords |
-| Migration | Existing Deepgram transcripts become runs; their change-log history becomes edits |
+| Area            | Decision                                                                                                                                                           |
+| --------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| Source of truth | Immutable STT runs + a time-anchored edit layer; the transcript agents read is derived                                                                             |
+| Corrections     | Time-anchored spans that re-apply to new runs when the words still match, otherwise flagged as conflicts                                                           |
+| Addressing      | Time + text only. Turns/paragraphs are derived views; no segment ids in tools                                                                                      |
+| Storage         | Run output as immutable compressed JSON in S3; Postgres holds the resolved read model and span tables                                                              |
+| Live            | Near-live: each recorder chunk is transcribed as it lands (provisional, visible to everyone, marked), then one final full-file pass                                |
+| Speakers        | Team-level speaker registry linked to wiki person pages; voiceprints opt-in per person, deletable                                                                  |
+| Auto-ID         | Auto-apply matches above a high threshold, suggest in the middle band, leave unknown below                                                                         |
+| Audio inputs    | Default: mixed mono/stereo (YouTube, files) and browser recording. Opt-in: multitrack (per-mic channels) and video, as extra evidence, not separate pipelines      |
+| Transcriber     | `~/stt` is the only API AutoLogger speaks. Any vendor fallback (Deepgram) is an adapter inside `~/stt`                                                             |
+| Adaptation      | Per-team: AutoLogger owns vocabulary, voiceprints and corrections and syncs a profile to `~/stt`, which may cache/build adapters but deletes everything on request |
+| Search          | Text + audio embedding windows from `~/stt`; `moments.search` blends text meaning, audio meaning and keywords                                                      |
+| Migration       | Existing Deepgram transcripts become runs; their change-log history becomes edits                                                                                  |
 
 "The app never calls an LLM" still holds: `~/stt` is a speech model that returns words, tags and
 vectors, never generated prose.
@@ -63,15 +63,15 @@ teams ──< speakers ──< speaker_voiceprints (opt-in, deletable)
 
 ### `stt_runs`
 
-| column | notes |
-| --- | --- |
-| `id`, `session_id`, `audio_segment_id` | |
-| `kind` | `chunk` (near-live, provisional), `final`, `imported` (Deepgram migration, `transcript.import`) |
-| `chunk_index` | for `chunk` runs |
-| `model`, `model_version`, `profile_version` | what produced it; lets us compare runs |
-| `status` | `queued`, `running`, `done`, `failed` |
-| `blob_key` | S3 key of the run JSON (gzip) |
-| `stats` | word count, mean confidence, speakers found, duration |
+| column                                      | notes                                                                                           |
+| ------------------------------------------- | ----------------------------------------------------------------------------------------------- |
+| `id`, `session_id`, `audio_segment_id`      |                                                                                                 |
+| `kind`                                      | `chunk` (near-live, provisional), `final`, `imported` (Deepgram migration, `transcript.import`) |
+| `chunk_index`                               | for `chunk` runs                                                                                |
+| `model`, `model_version`, `profile_version` | what produced it; lets us compare runs                                                          |
+| `status`                                    | `queued`, `running`, `done`, `failed`                                                           |
+| `blob_key`                                  | S3 key of the run JSON (gzip)                                                                   |
+| `stats`                                     | word count, mean confidence, speakers found, duration                                           |
 
 `audio_segments.active_run_id` points at the run the read model uses. A `final` run replaces
 the segment's `chunk` runs. Older runs stay (cheap in S3) so a run can be compared or reverted.
@@ -122,15 +122,15 @@ All times are **seconds from the start of the audio segment** (AutoLogger adds t
 
 One row per correction, written through `ctx.record` (so the Agents tab can undo it).
 
-| column | notes |
-| --- | --- |
-| `session_id`, `start_sec`, `end_sec` | the span it covers, session seconds |
-| `kind` | `text` (replace words), `speaker` (assign a speaker over the range), `delete` (drop words: crosstalk junk), `insert` (words the model missed) |
-| `from_text` | normalized words that were in the span when the edit was made: the **anchor fingerprint** |
-| `to_text` / `speaker_id` | the result |
-| `status` | `applied`, `conflict` (the words under it changed beyond tolerance), `satisfied` (the new run already says `to_text`) |
-| `scope` | `once`, or `promoted` when it was turned into team vocabulary |
-| `created_by`, `via`, `created_at` | attribution, as the change log |
+| column                               | notes                                                                                                                                         |
+| ------------------------------------ | --------------------------------------------------------------------------------------------------------------------------------------------- |
+| `session_id`, `start_sec`, `end_sec` | the span it covers, session seconds                                                                                                           |
+| `kind`                               | `text` (replace words), `speaker` (assign a speaker over the range), `delete` (drop words: crosstalk junk), `insert` (words the model missed) |
+| `from_text`                          | normalized words that were in the span when the edit was made: the **anchor fingerprint**                                                     |
+| `to_text` / `speaker_id`             | the result                                                                                                                                    |
+| `status`                             | `applied`, `conflict` (the words under it changed beyond tolerance), `satisfied` (the new run already says `to_text`)                         |
+| `scope`                              | `once`, or `promoted` when it was turned into team vocabulary                                                                                 |
+| `created_by`, `via`, `created_at`    | attribution, as the change log                                                                                                                |
 
 Re-anchoring when a new run becomes active, for each edit:
 
@@ -265,18 +265,18 @@ the chunk runs; edits made live re-anchor.
 
 ## Ops (MCP surface)
 
-| Op | Replaces / notes |
-| --- | --- |
-| `transcript.text` | Same output shape, from turns; speaker names from the registry; `provisional` marker; options `spans: true` (inline `[laughter 2.8s]`), `lowConfidence: true` (mark doubtful words `⟨Ng?⟩`) |
-| `transcript.edit` | Replaces `updateSegment(s)`, `mergeSegments`, `splitSegment`, `renameSpeaker`. `edits: [{ atSec \| fromSec,toSec, find?, replace?, text?, speaker? }]`; `find` scoped to the range; one change-log group per call |
-| `transcript.review` | `kind: lowConfidence \| conflicts \| unknownSpeakers \| suggestedSpeakers`: the worklist for cleanup agents |
-| `transcript.find` | Searches turns; returns `@sec` refs, no ids |
-| `transcript.spans` | Non-speech, quality, emotion, cut points over a range, for clips and audio-issue events |
-| `transcript.runs`, `transcript.setActiveRun` | Run history and rollback |
-| `transcript.promote` | Turn an edit (or a find/replace) into team vocabulary/correction → profile sync |
-| `speakers.list/create/update/confirm/merge/forgetVoice` | Team registry; `confirm` names a session cluster and optionally enrolls the voice |
-| `moments.search` | Adds audio windows and span kinds to the blend |
-| `media.retranscribe` | New run, never deletes |
+| Op                                                      | Replaces / notes                                                                                                                                                                                                  |
+| ------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `transcript.text`                                       | Same output shape, from turns; speaker names from the registry; `provisional` marker; options `spans: true` (inline `[laughter 2.8s]`), `lowConfidence: true` (mark doubtful words `⟨Ng?⟩`)                       |
+| `transcript.edit`                                       | Replaces `updateSegment(s)`, `mergeSegments`, `splitSegment`, `renameSpeaker`. `edits: [{ atSec \| fromSec,toSec, find?, replace?, text?, speaker? }]`; `find` scoped to the range; one change-log group per call |
+| `transcript.review`                                     | `kind: lowConfidence \| conflicts \| unknownSpeakers \| suggestedSpeakers`: the worklist for cleanup agents                                                                                                       |
+| `transcript.find`                                       | Searches turns; returns `@sec` refs, no ids                                                                                                                                                                       |
+| `transcript.spans`                                      | Non-speech, quality, emotion, cut points over a range, for clips and audio-issue events                                                                                                                           |
+| `transcript.runs`, `transcript.setActiveRun`            | Run history and rollback                                                                                                                                                                                          |
+| `transcript.promote`                                    | Turn an edit (or a find/replace) into team vocabulary/correction → profile sync                                                                                                                                   |
+| `speakers.list/create/update/confirm/merge/forgetVoice` | Team registry; `confirm` names a session cluster and optionally enrolls the voice                                                                                                                                 |
+| `moments.search`                                        | Adds audio windows and span kinds to the blend                                                                                                                                                                    |
+| `media.retranscribe`                                    | New run, never deletes                                                                                                                                                                                            |
 
 Clean break: the old ops are removed in the same change that adds `transcript.edit`, and the
 plugins' skills and agents are updated with it (no aliases, so agents never see two ways to do

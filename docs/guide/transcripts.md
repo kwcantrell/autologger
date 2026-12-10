@@ -90,7 +90,7 @@ An agent can also add a correction it keeps making to the show's rules and key t
 
 ## Corrections survive re-transcription
 
-Every transcription is kept as it came from the transcriber (a *run*), and every correction —
+Every transcription is kept as it came from the transcriber (a _run_), and every correction —
 yours, an agent's, a rule's — is stored on top of it, tied to the time and the words it
 changed. When you transcribe again (better key terms, a better model) or import a file, the new
 transcription becomes the one you see and each correction is re-applied where its words are
