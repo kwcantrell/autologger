@@ -444,6 +444,30 @@ describe('profile builder', () => {
     ).toEqual(['Michael Rapino']);
   });
 
+  it('leaves out title-case chapter words the team says in lower case', async () => {
+    const { owner, show, session } = await sttStudio();
+    // Two transcribed sessions say "today" in lower case: an ordinary word for this team.
+    const second = await call(owner, 'sessions.create', { showId: show.id });
+    for (const s of [session.id, second.id]) {
+      const aud = await seedRecording(s);
+      await handlers.transcribe.run(await transcribeJob(s, { segmentId: aud }));
+    }
+    for (const title of ['Today', 'Waymo Robotaxi Mishap'])
+      await db.insert(schema.topics).values({
+        id: newId('top'),
+        sessionId: session.id,
+        startSec: 0,
+        title,
+        via: 'mcp',
+      });
+    await handlers.transcribe.run(
+      await transcribeJob(session.id, { segmentId: await seedRecording(session.id) }),
+    );
+    const terms = (profilePuts.at(-1)!.body.vocabulary as { term: string }[]).map((t) => t.term);
+    expect(terms).toContain('Waymo Robotaxi Mishap');
+    expect(terms).not.toContain('Today');
+  });
+
   it('puts sponsors from ad-read events and wiki people in the team profile', async () => {
     const { owner, show, session } = await sttStudio();
     await call(owner, 'wiki.upsert', {

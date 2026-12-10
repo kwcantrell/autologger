@@ -177,6 +177,10 @@ export async function buildTeamProfile(db: Db, teamId: string): Promise<SttProfi
     if (n) terms.push({ term: n, weight: 2 });
   }
 
+  // Guessed names (proper nouns in corrections, ad reads, chapter titles, wiki bits/topics) are
+  // checked against the team's own speech before they go in: see `ordinaryWords` below.
+  const guessed: Term[] = [];
+
   // Weight 2: what agents and people corrected: proper nouns and web addresses in edits.
   const edits = rowsOf<{ from_text: string; to_text: string }>(
     await db.execute(sql`
@@ -189,7 +193,7 @@ export async function buildTeamProfile(db: Db, teamId: string): Promise<SttProfi
     edits.map((e) => e.to_text),
     2,
   ))
-    terms.push({ term: n, weight: 2 });
+    guessed.push({ term: n, weight: 2 });
 
   // Weight 2: sponsors. Web addresses said in the team's transcripts (corrected or not) at least
   // twice, and anything logged on ad-read events: their messages' URLs and names.
@@ -215,7 +219,7 @@ export async function buildTeamProfile(db: Db, teamId: string): Promise<SttProfi
   for (const e of ads) {
     const text = `${e.message} ${e.value ?? ''}`;
     for (const u of urlsIn(text)) terms.push(...urlTerms(u, 2));
-    for (const n of properNouns([` ${text}`], 1)) terms.push({ term: n, weight: 2 });
+    for (const n of properNouns([` ${text}`], 1)) guessed.push({ term: n, weight: 2 });
   }
 
   // Weight 1: wiki bits and topics of ≤ 3 words, and proper nouns in chapter titles.
@@ -229,7 +233,7 @@ export async function buildTeamProfile(db: Db, teamId: string): Promise<SttProfi
   );
   for (const b of bits)
     for (const t of [b.title, ...(b.aliases ?? [])])
-      if (t.split(/\s+/).length <= 3) terms.push({ term: t, weight: 1 });
+      if (t.split(/\s+/).length <= 3) guessed.push({ term: t, weight: 1 });
   const chapters = rowsOf<{ title: string }>(
     await db.execute(sql`
       select tp.title from topics tp
@@ -240,7 +244,21 @@ export async function buildTeamProfile(db: Db, teamId: string): Promise<SttProfi
     chapters.map((c) => ` ${c.title}`),
     1,
   ))
-    terms.push({ term: n, weight: 1 });
+    guessed.push({ term: n, weight: 1 });
+
+  // A guessed term whose every word the team says in lower case ("News", "Move", "Announcement",
+  // "Watch", "Good News": title-case chapter titles and ad-read notes) is not a name; boosting it
+  // would capitalize ordinary words in every transcript.
+  const ordinary = await ordinaryWords(
+    db,
+    teamId,
+    guessed.flatMap((t) => wordsOf(t.term)),
+  );
+  for (const t of guessed) {
+    const ws = wordsOf(t.term);
+    if (ws.length && ws.every((w) => ordinary.has(w) || COMMON.has(w))) continue;
+    terms.push(t);
+  }
 
   const vocabulary = mergeTerms(terms);
   const known = new Set(vocabulary.map((t) => t.term.toLowerCase()));
@@ -269,6 +287,38 @@ export async function buildTeamProfile(db: Db, teamId: string): Promise<SttProfi
     if (corrections.length >= 500) break;
   }
   return { vocabulary, speakers: [], corrections, rules: [] };
+}
+
+/** The lower-case letter words of a term ("Joe's Pub" → ["joe's", "pub"]); others are skipped. */
+function wordsOf(term: string): string[] {
+  return term
+    .split(/[\s-]+/)
+    .map((w) => w.toLowerCase().replace(/[.,!?:;"“”()]+/g, ''))
+    .filter((w) => /^[a-z][a-z']{1,40}$/.test(w));
+}
+
+/**
+ * Words the team's transcripts use in lower case in at least 2 turns: ordinary words, not names.
+ * One indexed query (the turns' full-text index narrows, a case-sensitive match confirms); words
+ * whose full-text query is empty (stop words) are matched by the regex alone.
+ */
+async function ordinaryWords(db: Db, teamId: string, words: string[]): Promise<Set<string>> {
+  const unique = [...new Set(words)].slice(0, 1500);
+  if (!unique.length) return new Set();
+  const rows = rowsOf<{ w: string }>(
+    await db.execute(sql`
+      select w from unnest(string_to_array(${unique.join(',')}, ',')) as w
+      where (
+        select count(*) from (
+          select 1 from transcripts.transcript_turns t
+          join sessions se on se.id = t.session_id join shows s on s.id = se.show_id
+          where s.team_id = ${teamId}
+            and (numnode(plainto_tsquery('english', w)) = 0
+                 or t.search @@ plainto_tsquery('english', w))
+            and t.text ~ ('\\m' || w || '\\M')
+          limit 2) x) >= 2`),
+  );
+  return new Set(rows.map((r) => r.w));
 }
 
 /** A word is ordinary for this team when its transcripts use it in many turns. */

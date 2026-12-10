@@ -477,7 +477,10 @@ the TranscriptRun JSON Schema is `packages/transcripts/schema/transcript-run.v1.
   speakers and named speaker labels, proper nouns in corrected text, **sponsors** (web addresses
   said at least twice in the team's transcripts or corrections, plus names and URLs in messages
   of ad-read events, each URL with a spoken `soundsLike`, "hims dot com slash yannis", and its
-  brand); weight 1 wiki bits/topics of ≤ 3 words and proper nouns in chapter titles. Corrections:
+  brand); weight 1 wiki bits/topics of ≤ 3 words and proper nouns in chapter titles. Guessed names (from corrections, ad
+  reads, chapter titles, bits/topics) are dropped when every word of them is said in lower case in
+  at least 2 of the team's turns: title-case chapter titles otherwise boost "News", "Move",
+  "Announcement", and stt's name snapping capitalizes them everywhere (seen in the live check). Corrections:
   a short fix made at least twice whose `heard` is not ordinary for the team (common words, or
   in ≥ 30 turns) nor a vocabulary term. Per job, `sessionTerms` = session terms, show terms,
   title spans and proper nouns the session's YouTube comments name ≥ 3 times. Voiceprints are not

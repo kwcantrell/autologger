@@ -63,7 +63,6 @@ import { and, eq, inArray, isNull, sql } from 'drizzle-orm';
 import { changeMessage, publish } from '../core/bus.ts';
 import { db, schema } from '../db/client.ts';
 import {
-  deepgramConfigured,
   embeddingsConfigured,
   env,
   storageConfigured,
@@ -400,7 +399,7 @@ const transcribe: Handler = {
       } = await transcribeWithStt(job, seg, settings, keyTerms));
       quality = settings.quality;
     } else {
-      if (!deepgramConfigured)
+      if (!env.deepgramApiKey)
         throw new PermanentError('Deepgram is not configured on the worker (DEEPGRAM_API_KEY).');
       const opts = await transcriptionOptionsFor(seg.sessionId, keyTermsOf(job));
       keyTerms = opts.keyTerms;
