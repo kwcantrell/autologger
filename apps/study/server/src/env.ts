@@ -110,6 +110,7 @@ export const env = {
 };
 
 export const storageConfigured = Boolean(env.s3.endpoint && env.s3.bucket);
-export const githubConfigured = Boolean(env.github.appId && env.github.privateKeyPath);
+/** A function, not a constant: tests set env.github to exercise the configured path. */
+export const githubConfigured = () => Boolean(env.github.appId && env.github.privateKeyPath);
 /** Recordings can be transcribed: the stt service reads and writes through presigned URLs. */
 export const sttConfigured = Boolean(env.stt.url) && storageConfigured;

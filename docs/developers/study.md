@@ -140,8 +140,9 @@ variables only.
    (`…/settings/installations/<id>`).
 5. Set `GITHUB_APP_ID` and `GITHUB_APP_PRIVATE_KEY_PATH` in `.env.study` and restart the server
    and worker.
-6. In the space: **Exports** settings → set the plugin name, `owner/repo` and the installation id
-   (`spaces.update`).
+6. Add the owner to `STUDY_EXPORT_OWNERS`. In the space: **Exports** → **Export target** →
+   GitHub repository, with `owner/repo` and the installation id (and a plugin name if the space
+   name's slug won't do). Saving checks the owner and the installation with GitHub.
 
 Without an App (or for a space without a repository) exports go to a local bare repository,
 `STUDY_EXPORT_DIR/<spaceId>.git` — `git clone` it to look.

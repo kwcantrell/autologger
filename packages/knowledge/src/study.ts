@@ -634,7 +634,7 @@ export interface ExportTree {
  */
 export async function buildExport(
   db: DbOrTx,
-  space: { id: string; name: string },
+  space: { id: string; name: string; pluginName?: string | null },
   version: string,
   byName: Map<string, string>,
   exclude: ReadonlySet<string> = new Set(),
@@ -770,7 +770,7 @@ export async function buildExport(
       path: '.claude-plugin/plugin.json',
       content: `${JSON.stringify(
         {
-          name: slugOf(space.name),
+          name: space.pluginName || slugOf(space.name),
           version,
           description: `Skills and agents from the ${space.name} research wiki, each instruction traced to a cited claim (SOURCES.md).`,
         },

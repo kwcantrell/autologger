@@ -29,6 +29,8 @@ export interface SpaceInfo {
   name: string;
   /** Short code (AutoLogger: the show code, used in `CODE-EPISODE` citation refs). */
   code: string;
+  /** The exported plugin's name (Study's export settings); default: the name as a slug. */
+  pluginName?: string | null;
 }
 
 /** One stretch of a source to read the words of (wiki.lint unheardLinks). */

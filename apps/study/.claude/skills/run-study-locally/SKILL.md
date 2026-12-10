@@ -14,6 +14,10 @@ description: Bring up the Study app (apps/study) on this machine for a manual ch
 4. **Worker** (fetches documents, polls feeds, exports): same env, `npm run worker -w @autologger/study-server`.
 5. **Web**: `npm run dev -w @autologger/study-web` → http://localhost:5183 (proxies to :8790).
 6. **Sign in**: the dev login form with the seeded email (or `POST /auth/dev-login {"email"}`).
-7. **Live fetches**: only allowlisted domains are fetched. Keep live requests to a handful; the
+7. **Exports** go to a local bare repository (`STUDY_EXPORT_DIR/<spaceId>.git`) unless the
+   space's Exports → Export target names a GitHub repository; that needs the GitHub App env
+   (`GITHUB_APP_ID`, `GITHUB_APP_PRIVATE_KEY_PATH`, `STUDY_EXPORT_OWNERS`; docs/developers/study.md).
+   Without them, saving a GitHub target is refused.
+8. **Live fetches**: only allowlisted domains are fetched. Keep live requests to a handful; the
    arXiv API is rate-limited to one request per 3 s by the module.
-8. **Clean up**: stop the processes; drop a scratch database when done.
+9. **Clean up**: stop the processes; drop a scratch database when done.
