@@ -70,7 +70,8 @@ should-not-trigger cases (near-misses, not unrelated prompts). Keep them in the 
 
 ```
 <work>/plugin/.claude-plugin/plugin.json        {"name": "<space code>-draft", "version": "0.0.0"}
-<work>/plugin/skills/<name>/SKILL.md            the page body without Evals and Security review
+<work>/plugin/skills/<name>/SKILL.md            the saved page body without Evals and Security review,
+                                                [[Page#claim-N]] rewritten to "(Page, claim N)" as export does
 <work>/plugin/evals/<case>/prompt.md            frontmatter: max_turns, allowed_tools; body: the prompt
 <work>/plugin/evals/<case>/graders/<grader>.md  frontmatter type: llm (body: PASS/FAIL criteria) |
                                                 tool_used (tool: Skill, input_match: '"skill"\s*:\s*"(?:[\w-]+:)?<name>"';
@@ -92,7 +93,7 @@ claim says. Never delete a failing case to pass.
 
 Record each with `wiki_recordGate {pageId, gate, result, runId, revision, details}` once the
 page revision is final (editing the page after recording makes the gate stale). `runId`:
-`rw-<YYYYMMDD>-<page name>-<gate>`. `details` (≤ 20,000 chars): what ran, pass counts, findings.
+`rw-<YYYYMMDD>-<page name>-r<revision>-<gate>`. `details` (≤ 20,000 chars): what ran, pass counts, findings.
 
 | Gate         | Who and how                                                                                          | pass / pass_with_notes / fail                       |
 | ------------ | -------------------------------------------------------------------------------------------- | --------------------------------------------------- |

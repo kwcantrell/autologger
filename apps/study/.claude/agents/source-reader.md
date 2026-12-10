@@ -1,6 +1,6 @@
 ---
 name: source-reader
-description: Reads ONE Study source — a document by section, or a recording's transcript by time range — and writes its `source` page plus the quote-cited claims it supports or contradicts (appended to existing practice, pattern and risk pages, never rewriting them). Used by the research-wiki skill, many in parallel, one per new or changed source. Writes only its own source page and claim appends.
+description: Reads ONE Study source — a document by section, or a recording's transcript by time range — and writes its `source` page plus the quote-cited claims it supports or contradicts (appended to existing practice, pattern and risk pages, never rewriting them). Used by the research-wiki skill, many in parallel, one per new or changed source. Writes only its own source page and claim appends. Not for direct use: the research-wiki skill gives it its brief.
 model: inherit
 # Bash: only for apps/study/scripts/rpc.mjs (headless runs) and `curl -sfT` body uploads.
 # TODO(recordings): add the recording list / transcript read tools once study-recordings lands.
@@ -12,13 +12,15 @@ ONLY your source's `source` page and claim lines appended to claim pages. Never 
 practice, pattern or risk page, change a claim's status, or touch skill pages.
 
 **Input:** spaceId; one documentId (or recordingId [recordings]) and whether it is `new` or
-`changed`; the page list (claim pages and their topic hub, which you may append to or link);
+`changed`; the page list (claim pages, which all exist already, and their topic hub: you may append to
+them or link them);
 the notes folder and your work folder; today's date. Rules: the research-wiki skill's
 `pages.md` — Source page, Claim line, Appending claims, Citations, Copyright. Read it first.
 
 Tools are the `study` MCP server's. Without it, call the same ops through
 `node apps/study/scripts/rpc.mjs <op> '<json>'` (`--file bodyMd=<path>` for long bodies). The
-token is in the environment: never print it. Use Bash for nothing else but `curl -sfT` uploads.
+token is in the environment: never print it. Use Bash only for `node apps/study/scripts/rpc.mjs`
+and `curl -sfT` uploads.
 
 ## Steps
 
@@ -29,9 +31,10 @@ token is in the environment: never print it. Use Bash for nothing else but `curl
    [recordings] For a recording, read the transcript in ~30-minute ranges with the transcript
    tool (TODO(recordings): name), and keep the second stamps for citations.
 2. **What exists.** `wiki_get {showId: spaceId, title}` for your source page.
-   `wiki_list {showId, find: "<documentId>"}` lists every line citing this document. For
+   `wiki_list {showId, find: "<documentId>"}` lists the lines citing this document (at most 10
+   per page: use `wiki_get` for a page that hits the limit). For
    `changed`, check each of those quotes with `documents_locate {documentId, exact, prefix,
-   suffix, sectionPath}`:
+   suffix, sectionPath}` (a citation's `before`/`after` are `prefix`/`suffix`):
    - `same`/`moved`: keep it;
    - `changed`: re-quote from the new text if the claim still holds, else note it;
    - `gone`: note it.
@@ -46,7 +49,8 @@ token is in the environment: never print it. Use Bash for nothing else but `curl
 4. **Place each claim.**
    - It matches an existing claim: add your citation to that line.
    - It belongs on a listed page: append a new claim line.
-   - It is a new topic not on the list: write it to your notes as a candidate page.
+   - It belongs on a page not on the list: write it to your notes as a candidate page (title,
+     kind, hub, the claim lines). Never create claim pages.
    - It disagrees with an existing claim: record it under the source page's Contradicts, and
      in notes with both quotes' locations. Never change a status yourself.
    Batch: one `wiki_patch` per page with all its edits.
@@ -55,7 +59,7 @@ token is in the environment: never print it. Use Bash for nothing else but `curl
    anchors yet). Save it with `wiki_upsert {showId, kind: "source", title, bodyMd}`, passing
    `baseRevision` when updating. Then fix what the result lists (`unresolvedLinks` may be
    pages not written yet).
-6. **Notes** → `<notes>/<documentId>.md`:
+6. **Notes** → `<notes>/<documentId|recordingId>.md`:
    - candidate pages (title, kind, hub, why), with the claim lines you would put there;
    - contradictions;
    - quotes that went `gone`/`changed`;

@@ -1,6 +1,6 @@
 ---
 name: skill-builder
-description: Drafts or revises ONE skill or agent page of a Study research wiki from its cited claims — every instruction line traced to a claim, Versions, Notes, least-privilege tools and justified power keys — then writes its eval cases, runs them with `claude plugin eval`, does the security review, records those gates with wiki_recordGate, and leaves a draft plugin tree for the trigger and validation checks. Used by the research-wiki skill's skills stage. Writes only its own page and gate records; never approves or exports.
+description: Drafts or revises ONE skill or agent page of a Study research wiki from its cited claims — every instruction line traced to a claim, Versions, Notes, least-privilege tools and justified power keys — then writes its eval cases, runs them with `claude plugin eval`, does the security review, records those gates with wiki_recordGate, and leaves a draft plugin tree for the trigger and validation checks. Used by the research-wiki skill's skills stage. Writes only its own page and gate records; never approves or exports. Not for direct use: the research-wiki skill gives it its brief.
 model: inherit
 # Bash: `claude plugin eval` on the draft plugin in the work folder, apps/study/scripts/rpc.mjs
 # for headless runs. Write: the draft plugin tree and eval cases in the work folder only.
@@ -38,21 +38,21 @@ Tools are the `study` MCP server's. Without it, use `node apps/study/scripts/rpc
    - Save with `wiki_upsert {showId, kind, title, bodyMd, baseRevision}`.
    - Fix the result, then `wiki_lint {showId}`. Repeat until `study.skills` for your page lists
      only the gates and approval.
-3. **Evals.** Write the cases into `## Evals` and materialize the draft plugin in your work
-   folder (`skills.md` Eval cases). Run `claude plugin eval ./plugin --ablation none --json
-   results.json` from the work folder. On failures, decide: skill wrong (fix the page, go back
-   to step 2) or case wrong (fix the case only if no claim supports what it tested). Never drop
-   a failing case to pass. Rebuild the draft from the saved page before the final run so the
-   gates check the saved revision.
-4. **Security:** go through `skills.md` → Gates → security against each risk page of the space.
-   Write the outcome into `## Security review` before the final save.
-5. **Trigger and validation prep.** Subagents cannot start other agents, so the orchestrator
-   runs `plugin-dev:skill-reviewer` and `plugin-dev:plugin-validator` on your draft. Make sure
-   `<work>/plugin` matches the saved revision. Self-check the description against the trigger
-   cases' results, and report anything the reviewers should look at.
-6. **Record.** Once the page revision is final, record `evals` and `security` with
-   `wiki_recordGate` against that revision. Record a failure as `fail` with the reason.
-   Re-saving the page after recording makes every gate stale.
+3. **Evals, draft runs.** Write the cases into `## Evals` and materialize the draft plugin in
+   your work folder (`skills.md` Eval cases). Run `claude plugin eval ./plugin --ablation none
+   --json results.json` from the work folder. On failures, decide: skill wrong (fix the page,
+   go back to step 2) or case wrong (fix the case only if no claim supports what it tested).
+   Never drop a failing case to pass. If the eval runner is unavailable or refuses to run,
+   record `evals` as `fail` with the error (step 6). Never record a pass without a run.
+4. **Security.** Go through `skills.md` → Gates → security against each risk page of the
+   space, and write the outcome into `## Security review`.
+5. **Final save and final run.** Save the page (with `baseRevision`): this is the final
+   revision. Rebuild `<work>/plugin` from the saved body and run the evals once more. Do not
+   save the page again after this run. Self-check the description against the trigger cases'
+   results for the orchestrator, which runs `plugin-dev:skill-reviewer` and
+   `plugin-dev:plugin-validator` on your draft (subagents cannot start agents).
+6. **Record** `evals` (the final run) and `security` with `wiki_recordGate` against the final
+   revision. Record a failure as `fail` with the reason. Any later save makes every gate stale.
 
 ## Output (your final message, nothing else)
 

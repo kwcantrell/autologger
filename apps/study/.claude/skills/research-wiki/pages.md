@@ -9,8 +9,8 @@ tools is the space id.
 | ------------------------------- | ----------------------------------------------- | ----------------------------------------------------------------------------------- | --------------------------------------------- |
 | `hub`                           | space (only one; the main page)                 | `## Topics` (list of topic pages)                                                   | orchestrator                                  |
 | `concept` as a **topic hub**    | topic-map entry, titled exactly as the entry    | free; see Topic hub                                                                 | synthesizer of that hub                       |
-| `source`                        | document or recording read                      | see Source page                                                                     | source-reader                                 |
-| `practice`, `pattern`, `risk`   | piece of advice, design pattern, failure mode   | `## Summary`, `## Claims` (in that order, nothing else)                             | readers append claims; synthesizer owns them  |
+| `source`                        | document or recording read                      | see Source page                                                                     | source-reader (synthesizer rewrites only its `→ [[Page]]:` lines to anchors) |
+| `practice`, `pattern`, `risk`   | piece of advice, design pattern, failure mode   | `## Summary`, `## Claims` (in that order, nothing else)                             | orchestrator creates stubs; readers append claims; synthesizer owns them |
 | `decision`                      | trade-off                                       | free: context, options, when to pick each, each option linked to claims             | synthesizer                                   |
 | `concept`, `question`           | term worth a page / question answered           | free                                                                                | synthesizer                                   |
 | `skill`, `agent`                | shipped skill or agent                          | `Instructions`, `Evals`, `Security review`, `Versions`, `Notes`                    | skill-builder (see skills.md)                 |
@@ -77,6 +77,21 @@ number its position gave it when that number is free), never renumbers or reuses
 and on a merge keeps the anchor that skills cite (`wiki_list {linksTo: pageId, kind: "skill"}`)
 and marks the other line superseded by it.
 
+## Claim page stub
+
+The orchestrator creates every claim page on the page list before the Read stage, so readers
+never create pages (`wiki_upsert` on an existing title overwrites it silently: parallel creates
+would lose claims):
+
+```
+**Hub:** [[<topic title>]]
+
+## Summary
+(pending)
+
+## Claims
+```
+
 ## Appending claims (readers, in parallel)
 
 Readers never rewrite a claim page. They:
@@ -87,14 +102,14 @@ Readers never rewrite a claim page. They:
   line>, replace: <it + " [label](@doc:…)">}]}` (get the exact line with `wiki_list {find}`);
 - note disagreement in their notes (and the source page's Contradicts), never by changing a
   status;
-- create a claim page only when it is on the page list they were given, as
-  `## Summary\n(pending)\n\n## Claims\n<claim line>`. On `conflict` (someone created it first),
-  append instead.
+- never create pages: a claim whose page is not on the list goes into their notes as a
+  candidate (title, kind, hub, the claim lines), for the orchestrator to assign.
 
 ## Citations
 
 - **Document:** `[label](@doc:<documentId>#"<exact quote>")`, optionally `before="…"
-  after="…"` (a few words around the quote) when the phrase occurs more than once. Copy the
+  after="…"` (a few words around the quote) when the phrase occurs more than once. These are
+  `documents_locate`'s `prefix` and `suffix`. Copy the
   quote character for character from `documents_read`; check doubtful ones with
   `documents_locate {documentId, exact, sectionPath}` (want `same`).
 - **Recording:** `[label](@<recordingId>:<startSec>-<endSec>)`, seconds from the start of the
