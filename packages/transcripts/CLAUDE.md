@@ -32,7 +32,14 @@ src/changes.ts  undo of transcript entities (the variant registers transcriptCha
 src/migrateV2.ts  ensureMigrated / migrateAll: legacy transcript_segments → runs + edits
 src/read.ts     reads for the variant's features (dashboards, embed job, knowledge host, sweep)
 src/cleanup.ts  deleteSourceTranscripts / deleteRecordingTranscripts (the variant calls them)
-src/find.ts     show/team-wide find helpers;  src/ops/transcript.ts  the transcript.* ops
+src/find.ts     show/team-wide find helpers
+src/transcriptOps.ts  the transcript.* op definitions (not registered; `./ops/definitions`), so a
+                variant can wrap them in ops of its own vocabulary (Study's recordings.*)
+src/ops/transcript.ts  registers them under their transcript.* names (AutoLogger)
+src/stt.ts      apps/stt HTTP client (createSttClient), errors, retry rules, poll backoff
+src/sttJob.ts   the transcribe pipeline: runSttJob (submit/resume/poll/validate) and
+                storeTranscribedRun (insert, activate, re-anchor, rules as edits)
+src/sttProfile.ts  mergeTerms, profileHash (the variant builds the profile's content)
 ```
 
 The package root registers nothing on import; the ops register when the variant imports
