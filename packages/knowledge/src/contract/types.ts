@@ -155,12 +155,27 @@ export interface StudyLint {
   }[];
   /** Claims items that are malformed, under-sourced or stale. */
   claims: { pageId: string; title: string; kind: string; issues: string[] }[];
-  /** Skill and agent pages: app-side gate issues and the state of the agent-side gates. */
+  /** Every skill and agent page: its issues, approval state and the state of the agent-side gates. */
   skills: {
     pageId: string;
     title: string;
     kind: string;
     issues: { gate: string; message: string }[];
+    /** The page's current revision and the newest approved one (null: never approved). */
+    revision: number;
+    approvedRevision: number | null;
+    /** True when approving the current revision would leave it shippable. */
+    approvable: boolean;
+    /** The issues approving cannot clear (all but approval and versions). */
+    blockers: { gate: string; message: string }[];
+    /** The newest result of each agent-side gate; `current` = for this revision and newer than its claims. */
+    gates: {
+      gate: string;
+      result: string | null;
+      runId: string | null;
+      at: string | null;
+      current: boolean;
+    }[];
   }[];
   /** Quotes over 50 words or 2 sentences (export refuses them). */
   longQuotes: { pageId: string; title: string; kind: string; excerpts: string[] }[];
