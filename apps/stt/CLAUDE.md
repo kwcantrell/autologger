@@ -26,7 +26,9 @@ nothing else calls it). Python 3.12, uv-managed, FastAPI, NeMo/PyTorch on the GP
   `tagger.py` (AST), `spans.py`; `deepgram.py` is the fallback. New models go behind this
   interface and are chosen in `registry.py`; see `docs/models.md` for what runs and why.
 - `scripts/`: fixture builder, dev-stack fetch, profile builder, `batch_runs.py` (many episodes,
-  models loaded once), `evaluate.py`, `run_eval.py`, `summarize.py`, calibration, model fetch.
+  models loaded once), `evaluate.py`, `run_eval.py`, `summarize.py`, calibration, model fetch;
+  `diar_runs.py` (diarization only, on cached words) and `score_listen_check.py` (speaker turns
+  against the user's hand-checked listen-check gold).
 - `docs/models.md` (choices, accurate mode, gap to Deepgram), `docs/profiles.md` (what a profile
   should contain; AutoLogger's profile builder follows it).
 

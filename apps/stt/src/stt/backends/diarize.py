@@ -19,7 +19,7 @@ from __future__ import annotations
 import logging
 import os
 import threading
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 
 import numpy as np
 
@@ -36,6 +36,43 @@ MIN_CLUSTER_SEC = 8.0
 MERGE_COS = float(os.environ.get("STT_DIAR_MERGE_COS", "0.7"))
 EMBED_BATCH = 256
 PHRASE_VOTE = os.environ.get("STT_DIAR_PHRASE_VOTE", "1") == "1"
+
+
+@dataclass
+class DiarOptions:
+    """Word-assignment options; experiments override them (scripts/diar_runs.py --set key=value).
+    Defaults were chosen on the listen-check gold set (docs/models.md, "Fast turn-taking"): short
+    phrases get their own embedding and margin-aware smoothing keeps real interjections.
+    Sortformer is implemented but off: it did not beat the default and doubles diarization time."""
+
+    phrase_vote: bool = PHRASE_VOTE
+    # Short phrases (≤ this many seconds; 0 = off) also get an embedding of their own audio, so a
+    # "Yeah." between someone else's sentences is judged on its own voice instead of on 1.5 s
+    # windows dominated by the other speaker.
+    phrase_embed_max: float = float(os.environ.get("STT_DIAR_PHRASE_EMBED_MAX", "2.0"))
+    # Weight of the phrase's own embedding against the base windows around it (0..1).
+    phrase_embed_weight: float = 1.0
+    # Audio shorter than this is tiled (repeated) to this length before embedding.
+    tile_to: float = 1.0
+    # Smoothing: a 1-2 word blip keeps its own speaker when its mean similarity to that speaker
+    # beats the surrounding speaker by at least this margin (None = always smooth, as before).
+    keep_margin: float | None = float(os.environ.get("STT_DIAR_KEEP_MARGIN", "0.05"))
+    smooth_max_words: int = 2
+    smooth_max_sec: float = 0.6
+    # Sortformer (end-to-end, overlap-aware, ≤ 4 speakers): HF name, or "" to keep TitaNet only.
+    # Used when TitaNet clustering finds ≤ `sortformer_max_spk` speakers; each word then takes
+    # the speaker with the highest mean frame probability over the word.
+    sortformer: str = ""
+    sortformer_max_spk: int = 4
+    sortformer_pad: float = 0.04  # seconds added around a word when averaging frame posteriors
+    sortformer_min_prob: float = 0.2  # below this the word keeps the TitaNet-derived label
+    # "segments": Sortformer only decides where turns change; each of its segments takes the
+    # TitaNet cluster with the highest similarity over its words (identity stays with the
+    # episode-wide clustering, which streaming Sortformer drifts on in long episodes).
+    # "labels": Sortformer's own speaker ids label the words.
+    sortformer_mode: str = "segments"
+    sortformer_keep_short: float = 0.0  # segments mode: see segment_labels(keep_short)
+    extra: dict = field(default_factory=dict)
 
 
 @dataclass
@@ -75,10 +112,116 @@ def _norm(x: np.ndarray) -> np.ndarray:
     return x / (np.linalg.norm(x, axis=-1, keepdims=True) + 1e-9)
 
 
-class Diarizer:
+FRAME_SEC = 0.08  # Sortformer output frame (8× subsampled 10 ms features)
+
+
+class SortformerModel:
+    """NVIDIA Sortformer speaker-activity model: per 80 ms frame, the probability that each of 4
+    speakers talks (several may at once). Streaming variants keep speaker identities over long
+    audio with a speaker cache."""
+
     def __init__(self, model_name: str, device: str = "cuda"):
         self.model_name = model_name
         self.device = device
+        self._model = None
+
+    def load(self):
+        if self._model is None:
+            from nemo.collections.asr.models import SortformerEncLabelModel
+
+            m = SortformerEncLabelModel.from_pretrained(self.model_name, map_location=self.device)
+            m.eval()
+            sm = getattr(m, "sortformer_modules", None)
+            if getattr(m, "streaming_mode", False) and sm is not None:
+                # Batch jobs: the model card's "very high latency" setting (best accuracy).
+                for k, v in {"chunk_len": 340, "chunk_right_context": 40, "fifo_len": 40,
+                             "spkcache_update_period": 300, "spkcache_len": 188}.items():
+                    if hasattr(sm, k):
+                        setattr(sm, k, v)
+                if hasattr(sm, "_check_streaming_parameters"):
+                    sm._check_streaming_parameters()
+            self._model = m
+        return self._model
+
+    def probs(self, audio: Audio) -> np.ndarray:
+        """(frames, speakers) activity probabilities for the whole audio."""
+        import torch
+
+        m = self.load()
+        with torch.inference_mode():
+            sig = torch.from_numpy(np.ascontiguousarray(audio.samples, np.float32))[None].to(self.device)
+            lens = torch.tensor([sig.shape[1]], device=self.device)
+            preds = m.forward(audio_signal=sig, audio_signal_length=lens)
+        return preds[0].float().cpu().numpy()
+
+
+def word_posteriors(words: list[Word], probs: np.ndarray, pad: float = 0.04) -> np.ndarray:
+    """Mean frame probability per speaker over each word (± pad), shape (words, speakers)."""
+    out = np.zeros((len(words), probs.shape[1]), np.float32)
+    n = len(probs)
+    for i, w in enumerate(words):
+        a = max(0, int((w.start - pad) / FRAME_SEC))
+        z = min(n, max(a + 1, int(np.ceil((w.end + pad) / FRAME_SEC))))
+        if a < n:
+            out[i] = probs[a:z].mean(0)
+    return out
+
+
+def sortformer_labels(post: np.ndarray, fallback: list[int], min_prob: float) -> list[int]:
+    """Word labels from Sortformer posteriors: the most active speaker, or the fallback label
+    (offset past Sortformer's speaker ids) when no speaker reaches `min_prob`."""
+    out = []
+    k = post.shape[1]
+    for i, p in enumerate(post):
+        j = int(np.argmax(p))
+        out.append(j if p[j] >= min_prob else (k + fallback[i] if fallback[i] >= 0 else -1))
+    return out
+
+
+def segment_labels(words: list[Word], post: np.ndarray, sims: np.ndarray, labels: list[int],
+                   min_prob: float, max_gap: float = 2.0, keep_short: float = 0.0,
+                   keep_margin: float = 0.05) -> list[int]:
+    """Cut the words into segments where Sortformer's most active speaker stays the same (and no
+    pause over `max_gap`), then give each segment the cluster with the highest duration-weighted
+    similarity over its words. Words where no Sortformer speaker reaches `min_prob` keep `labels`.
+    With `keep_short`, a phrase of at most that many seconds whose own label beats the segment's
+    by `keep_margin` keeps its own label (an interjection Sortformer folded into the segment)."""
+    out = list(labels)
+    best = post.argmax(1)
+    ok = post.max(1) >= min_prob
+    i = 0
+    n = len(words)
+    while i < n:
+        if not ok[i]:
+            i += 1
+            continue
+        j = i + 1
+        while j < n and ok[j] and best[j] == best[i] and words[j].start - words[j - 1].end <= max_gap:
+            j += 1
+        dur = np.array([max(0.05, words[t].end - words[t].start) for t in range(i, j)])
+        lab = int(np.argmax((sims[i:j] * dur[:, None]).sum(0)))
+        for t in range(i, j):
+            out[t] = lab
+        i = j
+    if keep_short > 0:
+        for a, b in phrases(words):
+            if words[b - 1].end - words[a].start > keep_short:
+                continue
+            own = labels[a]
+            if own < 0 or any(labels[t] != own for t in range(a, b)) or out[a] == own:
+                continue
+            if float(sims[a:b, own].mean() - sims[a:b, out[a]].mean()) >= keep_margin:
+                for t in range(a, b):
+                    out[t] = own
+    return out
+
+
+class Diarizer:
+    def __init__(self, model_name: str, device: str = "cuda", opts: DiarOptions | None = None):
+        self.model_name = model_name
+        self.device = device
+        self.opts = opts or DiarOptions()
+        self._sortformer = SortformerModel(self.opts.sortformer, device) if self.opts.sortformer else None
         self._model = None
         self._lock = threading.Lock()
 
@@ -95,8 +238,9 @@ class Diarizer:
             self._model = m
         return self._model
 
-    def embed(self, audio: Audio, wins: list[tuple[float, float]]) -> np.ndarray:
-        """L2-normalized embeddings, one per window."""
+    def embed(self, audio: Audio, wins: list[tuple[float, float]], tile_to: float = 0.0) -> np.ndarray:
+        """L2-normalized embeddings, one per window. With `tile_to`, a window shorter than that is
+        repeated end to end up to that length (TitaNet is unreliable on a few hundred ms)."""
         import torch
 
         m = self.load()
@@ -111,7 +255,11 @@ class Diarizer:
             for i in idx:
                 s, e = wins[i]
                 a, z = max(0, int(s * sr)), min(n, int(e * sr))
-                segs.append(audio.samples[a:max(z, a + 160)])
+                seg = audio.samples[a:max(z, a + 160)]
+                need = int(tile_to * sr)
+                if tile_to and len(seg) < need:
+                    seg = np.tile(seg, need // len(seg) + 1)[:need]
+                segs.append(seg)
             L = max(len(x) for x in segs)
             x = np.zeros((len(segs), L), np.float32)
             for k, sgm in enumerate(segs):
@@ -175,10 +323,43 @@ class Diarizer:
                 hit = np.array([int(np.argmin(np.abs((starts + ends) / 2 - mid)))])
             if k:
                 sims[wi] = cent @ _norm(base_embs[hit].mean(0))
+        o = self.opts
+        if k and o.phrase_embed_max > 0:
+            short = [(a, b) for a, b in phrases(words)
+                     if words[b - 1].end - words[a].start <= o.phrase_embed_max]
+            if short:
+                pe = self.embed(audio, [(words[a].start, words[b - 1].end) for a, b in short], tile_to=o.tile_to)
+                for (a, b), e in zip(short, pe):
+                    ps = cent @ e
+                    for i in range(a, b):
+                        sims[i] = o.phrase_embed_weight * ps + (1 - o.phrase_embed_weight) * sims[i]
         word_labels = [int(np.argmax(sims[i])) if k else -1 for i in range(len(words))]
-        if PHRASE_VOTE and k:
+        if o.phrase_vote and k:
             word_labels = phrase_vote(words, sims, word_labels)
-        word_labels = smooth_labels(words, word_labels)
+        word_labels = smooth_labels(words, word_labels, o.smooth_max_words, o.smooth_max_sec,
+                                    sims=sims if (k and o.keep_margin is not None) else None,
+                                    keep_margin=o.keep_margin or 0.0)
+        if self._sortformer and 0 < k <= o.sortformer_max_spk:
+            check()
+            with self._lock:
+                probs = self._sortformer.probs(audio)
+            post = word_posteriors(words, probs, o.sortformer_pad)
+            if o.sortformer_mode == "segments":
+                word_labels = segment_labels(words, post, sims, word_labels, o.sortformer_min_prob,
+                                             keep_short=o.sortformer_keep_short,
+                                             keep_margin=o.keep_margin or 0.0)
+            else:
+                word_labels = sortformer_labels(post, word_labels, o.sortformer_min_prob)
+        if self._sortformer and 0 < k <= o.sortformer_max_spk and o.sortformer_mode != "segments":
+            # Sortformer ids → fresh cluster ids; centroids recomputed from the base windows.
+            k = int(max(word_labels)) + 1 if word_labels else 0
+            wm = np.array([(w.start + w.end) / 2 for w in words])
+            wl0 = np.array(word_labels)
+            cents = []
+            for c in range(k):
+                sel = [j for j, (s0, e0) in enumerate(base_wins) if ((wm >= s0) & (wm <= e0) & (wl0 == c)).sum() >= 2]
+                cents.append(base_embs[sel].mean(0) if sel else np.zeros(base_embs.shape[1], np.float32))
+            cent = _norm(np.stack(cents)) if k else cent
 
         # Cluster order: by first appearance, so cluster 0 speaks first.
         first: dict[int, int] = {}
@@ -268,9 +449,12 @@ def phrase_vote(words: list[Word], sims: np.ndarray, labels: list[int], max_sec:
     return out
 
 
-def smooth_labels(words: list[Word], labels: list[int], max_words: int = 2, max_sec: float = 0.6) -> list[int]:
+def smooth_labels(words: list[Word], labels: list[int], max_words: int = 2, max_sec: float = 0.6,
+                  sims: np.ndarray | None = None, keep_margin: float = 0.0) -> list[int]:
     """A run of ≤ 2 words shorter than 0.6 s between two runs of the same other speaker takes
-    their speaker (one-word diarization blips)."""
+    their speaker (one-word diarization blips) — unless `sims` (word × cluster similarity) says
+    the run sounds like its own speaker by at least `keep_margin` over the surrounding one: then
+    it is a real interjection ("Yeah." between someone else's sentences) and stays."""
     out = list(labels)
     runs: list[list[int]] = []  # [label, i0, i1)
     for i, lab in enumerate(out):
@@ -282,6 +466,11 @@ def smooth_labels(words: list[Word], labels: list[int], max_words: int = 2, max_
         lab, i0, i1 = runs[r]
         if (i1 - i0 <= max_words and words[i1 - 1].end - words[i0].start < max_sec
                 and runs[r - 1][0] == runs[r + 1][0]):
+            other = runs[r - 1][0]
+            if sims is not None and lab >= 0 and other >= 0:
+                margin = float(sims[i0:i1, lab].mean() - sims[i0:i1, other].mean())
+                if margin >= keep_margin:
+                    continue
             for i in range(i0, i1):
                 out[i] = runs[r - 1][0]
     return out
