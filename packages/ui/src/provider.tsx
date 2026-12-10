@@ -51,8 +51,11 @@ export interface UiAdapter {
   wikiPageHref: (pageId: string) => string;
   /** In-app URL of a session (the "Open session" link on a recap). */
   sessionHref: (sessionId: string) => string;
-  /** URL a recording citation opens. */
-  sourceCitationHref: (ref: SourceRef) => string;
+  /**
+   * URL a recording citation opens. A variant without recording pages returns null: the citation
+   * then renders as a chip that is not a link.
+   */
+  sourceCitationHref: (ref: SourceRef) => string | null;
   /**
    * URL a document citation opens. Variants without documents leave it out: `@doc:` citations
    * then render as the plain text they are today (not a link).
