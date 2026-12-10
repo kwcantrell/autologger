@@ -151,15 +151,24 @@ export async function rotateRefreshToken(
   if (!refreshToken.startsWith(`${REFRESH_PREFIX}_`))
     return { ok: false, description: 'Unknown refresh token.' };
   return db.transaction(async (tx) => {
-    const [row] = await tx
-      .select({ t: apiTokens, user: users, clientName: oauthClients.name })
+    // Lock only the token row. `FOR UPDATE OF <table>` can't be used with the joins below:
+    // Drizzle schema-qualifies the name ("kernel"."api_tokens"), which Postgres rejects, and a
+    // plain FOR UPDATE can't lock the nullable side of the client left join.
+    const [t] = await tx
+      .select()
       .from(apiTokens)
-      .innerJoin(users, eq(users.id, apiTokens.userId))
-      .leftJoin(oauthClients, eq(oauthClients.id, apiTokens.clientId))
       .where(
         and(eq(apiTokens.tokenHash, sha256(refreshToken)), eq(apiTokens.kind, 'oauth_refresh')),
       )
-      .for('update', { of: apiTokens });
+      .for('update');
+    const [rest] = t
+      ? await tx
+          .select({ user: users, clientName: oauthClients.name })
+          .from(users)
+          .leftJoin(oauthClients, eq(oauthClients.id, t.clientId ?? ''))
+          .where(eq(users.id, t.userId))
+      : [];
+    const row = t && rest ? { t, ...rest } : undefined;
     const decision = refreshDecision(row?.t, clientId, new Date());
     if (decision === 'reject_and_revoke_grant' && row?.t.grantId) {
       await revokeGrant(tx, row.t.grantId);

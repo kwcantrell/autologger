@@ -728,8 +728,12 @@ describe('OAuth connectors', () => {
         resource: `${base}/mcp`,
       }),
     });
-    const { access_token } = (await tok.json()) as { access_token: string };
+    const { access_token, refresh_token } = (await tok.json()) as {
+      access_token: string;
+      refresh_token: string;
+    };
     expect(tok.status).toBe(200);
+
     const mcp = await app.request('/mcp', {
       method: 'POST',
       headers: {
@@ -745,6 +749,26 @@ describe('OAuth connectors', () => {
       }),
     });
     expect(await mcp.text()).toContain(space.id);
+
+    // Refresh rotates the pair; reusing the old refresh token revokes the whole grant.
+    const refresh = (token: string) =>
+      app.request('/oauth/token', {
+        method: 'POST',
+        headers: { 'content-type': 'application/x-www-form-urlencoded' },
+        body: new URLSearchParams({
+          grant_type: 'refresh_token',
+          refresh_token: token,
+          client_id: client.client_id,
+        }),
+      });
+    const rotated = await refresh(refresh_token);
+    expect(rotated.status).toBe(200);
+    const next = (await rotated.json()) as { access_token: string; refresh_token: string };
+    expect(next.refresh_token).not.toBe(refresh_token);
+    const reused = await refresh(refresh_token);
+    expect(reused.status).toBe(400);
+    expect(((await reused.json()) as { error: string }).error).toBe('invalid_grant');
+    expect((await refresh(next.refresh_token)).status).toBe(400);
   });
 });
 
