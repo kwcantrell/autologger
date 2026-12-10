@@ -1,0 +1,125 @@
+name: Plugins
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - "plugins/**"
+      - ".claude-plugin/**"
+      - ".github/workflows/plugins.yml"
+  pull_request:
+    paths:
+      - "plugins/**"
+      - ".claude-plugin/**"
+      - ".github/workflows/plugins.yml"
+
+concurrency:
+  group: plugins-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  validate:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - name: Install Claude Code CLI
+        run: npm install -g @anthropic-ai/claude-code
+      - name: Validate the catalogue and each plugin
+        run: |
+          claude plugin validate --strict .
+          for p in plugins/*/; do
+            claude plugin validate --strict "$p"
+          done
+
+  hooks:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - name: Test the migration and env guard
+        run: |
+          guard=plugins/autologger-dev/scripts/guard-edits.mjs
+          repo=$(mktemp -d)
+          mkdir -p "$repo/apps/server/src/db" "$repo/apps/server/drizzle/meta" \
+            "$repo/packages/documents/drizzle/meta" "$repo/packages/documents/src" \
+            "$repo/apps/study/server/drizzle"
+          touch "$repo/apps/server/src/db/schema.ts"
+          printf "export default defineConfig({ schema: './src/db/schema.ts', out: './drizzle' });\n" \
+            > "$repo/apps/server/drizzle.config.ts"
+          printf "export default defineConfig({ schema: './src/schema.ts', out: './drizzle' });\n" \
+            > "$repo/packages/documents/drizzle.config.ts"
+          printf "export default defineConfig({ schema: ['./src/schema.ts'], out: './drizzle' });\n" \
+            > "$repo/apps/study/server/drizzle.config.ts"
+          printf -- '-- Custom SQL migration file, put your code below! --\n' > "$repo/apps/server/drizzle/0001_data.sql"
+          printf 'CREATE TABLE x ();\n' > "$repo/packages/documents/drizzle/0001_gen.sql"
+          expect() {
+            code=0
+            echo "{\"tool_name\":\"Edit\",\"tool_input\":{\"file_path\":\"$2\"}}" | node "$guard" 2>/dev/null || code=$?
+            if [ "$code" != "$1" ]; then echo "expected exit $1 for $2, got $code"; exit 1; fi
+          }
+          expect 2 "$repo/apps/server/drizzle/0000_init.sql"
+          expect 2 "$repo/apps/server/drizzle/meta/_journal.json"
+          expect 0 "$repo/apps/server/drizzle/0001_data.sql"
+          expect 2 "$repo/packages/documents/drizzle/0001_gen.sql"
+          expect 2 "$repo/packages/documents/drizzle/meta/0001_snapshot.json"
+          expect 2 "$repo/apps/study/server/drizzle/0000_init.sql"
+          expect 0 "$repo/packages/documents/src/schema.ts"
+          expect 0 "$repo/packages/documents/drizzle.config.ts"
+          expect 2 "$repo/.env"
+          expect 2 "$repo/.env.study"
+          expect 0 "$repo/.env.example"
+          expect 0 "$repo/apps/server/src/db/schema.ts"
+          expect 0 "/tmp/elsewhere/.env"
+          expect 0 "/tmp/elsewhere/drizzle/0000_init.sql"
+          echo "guard hook ok"
+      - name: Test the agent branch guard
+        run: |
+          guard=plugins/autologger-dev/scripts/guard-edits.mjs
+          repo=$(mktemp -d)
+          mkdir -p "$repo/apps/server/src/db" "$repo/apps/web"
+          touch "$repo/apps/server/src/db/schema.ts"
+          git -C "$repo" init -q -b main
+          f="$repo/apps/web/x.tsx"
+          expect() {
+            code=0
+            payload="{\"tool_name\":\"Edit\",\"tool_input\":{\"file_path\":\"$f\"}${2:+,\"agent_type\":\"$2\"}}"
+            echo "$payload" | node "$guard" 2>/dev/null || code=$?
+            if [ "$code" != "$1" ]; then echo "expected exit $1 for agent '$2' on $(git -C "$repo" branch --show-current), got $code"; exit 1; fi
+          }
+          expect 2 "autologger-dev:react-expert"
+          expect 2 "autologger-dev:ui-designer"
+          expect 2 "react-expert"
+          expect 0 ""
+          expect 0 "autologger-dev:architecture-reviewer"
+          expect 0 "other-plugin:react-expert"
+          git -C "$repo" switch -q -c react/x
+          expect 0 "autologger-dev:react-expert"
+          echo "branch guard ok"
+      - name: Test the follow-ups hook
+        run: |
+          hook=plugins/autologger-dev/scripts/check-follow-ups.mjs
+          repo=$(mktemp -d)
+          git -C "$repo" init -q
+          git -C "$repo" remote add origin https://github.com/kwcantrell/autologger.git
+          other=$(mktemp -d)
+          git -C "$other" init -q
+          git -C "$other" remote add origin https://github.com/example/other.git
+          expect() {
+            code=0
+            printf '%s' "$3" > "$2/body.md"
+            echo "{\"cwd\":\"$2\",\"tool_input\":{\"command\":\"gh pr create -t x -F body.md\"}}" | node "$hook" 2>/dev/null || code=$?
+            if [ "$code" != "$1" ]; then echo "expected exit $1 for body: $3, got $code"; exit 1; fi
+          }
+          expect 2 "$repo" $'## What\nx\n\n## Follow-ups\n- tidy the dialog later\n'
+          expect 0 "$repo" $'## Follow-ups\n- #12 tidy the dialog\n'
+          expect 0 "$repo" $'## Follow-ups\nNone\n'
+          expect 0 "$repo" $'## What\nno follow-ups section\n'
+          expect 0 "$other" $'## Follow-ups\n- untracked but not an AutoLogger repo\n'
+          echo "follow-ups hook ok"

@@ -24,8 +24,10 @@ server/   @autologger/study-server — API, worker, migrations, seed (Node type 
   drizzle/         Study's own migration set (kernel + knowledge + media + transcripts + study)
 web/      @autologger/study-web — Vite + React on @autologger/ui with Study's adapter
 scripts/rpc.mjs   call one op over HTTP with a bearer token (headless agent runs)
-.claude/  skills (run-study-locally, research-wiki) and the research-wiki agents
 ```
+
+Agent workflows live in the repo's plugins: the research-wiki skill and its agents in
+`plugins/study`, running Study locally in `autologger-dev:dev-stack` (`study.md`).
 
 ## Rules
 

@@ -6,6 +6,9 @@ their waveform peaks), YouTube download and the team's YouTube sign-in (yt-dlp),
 design is `docs/developers/platform-modules.md` (step 4 and "Step 4 as built"); same shape as
 `packages/transcripts` and `packages/knowledge`.
 
+Step-by-step recipes (adding an import path for recordings): the `autologger-dev:media-module`
+skill in `plugins/autologger-dev`.
+
 ## Vocabulary
 
 - **Recording** is media's own concept (table `audio_segments`, ids `aud_…`). Do not call it a

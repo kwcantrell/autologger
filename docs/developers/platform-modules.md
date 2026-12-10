@@ -90,8 +90,6 @@ What every module needs, with AutoLogger's nouns removed:
 ```
 packages/<module>/
   CLAUDE.md            rules for agents working here (lean; points to this doc)
-  .claude/skills/      workflows specific to the module (e.g. knowledge: add a page kind)
-  .claude/agents/      only if one clearly earns its place (e.g. a module reviewer)
   src/contract/        Zod inputs/outputs + entity types (published as ./contract)
   src/schema.ts        pgSchema('<module>') tables; drizzle.config for its migrations
   src/ops/             defineOp files
@@ -101,6 +99,12 @@ packages/<module>/
   src/web/             React components/hooks the variants mount (optional)
   test/                ops-level tests against real Postgres, with a fake host
 ```
+
+A module's workflows (add a page kind, add an extractor, …) live as one skill per module in the
+`autologger-dev` plugin (`plugins/autologger-dev/skills/<module>-module/`, e.g.
+`autologger-dev:knowledge-module`), with a recipe file per task; agents live in
+`plugins/autologger-dev/agents/` only if one clearly earns its place. See
+[plugins.md](plugins.md).
 
 **Process-ready rules** (what keeps "move to its own service" a deployment change):
 
@@ -310,7 +314,7 @@ AutoLogger as its host. What differs from the plan above, and why:
 - **Page kinds are still one fixed list** (`WikiKind`, the op schema enums, the column's
   TypeScript enum). What the config supplies is each kind's **layout** (`layout`, checked by
   `layoutIssues`) and the scope kinds. Variant-defined kinds need op schemas built from config
-  — a later step, when the Student variant exists to say what it needs (`add-page-kind` skill).
+  — a later step, when the Student variant exists to say what it needs (`autologger-dev:knowledge-module`, recipe `add-page-kind.md`).
 - **Columns keep AutoLogger's names** (`show_id`, `session_id`, also in `SourceInfo.showId`):
   renaming them is a data migration and an MCP wire change.
 - **Foreign keys to shows and sessions are gone** (migration 0037). `deleteScopeRows` calls the

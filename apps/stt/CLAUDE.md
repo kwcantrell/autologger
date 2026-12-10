@@ -12,7 +12,8 @@ nothing else calls it). Python 3.12, uv-managed, FastAPI, NeMo/PyTorch on the GP
   (`npm run schema -w @autologger/transcripts`). `src/stt/schemas.py` mirrors `sttApi.ts`.
 - Gaps and extensions we implement are written up in `CONTRACT-NOTES.md`. Never deviate
   silently: a contract change needs the design doc, `packages/transcripts`, the schema, this
-  service and AutoLogger's worker changed together. Use the `stt-contract-change` skill.
+  service and AutoLogger's worker changed together. Use the `autologger-dev:stt` skill
+  (`contract-change.md`, with `autologger-dev:transcripts-module` for AutoLogger's half).
 - Times are seconds from the first sample of the submitted audio. Optional outputs are
   omitted, never null. Unknown `outputs` are ignored.
 
@@ -51,7 +52,8 @@ nothing else calls it). Python 3.12, uv-managed, FastAPI, NeMo/PyTorch on the GP
   you didn't start, don't run two heavy jobs at once without need, and check `nvidia-smi`
   before long benchmarks. Memory is unified (121 GB for CPU and GPU together): the accurate
   model needs ~66 GB, so check `free -g` first and run accurate experiments under a watchdog
-  that kills *your* process if `MemAvailable` falls below ~10 GB (see the `stt-eval` skill).
+  that kills *your* process if `MemAvailable` falls below ~10 GB (see `autologger-dev:stt`,
+  `eval.md`).
   Two loads at once, or a load plus a large page cache, can push the machine into swap.
 - **Never commit** model weights, audio or transcripts (`data/` is gitignored). The only
   committed audio is the generated LibriSpeech fixture in `tests/fixtures/`.
@@ -59,5 +61,6 @@ nothing else calls it). Python 3.12, uv-managed, FastAPI, NeMo/PyTorch on the GP
   its S3; never write, delete or re-transcribe there. Credentials come from the environment at
   runtime, never from files in this project.
 - **Measure before switching**: a model or pipeline change reports WER, diarization agreement
-  and RTF from `scripts/run_eval.py` against the previous default (skill `stt-eval`).
+  and RTF from `scripts/run_eval.py` against the previous default (skill `autologger-dev:stt`,
+  `eval.md`; agent `autologger-dev:stt-eval-runner` keeps the logs out of your context).
 - The service returns words, tags and vectors; it never generates prose.

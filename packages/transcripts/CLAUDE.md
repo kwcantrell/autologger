@@ -6,6 +6,9 @@ transcript rules and imports, and the `transcript.*` ops. Designs:
 `docs/developers/transcripts-v2.md` (the model) and `docs/developers/platform-modules.md` (step 3,
 the module boundary). Same shape as `packages/knowledge`.
 
+Step-by-step recipes (edit and review kinds, the TranscriptRun / stt contract): the
+`autologger-dev:transcripts-module` skill in `plugins/autologger-dev`.
+
 ## Vocabulary
 
 - **Source**: what a transcript belongs to and is timed against (AutoLogger: a session).

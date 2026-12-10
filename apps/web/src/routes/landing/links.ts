@@ -5,7 +5,7 @@ import { DOC_PAGES, docsHref } from '@/lib/docsLinks';
 
 export const REPO_URL = 'https://github.com/kwcantrell/autologger';
 const REPO = REPO_URL;
-const MARKETPLACE = 'https://github.com/kwcantrell/autologger-marketplace';
+const MARKETPLACE = `${REPO_URL}/tree/main/plugins`;
 
 export type NavLink = { label: string; href: string; hint: string };
 export type NavGroup = { id: string; label: string; links: NavLink[] };
@@ -124,4 +124,4 @@ export function landingLinks(docsUrl?: string | null): LandingLinks {
 }
 
 export const SIGN_IN_HREF = `/login?return=${encodeURIComponent('/')}`;
-export const ASK_PLUGIN_HREF = `${MARKETPLACE}/tree/main/plugins/autologger-ask`;
+export const ASK_PLUGIN_HREF = `${MARKETPLACE}/autologger/skills/ask`;

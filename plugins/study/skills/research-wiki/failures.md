@@ -1,0 +1,53 @@
+# Batching, lint fixes and failure handling
+
+## Batching
+
+- Read many pages in one call: `wiki_list {showId, include: "body", kind, limit}` (`kind` takes
+  one value). Find the exact line for a patch with `wiki_list {find}` (first 10 lines per page)
+  instead of reading pages.
+- `documents_read` returns the whole outline every time. Read sections in pages of up to
+  `maxChars: 60000` (default 40000, max 100000), following `nextSection`. Don't re-read; use
+  `documents_find` for targeted lookups.
+- `recordings_transcript` pages stop at `maxChars` (default 40000): follow `nextFromSec`.
+  `ranges` (up to 20, each ≤ 1800 s) checks several cited stretches in one call.
+- `wiki_patch` takes many `edits` in one call, applied atomically. Prefer it to re-sending a
+  body. Long bodies go up as files: `wiki_createUpload`, then `curl -sfT <file> <uploadUrl>`
+  and `bodyUploadId`. Headless runs can use `rpc.mjs <op> @input.json --file bodyMd=<file>`.
+- Issue independent reads in one message. Start a stage's agents (up to the cap) in one message.
+- `wiki_recordGate` takes at most 30 results per page per hour. Record each gate once per
+  revision.
+
+## Lint fixes
+
+- `unresolved`, `orphans`, `layout`: link, create on the page list, or fix the layout.
+- `study.docCitations`: `moved`/`changed` → check with `documents_locate`, then re-quote or
+  re-save; `gone` → re-read the section and re-cite, or drop the citation (a claim left without
+  a primary or reputable citation, or two community ones, becomes weak); `stale_snapshot` →
+  save the page again; `team_page` → move the passage to a space page and link it.
+- `study.claims` (malformed, weak, stale): fix the line, strengthen, or leave weak and report.
+- `study.longQuotes`: paraphrase.
+- `study.untranscribedCitations`: cite another source or remove the citation.
+- Recording citations out of range: re-check with `recordings_transcript` `ranges`.
+
+## Failures
+
+- **Fetches.** A failed fetch or extraction (`documents_list` → `fetchError`; `jobs_list` →
+  `failed` with `documentId`): retry once with `documents_refetch {documentId}` (it answers
+  `conflict` while a fetch is queued or running: wait instead), then wait with `jobs_list
+  {spaceId, documentId, status: ["queued","running"], waitSec: 30}`. If it fails again, skip the
+  source and report it. Don't re-propose it.
+- **Every fetch fails** (or nearly every one, across sites, with the same error): suspect the
+  system (worker, extraction, network), not the sources. Stop before Read, don't retry in a
+  loop, and report the error text and document ids so a person can fix the deployment.
+- **No text yet** (`snapshot: null`, or a recording not `done`): wait with `jobs_list`, at most
+  5 minutes, then carry it over.
+- **`conflict` on a save:** re-read, redo the edit with `baseRevision`, retry once. A conflict
+  with a person's edit goes the person's way: report it.
+- **`not_found`:** wrong id or no access. Re-list; don't guess ids.
+- **A failed agent:** retry once with the same brief, then mark its source or hub failed in the
+  report and continue.
+- **Rate limits:** `rpc.mjs` retries 429, 502, 503 and 504 itself. The gate cap answers
+  `conflict` naming the cap: wait; don't retry it like an edit conflict.
+- **Undo** only through `changes_revert`, and only agents' changes. Never undo a person's change.
+- **Tool problems** (missing, failing, or costing far too many calls): note them in the report
+  with the call that failed.

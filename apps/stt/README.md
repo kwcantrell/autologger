@@ -110,5 +110,5 @@ and point `STT_ACCURATE_MODEL` at that directory.
 
 `scripts/fetch_eval.py` copies audio and transcripts out of a local AutoLogger dev stack
 (read-only) into `data/eval/<name>/`; `scripts/evaluate.py` scores a run against the raw Deepgram
-transcript or the agent-corrected copy of the same episode. See
-`.claude/skills/stt-eval/SKILL.md` for the full procedure. Never commit `data/`.
+transcript or the agent-corrected copy of the same episode. See the `autologger-dev:stt` skill
+(`plugins/autologger-dev/skills/stt/eval.md`) for the full procedure. Never commit `data/`.

@@ -8,23 +8,21 @@ description: Ask a question about a show, get cited answers in the wiki, and cut
 # Ask and compilations
 
 Ask a question about a show and an agent answers with the ranges in each episode where it comes up,
-saved to the wiki as a cited question page. When the episodes came from YouTube, AutoLogger cuts
+and keeps answers that span several episodes in the wiki as cited question pages. When the episodes came from YouTube, AutoLogger cuts
 those ranges into one video you can play or download.
 
 ## Ask a question
 
-Install the `autologger-ask` plugin for Claude Code (it needs the `autologger` plugin; see
-[Plugins](/docs/agents/plugins#autologger-ask)) and ask in plain words:
+Install the `autologger` plugin for Claude Code (see [Plugins](/docs/agents/plugins#autologger))
+and ask in plain words:
 
 > What has Tom said about pricing across the show?
 
-The [ask skill](/docs/agents/plugins#autologger-ask) searches the show, reads the sessions where
-search misses paraphrases, and answers with a timecode range for every claim. It saves the answer
-as a **Question** page in the show's wiki, so the knowledge base grows with every question. It
-checks existing question pages first, so it doesn't answer the same question twice.
-
-For a quick lookup without saving anything, the
-[find-moments skill](/docs/agents/plugins#autologger) answers with session titles and timecodes.
+The [ask skill](/docs/agents/plugins#autologger) searches the show, reads the sessions where
+search misses paraphrases, and answers in chat with a timecode range for every claim. When the
+answer draws on two or more sessions (or you ask it to keep it), it saves a **Question** page in
+the show's wiki, so the knowledge base grows with every question. It checks existing question pages first, so it doesn't answer
+the same question twice.
 
 ## Search it yourself
 
@@ -39,7 +37,7 @@ A compilation is one MP4 cut from ranges of a show's sessions. Start one from:
 - **Make video** on a wiki page with citations, such as a question page.
 - **Make video** on a session's Topics tab.
 - **Make video** on the search page, from the moments found.
-- An agent: the [compile-clips skill](/docs/agents/plugins#autologger-ask), or the
+- An agent: the [compile-clips skill](/docs/agents/plugins#autologger), or the
   `compilations_create` tool.
 
 The **Make a video** dialog lists the clips: tick the ones you want, give the video a **Title**, and

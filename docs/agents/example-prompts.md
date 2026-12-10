@@ -33,6 +33,7 @@ show's Changes page) and can be undone; see
 | "Import this video into a new session and add the guest's name as a key term: https://youtu.be/…"              | `/autologger:import-videos` |
 | "Is the playlist import finished yet?"                                                                         | `jobs_list`                 |
 | "YouTube is blocking imports. Help me set up our team's YouTube sign-in."                                      | `/autologger:import-videos` |
+| "Import the mp3 files in ~/Archive/Season1 into Morning Coffee, one session each."                             | `/autologger:import-files`  |
 
 ## Transcripts
 
@@ -69,27 +70,27 @@ show's Changes page) and can be undone; see
 
 ## Wiki
 
-| Prompt                                                                          | Uses                        |
-| ------------------------------------------------------------------------------- | --------------------------- |
-| "Write the recap for episode 21 and update the wiki pages of the people in it." | `/autologger:show-wiki`     |
-| "Build a detailed wiki for the whole show from all its sessions."               | `/autologger:detailed-wiki` |
-| "Check the wiki for broken links and citations and fix them."                   | `wiki_lint`, `wiki_patch`   |
+| Prompt                                                                          | Uses                          |
+| ------------------------------------------------------------------------------- | ----------------------------- |
+| "Write the recap for episode 21 and update the wiki pages of the people in it." | `/autologger:show-wiki`       |
+| "Build a detailed wiki for the whole show from all its sessions."               | `/autologger:knowledge-graph` |
+| "Check the wiki for broken links and citations and fix them."                   | `wiki_lint`, `wiki_patch`     |
 
 ## Ask and compile
 
-| Prompt                                                               | Uses                            |
-| -------------------------------------------------------------------- | ------------------------------- |
-| "What has Tom said about pricing across the show?"                   | `/autologger-ask:ask`           |
-| "When did Dana first mention her dog?"                               | `/autologger:find-moments`      |
-| "Make a video of every time they talked about the dog."              | `/autologger-ask:compile-clips` |
-| "Turn the clips on the wiki's pricing question page into one video." | `/autologger-ask:compile-clips` |
+| Prompt                                                               | Uses                        |
+| -------------------------------------------------------------------- | --------------------------- |
+| "What has Tom said about pricing across the show?"                   | `/autologger:ask`           |
+| "When did Dana first mention her dog?"                               | `/autologger:ask`           |
+| "Make a video of every time they talked about the dog."              | `/autologger:compile-clips` |
+| "Turn the clips on the wiki's pricing question page into one video." | `/autologger:compile-clips` |
 
 ## Briefs and search
 
 | Prompt                                                              | Uses                        |
 | ------------------------------------------------------------------- | --------------------------- |
 | "Write an editor's brief for today's session with clip candidates." | `/autologger:session-brief` |
-| "Which episodes had an audio issue logged?"                         | `/autologger:find-moments`  |
+| "Which episodes had an audio issue logged?"                         | `/autologger:ask`           |
 | "Draft show notes for episode 9 from its topics."                   | `/autologger:session-brief` |
 
 ## Undo and review

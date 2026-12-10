@@ -7,5 +7,10 @@ dist/
 coverage/
 .claude/worktrees/
 .claude/settings.local.json
+
+# claude plugin eval output
+plugins/*/evals/results/
+
 # Study run-time data: local export repositories (STUDY_EXPORT_DIR, default data/exports)
 apps/study/server/data/
+

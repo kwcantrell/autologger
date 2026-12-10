@@ -79,7 +79,8 @@ DEEPGRAM_TEST_API_KEY=<key> npm run test:deepgram -w @autologger/server
 1. Keep one concern per change, on a branch from an up-to-date `main`
    (`git switch -c <feat|fix|docs|chore|refactor>/<short-name>`).
 2. Commit messages follow the history: `<Area>: <imperative summary>`, then a blank line and the
-   why. Areas: `Core`, `Web`, `Media`, `MCP`, `Companion`, `Lint`, `Dev`, `Deploy`, `Docs`.
+   why. Areas: `Core`, `Web`, `Media`, `MCP`, `Companion`, `Study`, `stt`, `Plugins`, `Lint`, `Dev`,
+   `Deploy`, `Docs`.
 3. Open a pull request against `main`. CI runs lint, typecheck, the tests against Postgres and the
    web and Companion builds.
 4. Anything you leave out or find outside your scope becomes its own GitHub issue; the pull
@@ -87,17 +88,17 @@ DEEPGRAM_TEST_API_KEY=<key> npm run test:deepgram -w @autologger/server
 
 ## With Claude Code
 
-The plugin marketplace has contributor plugins that walk you through all of this:
+The `autologger-dev` plugin, in this repo's own marketplace, walks you through all of this:
 
 ```bash
-claude plugin marketplace add kwcantrell/autologger-marketplace
-claude plugin install autologger-contribute@autologger   # onboarding, workflow, starter tasks, pre-PR check
-claude plugin marketplace add pbakaus/impeccable         # design skill autologger-dev depends on
-claude plugin install autologger-dev@autologger          # implementation guides, reviewer and ui-designer agents, guard hooks
+claude plugin marketplace add kwcantrell/autologger
+claude plugin marketplace add pbakaus/impeccable         # design plugin autologger-dev depends on
+claude plugin install autologger-dev@autologger          # onboarding, workflow, a guide per code area, review/QA/design agents, guard hooks
 ```
 
-Then run `/autologger-contribute:start-here` for a guided first tour, or
-`/autologger-contribute:first-tasks` for a starter issue.
+Then run `/autologger-dev:start-here` for a guided first tour and a starter issue. The plugins
+themselves live in [`plugins/`](https://github.com/kwcantrell/autologger/tree/main/plugins); see
+[Claude Code plugins](/docs/developers/plugins) to change them.
 
 ## Editing these docs
 

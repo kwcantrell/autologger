@@ -79,7 +79,7 @@ Its links in the app (the landing page's menus, "Connect an agent", "Read the do
 there; set `DOCS_URL` to the base URL of your own copy to send them there instead:
 `DOCS_URL=https://docs.example.com/autologger` links to
 `https://docs.example.com/autologger/developers/self-hosting` (pages are `<section>/<slug>`).
-Links to the upstream repos (plugin marketplace, Companion module source, GitHub) don't change.
+Links to the upstream repos (plugins, Companion module source, GitHub) don't change.
 
 ## Connecting an agent
 
@@ -90,27 +90,29 @@ claude mcp add --transport http autologger https://autologger.example.com/mcp
 Claude Code and claude.ai sign in through OAuth; scripts can use a personal access token from
 Settings → Agents. Details in [MCP server](docs/developers/mcp-server.md).
 
-For ready-made skills (topics, logged moments, dashboards, show wiki, search, session briefs),
-install the `autologger` plugin from the
-[AutoLogger plugin marketplace](https://github.com/kwcantrell/autologger-marketplace):
+For ready-made skills (imports, transcript cleanup, topics, logged moments, dashboards, the show
+wiki and knowledge graph, questions, clip compilations, session briefs), install the `autologger`
+plugin. This repository is its marketplace ([`plugins/`](plugins/)):
 
 ```bash
-claude plugin marketplace add kwcantrell/autologger-marketplace
+claude plugin marketplace add kwcantrell/autologger
 claude plugin install autologger@autologger
 ```
 
 ## Contributing
 
 Read [CLAUDE.md](CLAUDE.md) and [ARCHITECTURE.md](ARCHITECTURE.md) first. With Claude Code, the
-marketplace's contributor plugins walk you through it:
+`autologger-dev` plugin walks you through it (this repo's `.claude/settings.json` offers it when
+you open the repo):
 
 ```bash
-claude plugin install autologger-contribute@autologger   # onboarding, workflow, starter tasks, pre-PR check
-claude plugin marketplace add pbakaus/impeccable         # design skill autologger-dev depends on
-claude plugin install autologger-dev@autologger          # implementation guides, reviewer and ui-designer agents, guard hooks
+claude plugin marketplace add kwcantrell/autologger
+claude plugin marketplace add pbakaus/impeccable         # design plugin autologger-dev depends on
+claude plugin install autologger-dev@autologger          # onboarding, workflow, a guide per code area, review/QA/design agents, guard hooks
 ```
 
-Then run `/autologger-contribute:start-here`. Pull requests run lint, typecheck, tests against
+Then run `/autologger-dev:start-here`. To change the plugins themselves, see
+[docs/developers/plugins.md](docs/developers/plugins.md). Pull requests run lint, typecheck, tests against
 Postgres and the web and Companion builds in CI.
 
 ## Repository

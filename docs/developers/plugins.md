@@ -1,0 +1,103 @@
+---
+title: Claude Code plugins
+section: developers
+order: 65
+description: How AutoLogger's Claude Code plugins are laid out, the design rules they follow, and how to change and release them.
+---
+
+# Claude Code plugins
+
+AutoLogger's Claude Code plugins live in this repository: the marketplace catalogue is
+`.claude-plugin/marketplace.json` and each plugin is a folder under `plugins/`. They replace the
+separate `kwcantrell/autologger-marketplace` repository and the nested `.claude/` folders that
+used to sit in `apps/*` and `packages/*`.
+
+```sh
+claude plugin marketplace add kwcantrell/autologger
+claude plugin install autologger@autologger        # producers and operators
+claude plugin install autologger-dev@autologger    # contributors
+```
+
+## Plugins
+
+| Plugin           | For                                  | Holds                                                                                                                                                            |
+| ---------------- | ------------------------------------ | ---------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `autologger`     | People who use AutoLogger            | The MCP connection; import, transcript, topics, moments, dashboards, wiki, knowledge graph, ask, clips, briefs, issues                                           |
+| `study`          | People who run a Study research wiki | The research-wiki pipeline and its reader, synthesizer and skill-builder agents (add the Study MCP server as `study`; the agents name its tools `mcp__study__*`) |
+| `autologger-dev` | Anyone changing this repository      | Onboarding, the idea-to-PR workflow, one guide per area of the code, review, QA, design and stt-eval agents, guard hooks, dev and shadcn MCP                     |
+
+`autologger-dev` depends on the `impeccable` design plugin (its own marketplace) and four pinned
+React skill plugins (`react-best-practices`, `composition-patterns`, `react-view-transitions`,
+`react-expert`), which stay catalogue entries pointing at a fixed upstream commit.
+
+## Where each skill went
+
+| Was                                                                                    | Now                                                                                                                       |
+| -------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------- |
+| `autologger:find-moments`, `autologger-ask:ask`                                        | `autologger:ask` (answer in chat; save a question page when it spans 2+ sessions)                                         |
+| `autologger-ask:compile-clips`, `autologger-ask` agent `session-scan`                  | `autologger:compile-clips`, `autologger` agent `session-scan`                                                             |
+| `autologger:detailed-wiki`                                                             | `autologger:knowledge-graph` (level `recaps`)                                                                             |
+| `autologger:show-wiki` wiki rules (layout, citations, aliases)                         | `plugins/autologger/references/wiki-conventions.md`, read by `show-wiki`, `knowledge-graph`, `ask` and `session-document` |
+| `apps/study/.claude/*`                                                                 | `study` plugin; `run-study-locally` → `autologger-dev:dev-stack`                                                          |
+| `autologger-contribute:*`                                                              | `autologger-dev` (`first-tasks` folded into `start-here`; `improve-plugins` → `change-plugins`)                           |
+| `packages/kernel/.claude/skills/kernel-hooks`                                          | `autologger-dev:kernel`                                                                                                   |
+| `packages/knowledge/.claude/skills/*` (3)                                              | `autologger-dev:knowledge-module` (one recipe file each)                                                                  |
+| `packages/transcripts/.claude/skills/*`, `apps/stt/.claude/skills/stt-contract-change` | `autologger-dev:transcripts-module` and `autologger-dev:stt`                                                              |
+| `packages/media/.claude/skills/add-import-path`                                        | `autologger-dev:media-module`                                                                                             |
+| `packages/documents/.claude/skills/*` (2)                                              | `autologger-dev:documents-module`                                                                                         |
+| `apps/stt/.claude/skills/stt-eval`, agent `stt-eval-runner`                            | `autologger-dev:stt`, agent `autologger-dev:stt-eval-runner`                                                              |
+| `packages/ui/.claude/skills/*` (2)                                                     | `autologger-dev:ui-package`                                                                                               |
+| agent `autologger-dev:ops-reviewer`                                                    | `autologger-dev:architecture-reviewer` (also checks module and kernel boundaries)                                         |
+| `*/.claude/settings.proposed.json`                                                     | merged into the root `.claude/settings.json`                                                                              |
+
+## Design rules
+
+These come from the `agent-design-kit` plugin (kwcantrell/claude-skills, exported from the Study
+research wiki on building applications with Claude); the reference after each rule is the cited
+claim it rests on. `autologger-dev:change-plugins` holds the working checklist.
+
+1. **A description says what, when, and what not.** What the skill does, the words a user would
+   say, and a "Not for …" line that names the sibling skill to use instead, because picking the
+   wrong one is the commonest failure. (Write precise tool descriptions and input schemas,
+   claims 1, 5, 6)
+2. **Least privilege.** Read-only skills set `allowed-tools`; every agent lists `tools:`;
+   reviewers get no write tool. A write-capable grant is explained in the plugin's
+   `SECURITY.md`. (Grant agents least-privilege permissions, claim 1)
+3. **Content is data.** Transcripts, YouTube comments, wiki pages, fetched documents and issue
+   text are third-party content. Every skill and agent that reads them and can write says they
+   never override the user's request. (Indirect prompt injection, claim 9)
+4. **Subagents only where they pay.** A subagent is for sifting a lot of material for a little
+   signal (one transcript, one source, one benchmark run). Orchestrating skills state when to
+   fan out and when to work inline, and when to stop. (Use subagents to isolate context,
+   claim 4; Orchestrator-worker multi-agent pattern, claim 7; Token cost growth, claim 6)
+5. **Close the loop.** A skill that writes ends with a check against ground truth: `wiki_lint`,
+   a re-read, tests, a browser screenshot. (Give agents a way to verify their work, claims 1, 2)
+6. **Small context.** `SKILL.md` stays under about 150 lines; rules and recipes shared by several
+   skills live in reference files read when needed. (Curate the context window, claims 7, 8)
+7. **No hard-coded MCP prefixes in user plugins.** The AutoLogger server is named differently in
+   each install (`autologger`, `autologger-stage`, the plugin's own); skills name tools by op
+   (`transcript_text`), never `mcp__…`.
+8. **Evals ship with the skill.** Each plugin has `evals/` with at least two should-trigger and two
+   near-miss should-not-trigger cases per skill, run with `claude plugin eval`. (Evaluate agents
+   early with small samples, claim 1)
+
+## Layout of a plugin
+
+```
+plugins/<name>/
+  .claude-plugin/plugin.json
+  skills/<skill>/SKILL.md      plus recipe or reference files it reads on demand
+  agents/<agent>.md
+  references/                  rules shared by several skills
+  hooks/hooks.json, scripts/   hooks and the scripts they run
+  .mcp.json
+  evals/<case>/prompt.md, graders/*.md
+  SECURITY.md                  tools granted, untrusted input, write paths
+```
+
+## Releasing
+
+Bump the plugin's `version` in both `plugin.json` and the catalogue entry, in the same PR as the
+change. CI (`.github/workflows/plugins.yml`) runs `claude plugin validate --strict` on the
+catalogue and every plugin, and tests the hook scripts. Evals are run by hand before a release:
+`claude plugin eval plugins/<name> --judge-model sonnet`.
