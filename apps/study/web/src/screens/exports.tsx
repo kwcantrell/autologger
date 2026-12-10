@@ -1,7 +1,7 @@
 // Export a release: check a version (dry run), choose pages to leave out, confirm, push; then
 // the export jobs and what they pushed.
 
-import type { Space } from '@autologger/study-server/contract';
+import type { JobSummary, Space } from '@autologger/study-server/contract';
 import { Badge, Button, Checkbox, Input } from '@autologger/ui';
 import { useConfirm } from '@autologger/ui/patterns';
 import { type FormEvent, useState } from 'react';
@@ -44,12 +44,7 @@ export function ExportsScreen({ space }: { space: Space }) {
           you leave it out.
         </Muted>
         {manage ? (
-          <ExportForm
-            space={space}
-            target={target}
-            exporting={!!jobs.data?.some(active)}
-            jobsKnown={!!jobs.data}
-          />
+          <ExportForm space={space} target={target} jobs={jobs.data} />
         ) : (
           <Muted>Only space managers check and export releases.</Muted>
         )}
@@ -74,7 +69,11 @@ export function ExportsScreen({ space }: { space: Space }) {
                     >
                       {j.status}
                     </Badge>
-                    {j.progress && <span>{j.progress}</span>}
+                    {j.release && <span className="font-medium">{j.release.version}</span>}
+                    {j.release?.branch && <code className="text-xs">{j.release.branch}</code>}
+                    {j.release?.tag && <code className="text-xs">{j.release.tag}</code>}
+                    {j.release?.commit && <CommitSha sha={j.release.commit} />}
+                    {!j.release?.commit && j.progress && <span>{j.progress}</span>}
                     {j.error && <span className="text-destructive">{j.error}</span>}
                     <span className="font-mono text-xs text-si-dim">{j.id}</span>
                   </li>
@@ -93,13 +92,12 @@ export function ExportsScreen({ space }: { space: Space }) {
 function ExportForm({
   space,
   target,
-  exporting,
-  jobsKnown,
+  jobs,
 }: {
   space: Space;
   target: string;
-  exporting: boolean;
-  jobsKnown: boolean;
+  /** Recent export jobs (undefined while loading): what blocks exporting a version. */
+  jobs: JobSummary[] | undefined;
 }) {
   const [version, setVersion] = useState('0.1.0');
   /** The version the dry run below is for; the export pushes exactly that. */
@@ -123,8 +121,12 @@ function ExportForm({
     e.preventDefault();
     if (validVersion) setChecked(version.trim());
   };
-  /** This version was just pushed: exporting it again would only fail. */
-  const pushed = !!run.data?.ok && run.data.version === checked;
+  const ofVersion = (jobs ?? []).filter((j) => checked && j.release?.version === checked);
+  /** An export of this version is queued or running: wait for it. */
+  const exporting = ofVersion.some(active);
+  /** This version is already pushed (or was just queued): exporting it again would only fail. */
+  const pushed =
+    ofVersion.some((j) => j.status === 'done') || (!!run.data?.ok && run.data.version === checked);
   const report = checked && dry.data?.version === checked ? dry.data : undefined;
   const ships = report?.pages.filter((p) => p.ships && !p.excluded) ?? [];
 
@@ -167,7 +169,7 @@ function ExportForm({
         {report?.ok && (
           <Button
             type="button"
-            disabled={run.isPending || exporting || !jobsKnown || dry.isFetching || pushed}
+            disabled={run.isPending || exporting || pushed || !jobs || dry.isFetching}
             onClick={push}
           >
             {run.isPending ? 'Exporting…' : `Export ${checked}`}
@@ -178,9 +180,11 @@ function ExportForm({
         Semver, e.g. 1.4.0 or 1.4.0-beta.1: the branch release/&lt;version&gt; and the tag
         v&lt;version&gt;.
       </p>
-      {exporting && (
+      {report?.ok && (exporting || pushed) && (
         <p role="status" className="text-sm text-si-muted">
-          An export is running; wait for it to finish before starting another.
+          {exporting
+            ? `An export of ${checked} is running; see History below.`
+            : `${checked} is already exported: choose a new version.`}
         </p>
       )}
       {checked && dry.error && <LoadError what="the dry run" query={dry} />}
@@ -300,5 +304,30 @@ function RunResult({ result }: { result: Report }) {
       Export {result.version} queued (job <span className="font-mono">{result.jobId}</span>). Its
       result appears in History below.
     </p>
+  );
+}
+
+/** A commit as its short sha, the full sha in the tooltip and a copy button. */
+function CommitSha({ sha }: { sha: string }) {
+  const [copied, setCopied] = useState(false);
+  return (
+    <span className="inline-flex items-center gap-1">
+      <code className="text-xs" title={sha}>
+        {sha.slice(0, 7)}
+      </code>
+      <Button
+        size="sm"
+        variant="ghost"
+        aria-label={`Copy commit ${sha}`}
+        onClick={() =>
+          navigator.clipboard.writeText(sha).then(
+            () => setCopied(true),
+            () => setCopied(false),
+          )
+        }
+      >
+        {copied ? 'Copied' : 'Copy'}
+      </Button>
+    </span>
   );
 }
