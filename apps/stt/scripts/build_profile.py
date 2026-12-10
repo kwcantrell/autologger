@@ -248,8 +248,11 @@ def main() -> None:
     ev = ROOT / "data/eval"
     names = a.names or sorted(p.name for p in ev.iterdir() if (p / "meta.json").exists())
     metas = {n: json.loads((ev / n / "meta.json").read_text()) for n in names}
-    with psycopg.connect(DB) as conn, conn.cursor() as cur:
-        cur.execute("set default_transaction_read_only = on")
+    # Read-only before the first query: every transaction on this connection is read-only
+    # (server-side default via the startup options, and psycopg's own flag).
+    with psycopg.connect(DB, options="-c default_transaction_read_only=on") as conn:
+        conn.read_only = True
+        cur = conn.cursor()
         show_of: dict[str, str] = {}
         for n, m in metas.items():
             cur.execute("select sh.name, s.key_terms, sh.key_terms from sessions s join shows sh on sh.id = s.show_id "

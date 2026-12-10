@@ -19,8 +19,9 @@ The run format is the contract between `apps/stt` (Python, writes runs) and this
      (`words`, `speakers`, `spans`), the full run goes to S3 (`runBlobKey`).
    - reading: `src/resolve.ts` (`runWords`, `rebuildSpans`) if the field reaches turns or spans.
    - a new stored column: `src/schema.ts`, then `npx drizzle-kit generate` in `apps/server`.
-4. **apps/stt side**: copy the regenerated schema to `apps/stt/schema/transcript-run.v1.json`
-   (its tests validate output against it), update the producer and its tests, and record the
+4. **apps/stt side**: its tests validate output against the generated
+   `packages/transcripts/schema/transcript-run.v1.json` directly (no copy). Update the producer
+   (`apps/stt/src/stt/run_format.py`, `schemas.py` for API types) and its tests, and record the
    decision in `apps/stt/CONTRACT-NOTES.md`.
 5. **Docs**: the run format section of `docs/developers/transcripts-v2.md`.
 6. Run `npm test -w @autologger/transcripts`, the server's transcript tests and apps/stt's CPU

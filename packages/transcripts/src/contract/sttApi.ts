@@ -78,9 +78,12 @@ export const STT_JOB_STATUSES = ['queued', 'running', 'done', 'failed', 'cancell
 export const SttJobStatusName = z.enum(STT_JOB_STATUSES);
 
 /**
- * Failure codes. All are permanent (do not retry) except `internal`; `profile_not_found` and
- * `profile_stale` mean "PUT the profile, then submit again". `engine_unavailable` and
- * `unsupported_mode` are also returned synchronously by POST /v1/jobs (HTTP 422).
+ * Failure codes. Every code except `internal` is permanent: resubmitting the same job fails the
+ * same way. `internal` is an unexpected failure and may or may not be transient (the Deepgram
+ * backend also uses it for a permanent misconfiguration), so retry it a bounded number of times.
+ * `profile_not_found` and `profile_stale` mean "PUT the profile, then submit again".
+ * `engine_unavailable` and `unsupported_mode` are also returned synchronously by POST /v1/jobs
+ * (HTTP 422).
  */
 export const STT_ERROR_CODES = [
   'audio_fetch_failed',
@@ -183,6 +186,14 @@ export type SttJobStatus = z.infer<typeof SttJobStatus>;
 
 // ---------------------------------------------------------------------------------------------
 // Callbacks: POST to `callback.url` when a job ends (AutoLogger also polls GET /v1/jobs/{id})
+//
+// Verifying one: take the raw request body bytes exactly as received (never re-serialised JSON),
+// reject a timestamp more than STT_SIGNATURE_MAX_AGE_SEC from now, compute
+// `sha256=` + hex HMAC-SHA256(secret, sttSignedPayload(timestamp, rawBody)) and compare it with
+// the header in constant time (`crypto.timingSafeEqual` on equal-length buffers).
+// Handlers must be idempotent: the service retries callbacks, a replay inside the age window
+// verifies, and the worker polls the job status anyway, so the same `{ jobId, status }` can
+// arrive more than once and must not store a run twice.
 
 export const SttCallback = z.object({
   jobId: z.string(),
@@ -197,7 +208,8 @@ export const STT_TIMESTAMP_HEADER = 'X-STT-Timestamp';
 export const STT_SIGNATURE_HEADER = 'X-STT-Signature';
 /** Reject callbacks whose timestamp is further than this from now (replay protection). */
 export const STT_SIGNATURE_MAX_AGE_SEC = 300;
-/** The bytes the signature covers, given the header timestamp and the raw request body. */
+/** The string the signature covers: the header timestamp, a dot, and the raw request body exactly
+ * as received (do not parse and re-serialise it; whitespace and key order matter). */
 export const sttSignedPayload = (timestamp: string, rawBody: string) => `${timestamp}.${rawBody}`;
 
 // ---------------------------------------------------------------------------------------------
