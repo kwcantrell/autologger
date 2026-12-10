@@ -22,5 +22,5 @@ Never overwrite an existing primitive with the registry version.
 5. **Test** in `src/primitives/primitives.test.tsx` with `renderToStaticMarkup` when it has logic
    (variants, slots); skip pure styling.
 6. **Check both apps.** Run the checks in `SKILL.md`. If you changed an existing primitive,
-   screenshot the screens that use it before and after (`grep -rn "<Name"` in `apps/web/src` and
+   screenshot the screens that use it before and after (`grep -rn "<Name"` in `apps/autologger/web/src` and
    `apps/study/web/src`): every variant gets the change.

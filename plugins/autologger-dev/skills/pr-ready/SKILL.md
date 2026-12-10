@@ -29,9 +29,9 @@ Then by area:
 
 | Changed                                         | Also run                                                                                                             |
 | ----------------------------------------------- | -------------------------------------------------------------------------------------------------------------------- |
-| `apps/web`, `packages/ui`, `docs/`              | `npm run build -w @autologger/web` (bad docs front matter fails it); the `browser-smoke` agent against the dev stack |
+| `apps/autologger/web`, `packages/ui`, `docs/`   | `npm run build -w @autologger/web` (bad docs front matter fails it); the `browser-smoke` agent against the dev stack |
 | `apps/study/*`                                  | `npm run build -w @autologger/study-web`                                                                             |
-| `apps/companion`                                | `npm run build -w companion-module-autologger`                                                                       |
+| `apps/autologger/companion`                     | `npm run build -w companion-module-autologger`                                                                       |
 | `apps/stt`, `packages/transcripts/src/contract` | in `apps/stt`: `uv run ruff check src tests scripts` and `uv run pytest -q` (the `stt` skill)                        |
 | `plugins/**`, `.claude-plugin/**`               | `claude plugin validate --strict .` and each changed plugin (`autologger-dev:change-plugins`)                        |
 

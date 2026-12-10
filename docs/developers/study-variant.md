@@ -38,7 +38,7 @@ packages/knowledge    (exists) + doc citation kind, claims, configurable page ki
 apps/study            NEW: the Study variant (thin): spaces, onboarding, its MCP surface and UI
 ```
 
-Modules never import each other; `apps/study` (like `apps/server` for AutoLogger) implements their
+Modules never import each other; `apps/study` (like `apps/autologger/server` for AutoLogger) implements their
 hosts and wires them together.
 
 ### packages/documents
@@ -158,7 +158,7 @@ Like `knowledge-graph`, one skill with stages, run on demand or on a schedule:
 3. **Knowledge additions**: pluggable citation kinds (`doc`), configurable page kinds, claims,
    skill/agent pages, export with app-side gates.
    4a. **`packages/ui`**: shared design system and the wiki/transcript views, extracted from
-   `apps/web` with no visible change to AutoLogger.
+   `apps/autologger/web` with no visible change to AutoLogger.
 4. **`apps/study`**: spaces (course/topic), personal team per user, allowlist and approval
    screens, the wiki (reusing knowledge's screens once a shared UI package exists — see the
    platform doc's step 2 notes), skill version approval, its MCP endpoint.
@@ -171,7 +171,7 @@ Each step is its own PR, reviewed like steps 1–3 of the platform plan.
 
 - **Shared UI package.** Extract `packages/ui` (the design system primitives, the wiki page view
   and editor, the transcript view, the RPC/query hooks they need behind a small provider) from
-  `apps/web` before building `apps/study`; both apps mount it. Build-order step 4a below.
+  `apps/autologger/web` before building `apps/study`; both apps mount it. Build-order step 4a below.
 - **Export credentials: a GitHub App.** One app installed on the export repo (contents write on
   that repo only); the Study deployment holds its private key; the space stores the installation
   and repo. Pushes are release branches/tags, never force-pushes to the default branch.
@@ -191,7 +191,7 @@ Each step is its own PR, reviewed like steps 1–3 of the platform plan.
   its tables have **no foreign keys outside the `documents` schema** (space, team and user ids are
   plain ids). It is the first module whose migrations a variant applies separately, which is what
   `apps/study` needs (it composes modules without AutoLogger's migrations). Kernel, media,
-  transcripts and knowledge migrations still live in `apps/server/drizzle`: `apps/study` will
+  transcripts and knowledge migrations still live in `apps/autologger/server/drizzle`: `apps/study` will
   need a way to apply those modules' migrations without AutoLogger's own tables — a decision for
   step 4.
 - **Tables as planned**, plus: `documents.trust` (copied from the allowlist entry it came through;
@@ -415,7 +415,7 @@ citation code), and screenshots of eight screens at 1440 and 390 px match main p
 
 - **Theme.** The theme imports Tailwind's utilities with `source(none)` and scans its own package
   (`@source "../"`); each app's entry CSS imports it and adds `@source` for its own `src`
-  (AutoLogger: `apps/web/src/styles.css`).
+  (AutoLogger: `apps/autologger/web/src/styles.css`).
 - **One root, one adapter.** An app wraps its tree in `UiRoot` (adapter, tooltip provider, the
   shared tooltip and toast hosts) with a full `UiAdapter` defined at module scope: `Link`,
   `wikiPageHref`, `sessionHref`, `sourceCitationHref`, `kindLabel`, and for documents
@@ -426,12 +426,12 @@ citation code), and screenshots of eight screens at 1440 and 390 px match main p
   and URLs are AutoLogger's, and development builds warn.
 - **Data is props.** Pages, resolvers, `sessionTitle` and `docTitle` are props of the views (the
   app runs the hooks); the adapter holds only links, URLs and labels. App state stays in the app
-  (AutoLogger: `apps/web/src/app/uiState.ts`); the package keeps only `createStore`/`useStore`.
+  (AutoLogger: `apps/autologger/web/src/app/uiState.ts`); the package keeps only `createStore`/`useStore`.
 - **Document citations.** `WikiMarkdown` renders `[label](@doc:<id>#"quote")` as a document chip
   (title from `docTitle`, the quote in its accessible name and tooltip) only when the adapter has
   `docCitationHref`; AutoLogger has none, so those stay the text they were.
-- **What stayed in apps/web.** Screens that fetch and save (the wiki route, page view, history
-  sheet, dialogs; the Transcript tab), AutoLogger's kind labels (`apps/web/src/lib/wikiKinds.ts`)
+- **What stayed in apps/autologger/web.** Screens that fetch and save (the wiki route, page view, history
+  sheet, dialogs; the Transcript tab), AutoLogger's kind labels (`apps/autologger/web/src/lib/wikiKinds.ts`)
   and anything AutoLogger-specific (compilations, Make video, the session workspace). Study
   builds its own screens from the shared views.
 - **Boundary.** A Biome rule lets `packages/ui` import only its own files, module `/contract`

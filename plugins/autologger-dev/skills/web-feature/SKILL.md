@@ -1,24 +1,24 @@
 ---
 name: web-feature
-description: Build or change a screen, dialog, flow or UI text in AutoLogger's web app (apps/web) or Study's (apps/study/web) — data through typed RPC hooks, live updates over the sockets, the shared @autologger/ui primitives, honest empty and unavailable states, the landing page and /docs. Use for "add a page", "show X in the session view", a frontend bug, or renaming a button or label and keeping the app, landing page and docs consistent. Not for changing packages/ui itself (use `autologger-dev:ui-package`), a new server op (use `autologger-dev:add-op`), or a design pass (ask for the `autologger-dev:ui-designer` agent).
+description: Build or change a screen, dialog, flow or UI text in AutoLogger's web app (apps/autologger/web) or Study's (apps/study/web) — data through typed RPC hooks, live updates over the sockets, the shared @autologger/ui primitives, honest empty and unavailable states, the landing page and /docs. Use for "add a page", "show X in the session view", a frontend bug, or renaming a button or label and keeping the app, landing page and docs consistent. Not for changing packages/ui itself (use `autologger-dev:ui-package`), a new server op (use `autologger-dev:add-op`), or a design pass (ask for the `autologger-dev:ui-designer` agent).
 ---
 
 # Web feature
 
 Which guide covers what:
 
-| Change                                                                       | Use                                 |
-| ---------------------------------------------------------------------------- | ----------------------------------- |
-| A screen, dialog, route, hook or copy in `apps/web` or `apps/study/web`      | this skill                          |
-| A primitive, theme token or shared view in `packages/ui` (every app gets it) | `autologger-dev:ui-package`         |
-| The data the screen needs does not exist yet                                 | `autologger-dev:add-op` first       |
-| Plan, build and polish a screen's design end to end, checked at three widths | agent `autologger-dev:ui-designer`  |
-| Review, simplify or speed up React code                                      | agent `autologger-dev:react-expert` |
+| Change                                                                             | Use                                 |
+| ---------------------------------------------------------------------------------- | ----------------------------------- |
+| A screen, dialog, route, hook or copy in `apps/autologger/web` or `apps/study/web` | this skill                          |
+| A primitive, theme token or shared view in `packages/ui` (every app gets it)       | `autologger-dev:ui-package`         |
+| The data the screen needs does not exist yet                                       | `autologger-dev:add-op` first       |
+| Plan, build and polish a screen's design end to end, checked at three widths       | agent `autologger-dev:ui-designer`  |
+| Review, simplify or speed up React code                                            | agent `autologger-dev:react-expert` |
 
-Read `apps/web/DESIGN.md` (the "Show Ignition" visual contract) before writing UI. Study uses the
+Read `apps/autologger/web/DESIGN.md` (the "Show Ignition" visual contract) before writing UI. Study uses the
 same theme and primitives, so the contract holds there too.
 
-## Data (apps/web)
+## Data (apps/autologger/web)
 
 - Every call goes through `rpc('<op>', input)` (`src/api/rpc.ts`), typed from the contract. Add
   TanStack Query hooks and keys (`qk`) in `src/api/queries.ts`; never call `fetch` directly.
@@ -37,7 +37,7 @@ same theme and primitives, so the contract holds there too.
 
 - `src/api.ts` holds Study's typed `rpc`, the `qk` key factory and the hooks; writes invalidate
   only the entities they change. Ops come from `@autologger/study-server/contract`.
-- Never import `apps/web`, `apps/server` or `@autologger/contract` (Biome enforces it). Code both
+- Never import `apps/autologger/web`, `apps/autologger/server` or `@autologger/contract` (Biome enforces it). Code both
   apps need moves into `packages/ui` (`autologger-dev:ui-package`, recipe `expose-view.md`).
 - Links into shared views go through Study's adapter (`src/adapter.ts`; `SpaceLayout` nests a
   `UiProvider` with the space's URLs). Screens are in `src/screens/`.
@@ -55,7 +55,7 @@ same theme and primitives, so the contract holds there too.
   - tables from the `table` parts; selects `NativeSelect` (or `Select`); inputs with addons
     `InputGroup`; disclosure `Collapsible`; progress `Progress`; key hints `Kbd`;
   - load errors `LoadErrorAlert`; route-level loading, missing and denied states
-    `apps/web/src/components/RouteState.tsx`.
+    `apps/autologger/web/src/components/RouteState.tsx`.
 - A primitive is missing: add it to `packages/ui` with `autologger-dev:ui-package`
   (`add-primitive.md`), never as a local copy in an app.
 - The transport tint is driven by the `data-transport` attribute on the shell (`AppShell.tsx`:
@@ -89,5 +89,5 @@ Both serve `DESIGN.md`, never the other way round.
    (Study: the same with `-w @autologger/study-web`). `node_modules/.bin/biome check <changed files>`.
 2. Load the page against the dev stack (`autologger-dev:dev-stack`; Study: its `study.md`) and look
    at it in a browser at 1440 and 390 px, with a second tab open to see live updates arrive.
-3. For apps/web, run the `autologger-dev:browser-smoke` agent for a regression pass.
+3. For apps/autologger/web, run the `autologger-dev:browser-smoke` agent for a regression pass.
 4. Report what changed, the checks run and the screenshots taken.

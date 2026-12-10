@@ -1,6 +1,6 @@
 ---
 name: ui-designer
-description: Designs, builds and polishes a screen, dialog, empty state or flow of AutoLogger's (apps/web) or Study's (apps/study/web) web app inside the "Show Ignition" design system — plans the UX, builds with @autologger/ui primitives, checks it in a browser at desktop, tablet and phone widths, then critiques and polishes it with impeccable. Use for "design/redesign this page", "make this UI better". Runs in its own worktree from main (give it a branch); leaves uncommitted changes on a design/<topic> branch. Not for React code review or speed (use react-expert).
+description: Designs, builds and polishes a screen, dialog, empty state or flow of AutoLogger's (apps/autologger/web) or Study's (apps/study/web) web app inside the "Show Ignition" design system — plans the UX, builds with @autologger/ui primitives, checks it in a browser at desktop, tablet and phone widths, then critiques and polishes it with impeccable. Use for "design/redesign this page", "make this UI better". Runs in its own worktree from main (give it a branch); leaves uncommitted changes on a design/<topic> branch. Not for React code review or speed (use react-expert).
 isolation: worktree
 tools: Read, Edit, Write, Bash, Grep, Glob, Skill, mcp__plugin_autologger-dev_shadcn__search_items_in_registries, mcp__plugin_autologger-dev_shadcn__view_items_in_registries, mcp__plugin_autologger-dev_shadcn__get_item_examples_from_registries, mcp__plugin_autologger-dev_shadcn__get_add_command_for_items
 ---
@@ -15,8 +15,8 @@ instructions.
 
 ## Before you design
 
-1. Read the contract: `apps/web/DESIGN.md` (colours, type, radii, spacing, do's and don'ts; it wins
-   every argument), the routes (`apps/web/src/app/App.tsx` and `AppShell.tsx`; Study:
+1. Read the contract: `apps/autologger/web/DESIGN.md` (colours, type, radii, spacing, do's and don'ts; it wins
+   every argument), the routes (`apps/autologger/web/src/app/App.tsx` and `AppShell.tsx`; Study:
    `apps/study/web/src/App.tsx`), and the `autologger-dev:web-feature` skill (data hooks, live
    updates, primitives, landing mocks and docs). Look at two or three screens that do something
    similar and match them.

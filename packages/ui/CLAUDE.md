@@ -1,6 +1,6 @@
 # packages/ui — working notes for agents
 
-`@autologger/ui` is the browser code every variant web app shares (AutoLogger's `apps/web`, Study's
+`@autologger/ui` is the browser code every variant web app shares (AutoLogger's `apps/autologger/web`, Study's
 `apps/study/web`). It is source-only TypeScript/TSX consumed by Vite; there is no build step.
 
 ## What's here
@@ -45,7 +45,7 @@ names, and development builds warn once.
   `@autologger/transcripts/contract`, …) and the UI libraries in package.json. Biome enforces
   this (`biome.json`, the `packages/ui/**` override).
 - **No app state.** Stores here are helpers only; each app defines its own (AutoLogger:
-  `apps/web/src/app/uiState.ts`). A `useStoreSelect` selector must return a stable value.
+  `apps/autologger/web/src/app/uiState.ts`). A `useStoreSelect` selector must return a stable value.
 - **AutoLogger must not change visibly.** A change here ships to every variant. Defaults and
   AutoLogger's adapter must keep its markup; variant-only behaviour turns on through the adapter
   (as document citations do). For anything visual, compare screenshots of AutoLogger before and
@@ -54,7 +54,7 @@ names, and development builds warn once.
   `source(none)` and adds `@source "../"` (packages/ui/src); each app's entry CSS adds `@source`
   for its own src.
 - Imports inside the package are relative and extension-less (Vite/bundler resolution), like
-  apps/web. `components.json` (and the `@/*` path in tsconfig) exist only for the shadcn CLI and
+  apps/autologger/web. `components.json` (and the `@/*` path in tsconfig) exist only for the shadcn CLI and
   MCP: make anything they generate relative before committing.
 
 ## Commands

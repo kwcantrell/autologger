@@ -30,7 +30,7 @@ changes only Study's files; AutoLogger's schemas must stay byte-identical.
 5. Its layout, if it has fixed sections (above).
 6. Op descriptions that list kinds (`wiki.upsert`, `wiki.list`; `graph.entities` defaults to
    person/bit/topic): say what the new kind is for.
-7. Test: `npm test -w @autologger/knowledge`, then `apps/server/src/test/wiki.test.ts` with an
+7. Test: `npm test -w @autologger/knowledge`, then `apps/autologger/server/src/test/wiki.test.ts` with an
    upsert of the new kind.
 
 ## A new Study kind

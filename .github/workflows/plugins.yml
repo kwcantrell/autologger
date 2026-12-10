@@ -47,26 +47,26 @@ jobs:
         run: |
           guard=plugins/autologger-dev/scripts/guard-edits.mjs
           repo=$(mktemp -d)
-          mkdir -p "$repo/apps/server/src/db" "$repo/apps/server/drizzle/meta" \
+          mkdir -p "$repo/apps/autologger/server/src/db" "$repo/apps/autologger/server/drizzle/meta" \
             "$repo/packages/documents/drizzle/meta" "$repo/packages/documents/src" \
             "$repo/apps/study/server/drizzle"
-          touch "$repo/apps/server/src/db/schema.ts"
+          touch "$repo/apps/autologger/server/src/db/schema.ts"
           printf "export default defineConfig({ schema: './src/db/schema.ts', out: './drizzle' });\n" \
-            > "$repo/apps/server/drizzle.config.ts"
+            > "$repo/apps/autologger/server/drizzle.config.ts"
           printf "export default defineConfig({ schema: './src/schema.ts', out: './drizzle' });\n" \
             > "$repo/packages/documents/drizzle.config.ts"
           printf "export default defineConfig({ schema: ['./src/schema.ts'], out: './drizzle' });\n" \
             > "$repo/apps/study/server/drizzle.config.ts"
-          printf -- '-- Custom SQL migration file, put your code below! --\n' > "$repo/apps/server/drizzle/0001_data.sql"
+          printf -- '-- Custom SQL migration file, put your code below! --\n' > "$repo/apps/autologger/server/drizzle/0001_data.sql"
           printf 'CREATE TABLE x ();\n' > "$repo/packages/documents/drizzle/0001_gen.sql"
           expect() {
             code=0
             echo "{\"tool_name\":\"Edit\",\"tool_input\":{\"file_path\":\"$2\"}}" | node "$guard" 2>/dev/null || code=$?
             if [ "$code" != "$1" ]; then echo "expected exit $1 for $2, got $code"; exit 1; fi
           }
-          expect 2 "$repo/apps/server/drizzle/0000_init.sql"
-          expect 2 "$repo/apps/server/drizzle/meta/_journal.json"
-          expect 0 "$repo/apps/server/drizzle/0001_data.sql"
+          expect 2 "$repo/apps/autologger/server/drizzle/0000_init.sql"
+          expect 2 "$repo/apps/autologger/server/drizzle/meta/_journal.json"
+          expect 0 "$repo/apps/autologger/server/drizzle/0001_data.sql"
           expect 2 "$repo/packages/documents/drizzle/0001_gen.sql"
           expect 2 "$repo/packages/documents/drizzle/meta/0001_snapshot.json"
           expect 2 "$repo/apps/study/server/drizzle/0000_init.sql"
@@ -75,7 +75,7 @@ jobs:
           expect 2 "$repo/.env"
           expect 2 "$repo/.env.study"
           expect 0 "$repo/.env.example"
-          expect 0 "$repo/apps/server/src/db/schema.ts"
+          expect 0 "$repo/apps/autologger/server/src/db/schema.ts"
           expect 0 "/tmp/elsewhere/.env"
           expect 0 "/tmp/elsewhere/drizzle/0000_init.sql"
           echo "guard hook ok"
@@ -83,10 +83,10 @@ jobs:
         run: |
           guard=plugins/autologger-dev/scripts/guard-edits.mjs
           repo=$(mktemp -d)
-          mkdir -p "$repo/apps/server/src/db" "$repo/apps/web"
-          touch "$repo/apps/server/src/db/schema.ts"
+          mkdir -p "$repo/apps/autologger/server/src/db" "$repo/apps/autologger/web"
+          touch "$repo/apps/autologger/server/src/db/schema.ts"
           git -C "$repo" init -q -b main
-          f="$repo/apps/web/x.tsx"
+          f="$repo/apps/autologger/web/x.tsx"
           expect() {
             code=0
             payload="{\"tool_name\":\"Edit\",\"tool_input\":{\"file_path\":\"$f\"}${2:+,\"agent_type\":\"$2\"}}"

@@ -1,4 +1,4 @@
-# Landing page and docs (apps/web)
+# Landing page and docs (apps/autologger/web)
 
 Read this when you change a component the landing page reuses, a landing mock, or anything a
 user-facing docs page describes.
@@ -37,7 +37,7 @@ waveform, and the Stream Deck page. Change their real look and you update the mo
 - `docs/guide/<slug>.md` (users), `docs/agents/<slug>.md` (agents and MCP),
   `docs/developers/<slug>.md` (developers). Front matter: `title`, `section` (= folder), `order`,
   `description`. Files without front matter aren't published; bad front matter fails the web
-  build (the `virtual:docs` plugin in `apps/web/vite.config.ts`).
+  build (the `virtual:docs` plugin in `apps/autologger/web/vite.config.ts`).
 - Link pages as `/docs/<section>/<slug>`; anchors keep hyphens.
 - Renamed a label, added a setting or changed a flow: update the matching `docs/guide/` page in
   the same PR. Renaming a slug also means updating `DOC_PAGES` in `src/lib/docsLinks.ts`.

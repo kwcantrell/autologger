@@ -22,7 +22,7 @@ Companion to [transcripts-v2.md](transcripts-v2.md), which becomes the transcrip
 
 Today every op imports `core/authz.ts` (shows/sessions/teams), `core/bus.ts` (topics are
 `session:` / `show:` / `user:` literals), `core/op.ts` (`OpName` is one union in
-`packages/contract/src/ops.ts`) and `db/schema.ts` (one file; `changes.entity` is a fixed enum).
+`apps/autologger/contract/src/ops.ts`) and `db/schema.ts` (one file; `changes.entity` is a fixed enum).
 The wiki reaches sessions through citations, `graph.ts` imports wiki, comments and embeddings,
 and `moments.search` joins events, topics, transcripts, comments and wiki citations. So the
 kernel must stop knowing AutoLogger's nouns, and cross-module features need a home that is
@@ -47,9 +47,10 @@ packages/ui            browser code variants share: design system, theme, patter
                        through UiProvider (see study-variant.md, "UI as built")
 apps/stt               Python STT service (separate process)
 
-apps/server + apps/web the AutoLogger variant (kept at these paths for now): shows, sessions,
-                       events, categories/hotkeys, transport, topics, dashboards, Companion;
-                       wires modules together; owns cross-module features (search, moments)
+apps/autologger        the AutoLogger variant (server, web, contract, companion, importer):
+                       shows, sessions, events, categories/hotkeys, transport, topics,
+                       dashboards, Companion; wires modules together; owns cross-module
+                       features (search, moments)
 apps/study (later)     the Student variant: courses, lectures, study guides, note videos
 ```
 
@@ -205,7 +206,7 @@ the same providers into its own "find in lectures" without AutoLogger's events.
 
 1. **Kernel** (`packages/kernel`): move `core/*`, ids, errors, jobs runner, change log, bus,
    MCP/RPC dispatch. Generalize authz to scopes with AutoLogger's show/session resolver
-   registered by `apps/server`; `changes.entity` becomes text with module-registered revert
+   registered by `apps/autologger/server`; `changes.entity` becomes text with module-registered revert
    handlers; bus topics become scope topics (the WebSocket wire format stays). Wide but
    mechanical diff; no behaviour change. Postgres: tables move to `kernel` with
    `ALTER TABLE … SET SCHEMA` (generated migration).
@@ -233,12 +234,12 @@ Each step is its own PR; tests pass at every step; MCP tool names unchanged thro
 
 ## Step 1 as built (kernel)
 
-`packages/kernel` exists; `apps/server` is the AutoLogger variant on top of it. What differs
+`packages/kernel` exists; `apps/autologger/server` is the AutoLogger variant on top of it. What differs
 from the plan above, and why:
 
 - **Types come through declaration merging.** A variant augments `Register` (op inputs and
   outputs, db, bus messages, device) and `Names` (change entities, job kinds) in one file
-  (`apps/server/src/kernel.ts`), and passes the runtime pieces to `configureKernel`. `Names` is
+  (`apps/autologger/server/src/kernel.ts`), and passes the runtime pieces to `configureKernel`. `Names` is
   separate from `Register` because the kernel tables' types use it and `Register.db` uses the
   tables. `OpName` is the variant's `opInputs` keys; contract still holds one `opInputs` map,
   which becomes a merge of module contracts once modules exist.
@@ -246,7 +247,7 @@ from the plan above, and why:
   (`ctx.record`), the entity registry and the generic undo (`registerChangeEntity`,
   `revertChange`, `cancelsNewer`). Listing and the revert ops need AutoLogger's scopes (session,
   show, team) to authorize and its own enrichment (event times, transcript diffs, clock changes
-  undone with their retimed events), so they live in `apps/server/src/ops/changes.ts` and
+  undone with their retimed events), so they live in `apps/autologger/server/src/ops/changes.ts` and
   dispatch to the kernel.
 - **Scope ids in `changes` and `jobs` keep AutoLogger's columns** (`session_id`, `show_id`,
   `team_id`) as plain ids without foreign keys. Generic scope columns need a data migration and
@@ -254,7 +255,7 @@ from the plan above, and why:
   for the same reason. The delete ops (sessions, shows, teams) delete their rows, as the
   dropped cascade did. The `jobs_one_active_comment_fetch` partial index (an AutoLogger kind)
   also stays on the kernel table for now.
-- **The worker loop, MCP server and RPC routes stay in `apps/server`.** The kernel has the
+- **The worker loop, MCP server and RPC routes stay in `apps/autologger/server`.** The kernel has the
   generic dispatch (`executeOp`, `listOps`, `getOp`) and the queue mechanics with a claim
   policy hook (`useClaimPolicy`) and an announcer hook (`useJobAnnouncer`); tool naming, server
   instructions, the HTTP app and the job handlers are the variant's.
@@ -270,7 +271,7 @@ from the plan above, and why:
 
 ## Step 2 as built (knowledge)
 
-`packages/knowledge` holds the wiki and the knowledge graph; `apps/server/src/knowledge.ts` is
+`packages/knowledge` holds the wiki and the knowledge graph; `apps/autologger/server/src/knowledge.ts` is
 AutoLogger as its host. What differs from the plan above, and why:
 
 - **Entry points.** `@autologger/knowledge` (config, host types, loadKnowledge and helpers,
@@ -310,7 +311,7 @@ AutoLogger as its host. What differs from the plan above, and why:
   each module: it ranks over the whole graph (pages, names, link resolution, citations). So the
   provider gives the variant the graph (`citationMoments.load`), and the variant ranks it with its
   own topics, events and transcript windows. moments.search and moments.highlights stay in
-  `apps/server/src/ops/moments.ts`.
+  `apps/autologger/server/src/ops/moments.ts`.
 - **Page kinds are still one fixed list** (`WikiKind`, the op schema enums, the column's
   TypeScript enum). What the config supplies is each kind's **layout** (`layout`, checked by
   `layoutIssues`) and the scope kinds. Variant-defined kinds need op schemas built from config
@@ -321,7 +322,7 @@ AutoLogger as its host. What differs from the plan above, and why:
   module's `onSpacesDeleted` (delete a show's pages, revisions cascade inside the module) and
   `onSourcesDeleted` (clear `session_id` on recaps), as the cascades did; a test covers both.
   0038 moves the five tables with `SET SCHEMA knowledge` and re-points `speakers.wiki_page_id`.
-- **The web UI did not move.** The wiki screens use apps/web's design system, RPC client, query
+- **The web UI did not move.** The wiki screens use apps/autologger/web's design system, RPC client, query
   hooks and router throughout; a module cannot import those. Moving them needs a shared UI
   package (`packages/ui`) first. `src/web` is not created yet.
 - **Standalone typecheck**: a module's ops get typed inputs only from the variant's `Register`.
@@ -345,7 +346,7 @@ AutoLogger as its host. What differs from the plan above, and why:
 
 ## Step 3 as built (transcripts)
 
-`packages/transcripts` holds transcripts v2; `apps/server/src/transcripts.ts` is AutoLogger as
+`packages/transcripts` holds transcripts v2; `apps/autologger/server/src/transcripts.ts` is AutoLogger as
 its host. What differs from the plan above, and why:
 
 - **Entry points** as in knowledge: `@autologger/transcripts` (core, runs, resolve, edits, lock,
@@ -353,7 +354,7 @@ its host. What differs from the plan above, and why:
   registers nothing), `/contract` (op schemas and outputs, transcript entities, rules, key-term
   limits, TranscriptRun; re-exported by `@autologger/contract`), `/schema` (the eight tables),
   `/ops/transcript` (registers the ops) and `/schema/transcript-run.v1.json` (moved here from
-  packages/contract; `npm run schema -w @autologger/transcripts`).
+  apps/autologger/contract; `npm run schema -w @autologger/transcripts`).
 - **Host** (`src/host.ts`), the module's real reads and writes outside its tables:
 
   ```ts
@@ -385,7 +386,7 @@ its host. What differs from the plan above, and why:
   module needs the source's space and team back, and the 'share' lock is a variant concern.
 - **Undo**: `src/changes.ts` owns everything that touches the module's tables
   (`transcriptChangeEntities`, `undoRunSwitch`, `refuseIfEditedSince`, `rebuildTranscripts`);
-  `apps/server/src/ops/changes.ts` spreads those definitions into its registry and adds the
+  `apps/autologger/server/src/ops/changes.ts` spreads those definitions into its registry and adds the
   realtime messages. `show_transcription` (transcript.promote's undo) stays with shows: it
   restores show columns.
 - **Foreign keys**: 0039 dropped the 11 to `sessions`, `audio_segments` and (from `speakers`)
@@ -403,9 +404,9 @@ its host. What differs from the plan above, and why:
   `sessions` (`imported` flag) and `media.embed` (which sessions have a transcript). Moving those
   behind functions would split one indexed query into several; revisit if the module goes out
   of process.
-- **Deepgram** stays in the variant (`deepgramToRun` in `apps/server/src/media/deepgram.ts`):
+- **Deepgram** stays in the variant (`deepgramToRun` in `apps/autologger/server/src/media/deepgram.ts`):
   the module stores runs, it does not know transcribers. The migration CLI is
-  `apps/server/src/transcript/migrate.ts` (it needs the variant's host and database).
+  `apps/autologger/server/src/transcript/migrate.ts` (it needs the variant's host and database).
 - **Op order.** On main, `ops/transcript.ts` and `ops/media.ts` were evaluated after the rest
   (through their import graph), so the transcript and media tools came last. `ops/index.ts`
   now imports them last, explicitly; the host loads `ops/sessions.ts` lazily so importing it
@@ -425,7 +426,7 @@ its host. What differs from the plan above, and why:
 ## Step 4 as built (media)
 
 `packages/media` holds recordings, YouTube download and sign-in, comments and compilations;
-`apps/server/src/media.ts` is AutoLogger as its host. What differs from the plan above, and why:
+`apps/autologger/server/src/media.ts` is AutoLogger as its host. What differs from the plan above, and why:
 
 - **Object storage moved to the kernel** (`@autologger/kernel/storage`: the S3 client, presign,
   multipart, get/put/delete/list, `configureStorage`). Every module stores objects (media
@@ -445,7 +446,7 @@ its host. What differs from the plan above, and why:
   jobs, `media.delete` re-anchors transcripts. Moving them would mean host functions for most of
   AutoLogger, or splitting indexed joins (the step 2/3 lesson about moments and search). So the
   module owns the tables, the tools and the rules (`deleteRecordings`, clip resolution, cookie
-  rotation, slots), and `apps/server/src/ops/{media,comments,compilations}.ts` and
+  rotation, slots), and `apps/autologger/server/src/ops/{media,comments,compilations}.ts` and
   `worker/handlers.ts` call it. The op lists are byte-identical to main's (names, order, kinds,
   descriptions, surfaces, input JSON Schemas).
 - **Host** (`src/host.ts`) is small because the ops stayed:
@@ -472,7 +473,7 @@ its host. What differs from the plan above, and why:
   anchors, fetches, vectors, compilations); 0042 moved the seven tables (`SET SCHEMA media`, no
   foreign key re-validated). Kept: to kernel `users`/`teams` and within the module.
 - **Orphan rows (#452).** With steps 1–4 every module holds AutoLogger ids without foreign keys,
-  so a write racing a delete can leave rows behind. `apps/server/src/worker/orphans.ts` runs in
+  so a write racing a delete can leave rows behind. `apps/autologger/server/src/worker/orphans.ts` runs in
   the media sweep: it finds ids of deleted sessions, shows and recordings still named by the
   kernel's jobs and changes (once an hour old), wiki pages, transcript and media rows, and
   removes them with the delete ops' own cleanup. `deleteSourceTranscripts` now takes each
@@ -482,7 +483,7 @@ its host. What differs from the plan above, and why:
   distinct id to the next through the column's index; migration 0043 adds the missing ones on
   `audio_segment_id` and `wiki_pages.show_id`/`session_id`), removes at most `ORPHAN_BATCH`
   ids of each kind per sweep, and logs the scan time. Recordings' transcript rows go through
-  `removeRecordingTranscripts` (apps/server/src/media.ts), which re-anchors each live session as
+  `removeRecordingTranscripts` (apps/autologger/server/src/media.ts), which re-anchors each live session as
   `media.delete` does — for every recording delete and for orphans. `deleteScopeRows` deletes in
   chunks of 1000 ids.
 - **Closing the races, not only sweeping them.** Transcript write ops (`edit`, `replace`,
@@ -531,4 +532,6 @@ built".
 
 ## Open questions
 
-- **Rename** `apps/server` + `apps/web` to `apps/autologger-*`? Cosmetic; defer.
+- ~~Rename `apps/server` + `apps/web`?~~ Decided 2026-12-10: each app owns one folder. AutoLogger is
+  `apps/autologger/{server,web,contract,companion,importer}`, like `apps/study`, and platform code
+  moved to `packages/` (the `autologger-dev:new-app` skill).

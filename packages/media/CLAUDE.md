@@ -38,7 +38,7 @@ src/compilations.ts  clip resolution (via host.sourceVideos) and the ffmpeg buil
 Storage itself is kernel infrastructure (`@autologger/kernel/storage`, configured by the
 variant): media decides only where its objects go (`keys.ts`). The package registers no ops: the
 media, comments and compilations ops and the worker jobs live in AutoLogger
-(`apps/server/src/ops/{media,comments,compilations}.ts`, `worker/handlers.ts`) because each one
+(`apps/autologger/server/src/ops/{media,comments,compilations}.ts`, `worker/handlers.ts`) because each one
 also creates sessions, events or jobs, or ranks across sessions and shows. See "Step 4 as built".
 
 ## Rules
@@ -49,20 +49,20 @@ also creates sessions, events or jobs, or ranks across sessions and shows. See "
 - **Delete recordings with `deleteRecordings`** so the variant can clean up what other modules
   keep of them. Never delete `audio_segments` rows directly.
 - **Anything outside the seven tables goes through `mediaHost()`.** Need more? Add a host
-  function, implement it in `apps/server/src/media.ts`, add it to the fake host
+  function, implement it in `apps/autologger/server/src/media.ts`, add it to the fake host
   (`src/media.test.ts`).
 - **Keys are forever**: objects already stored under `keys.ts` shapes; the variant deletes whole
-  prefixes (`apps/server/src/storageKeys.ts`) — keep the two in step.
+  prefixes (`apps/autologger/server/src/storageKeys.ts`) — keep the two in step.
 - Erasable TypeScript only; relative imports end in `.ts`. Raw SQL names tables unqualified
   (the variant's search_path includes `media`) or schema-qualified.
-- Schema changes: edit `src/schema.ts`, then `npx drizzle-kit generate` in `apps/server`; never
+- Schema changes: edit `src/schema.ts`, then `npx drizzle-kit generate` in `apps/autologger/server`; never
   edit generated migrations. Moving tables between schemas prompts interactively ("rename").
 
 ## Testing
 
 - `npm test -w @autologger/media`: key layout, comment parsing, configuration with a fake host.
   No database, no yt-dlp, no ffmpeg.
-- Against real Postgres: `apps/server/src/test` (mediaCleanup, mediaSweep, sessionMedia,
+- Against real Postgres: `apps/autologger/server/src/test` (mediaCleanup, mediaSweep, sessionMedia,
   completeUpload, importFiles, playlist, compilations, waveform, youtubeAccess) with your own
   `TEST_DATABASE_URL`. Tests mock storage with `vi.mock('@autologger/kernel/storage')` and yt-dlp
   with `vi.mock('../../../../packages/media/src/youtube.ts')`. Never download from YouTube in

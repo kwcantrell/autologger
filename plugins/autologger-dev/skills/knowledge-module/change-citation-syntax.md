@@ -44,7 +44,7 @@ anything outside the module, lint under `wiki.lint`'s `study` part, and a switch
 3. Old pages that need their index rebuilt: extend `backfillWikiLinks`' "needs indexing"
    condition rather than writing a migration.
 4. Run `npm test -w @autologger/knowledge`, then `wiki.test.ts`, `graph.test.ts` and the `kg*`
-   tests in `apps/server/src/test` on your own test database, and the `packages/ui` wiki tests.
+   tests in `apps/autologger/server/src/test` on your own test database, and the `packages/ui` wiki tests.
 5. Op descriptions (`wiki.upsert`) document the citation forms for agents: update them, and
    `plugins/autologger/references/wiki-conventions.md` (and Study's `research-wiki` for doc
    citations) in the same PR.

@@ -34,7 +34,9 @@ import { wikiPageChangeEntity } from '../src/wiki.ts';
 export const TEST_DATABASE_URL =
   process.env.TEST_DATABASE_URL ??
   'postgres://autologger:autologger@localhost:54329/autologger_test';
-const VARIANT_MIGRATIONS = fileURLToPath(new URL('../../../apps/server/drizzle', import.meta.url));
+const VARIANT_MIGRATIONS = fileURLToPath(
+  new URL('../../../apps/autologger/server/drizzle', import.meta.url),
+);
 
 export const sqlClient = postgres(TEST_DATABASE_URL, { max: 4, onnotice: () => {} });
 export const db = drizzle(sqlClient, {

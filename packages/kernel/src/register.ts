@@ -1,5 +1,5 @@
 // What a variant tells the kernel about itself, at the type level. A variant augments
-// `Register` once (see apps/server/src/kernel.ts):
+// `Register` once (see apps/autologger/server/src/kernel.ts):
 //
 //   declare module '@autologger/kernel' {
 //     interface Register {

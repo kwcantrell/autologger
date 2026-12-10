@@ -27,7 +27,7 @@
       "name": "autologger-dev",
       "source": "./plugins/autologger-dev",
       "description": "Build AutoLogger: onboarding and the idea-to-PR workflow, one guide per area of the code (ops, schema, kernel, knowledge, transcripts, media, documents, stt, UI, web, Companion, plugins), the dev stack, architecture-review, browser smoke, visual-review, bug-hunt, UI-design, React and stt-eval agents, hooks that protect generated migrations and secrets and keep follow-ups tracked, and MCP connections to your dev server and shadcn/ui. Depends on the impeccable design plugin and four pinned React skill plugins.",
-      "version": "2.0.0",
+      "version": "2.1.1",
       "category": "development",
       "tags": ["autologger", "development", "contributing", "drizzle", "react", "shadcn", "stt"],
       "dependencies": [

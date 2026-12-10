@@ -1,6 +1,6 @@
 // Video compilations: which YouTube video (and where in it) a session range comes from, and the
 // ffmpeg steps the worker's `compile` job runs on the downloaded sections. The local import
-// helper (apps/importer) builds `buildLocally` compilations with the same steps on the user's
+// helper (apps/autologger/importer) builds `buildLocally` compilations with the same steps on the user's
 // computer; keep its ffmpeg arguments in step with these.
 //
 // Time mapping: a YouTube import stores the video's audio as one audio segment placed at

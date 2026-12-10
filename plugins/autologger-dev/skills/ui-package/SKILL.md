@@ -1,21 +1,21 @@
 ---
 name: ui-package
-description: Change the shared browser package packages/ui (@autologger/ui) that AutoLogger's and Study's web apps both use — add or restyle a primitive (popover, slider, switch, button variant, dialog sizing), change theme tokens, move a view (wiki, transcript, feed) out of apps/web so Study can reuse it, or add a UiProvider adapter member. Use for "add a shadcn component", "share this view with Study", "the shared Button needs a variant". Not for a screen inside one app (use `autologger-dev:web-feature`) or an end-to-end design pass (ask for the `autologger-dev:ui-designer` agent).
+description: Change the shared browser package packages/ui (@autologger/ui) that AutoLogger's and Study's web apps both use — add or restyle a primitive (popover, slider, switch, button variant, dialog sizing), change theme tokens, move a view (wiki, transcript, feed) out of apps/autologger/web so Study can reuse it, or add a UiProvider adapter member. Use for "add a shadcn component", "share this view with Study", "the shared Button needs a variant". Not for a screen inside one app (use `autologger-dev:web-feature`) or an end-to-end design pass (ask for the `autologger-dev:ui-designer` agent).
 ---
 
 # packages/ui
 
-`@autologger/ui` is source-only TSX that every variant web app imports (AutoLogger's `apps/web`,
+`@autologger/ui` is source-only TSX that every variant web app imports (AutoLogger's `apps/autologger/web`,
 Study's `apps/study/web`). A change here ships to both. Read `packages/ui/CLAUDE.md` first: the
 exports table, the `UiAdapter` members and the package rules.
 
 ## Pick the recipe
 
-| Task                                                                                       | Read                                                                                                          |
-| ------------------------------------------------------------------------------------------ | ------------------------------------------------------------------------------------------------------------- |
-| New primitive, or a change to one's look or API (variants, sizes, slots)                   | `add-primitive.md` in this folder                                                                             |
-| Move a view from `apps/web` into the package, or add an adapter member a shared view needs | `expose-view.md` in this folder                                                                               |
-| Theme token or type-scale change                                                           | `src/theme/tailwind.css` (tokens) and `src/theme/shadcn-tailwind.css` (state variants), then the checks below |
+| Task                                                                                                  | Read                                                                                                          |
+| ----------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------- |
+| New primitive, or a change to one's look or API (variants, sizes, slots)                              | `add-primitive.md` in this folder                                                                             |
+| Move a view from `apps/autologger/web` into the package, or add an adapter member a shared view needs | `expose-view.md` in this folder                                                                               |
+| Theme token or type-scale change                                                                      | `src/theme/tailwind.css` (tokens) and `src/theme/shadcn-tailwind.css` (state variants), then the checks below |
 
 A screen, route or hook that lives in one app is not a package change: use
 `autologger-dev:web-feature`.
@@ -28,7 +28,7 @@ A screen, route or hook that lives in one app is not a package change: use
   `@autologger/transcripts/contract`, …) and the UI libraries in `package.json`. Biome enforces
   this (the `packages/ui/**` override in `biome.json`).
 - **Data is props; the adapter holds only links, URLs and labels.** App state stays in the app
-  (AutoLogger: `apps/web/src/app/uiState.ts`).
+  (AutoLogger: `apps/autologger/web/src/app/uiState.ts`).
 - **AutoLogger must not change visibly** unless the change is meant for it. Variant-only
   behaviour turns on through the adapter (document citations render only when
   `docCitationHref` exists).

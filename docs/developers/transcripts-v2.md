@@ -431,7 +431,7 @@ Built on branch `transcripts-v2-phase1`. Where it differs from the sections abov
     sessions not reached yet are missing from them until the background pass gets there.
   - **Background**: the worker starts its job loop, then moves the rest one transaction per
     session, logging progress and stopping between sessions on SIGTERM. One failing session never
-    stops the others. `node src/transcript/migrate.ts --dry-run` (in apps/server) checks a database by hand and
+    stops the others. `node src/transcript/migrate.ts --dry-run` (in apps/autologger/server) checks a database by hand and
     exits 1 if any session failed.
   - An embedding that was current before the move is marked current after it, so the move alone
     triggers no re-embed.
@@ -447,7 +447,7 @@ Built on branch `transcripts-v2-phase1`. Where it differs from the sections abov
 
 Since platform step 3 the code lives in `packages/transcripts` (docs/developers/platform-modules.md,
 "Step 3 as built"): its tables are in the `transcripts` Postgres schema, it reaches sessions,
-shows and audio segments only through `TranscriptsHost` (apps/server/src/transcripts.ts), and
+shows and audio segments only through `TranscriptsHost` (apps/autologger/server/src/transcripts.ts), and
 the TranscriptRun JSON Schema is `packages/transcripts/schema/transcript-run.v1.json`
 (`npm run schema -w @autologger/transcripts`).
 
@@ -458,7 +458,7 @@ the TranscriptRun JSON Schema is `packages/transcripts/schema/transcript-run.v1.
   and `accurateRerun`; sessions carry nullable overrides of the first three, and
   `media.retranscribe` takes one-off `engine`/`quality`/`style`. Choosing `stt` without `STT_URL`
   answers `unavailable`. `stt_runs.quality` records what an stt run was asked for.
-- **Client** (`apps/server/src/media/stt.ts`), typed by `sttApi.ts`. The worker **polls**
+- **Client** (`apps/autologger/server/src/media/stt.ts`), typed by `sttApi.ts`. The worker **polls**
   `GET /v1/jobs/{id}` (2 s growing to 15 s); callbacks are not used yet (they would need a non-op
   HTTP route). The job payload keeps `stt: {runId, jobId, resubmits, submittedAt}`.
 - **Resume vs retry.** _Resume_: the next attempt of a job whose service job is still alive (the
@@ -497,7 +497,7 @@ the TranscriptRun JSON Schema is `packages/transcripts/schema/transcript-run.v1.
   names that its YouTube comments mention. This goes only to the self-hosted service at
   `STT_URL`, which caches the profile (deleting the team deletes it there); no third party
   receives it. Deepgram shows send only their key terms, as before.
-- **Profile** (`apps/server/src/transcription/profile.ts`, one per team, id = team id), following
+- **Profile** (`apps/autologger/server/src/transcription/profile.ts`, one per team, id = team id), following
   `apps/stt/docs/profiles.md`: weight 3 show key terms; weight 2 wiki people and aliases, team
   speakers and named speaker labels, proper nouns in corrected text, **sponsors** (web addresses
   said at least twice in the team's transcripts or corrections, plus names and URLs in messages
@@ -517,7 +517,7 @@ the TranscriptRun JSON Schema is `packages/transcripts/schema/transcript-run.v1.
   SQL, and the spoken-URL regex scans only the team's latest 300 sessions (it has no index; a
   trigram index on `transcript_turns.text` is the follow-up if that ever is too slow or too
   narrow). Deleting a team deletes its profile on the service.
-- **Nightly accurate re-run** (`apps/server/src/worker/rerun.ts`): every 15 min the worker checks
+- **Nightly accurate re-run** (`apps/autologger/server/src/worker/rerun.ts`): every 15 min the worker checks
   the `STT_RERUN_HOUR` window and queues up to `STT_RERUN_MAX` accurate jobs for recordings of
   opted-in stt shows whose active run is not accurate, skipping ones with a queued/running
   transcription or a failed re-run in the last week. The window is in the worker's local time

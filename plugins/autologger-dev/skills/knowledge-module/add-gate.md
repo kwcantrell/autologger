@@ -34,4 +34,4 @@ not belong here: put it in `wiki.lint`'s `study` part instead.
 ## Test
 
 `npm test -w @autologger/knowledge` on your own `TEST_DATABASE_URL`, then
-`apps/server/src/test/knowledgeStudyOff.test.ts`.
+`apps/autologger/server/src/test/knowledgeStudyOff.test.ts`.

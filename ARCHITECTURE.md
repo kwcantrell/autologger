@@ -73,36 +73,40 @@ packages/ui         browser code shared by variant web apps: the design system (
                     toasts), the feed table, and the wiki and transcript views. Variants plug in
                     their router link and URLs through UiProvider; imports only
                     @autologger/contract and module /contract subpaths
-packages/contract   Zod schemas + types shared by server, web and companion:
+packages/host       the web host every variant serves: sign-in, tokens, OAuth, MCP, RPC,
+                    security headers, the built web app (serveWebApp) and WebSocket routing
+                    (@autologger/host/ws)
+apps/autologger/    the AutoLogger variant, one folder (apps/autologger/CLAUDE.md):
+  contract          Zod schemas + types shared by server, web and companion:
                     entities, op inputs, dashboard spec, WS messages, timecode math
-apps/server         HTTP/WS/MCP server and the worker (same codebase, two entrypoints): the
-                    AutoLogger variant. src/kernel.ts tells the kernel about it (types + hooks)
-  src/db            Drizzle schema (AutoLogger tables; re-exports the kernel's and the
-                    modules'), client, migrations
-  src/knowledge.ts  AutoLogger as the knowledge module's host (shows = spaces, sessions =
-                    sources, topics/events = tagged moments, S3 = wiki uploads)
-  src/transcripts.ts AutoLogger as the transcripts module's host (sessions = sources, shows =
-                    spaces, audio segments = recordings, show key terms/rules = settings)
-  src/media.ts      AutoLogger as the media module's host (a show's team, a session's video,
-                    recordings deleted → transcripts) and its yt-dlp/ffmpeg settings
-  src/storageKeys.ts the bucket layout above the modules (session/show prefixes, wiki uploads)
-  src/core          AutoLogger authz (team/show/session scope kinds) and realtime messages
-  src/ops           one file per domain: teams, shows, sessions, events, transport,
-                    topics, dashboards, moments, media, search, changes, admin, tokens
-                    (wiki and graph ops come from @autologger/knowledge, transcript ops from
-                    @autologger/transcripts)
-  src/http          Hono app: auth routes, /api/rpc/:op, exports, static SPA
-  src/ws            session WebSocket + companion WebSocket
-  src/mcp           MCP server (tools generated from the ops registry) + OAuth AS
-  src/worker        job runner: transcribe, youtube import
-apps/web            the SPA: AutoLogger's routes, data hooks and screens, built on @autologger/ui
+  server            HTTP/WS/MCP server and the worker (same codebase, two entrypoints).
+                    src/kernel.ts tells the kernel about it (types + hooks)
+    src/db            Drizzle schema (AutoLogger tables; re-exports the kernel's and the
+                      modules'), client, migrations
+    src/knowledge.ts  AutoLogger as the knowledge module's host (shows = spaces, sessions =
+                      sources, topics/events = tagged moments, S3 = wiki uploads)
+    src/transcripts.ts AutoLogger as the transcripts module's host (sessions = sources, shows =
+                      spaces, audio segments = recordings, show key terms/rules = settings)
+    src/media.ts      AutoLogger as the media module's host (a show's team, a session's video,
+                      recordings deleted → transcripts) and its yt-dlp/ffmpeg settings
+    src/storageKeys.ts the bucket layout above the modules (session/show prefixes, wiki uploads)
+    src/core          AutoLogger authz (team/show/session scope kinds) and realtime messages
+    src/ops           one file per domain: teams, shows, sessions, events, transport,
+                      topics, dashboards, moments, media, search, changes, admin, tokens
+                      (wiki and graph ops come from @autologger/knowledge, transcript ops from
+                      @autologger/transcripts)
+    src/http          Hono app: auth routes, /api/rpc/:op, exports, static SPA
+    src/ws            session, show and companion WebSockets
+    src/mcp           MCP server (tools generated from the ops registry) + OAuth AS
+    src/worker        job runner: transcribe, youtube import
+  web               the SPA: AutoLogger's routes, data hooks and screens, built on @autologger/ui
                     (src/styles.css imports the shared theme; src/app/uiAdapter.ts is its
                     UiProvider adapter)
-apps/companion      Bitfocus Companion module (WebSocket client)
+  companion         Bitfocus Companion module (WebSocket client)
+  importer          the local import helper (autologger-import.mjs)
 apps/study/server   the Study variant's API, worker, migrations and seed (research wikis from
                     trusted documents, exported as Claude skills; docs/developers/study.md)
 apps/study/web      Study's web app on @autologger/ui
-packages/host       the web host every variant serves: sign-in, tokens, OAuth, MCP, RPC
 apps/stt            speech-to-text service (Python, GPU; own image): jobs + profiles API,
                     see docs/developers/transcripts-v2.md
 ```
@@ -149,7 +153,7 @@ in the same transaction. Each change row stores actor, surface (`via`), MCP clie
 before/after JSON. `changes.revert` restores `before` (or deletes when `before` is null) and is
 itself recorded. The restore is the kernel's (`revertChange`): each entity is registered with
 `registerChangeEntity` (its table, plus hooks for special cases such as clock changes), and the
-`changes.*` ops in `apps/server/src/ops/changes.ts` dispatch to it. The Agents tab lists the session's changes and offers undo; `/changes` lists the
+`changes.*` ops in `apps/autologger/server/src/ops/changes.ts` dispatch to it. The Agents tab lists the session's changes and offers undo; `/changes` lists the
 whole show's, including show-level ones (wiki pages, event buttons: `sessionId` null).
 
 ## Realtime
@@ -174,7 +178,7 @@ which keeps `/changes` current.
 `sessions` holds the transport: `is_rolling`, `roll_started_at`, `elapsed_frames` (accumulated
 while stopped), `take`, `frame_rate`, `start_offset_frames`. Current timecode =
 `start_offset + elapsed + (now − roll_started_at)·fps` while rolling. Events store
-`timecode_frames` and `wall_time`. All math lives in `packages/contract/src/timecode.ts`.
+`timecode_frames` and `wall_time`. All math lives in `apps/autologger/contract/src/timecode.ts`.
 
 ## Media
 

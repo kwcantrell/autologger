@@ -88,7 +88,7 @@ the same ops (MCP surface only).
 With the server running (`DEV_LOGIN=1`):
 
 ```sh
-cd apps/server
+cd apps/autologger/server
 node scripts/mcp-smoke.ts http://localhost:18081           # PAT + full OAuth flow
 node scripts/mcp-sdk-client.ts http://localhost:18081 alp_…  # official SDK client
 npx vitest run src/mcp                                     # PKCE / redirect / rotation rules

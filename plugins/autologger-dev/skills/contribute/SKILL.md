@@ -24,24 +24,25 @@ Never work on `main`. From an up-to-date `main`:
 
 All in the `autologger-dev` plugin:
 
-| Change                                               | Guide                                                    |
-| ---------------------------------------------------- | -------------------------------------------------------- |
-| New capability, endpoint, MCP tool, Companion action | `add-op` skill                                           |
-| Table, column, index (any module)                    | `schema-change` skill                                    |
-| Kernel: registry, change log, scopes, jobs, bus      | `kernel` skill                                           |
-| Wiki, citations, gates, knowledge graph              | `knowledge-module` skill                                 |
-| Transcript runs, edits, review kinds                 | `transcripts-module` skill                               |
-| Recordings, YouTube import, compilations             | `media-module` skill                                     |
-| Study's documents, feeds, extractors                 | `documents-module` skill                                 |
-| Speech-to-text service, eval, the stt contract       | `stt` skill (`stt-eval-runner` agent for benchmark runs) |
-| Shared web UI in `packages/ui`                       | `ui-package` skill                                       |
-| AutoLogger screens in `apps/web`, docs pages         | `web-feature` skill                                      |
-| Hardware control                                     | `companion-module` skill                                 |
-| These Claude Code plugins                            | `change-plugins` skill                                   |
-| Running AutoLogger or Study locally, seeding         | `dev-stack` skill                                        |
-| Checking an MCP tool as an agent sees it             | `mcp-check` skill                                        |
-| Designing or restyling a screen                      | `ui-designer` agent (with the `impeccable` skill)        |
-| React structure, re-renders, simplification          | `react-expert` agent                                     |
+| Change                                                  | Guide                                                    |
+| ------------------------------------------------------- | -------------------------------------------------------- |
+| New capability, endpoint, MCP tool, Companion action    | `add-op` skill                                           |
+| Table, column, index (any module)                       | `schema-change` skill                                    |
+| Kernel: registry, change log, scopes, jobs, bus         | `kernel` skill                                           |
+| Wiki, citations, gates, knowledge graph                 | `knowledge-module` skill                                 |
+| Transcript runs, edits, review kinds                    | `transcripts-module` skill                               |
+| Recordings, YouTube import, compilations                | `media-module` skill                                     |
+| Study's documents, feeds, extractors                    | `documents-module` skill                                 |
+| Speech-to-text service, eval, the stt contract          | `stt` skill (`stt-eval-runner` agent for benchmark runs) |
+| Shared web UI in `packages/ui`                          | `ui-package` skill                                       |
+| AutoLogger screens in `apps/autologger/web`, docs pages | `web-feature` skill                                      |
+| Hardware control                                        | `companion-module` skill                                 |
+| A new app on the platform, or an app's folder layout    | `new-app` skill                                          |
+| These Claude Code plugins                               | `change-plugins` skill                                   |
+| Running AutoLogger or Study locally, seeding            | `dev-stack` skill                                        |
+| Checking an MCP tool as an agent sees it                | `mcp-check` skill                                        |
+| Designing or restyling a screen                         | `ui-designer` agent (with the `impeccable` skill)        |
+| React structure, re-renders, simplification             | `react-expert` agent                                     |
 
 Every change keeps the rules in `CLAUDE.md`: authorization inside the op, `ctx.record` for
 content writes, contract types for every input and output, op descriptions an agent can act on,
@@ -50,7 +51,7 @@ those). A module has its own `CLAUDE.md`: read it before changing that module.
 
 ## 4. Test it
 
-- Server behaviour: a focused test in `apps/server/src/test` (module ops: the module's `test/`) —
+- Server behaviour: a focused test in `apps/autologger/server/src/test` (module ops: the module's `test/`) —
   happy path, a permission failure, undo when it writes content. Real Postgres; keep it lean.
 - UI: check it in the browser against the dev stack, with a second tab for live updates and a
   390 px wide window (`browser-smoke` agent for the main flows).

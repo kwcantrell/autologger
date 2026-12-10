@@ -9,6 +9,7 @@
   "workspaces": [
     "packages/*",
     "apps/*",
+    "apps/autologger/*",
     "apps/study/*"
   ],
   "scripts": {
