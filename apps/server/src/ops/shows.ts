@@ -12,7 +12,7 @@ import { schema } from '../db/client.ts';
 import { deleteScopeRows } from '../db/scopeRows.ts';
 import { requireStt } from '../media/stt.ts';
 import { toCategory } from './map.ts';
-import { deleteSessionMedia, deleteShowMedia } from './sessions.ts';
+import { cancelSttJobsOf, deleteSessionMedia, deleteShowMedia } from './sessions.ts';
 
 const { shows, teams, categories } = schema;
 
@@ -234,6 +234,7 @@ defineOp({
       .select({ id: schema.sessions.id })
       .from(schema.sessions)
       .where(eq(schema.sessions.showId, showId));
+    await cancelSttJobsOf(ctx, { sessionIds: doomed.map((s) => s.id) });
     await deleteScopeRows(ctx.db, { sessionIds: doomed.map((s) => s.id), showIds: [showId] });
     await ctx.db.delete(shows).where(eq(shows.id, showId));
     deleteSessionMedia(

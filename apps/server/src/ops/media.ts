@@ -75,7 +75,7 @@ import {
 import { requireStt } from '../media/stt.ts';
 import { lockSession } from '../media.ts';
 import { toAudioSegment } from './map.ts';
-import { insertSession, publishSession, reserveEpisodes } from './sessions.ts';
+import { cancelSttJobsOf, insertSession, publishSession, reserveEpisodes } from './sessions.ts';
 
 const { audioSegments, compilations, jobs, sessions, teamYoutubeCookies } = schema;
 
@@ -1084,7 +1084,7 @@ defineOp({
 defineOp({
   name: 'media.delete',
   description:
-    'Delete one audio segment, its stored audio, waveform and transcript. Its queued transcribe/waveform jobs are cancelled (failed, "Audio segment deleted.") and they and its earlier failed jobs are dismissed, so jobs.list hideDismissed leaves them out.',
+    'Delete one audio segment, its stored audio, waveform and transcript. Its queued transcribe/waveform jobs are cancelled (failed, "Audio segment deleted."), the transcription service\'s job of a running stt transcription is cancelled, and they and its earlier failed jobs are dismissed, so jobs.list hideDismissed leaves them out.',
   kind: 'write',
   surfaces: ['web'],
   async run(ctx, { segmentId }) {
@@ -1097,7 +1097,9 @@ defineOp({
     await reanchorSession(ctx.db, session.id);
     // The segment's jobs can't run or be retried any more: cancel the queued ones and dismiss
     // them and earlier failures, so they aren't reported as open failures (hideDismissed).
-    // A running job's next attempt finds the segment gone and ends as done in the worker.
+    // A running job's next attempt finds the segment gone and ends as done in the worker; an stt
+    // job's poll notices at its next check, and its service job is cancelled here too.
+    await cancelSttJobsOf(ctx, { sessionIds: [session.id], segmentId });
     const now = new Date();
     const segmentJobs = and(
       inArray(jobs.kind, ['transcribe', 'waveform']),

@@ -15,7 +15,7 @@ import { deleteScopeRows } from '../db/scopeRows.ts';
 import { sttConfigured } from '../env.ts';
 import { forgetTeamProfile } from '../transcription/profile.ts';
 import { iso } from './map.ts';
-import { deleteSessionMedia, deleteShowMedia } from './sessions.ts';
+import { cancelSttJobsOf, deleteSessionMedia, deleteShowMedia } from './sessions.ts';
 
 const { teams, teamMembers, teamInvites, users, showGrants, shows, sessions } = schema;
 const normEmail = (e: string) => e.trim().toLowerCase();
@@ -197,6 +197,7 @@ defineOp({
       .select({ id: shows.id })
       .from(shows)
       .where(eq(shows.teamId, teamId));
+    await cancelSttJobsOf(ctx, { sessionIds: doomed.map((s) => s.id) });
     await deleteScopeRows(ctx.db, {
       sessionIds: doomed.map((s) => s.id),
       showIds: doomedShows.map((s) => s.id),

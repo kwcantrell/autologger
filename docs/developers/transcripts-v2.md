@@ -460,14 +460,28 @@ the TranscriptRun JSON Schema is `packages/transcripts/schema/transcript-run.v1.
   answers `unavailable`. `stt_runs.quality` records what an stt run was asked for.
 - **Client** (`apps/server/src/media/stt.ts`), typed by `sttApi.ts`. The worker **polls**
   `GET /v1/jobs/{id}` (2 s growing to 15 s); callbacks are not used yet (they would need a non-op
-  HTTP route). The service's job id and the run id are kept in the job payload, so a retried or
-  recovered job resumes polling the same service job.
+  HTTP route). The job payload keeps `stt: {runId, jobId, resubmits, submittedAt}`.
+- **Resume vs retry.** *Resume*: the next attempt of a job whose service job is still alive (the
+  worker restarted, or more than 10 polls in a row hit transport errors / 5xx) polls the same
+  `jobId`, with the same deadline. *Retry*: when the service job ended in `internal` (or an
+  unknown code), the payload gets a fresh `runId` and no `jobId`, and the queue's next attempt
+  (bounded, with backoff) submits a new service job with a new clock. *Resubmit* (within one
+  attempt, twice at most per run): `profile_not_found` / `profile_stale` re-send the profile,
+  and a lost job (`not_found`) is submitted again; `resubmits` is persisted, so the
+  idempotency key `jobId:runId:resubmits` stays right across restarts. The deadline
+  (`STT_JOB_TIMEOUT_MIN`) runs from the run's first submit (`submittedAt`), not from each
+  attempt; past it the service job is cancelled and the job fails for good.
+- **Already stored.** An attempt whose `runId` is already in `stt_runs` (stored, then the job
+  failed after the commit, e.g. queueing the embed job), or whose insert hits that run id, only
+  does what follows the commit (embed job, realtime) and finishes.
+- **Deleted meanwhile.** Each poll checks the recording still exists; when it is gone the
+  service job is cancelled and the job ends as done ("Audio segment was deleted").
+  `media.delete`, `sessions.delete`, `shows.delete` and `teams.delete` also cancel the service
+  jobs (`payload.stt.jobId`) of the queued or running transcriptions they remove, after commit.
 - **Errors**, per the contract: every job error code but `internal` is permanent
   (`PermanentError`, no retry); `internal`, unknown codes, 5xx/429/408 and transport errors are
-  retried by the job queue (bounded attempts) with a fresh service job; `profile_not_found` /
-  `profile_stale` re-send the profile and resubmit (twice at most); a lost job (`not_found`) is
-  resubmitted; a result that fails `TranscriptRun` validation fails for good. A failure never
-  touches the active run.
+  retried (above); a result that fails `TranscriptRun` validation fails for good. A failure
+  never touches the active run.
 - **Result**: the service PUTs gzip JSON to a presigned URL at `runBlobKey(session, run)`
   (`presignServerPut`, signed Content-Type and Content-Encoding); the worker reads it,
   validates it and feeds the same pipeline as Deepgram (activate, re-anchor edits, show rules as

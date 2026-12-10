@@ -19,9 +19,9 @@ import {
 import { changeMessage } from '../core/bus.ts';
 import { schema } from '../db/client.ts';
 import { deleteScopeRows } from '../db/scopeRows.ts';
-import { storageConfigured } from '../env.ts';
+import { storageConfigured, sttConfigured } from '../env.ts';
 import { toJob, withJobEstimates } from '../media/jobs.ts';
-import { requireStt } from '../media/stt.ts';
+import { cancelSttJob, requireStt } from '../media/stt.ts';
 import { sessionPrefix, showPrefix } from '../storageKeys.ts';
 import { iso, userRefs } from './map.ts';
 
@@ -497,6 +497,36 @@ export function deleteSessionMedia(ctx: Ctx, sessionIds: string[]): void {
   });
 }
 
+/**
+ * Cancel, once the deletion commits, the stt service jobs of transcriptions that are queued or
+ * running for these sessions (or only for one recording, `segmentId`): their worker would stop
+ * polling at its next check, but the service would keep transcribing deleted audio. Call it
+ * before the rows go (the job rows cascade with their session). The service job id is in the
+ * job's `payload.stt.jobId` (worker/handlers.ts).
+ */
+export async function cancelSttJobsOf(
+  ctx: Ctx,
+  scope: { sessionIds: string[]; segmentId?: string },
+): Promise<void> {
+  if (!sttConfigured || scope.sessionIds.length === 0) return;
+  const rows = await ctx.db
+    .select({ sttJobId: sql<string>`${jobs.payload}->'stt'->>'jobId'` })
+    .from(jobs)
+    .where(
+      and(
+        eq(jobs.kind, 'transcribe'),
+        inArray(jobs.status, ['queued', 'running']),
+        inArray(jobs.sessionId, scope.sessionIds),
+        sql`${jobs.payload}->'stt'->>'jobId' is not null`,
+        scope.segmentId ? sql`${jobs.payload}->>'segmentId' = ${scope.segmentId}` : undefined,
+      ),
+    );
+  if (!rows.length) return;
+  ctx.afterCommit(async () => {
+    await Promise.all(rows.map((r) => cancelSttJob(r.sttJobId)));
+  });
+}
+
 /** Like deleteSessionMedia, for show-level objects (video compilations) of deleted shows. */
 export function deleteShowMedia(ctx: Ctx, showIds: string[]): void {
   if (!storageConfigured || showIds.length === 0) return;
@@ -519,6 +549,7 @@ defineOp({
   surfaces: ['web'],
   async run(ctx, { sessionId }) {
     const { session } = await requireSession(ctx, sessionId, 'manage');
+    await cancelSttJobsOf(ctx, { sessionIds: [sessionId] });
     await deleteScopeRows(ctx.db, { sessionIds: [sessionId] });
     await ctx.db.delete(sessions).where(eq(sessions.id, sessionId));
     deleteSessionMedia(ctx, [sessionId]);

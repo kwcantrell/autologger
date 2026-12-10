@@ -87,10 +87,12 @@ type Scenario =
   | 'audio_unreadable'
   | 'profile_stale_once'
   | 'invalid_run'
+  | 'running'
   | 'accurate';
 let scenario: Scenario = 'ok';
 const profilePuts: { id: string; body: { vocabulary: { term: string }[] } }[] = [];
 const jobRequests: Record<string, unknown>[] = [];
+const cancels: string[] = [];
 const jobs = new Map<string, { req: Record<string, unknown>; polls: number; failed?: boolean }>();
 let profileVersion = 0;
 let lastProfile = '';
@@ -145,12 +147,17 @@ beforeAll(async () => {
       jobs.set(jobId, { req: body, polls: 0 });
       return send(202, { jobId, etaSec: 5 });
     }
+    const cancel = /^\/v1\/jobs\/([^/]+)\/cancel$/.exec(url);
+    if (cancel && req.method === 'POST') {
+      cancels.push(cancel[1]!);
+      return send(200, { jobId: cancel[1], status: 'cancelled' });
+    }
     const st = /^\/v1\/jobs\/([^/]+)$/.exec(url);
     if (st && req.method === 'GET') {
       const j = jobs.get(st[1]!);
       if (!j) return send(404, { error: { code: 'not_found', message: 'no such job' } });
       j.polls++;
-      if (j.polls < 2)
+      if (j.polls < 2 || scenario === 'running')
         return send(200, {
           jobId: st[1],
           status: 'running',
@@ -196,6 +203,7 @@ beforeEach(async () => {
   staleServed = false;
   profilePuts.length = 0;
   jobRequests.length = 0;
+  cancels.length = 0;
   jobs.clear();
   objects.clear();
   lastProfile = '';
@@ -310,10 +318,69 @@ describe('stt transcription', () => {
     const { session } = await sttStudio();
     scenario = 'profile_stale_once';
     const audId = await seedRecording(session.id);
-    await handlers.transcribe.run(await transcribeJob(session.id, { segmentId: audId }));
+    const job = await transcribeJob(session.id, { segmentId: audId });
+    await handlers.transcribe.run(job);
     expect(profilePuts).toHaveLength(2);
     expect(jobRequests).toHaveLength(2);
     expect((await activeRuns(session.id)).length).toBe(1);
+    // The resubmit count is in the payload, so a restarted worker keeps the idempotency keys.
+    const [row] = await db.select().from(schema.jobs).where(eq(schema.jobs.id, job.id));
+    expect((row!.payload as { stt: { resubmits: number } }).stt.resubmits).toBe(1);
+    expect(String(jobRequests[0]!.idempotencyKey)).toMatch(/:0$/);
+    expect(String(jobRequests[1]!.idempotencyKey)).toMatch(/:1$/);
+  });
+
+  it('finishes a retry whose run an earlier attempt already stored', async () => {
+    const { session } = await sttStudio();
+    const audId = await seedRecording(session.id);
+    const job = await transcribeJob(session.id, { segmentId: audId });
+    await handlers.transcribe.run(job);
+    const [row] = await db.select().from(schema.jobs).where(eq(schema.jobs.id, job.id));
+    // As if the job failed after the commit (queueing the embed job) and the queue retried it.
+    expect(await handlers.transcribe.run(row!)).toMatch(/already stored/);
+    expect(jobRequests).toHaveLength(1);
+    expect((await activeRuns(session.id)).length).toBe(1);
+  });
+
+  it('measures the timeout from the first submit, across restarts', async () => {
+    const { session } = await sttStudio();
+    scenario = 'running';
+    const audId = await seedRecording(session.id);
+    const job = await transcribeJob(session.id, { segmentId: audId });
+    const run = handlers.transcribe.run(job).catch((e) => e);
+    await vi.waitFor(() => expect(jobRequests).toHaveLength(1));
+    // A resumed attempt (worker restarted) whose service job was submitted 2 min ago: the
+    // 1 min deadline has passed, so it cancels instead of polling for another minute.
+    const resumed = {
+      ...job,
+      payload: {
+        segmentId: audId,
+        stt: { runId: newId('run'), jobId: 'sj_1', submittedAt: Date.now() - 120_000 },
+      },
+    };
+    const err = await handlers.transcribe.run(resumed).catch((e) => e);
+    expect(err).toBeInstanceOf(PermanentError);
+    expect(String(err.message)).toContain('STT_JOB_TIMEOUT_MIN');
+    expect(cancels).toContain('sj_1');
+    expect(jobRequests).toHaveLength(1);
+    await db.delete(schema.audioSegments).where(eq(schema.audioSegments.id, audId));
+    await run;
+  });
+
+  it('cancels the service job when the recording is deleted while it runs', async () => {
+    const { owner, session } = await sttStudio();
+    scenario = 'running';
+    const audId = await seedRecording(session.id);
+    const run = handlers.transcribe.run(await transcribeJob(session.id, { segmentId: audId }));
+    await vi.waitFor(async () => {
+      const [row] = await db.select().from(schema.jobs).where(eq(schema.jobs.kind, 'transcribe'));
+      expect((row!.payload as { stt?: { jobId?: string } }).stt?.jobId).toBe('sj_1');
+    });
+    // The job row is still 'queued' here (the test runs the handler directly): mark it running.
+    await db.update(schema.jobs).set({ status: 'running' });
+    await call(owner, 'media.delete', { segmentId: audId });
+    expect(await run).toBe('Audio segment was deleted');
+    expect(cancels.filter((c) => c === 'sj_1').length).toBeGreaterThanOrEqual(2); // op + poll
   });
 
   it('fails for good on a permanent error code and keeps the previous transcript', async () => {

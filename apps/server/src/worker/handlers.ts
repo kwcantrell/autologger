@@ -207,8 +207,18 @@ export interface TranscribePayload {
   style?: 'verbatim' | 'clean';
   /** Set by the nightly accurate re-run. */
   rerun?: boolean;
-  /** stt: the service's job, kept so a retried or recovered job resumes polling it. */
-  stt?: { jobId?: string; runId: string; profileVersion?: number };
+  /**
+   * stt: the service's job, kept so a recovered or retried job resumes polling it (and a run
+   * already stored is not stored twice). `resubmits` and `submittedAt` (ms, first submit of this
+   * run) survive restarts: they make the idempotency key and the STT_JOB_TIMEOUT_MIN deadline.
+   */
+  stt?: {
+    jobId?: string;
+    runId: string;
+    profileVersion?: number;
+    resubmits?: number;
+    submittedAt?: number;
+  };
 }
 export interface TranscriptionSettings {
   teamId: string;
@@ -238,9 +248,10 @@ const sttUrlTtlSec = () => Math.max(12 * 3600, Math.ceil(env.stt.jobTimeoutMin *
  * Transcribe one recording with the stt service: sync the team profile, submit (or resume) the
  * service's job, poll it with backoff, then read and validate the run it PUT next to the audio.
  * Errors follow the contract: every job error code but `internal` is permanent; `profile_*`
- * re-sends the profile and resubmits (twice at most); `internal`, unknown codes and transport
- * errors are retried by the job queue (bounded attempts), resuming the same service job when it
- * is still running.
+ * re-sends the profile and resubmits (twice at most); `internal` and unknown codes are retried by
+ * the job queue with a fresh service job; transport errors resume the same service job on the
+ * next attempt. The deadline runs from the run's first submit (persisted). See transcripts-v2.md,
+ * "Resume vs retry".
  */
 async function transcribeWithStt(
   job: JobRow,
@@ -260,8 +271,8 @@ async function transcribeWithStt(
   const runId = state.runId;
   const resultKey = runBlobKey(seg.sessionId, runId);
   let profile = await syncTeamProfile(db, settings.teamId);
-  let resubmits = 0;
   const submit = async (): Promise<string> => {
+    const resubmits = state!.resubmits ?? 0;
     const req = SttJobRequest.parse({
       mode: 'final',
       audio: {
@@ -285,16 +296,36 @@ async function transcribeWithStt(
     const created = await submitSttJob(req).catch((e) => {
       throw sttFailure(e);
     });
-    state = { ...state!, jobId: created.jobId, profileVersion: profile.version };
+    state = {
+      ...state!,
+      jobId: created.jobId,
+      profileVersion: profile.version,
+      submittedAt: state!.submittedAt ?? Date.now(),
+    };
     await savePayload(job, { stt: state });
     return created.jobId;
   };
+  /** Submit again (lost job, stale profile): a new idempotency key, the same deadline. */
+  const resubmit = async (): Promise<string> => {
+    state = { ...state!, resubmits: (state!.resubmits ?? 0) + 1 };
+    return submit();
+  };
   let sttJobId = state.jobId ?? (await submit());
-  const deadline = Date.now() + env.stt.jobTimeoutMin * 60_000;
+  // From the run's first submit (persisted), so a resumed job does not get a fresh 6 h.
+  const deadline = (state.submittedAt ?? Date.now()) + env.stt.jobTimeoutMin * 60_000;
   let polls = 0;
   let transportErrors = 0;
   let lastProgress = '';
   for (;;) {
+    // Deleted while the service works on it (media.delete, or its session): stop the service job.
+    const [still] = await db
+      .select({ id: audioSegments.id })
+      .from(audioSegments)
+      .where(eq(audioSegments.id, seg.id));
+    if (!still) {
+      await cancelSttJob(sttJobId);
+      throw new SegmentGone();
+    }
     if (Date.now() > deadline) {
       await cancelSttJob(sttJobId);
       await savePayload(job, { stt: { runId: newId('run') } });
@@ -307,10 +338,9 @@ async function transcribeWithStt(
       st = await getSttJob(sttJobId);
       transportErrors = 0;
     } catch (e) {
-      if (e instanceof SttError && e.code === 'not_found' && resubmits < 2) {
+      if (e instanceof SttError && e.code === 'not_found' && (state.resubmits ?? 0) < 2) {
         // The service lost the job (restarted with a fresh store): submit it again.
-        resubmits++;
-        sttJobId = await submit();
+        sttJobId = await resubmit();
         continue;
       }
       if (sttRetryable(e) && ++transportErrors <= 10) {
@@ -322,10 +352,12 @@ async function transcribeWithStt(
     if (st.status === 'done') break;
     if (st.status === 'failed' || st.status === 'cancelled') {
       const code = st.error?.code ?? (st.status === 'cancelled' ? 'cancelled' : 'internal');
-      if ((code === 'profile_not_found' || code === 'profile_stale') && resubmits < 2) {
-        resubmits++;
+      if (
+        (code === 'profile_not_found' || code === 'profile_stale') &&
+        (state.resubmits ?? 0) < 2
+      ) {
         profile = await syncTeamProfile(db, settings.teamId, { force: true });
-        sttJobId = await submit();
+        sttJobId = await resubmit();
         continue;
       }
       // A retry must not resume this finished service job: start from a fresh run next time.
@@ -366,6 +398,30 @@ async function transcribeWithStt(
   return { run, runId, blobKey: resultKey, note };
 }
 
+/** The recording was deleted while its stt job ran (the service job is cancelled). */
+class SegmentGone extends Error {}
+
+/** A run is already stored (an earlier attempt stored it, then failed after the commit). */
+async function runStored(runId: string): Promise<boolean> {
+  const [r] = await db
+    .select({ id: schema.sttRuns.id })
+    .from(schema.sttRuns)
+    .where(eq(schema.sttRuns.id, runId));
+  return Boolean(r);
+}
+
+const isUniqueViolation = (e: unknown) =>
+  ((e as { cause?: { code?: string } })?.cause?.code ?? (e as { code?: string })?.code) === '23505';
+
+/** What follows a stored run outside its transaction: embedding, and telling the clients. */
+async function afterRunStored(job: JobRow, sessionId: string): Promise<void> {
+  if (embeddingsConfigured) await enqueueEmbedJob(db, sessionId, job.actorId);
+  const topic = `scope:session:${sessionId}` as const;
+  publish(topic, { type: 'invalidate', entity: 'transcript' });
+  publish(topic, { type: 'invalidate', entity: 'session' });
+  publish(topic, { type: 'invalidate', entity: 'change' });
+}
+
 /** A service error as the queue should treat it: retried, or failed for good. */
 function sttFailure(e: unknown): Error {
   if (sttRetryable(e)) return e instanceof Error ? e : new Error(String(e));
@@ -398,13 +454,25 @@ const transcribe: Handler = {
     let keyTerms: string[];
     let quality: 'fast' | 'accurate' | null = null;
     if (settings.engine === 'stt') {
+      // A retry after the run was stored (the job failed later, e.g. queueing the embed job):
+      // the work is done, only what follows the commit is left.
+      const storedId = payloadOf(job).stt?.runId;
+      if (storedId && (await runStored(storedId))) {
+        await afterRunStored(job, seg.sessionId);
+        return `Run ${storedId} was already stored by an earlier attempt`;
+      }
       keyTerms = await sessionTermsFor(db, seg.sessionId, keyTermsOf(job));
-      ({
-        run,
-        runId,
-        blobKey,
-        note: transcriberNote,
-      } = await transcribeWithStt(job, seg, settings, keyTerms));
+      try {
+        ({
+          run,
+          runId,
+          blobKey,
+          note: transcriberNote,
+        } = await transcribeWithStt(job, seg, settings, keyTerms));
+      } catch (e) {
+        if (e instanceof SegmentGone) return 'Audio segment was deleted';
+        throw e;
+      }
       quality = settings.quality;
     } else {
       if (!env.deepgramApiKey)
@@ -430,94 +498,100 @@ const transcribe: Handler = {
     const rules = await transcriptRulesFor(seg.sessionId);
     if (rules.length) await setProgress(job, 'Applying replacement rules');
 
-    const done = await db.transaction(async (tx) => {
-      // A pre-v2 transcript becomes runs + edits first, so its edits re-anchor onto this run.
-      await ensureMigrated(tx, seg.sessionId);
-      await lockTranscript(tx, seg.sessionId);
-      const [still] = await tx
-        .select()
-        .from(audioSegments)
-        .where(eq(audioSegments.id, seg.id))
-        .for('update');
-      if (!still) return null;
-      const row = await insertRun(tx, {
-        id: runId,
-        sessionId: seg.sessionId,
-        audioSegmentId: seg.id,
-        kind: 'final',
-        run,
-        blobKey,
-        createdBy: job.actorId,
-        quality,
-      });
-      // Becomes the recording's transcript; earlier edits are re-anchored onto it (never lost).
-      const anchored = await activateRun(tx, row);
-      // The show's replacement rules, as edits on this recording's turns (undoable one by one).
-      const turns = await recordingTurns(tx, seg.id);
-      let counts = ruleCounts(rules, []);
-      let skipped: TranscriptRule[] = [];
-      if (rules.length && turns.length) {
-        const ran = await runRules(
-          tx,
-          turns.map((t) => t.text),
-          rules,
-          { budgetMs: JOB_RULES_BUDGET_MS, onError: 'skip' },
-        );
-        counts = ruleCounts(rules, ran.counts);
-        skipped = ran.skipped.map((x) => rules[x.index]!);
-        const { lanes } = await resolvedWords(tx, seg.sessionId);
-        const writer = new EditWriter(
-          tx,
-          seg.sessionId,
-          lanes,
-          { userId: job.actorId, via: 'worker' },
-          () => '',
-        );
-        for (const [i, t] of turns.entries()) {
-          const text = ran.texts[i]!.trim();
-          if (!text || text === t.text || !t.words.length) continue;
-          const [i0, i1] = writer.range(
-            t.lane,
-            (t.words[0]!.s + t.words[0]!.e) / 2,
-            (t.words.at(-1)!.s + t.words.at(-1)!.e) / 2,
+    const done = await db
+      .transaction(async (tx) => {
+        // A pre-v2 transcript becomes runs + edits first, so its edits re-anchor onto this run.
+        await ensureMigrated(tx, seg.sessionId);
+        await lockTranscript(tx, seg.sessionId);
+        const [still] = await tx
+          .select()
+          .from(audioSegments)
+          .where(eq(audioSegments.id, seg.id))
+          .for('update');
+        if (!still) return null;
+        const row = await insertRun(tx, {
+          id: runId,
+          sessionId: seg.sessionId,
+          audioSegmentId: seg.id,
+          kind: 'final',
+          run,
+          blobKey,
+          createdBy: job.actorId,
+          quality,
+        });
+        // Becomes the recording's transcript; earlier edits are re-anchored onto it (never lost).
+        const anchored = await activateRun(tx, row);
+        // The show's replacement rules, as edits on this recording's turns (undoable one by one).
+        const turns = await recordingTurns(tx, seg.id);
+        let counts = ruleCounts(rules, []);
+        let skipped: TranscriptRule[] = [];
+        if (rules.length && turns.length) {
+          const ran = await runRules(
+            tx,
+            turns.map((t) => t.text),
+            rules,
+            { budgetMs: JOB_RULES_BUDGET_MS, onError: 'skip' },
           );
-          await writer.text(t.lane, i0, i1, text.split(/\s+/).filter(Boolean));
+          counts = ruleCounts(rules, ran.counts);
+          skipped = ran.skipped.map((x) => rules[x.index]!);
+          const { lanes } = await resolvedWords(tx, seg.sessionId);
+          const writer = new EditWriter(
+            tx,
+            seg.sessionId,
+            lanes,
+            { userId: job.actorId, via: 'worker' },
+            () => '',
+          );
+          for (const [i, t] of turns.entries()) {
+            const text = ran.texts[i]!.trim();
+            if (!text || text === t.text || !t.words.length) continue;
+            const [i0, i1] = writer.range(
+              t.lane,
+              (t.words[0]!.s + t.words[0]!.e) / 2,
+              (t.words.at(-1)!.s + t.words.at(-1)!.e) / 2,
+            );
+            await writer.text(t.lane, i0, i1, text.split(/\s+/).filter(Boolean));
+          }
+          if (writer.rows.length) {
+            await resolveTranscript(tx, seg.sessionId);
+            // In the change log as the worker's (one group per job), so each can be undone.
+            await recordWorkerEdits(tx, writer.rows, {
+              sessionId: seg.sessionId,
+              actorId: job.actorId,
+            });
+          }
         }
-        if (writer.rows.length) {
-          await resolveTranscript(tx, seg.sessionId);
-          // In the change log as the worker's (one group per job), so each can be undone.
-          await recordWorkerEdits(tx, writer.rows, {
-            sessionId: seg.sessionId,
-            actorId: job.actorId,
-          });
-        }
-      }
-      const texts = (await recordingTurns(tx, seg.id)).map((t) => t.text);
-      const duration = run.durationSec;
-      const [updated] = await tx
-        .update(audioSegments)
-        .set({
-          status: 'transcribed',
-          error: null,
-          ...(seg.durationSec === null && typeof duration === 'number'
-            ? { durationSec: duration }
-            : {}),
-        })
-        .where(eq(audioSegments.id, seg.id))
-        .returning();
-      return { updated: updated!, anchored, counts, skipped, texts, words: row.stats.words };
-    });
+        const texts = (await recordingTurns(tx, seg.id)).map((t) => t.text);
+        const duration = run.durationSec;
+        const [updated] = await tx
+          .update(audioSegments)
+          .set({
+            status: 'transcribed',
+            error: null,
+            ...(seg.durationSec === null && typeof duration === 'number'
+              ? { durationSec: duration }
+              : {}),
+          })
+          .where(eq(audioSegments.id, seg.id))
+          .returning();
+        return { updated: updated!, anchored, counts, skipped, texts, words: row.stats.words };
+      })
+      .catch(async (e) => {
+        // Another attempt stored this run first (same run id): it is done, not failed.
+        if (isUniqueViolation(e) && (await runStored(runId))) return 'stored' as const;
+        throw e;
+      });
+    if (done === 'stored') {
+      await afterRunStored(job, seg.sessionId);
+      return `Run ${runId} was already stored by an earlier attempt`;
+    }
     if (!done) {
       if (blobKey) await deleteObject(blobKey).catch(() => {});
       return 'Audio segment was deleted';
     }
-    // New words to search by meaning (and comments to match against them).
-    if (embeddingsConfigured) await enqueueEmbedJob(db, seg.sessionId, job.actorId);
-    const topic = `scope:session:${seg.sessionId}` as const;
     publishSegment(done.updated);
-    publish(topic, { type: 'invalidate', entity: 'transcript' });
-    publish(topic, { type: 'invalidate', entity: 'session' });
-    publish(topic, { type: 'invalidate', entity: 'change' });
+    // New words to search by meaning (and comments to match against them); clients refetch.
+    await afterRunStored(job, seg.sessionId);
     const { applied, conflict, satisfied } = done.anchored;
     const notes = [
       describeRuleCounts(done.counts, done.skipped),
