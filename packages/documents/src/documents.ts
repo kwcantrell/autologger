@@ -1,0 +1,179 @@
+// Helpers shared by the ops and the jobs: row → wire mapping, allowlist matching, the approval
+// rule, creating a document, and the fetch policy (which hosts a document's fetch may reach).
+// No import side effects (the ops register in ops/documents.ts).
+
+import { type DbOrTx, newId } from '@autologger/kernel';
+import { and, eq, inArray } from 'drizzle-orm';
+import type {
+  DocSourceInfo,
+  DocumentInfo,
+  DocumentStatus,
+  SnapshotInfo,
+  TrustTier,
+} from './contract/types.ts';
+import type { ApprovalCandidate } from './host.ts';
+import { docSnapshots, docSources, documents } from './schema.ts';
+import { hostMatches, hostOf, normalizeDomain } from './urls.ts';
+
+export type DocumentRow = typeof documents.$inferSelect;
+export type SourceRow = typeof docSources.$inferSelect;
+export type SnapshotRow = typeof docSnapshots.$inferSelect;
+
+const iso = (d: Date | null): string | null => (d ? d.toISOString() : null);
+
+export const toDocumentInfo = (r: DocumentRow): DocumentInfo => ({
+  id: r.id,
+  spaceId: r.spaceId,
+  url: r.url,
+  title: r.title,
+  authors: r.authors,
+  publishedAt: iso(r.publishedAt),
+  status: r.status,
+  trust: r.trust,
+  sourceId: r.sourceId,
+  note: r.note,
+  proposedBy: r.proposedBy,
+  decidedBy: r.decidedBy,
+  decidedAt: iso(r.decidedAt),
+  latestSnapshotId: r.latestSnapshotId,
+  lastFetchedAt: iso(r.lastFetchedAt),
+  fetchError: r.fetchError,
+  createdAt: r.createdAt.toISOString(),
+});
+
+export const toSourceInfo = (r: SourceRow): DocSourceInfo => ({
+  id: r.id,
+  spaceId: r.spaceId,
+  kind: r.kind,
+  value: r.value,
+  trust: r.trust,
+  label: r.label,
+  notes: r.notes,
+  pollIntervalMin: r.pollIntervalMin,
+  lastPolledAt: iso(r.lastPolledAt),
+  pollError: r.pollError,
+});
+
+export const toSnapshotInfo = (r: SnapshotRow): SnapshotInfo => ({
+  id: r.id,
+  fetchedAt: r.fetchedAt.toISOString(),
+  finalUrl: r.finalUrl,
+  contentType: r.contentType,
+  title: r.title,
+  licence: r.licence,
+  chars: r.text?.length ?? null,
+});
+
+const TRUST_RANK: Record<TrustTier, number> = { primary: 3, reputable: 2, community: 1 };
+
+/** The host a source admits: a domain entry's domain, or a feed URL's host. */
+export function sourceHost(s: Pick<SourceRow, 'kind' | 'value'>): string | null {
+  if (s.kind === 'domain') return s.value;
+  if (s.kind === 'arxiv_query') return 'arxiv.org';
+  try {
+    return hostOf(s.value).replace(/^www\./, '');
+  } catch {
+    return null;
+  }
+}
+
+/** The most trusted `domain` entry of a space matching a host. */
+export function bestDomainSource(sources: SourceRow[], host: string): SourceRow | null {
+  let best: SourceRow | null = null;
+  for (const s of sources)
+    if (s.kind === 'domain' && hostMatches(host, s.value))
+      if (!best || TRUST_RANK[s.trust] > TRUST_RANK[best.trust]) best = s;
+  return best;
+}
+
+export const spaceSources = (db: DbOrTx, spaceId: string): Promise<SourceRow[]> =>
+  db.select().from(docSources).where(eq(docSources.spaceId, spaceId));
+
+/** The default approval rule: a primary/reputable domain on the allowlist approves at once. */
+export function defaultApproval(c: ApprovalCandidate): DocumentStatus {
+  return c.source && (c.source.trust === 'primary' || c.source.trust === 'reputable')
+    ? 'approved'
+    : 'proposed';
+}
+
+/**
+ * Hosts a document's fetch may reach: the space's allowlisted domains, its feeds' hosts, and the
+ * document's own host once it is approved (a human approval of an off-list URL allows that host
+ * for that document).
+ */
+export function allowedHosts(sources: SourceRow[], doc: Pick<DocumentRow, 'url'>): string[] {
+  const hosts = new Set<string>();
+  for (const s of sources) {
+    const h = sourceHost(s);
+    if (h) hosts.add(h);
+  }
+  hosts.add(hostOf(doc.url).replace(/^www\./, ''));
+  return [...hosts];
+}
+
+export const hostAllowed = (hosts: string[], host: string): boolean =>
+  hosts.some((d) => hostMatches(host, d));
+
+/** Normalize a source's value by kind (domains lowercased and bare; URLs parsed). */
+export function normalizeSourceValue(kind: SourceRow['kind'], value: string): string {
+  if (kind === 'domain') return normalizeDomain(value);
+  if (kind === 'arxiv_query') return value.trim();
+  const u = new URL(value.trim());
+  if (u.protocol !== 'https:' && u.protocol !== 'http:') throw new Error('Feed URLs are http(s)');
+  u.hash = '';
+  return u.toString();
+}
+
+export interface NewDocument {
+  spaceId: string;
+  teamId: string;
+  url: string;
+  title?: string | null;
+  authors?: string[];
+  publishedAt?: Date | null;
+  sourceId: string | null;
+  trust: TrustTier | null;
+  status: DocumentStatus;
+  note?: string | null;
+  proposedBy: string | null;
+  proposedVia: string;
+  decidedBy?: string | null;
+}
+
+/** Insert a document unless its URL is already in the space; returns the row and whether new. */
+export async function insertDocument(
+  db: DbOrTx,
+  d: NewDocument,
+): Promise<{ row: DocumentRow; created: boolean }> {
+  const now = new Date();
+  const [row] = await db
+    .insert(documents)
+    .values({
+      id: newId('doc'),
+      spaceId: d.spaceId,
+      teamId: d.teamId,
+      url: d.url,
+      title: d.title ?? null,
+      authors: d.authors ?? [],
+      publishedAt: d.publishedAt ?? null,
+      sourceId: d.sourceId,
+      trust: d.trust,
+      status: d.status,
+      note: d.note ?? null,
+      proposedBy: d.proposedBy,
+      proposedVia: d.proposedVia,
+      decidedBy: d.status === 'proposed' ? null : (d.decidedBy ?? null),
+      decidedAt: d.status === 'proposed' ? null : now,
+    })
+    .onConflictDoNothing({ target: [documents.spaceId, documents.url] })
+    .returning();
+  if (row) return { row, created: true };
+  const [existing] = await db
+    .select()
+    .from(documents)
+    .where(and(eq(documents.spaceId, d.spaceId), eq(documents.url, d.url)));
+  return { row: existing!, created: false };
+}
+
+export const snapshotsOf = (db: DbOrTx, ids: string[]) =>
+  ids.length ? db.select().from(docSnapshots).where(inArray(docSnapshots.id, ids)) : [];

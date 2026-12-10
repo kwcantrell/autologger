@@ -1,0 +1,29 @@
+{
+  "name": "@autologger/documents",
+  "version": "3.0.0",
+  "private": true,
+  "type": "module",
+  "exports": {
+    ".": "./src/index.ts",
+    "./contract": "./src/contract/index.ts",
+    "./schema": "./src/schema.ts",
+    "./ops/documents": "./src/ops/documents.ts"
+  },
+  "scripts": {
+    "typecheck": "tsc -p .",
+    "test": "vitest run --passWithNoTests",
+    "smoke": "node scripts/smoke.ts"
+  },
+  "dependencies": {
+    "@autologger/kernel": "*",
+    "@mozilla/readability": "^0.6.0",
+    "drizzle-orm": "^0.45.0",
+    "fast-xml-parser": "^5.12.1",
+    "ipaddr.js": "^2.5.0",
+    "linkedom": "^0.18.15",
+    "postgres": "^3.4.7",
+    "robots-parser": "^3.1.2",
+    "unpdf": "^3.0.0",
+    "zod": "^4.1.0"
+  }
+}
