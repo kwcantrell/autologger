@@ -1,0 +1,436 @@
+// The Study extensions end to end: real Postgres, a fake "course" variant (test/db.ts), the
+// knowledge ops with Study page kinds and the Study ops. Covers the doc-citation round trip
+// (save → index → lint states), the claim index and lint, every skill gate passing and failing,
+// approval permissions, and export to a local bare git repository.
+
+import { execFileSync } from 'node:child_process';
+import { mkdtempSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { type Actor, executeOp, type OpName, type Surface } from '@autologger/kernel';
+import { eq } from 'drizzle-orm';
+import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
+import {
+  db,
+  docs,
+  grant,
+  makeActor,
+  queued,
+  resetDb,
+  setPushExport,
+  setupDb,
+  sqlClient,
+} from '../test/db.ts';
+import type { StudyLint } from './contract/index.ts';
+import { gitPushExport } from './exportGit.ts';
+import { wikiClaims, wikiDocCitations } from './schema.ts';
+
+beforeAll(setupDb);
+afterAll(() => sqlClient.end());
+beforeEach(resetDb);
+
+// Inputs are loosely typed: the Study kinds are not in the module's own (AutoLogger) kind enum.
+const call = (
+  actor: Actor,
+  name: OpName,
+  input: Record<string, unknown>,
+  surface: Surface = 'web',
+) =>
+  // biome-ignore lint/suspicious/noExplicitAny: results of several ops, checked field by field
+  executeOp(name, input, actor, surface) as Promise<any>;
+
+async function codeOf(p: Promise<unknown>): Promise<string> {
+  try {
+    await p;
+  } catch (e) {
+    return (e as { code?: string }).code ?? (e as Error).message;
+  }
+  return 'ok';
+}
+
+const COURSE = 'crs_apps';
+const day = (d: string) => new Date(`${d}T00:00:00Z`);
+
+function seedDocs() {
+  docs.set('doc_retry', {
+    course: COURSE,
+    title: 'Handling API errors',
+    url: 'https://docs.example.test/errors',
+    trust: 'primary',
+    snapshots: [
+      {
+        id: 'snap_1',
+        text: 'For 529 overloaded errors, retry with exponential backoff and jitter.',
+        at: day('2026-10-01'),
+      },
+    ],
+  });
+  docs.set('doc_blog', {
+    course: COURSE,
+    title: 'A community post',
+    url: 'https://blog.example.test/p',
+    trust: 'community',
+    snapshots: [{ id: 'snap_b', text: 'We cap retries at five.', at: day('2026-10-01') }],
+  });
+}
+
+const today = new Date().toISOString().slice(0, 10);
+const practice = (extra = '') =>
+  [
+    '## Summary',
+    'How to retry calls to the Claude API.',
+    '## Claims',
+    `- Retry 529s with exponential backoff and jitter — status: consensus; applies: Claude API; checked: ${today}; tags: latency; [errors](@doc:doc_retry#"retry with exponential backoff")`,
+    `- Cap retries at five — status: contested; applies: any; checked: ${today}; [post](@doc:doc_blog#"We cap retries at five")`,
+    extra,
+  ].join('\n');
+
+const skillBody = (
+  instruction = '- Retry 529 with exponential backoff and jitter [[Retries#claim-1]].',
+) =>
+  [
+    '---',
+    'name: claude-retries',
+    'description: Use when a service calls the Claude API and must survive overloads.',
+    'allowed-tools: Read, Bash(npm test:*)',
+    '---',
+    '## Instructions',
+    instruction,
+    '## Evals',
+    '- Given a 529, the client retries with backoff.',
+    '## Security review',
+    '- Read only; tests run through npm test.',
+    '## Versions',
+    '- Claude API, December 2026',
+    '## Notes',
+    '- Retries add latency: cap the total wait.',
+  ].join('\n');
+
+async function lint(actor: Actor): Promise<StudyLint> {
+  const r = await call(actor, 'wiki.lint', { showId: COURSE });
+  expect(r.study).toBeDefined();
+  return r.study as StudyLint;
+}
+
+async function setup() {
+  const owner = await makeActor();
+  const agent = await makeActor('mcp');
+  grant(COURSE, owner, 'manage');
+  grant(COURSE, agent, 'write');
+  seedDocs();
+  const page = await call(
+    agent,
+    'wiki.upsert',
+    {
+      showId: COURSE,
+      kind: 'practice',
+      title: 'Retries',
+      bodyMd: practice(),
+    },
+    'mcp',
+  );
+  return { owner, agent, page };
+}
+
+describe('document citations and claims', () => {
+  it('index on save, lint clean, then follow the document as it changes', async () => {
+    const { owner, page } = await setup();
+    const cites = await db
+      .select()
+      .from(wikiDocCitations)
+      .where(eq(wikiDocCitations.fromPageId, page.id));
+    expect(cites.map((c) => [c.docId, c.snapshotId])).toEqual([
+      ['doc_retry', 'snap_1'],
+      ['doc_blog', 'snap_b'],
+    ]);
+    const claims = await db.select().from(wikiClaims).where(eq(wikiClaims.pageId, page.id));
+    expect(claims.map((c) => [c.anchor, c.status])).toEqual([
+      ['claim-1', 'consensus'],
+      ['claim-2', 'contested'],
+    ]);
+    let s = await lint(owner);
+    expect(s.docCitations).toEqual([]);
+    // claim-2 rests on one community source only
+    expect(s.claims).toEqual([
+      expect.objectContaining({
+        title: 'Retries',
+        issues: ['claim-2: needs a primary or reputable source, or two community ones'],
+      }),
+    ]);
+    // A new snapshot keeps the quote: stale_snapshot (save again to move onto it).
+    docs.get('doc_retry')!.snapshots.push({
+      id: 'snap_2',
+      text: 'For 529 errors, retry with exponential backoff and jitter. New paragraph.',
+      at: new Date(),
+    });
+    s = await lint(owner);
+    expect(s.docCitations[0]!.items).toEqual([
+      expect.objectContaining({ docId: 'doc_retry', status: 'stale_snapshot' }),
+    ]);
+    // The wording changes: changed; then the passage goes: gone.
+    docs.get('doc_retry')!.snapshots.push({
+      id: 'snap_3',
+      text: 'For 529s, retry with exponential delays.',
+      at: new Date(),
+    });
+    s = await lint(owner);
+    expect(s.docCitations[0]!.items[0]!.status).toBe('changed');
+    docs.get('doc_retry')!.snapshots.push({ id: 'snap_4', text: 'Nothing here.', at: new Date() });
+    s = await lint(owner);
+    expect(s.docCitations[0]!.items[0]!.status).toBe('gone');
+    // A document of another course is unknown.
+    docs.set('doc_other', { ...docs.get('doc_blog')!, course: 'crs_other' });
+    await call(owner, 'wiki.patch', {
+      pageId: page.id,
+      append: '\nSee [x](@doc:doc_other#"We cap retries at five").',
+    });
+    s = await lint(owner);
+    expect(s.docCitations[0]!.items.map((i) => i.status)).toContain('unknown_document');
+  });
+
+  it("keeps a claim's changedAt until its text or status changes", async () => {
+    const { agent, page } = await setup();
+    const before = await db.select().from(wikiClaims).where(eq(wikiClaims.pageId, page.id));
+    await call(agent, 'wiki.patch', { pageId: page.id, append: '\nMore summary.' }, 'mcp');
+    const same = await db.select().from(wikiClaims).where(eq(wikiClaims.pageId, page.id));
+    expect(same.map((c) => c.changedAt.getTime())).toEqual(
+      before.map((c) => c.changedAt.getTime()),
+    );
+    await call(
+      agent,
+      'wiki.patch',
+      { pageId: page.id, edits: [{ find: 'status: contested', replace: 'status: superseded' }] },
+      'mcp',
+    );
+    const after = await db.select().from(wikiClaims).where(eq(wikiClaims.pageId, page.id));
+    expect(after[0]!.changedAt.getTime()).toBe(before[0]!.changedAt.getTime());
+    expect(after[1]!.changedAt.getTime()).toBeGreaterThan(before[1]!.changedAt.getTime());
+  });
+
+  it('[[Page#claim-N]] resolves to the page (no unresolved link)', async () => {
+    const { owner, agent } = await setup();
+    await call(
+      agent,
+      'wiki.upsert',
+      {
+        showId: COURSE,
+        kind: 'concept',
+        title: 'Backoff',
+        bodyMd: 'See [[Retries#claim-1]] and [[Retries#claim-2]].',
+      },
+      'mcp',
+    );
+    const r = await call(owner, 'wiki.lint', { showId: COURSE });
+    expect(r.unresolved).toEqual([]);
+  });
+
+  it('rejects AutoLogger kinds the Study config leaves out', async () => {
+    const { agent } = await setup();
+    expect(
+      await codeOf(
+        call(
+          agent,
+          'wiki.upsert',
+          { showId: COURSE, kind: 'person', title: 'X', bodyMd: 'x' } as never,
+          'mcp',
+        ),
+      ),
+    ).toContain('invalid_value');
+  });
+});
+
+describe('skill pages: gates, approval, export', () => {
+  async function skillSetup() {
+    const ctx = await setup();
+    const skill = await call(
+      ctx.agent,
+      'wiki.upsert',
+      {
+        showId: COURSE,
+        kind: 'skill',
+        title: 'Claude retries',
+        bodyMd: skillBody(),
+      },
+      'mcp',
+    );
+    return { ...ctx, skill };
+  }
+  const gatesFor = async (agent: Actor, pageId: string, result = 'pass') => {
+    for (const gate of ['evals', 'trigger', 'security', 'validation'] as const)
+      await call(
+        agent,
+        'wiki.recordGate',
+        { pageId, gate, result: result as 'pass', runId: `run-${gate}` },
+        'mcp',
+      );
+  };
+  const skillIssues = async (owner: Actor) =>
+    (await lint(owner)).skills.flatMap((s) => s.issues.map((i) => i.gate));
+
+  it('lists missing gates and approval, then passes once recorded and approved', async () => {
+    const { owner, agent, skill } = await skillSetup();
+    expect(await skillIssues(owner)).toEqual([
+      'evals',
+      'trigger',
+      'security',
+      'validation',
+      'approval',
+    ]);
+    await gatesFor(agent, skill.id);
+    expect(await skillIssues(owner)).toEqual(['approval']);
+    // approval: web only, manage only, current revision only
+    expect(
+      await codeOf(
+        call(agent, 'wiki.approve', { pageId: skill.id, revision: skill.revision }, 'mcp'),
+      ),
+    ).toBe('not_found');
+    expect(
+      await codeOf(call(agent, 'wiki.approve', { pageId: skill.id, revision: skill.revision })),
+    ).toBe('forbidden');
+    expect(await codeOf(call(owner, 'wiki.approve', { pageId: skill.id, revision: 99 }))).toBe(
+      'conflict',
+    );
+    const stranger = await makeActor();
+    expect(
+      await codeOf(call(stranger, 'wiki.approve', { pageId: skill.id, revision: skill.revision })),
+    ).toBe('not_found');
+    await call(owner, 'wiki.approve', { pageId: skill.id, revision: skill.revision });
+    expect(await skillIssues(owner)).toEqual([]);
+    // A failing gate shows; a newer passing run clears it.
+    await call(
+      agent,
+      'wiki.recordGate',
+      { pageId: skill.id, gate: 'evals', result: 'fail', runId: 'r9' },
+      'mcp',
+    );
+    expect(await skillIssues(owner)).toEqual(['evals']);
+    await call(
+      agent,
+      'wiki.recordGate',
+      { pageId: skill.id, gate: 'evals', result: 'pass', runId: 'r10' },
+      'mcp',
+    );
+    expect(await skillIssues(owner)).toEqual([]);
+  });
+
+  it('a changed claim makes gates stale and flags version pinning', async () => {
+    const { owner, agent, page, skill } = await skillSetup();
+    await gatesFor(agent, skill.id);
+    await call(owner, 'wiki.approve', { pageId: skill.id, revision: skill.revision });
+    await new Promise((r) => setTimeout(r, 5));
+    await call(
+      agent,
+      'wiki.patch',
+      {
+        pageId: page.id,
+        edits: [{ find: 'backoff and jitter —', replace: 'backoff, jitter and a cap —' }],
+      },
+      'mcp',
+    );
+    const gates = await skillIssues(owner);
+    expect(gates).toEqual(
+      expect.arrayContaining(['versions', 'evals', 'trigger', 'security', 'validation']),
+    );
+    expect(gates).not.toContain('approval');
+  });
+
+  it('app-side gates fail on an untraced, superseded or over-privileged skill', async () => {
+    const { owner, agent, page, skill } = await skillSetup();
+    await call(
+      agent,
+      'wiki.patch',
+      { pageId: page.id, edits: [{ find: 'status: contested', replace: 'status: superseded' }] },
+      'mcp',
+    );
+    await call(
+      agent,
+      'wiki.upsert',
+      {
+        showId: COURSE,
+        pageId: skill.id,
+        kind: 'skill',
+        title: 'Claude retries',
+        bodyMd: skillBody('- Cap at five [[Retries#claim-2]].\n- Just do it.').replace(
+          'Read, Bash(npm test:*)',
+          'Read, Write',
+        ),
+      },
+      'mcp',
+    );
+    const gates = await skillIssues(owner);
+    expect(gates.filter((g) => g === 'traceability')).toHaveLength(2);
+    expect(gates).toContain('privilege');
+  });
+
+  it('exports the approved skill to a bare repository, once', async () => {
+    const { owner, agent, skill } = await skillSetup();
+    // a draft agent page that is never approved: listed, not shipped, not blocking
+    await call(
+      agent,
+      'wiki.upsert',
+      {
+        showId: COURSE,
+        kind: 'agent',
+        title: 'Draft agent',
+        bodyMd: skillBody().replace('allowed-tools:', 'tools:'),
+      },
+      'mcp',
+    );
+    let dry = await call(owner, 'knowledge.export', {
+      showId: COURSE,
+      version: '1.0.0',
+      dryRun: true,
+    });
+    expect(dry.ok).toBe(false); // nothing approved yet
+    await gatesFor(agent, skill.id);
+    await call(owner, 'wiki.approve', { pageId: skill.id, revision: skill.revision });
+    dry = await call(owner, 'knowledge.export', { showId: COURSE, version: '1.0.0', dryRun: true });
+    expect(dry.ok).toBe(true);
+    expect(dry.files.map((f: { path: string }) => f.path)).toEqual([
+      '.claude-plugin/plugin.json',
+      'skills/claude-retries/SKILL.md',
+      'skills/claude-retries/EVALS.md',
+      'skills/claude-retries/SECURITY.md',
+      'SOURCES.md',
+    ]);
+    expect(dry.pages.find((p: { title: string }) => p.title === 'Draft agent')).toMatchObject({
+      ships: false,
+    });
+    expect(dry.jobId).toBeNull();
+    expect(
+      await codeOf(call(agent, 'knowledge.export', { showId: COURSE, version: '1.0.0' }, 'mcp')),
+    ).toBe('not_found');
+    const dir = mkdtempSync(join(tmpdir(), 'kexport-test-'));
+    try {
+      const bare = join(dir, 'plugin.git');
+      execFileSync('git', ['init', '-q', '--bare', bare]);
+      setPushExport(gitPushExport({ remote: bare }));
+      const res = await call(owner, 'knowledge.export', { showId: COURSE, version: '1.0.0' });
+      expect(res.jobId).toBe('job_1');
+      const { runKnowledgeExport } = await import('./ops/study.ts');
+      const pushed = await runKnowledgeExport(queued[0]!);
+      expect(pushed).toMatchObject({ branch: 'release/1.0.0', tag: 'v1.0.0' });
+      const refs = execFileSync('git', ['ls-remote', bare], { encoding: 'utf8' });
+      expect(refs).toContain('refs/heads/release/1.0.0');
+      expect(refs).toContain('refs/tags/v1.0.0');
+      expect(refs).not.toContain('refs/heads/main');
+      const skillMd = execFileSync(
+        'git',
+        ['--git-dir', bare, 'show', 'v1.0.0:skills/claude-retries/SKILL.md'],
+        {
+          encoding: 'utf8',
+        },
+      );
+      expect(skillMd).toContain('(Retries, claim 1)');
+      expect(skillMd).not.toContain('## Evals');
+      const sources = execFileSync('git', ['--git-dir', bare, 'show', 'v1.0.0:SOURCES.md'], {
+        encoding: 'utf8',
+      });
+      expect(sources).toContain('Handling API errors — https://docs.example.test/errors (primary)');
+      // the same version again: conflict, nothing overwritten
+      expect(await codeOf(runKnowledgeExport(queued[0]!))).toBe('conflict');
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+});

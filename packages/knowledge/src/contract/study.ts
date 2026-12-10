@@ -263,11 +263,13 @@ export function frontmatter(bodyMd: string): Map<string, string[]> | null {
 
 /** Tools that write files or run commands, or a wildcard: they need a justification. */
 export function riskyTool(tool: string): boolean {
-  if (tool.includes('*')) return true;
   const name = tool.replace(/\(.*$/, '').trim();
+  const pattern = /\((.*)\)\s*$/.exec(tool)?.[1]?.trim();
+  // A wildcard tool name (`*`, `mcp__*`) or a pattern that allows everything (`Bash(*)`).
+  if (name.includes('*') || pattern === '*' || pattern === ':*') return true;
   if (['Write', 'Edit', 'MultiEdit', 'NotebookEdit'].includes(name)) return true;
-  // Bash without a command pattern runs anything.
-  return name === 'Bash' && !/\(.+\)/.test(tool);
+  // Bash without a command pattern runs anything; `Bash(npm test:*)` is narrow.
+  return name === 'Bash' && !pattern;
 }
 
 /** What a skill page's checks know about a claim it cites (null: no such page or claim). */
