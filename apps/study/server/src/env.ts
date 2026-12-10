@@ -11,21 +11,40 @@ const list = (v: string | undefined) =>
 
 export const isProd = process.env.NODE_ENV === 'production';
 
+/** A setting Study cannot guess: refuse to start without it. */
+function required(name: string, why: string): string {
+  const v = process.env[name]?.trim();
+  if (!v) throw new Error(`${name} is not set: ${why}`);
+  return v;
+}
+
 export const env = {
-  databaseUrl:
-    process.env.STUDY_DATABASE_URL ??
-    process.env.DATABASE_URL ??
-    'postgres://autologger:autologger@localhost:54339/study',
+  // Never DATABASE_URL: on a shared machine that is AutoLogger's database.
+  databaseUrl: required(
+    'STUDY_DATABASE_URL',
+    'Study needs its own Postgres database (see docs/developers/study-variant.md).',
+  ),
   port: Number(process.env.STUDY_PORT ?? process.env.PORT ?? 8790),
-  publicUrl: (process.env.STUDY_PUBLIC_URL ?? 'http://localhost:5183').replace(/\/$/, ''),
+  publicUrl: (isProd
+    ? required(
+        'STUDY_PUBLIC_URL',
+        'in production Study needs its public origin (OAuth issuer, sign-in redirects, MCP resource).',
+      )
+    : (process.env.STUDY_PUBLIC_URL ?? 'http://localhost:5183')
+  ).replace(/\/$/, ''),
   devLogin: bool(process.env.DEV_LOGIN),
   google:
     process.env.GOOGLE_CLIENT_ID && process.env.GOOGLE_CLIENT_SECRET
       ? { clientId: process.env.GOOGLE_CLIENT_ID, clientSecret: process.env.GOOGLE_CLIENT_SECRET }
       : null,
   superadminEmails: list(process.env.SUPERADMIN_EMAILS),
-  /** STUDY_REQUIRE_APPROVAL=1: new accounts wait for a superadmin (default: active at once). */
-  requireApproval: bool(process.env.STUDY_REQUIRE_APPROVAL),
+  /**
+   * New accounts wait for a superadmin unless STUDY_REQUIRE_APPROVAL=0 (open sign-up): anyone who
+   * can sign in (Google) could otherwise fetch URLs through the server and use its storage.
+   */
+  requireApproval: process.env.STUDY_REQUIRE_APPROVAL?.trim()
+    ? bool(process.env.STUDY_REQUIRE_APPROVAL.trim())
+    : true,
   s3: {
     endpoint: process.env.S3_ENDPOINT,
     publicEndpoint: process.env.S3_PUBLIC_ENDPOINT ?? process.env.S3_ENDPOINT,

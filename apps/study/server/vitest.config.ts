@@ -15,6 +15,8 @@ export default defineConfig({
         ? `${process.env.TEST_DATABASE_URL.replace(/\/?$/, '')}_study`
         : 'postgres://autologger:autologger@localhost:54329/autologger_test_study',
       DEV_LOGIN: '0',
+      // Test accounts are active at once (the default makes them wait for a superadmin).
+      STUDY_REQUIRE_APPROVAL: '0',
       SUPERADMIN_EMAILS: '',
       S3_BUCKET: '',
       GITHUB_APP_ID: '',
