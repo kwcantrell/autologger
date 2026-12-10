@@ -2,7 +2,8 @@
 // reference AutoLogger's); deleting a session, show or team must delete them as the cascade did.
 
 import { changes, jobs, newId } from '@autologger/kernel';
-import { inArray, or } from 'drizzle-orm';
+import { wikiPages, wikiRevisions } from '@autologger/knowledge/schema';
+import { eq, inArray, or } from 'drizzle-orm';
 import { beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { db } from '../db/client.ts';
 import { call, resetDb, setupDb, studio } from './harness.ts';
@@ -50,5 +51,37 @@ describe('deleting a scope deletes its change log and jobs', () => {
     expect(await rowsOf(teamRows)).toMatchObject({ jobs: 2 });
     await call(owner, 'teams.delete', { teamId: team.id });
     expect(await rowsOf(teamRows)).toEqual({ changes: 0, jobs: 0 });
+  });
+});
+
+describe('deleting a scope cleans up its wiki (knowledge tables have no foreign keys to shows)', () => {
+  it('shows.delete deletes the show wiki and its revisions; sessions.delete unlinks recaps', async () => {
+    const { owner, team, show, session } = await studio();
+    const recap = await call(owner, 'wiki.upsert', {
+      showId: show.id,
+      kind: 'session',
+      title: 'Episode recap',
+      bodyMd: 'What happened.',
+      sessionId: session.id,
+    });
+    await call(owner, 'wiki.patch', { pageId: recap.id, append: '\nMore.' });
+    const shared = await call(owner, 'wiki.upsert', {
+      teamId: team.id,
+      kind: 'person',
+      title: 'Dana',
+      bodyMd: 'Host.',
+    });
+
+    await call(owner, 'sessions.delete', { sessionId: session.id });
+    const [kept] = await db.select().from(wikiPages).where(eq(wikiPages.id, recap.id));
+    expect(kept?.sessionId).toBeNull();
+
+    await call(owner, 'shows.delete', { showId: show.id });
+    expect(await db.select().from(wikiPages).where(eq(wikiPages.showId, show.id))).toEqual([]);
+    expect(await db.select().from(wikiRevisions).where(eq(wikiRevisions.pageId, recap.id))).toEqual(
+      [],
+    );
+    // The team wiki stays with the team.
+    expect(await db.select().from(wikiPages).where(eq(wikiPages.id, shared.id))).toHaveLength(1);
   });
 });
