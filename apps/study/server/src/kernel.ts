@@ -14,6 +14,7 @@ export type JobKind = (typeof JOB_KINDS)[number];
 
 export type ChangeEntity =
   | 'space'
+  | 'space_proposals'
   | 'document'
   | 'doc_source'
   | 'wiki_page'

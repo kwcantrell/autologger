@@ -12,6 +12,7 @@ import {
   snapshot,
 } from '@autologger/kernel';
 import { and, asc, count, desc, eq, ilike, inArray, or, sql } from 'drizzle-orm';
+import { DOCUMENT_DECISION_FIELDS, fieldsSnapshot, SOURCE_FIELDS } from '../changes.ts';
 import { documentsHost } from '../config.ts';
 import type { DocumentStatus, SectionDiff, SectionText } from '../contract/types.ts';
 import {
@@ -87,8 +88,8 @@ async function decide(
     summary: `${status === 'approved' ? 'Approved' : 'Rejected'} ${doc.title ?? doc.url}`,
     showId: doc.spaceId,
     teamId: doc.teamId,
-    before: snapshot(doc),
-    after: snapshot(row),
+    before: fieldsSnapshot(doc, DOCUMENT_DECISION_FIELDS),
+    after: fieldsSnapshot(row, DOCUMENT_DECISION_FIELDS),
   });
   if (status === 'approved' && doc.status !== 'approved')
     await host().enqueue(ctx.db, {
@@ -468,10 +469,9 @@ defineOp({
           .set(fields)
           .where(eq(docSources.id, old.id))
           .returning();
-        if (
-          JSON.stringify(snapshot(old)) !==
-          JSON.stringify(snapshot({ ...row!, updatedAt: old.updatedAt }))
-        )
+        const before = fieldsSnapshot(old, SOURCE_FIELDS);
+        const after = fieldsSnapshot(row, SOURCE_FIELDS);
+        if (JSON.stringify(before) !== JSON.stringify(after))
           await ctx.record({
             entity: 'doc_source',
             entityId: old.id,
@@ -479,8 +479,8 @@ defineOp({
             summary: `Changed source ${value}`,
             showId: input.spaceId,
             teamId,
-            before: snapshot(old),
-            after: snapshot(row),
+            before,
+            after,
           });
       } else {
         const [row] = await ctx.db

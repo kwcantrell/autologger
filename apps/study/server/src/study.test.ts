@@ -385,3 +385,136 @@ describe('undo rules', () => {
     expect(await codeOf(call(agent, 'changes.revert', { changeId: mine.id }, 'mcp'))).toBe('ok');
   });
 });
+
+describe('revert safety', () => {
+  const opChanges = async (actor: Actor, spaceId: string, op: string) =>
+    (await call(actor, 'changes.list', { spaceId })).filter((c: { op: string }) => c.op === op);
+
+  it('never lets an agent re-approve a document a person rejected', async () => {
+    const owner = await signUp('reject@example.test');
+    const agent = { ...owner, via: 'mcp' as const, clientName: 'Agent' };
+    const space = await call(owner, 'spaces.create', { name: 'Rejections', code: 'REJ' });
+    const { document } = await call(
+      agent,
+      'documents.propose',
+      { spaceId: space.id, url: 'https://elsewhere.test/post' },
+      'mcp',
+    );
+    expect(document.status).toBe('proposed');
+    await call(owner, 'documents.reject', { documentId: document.id, note: 'Not trusted.' });
+    const [rejection] = await opChanges(owner, space.id, 'documents.reject');
+    const [proposal] = await opChanges(owner, space.id, 'documents.propose');
+    // Undoing the rejection is a person's call; undoing the proposal would skip the rejection.
+    expect(await codeOf(call(agent, 'changes.revert', { changeId: rejection.id }, 'mcp'))).toBe(
+      'forbidden',
+    );
+    expect(await codeOf(call(agent, 'changes.revert', { changeId: proposal.id }, 'mcp'))).toBe(
+      'conflict',
+    );
+    expect(await codeOf(call(agent, 'documents.approve', { documentId: document.id }, 'mcp'))).toBe(
+      'not_found',
+    );
+    const again = await call(
+      agent,
+      'documents.propose',
+      { spaceId: space.id, url: 'https://elsewhere.test/post' },
+      'mcp',
+    );
+    expect(again).toMatchObject({ created: false, document: { status: 'rejected' } });
+    // Undo writes back only the decision, and refuses when it moved on outside the change log.
+    await db.execute(
+      sql`update documents.documents set status = 'approved', latest_snapshot_id = 'snp_x' where id = ${document.id}`,
+    );
+    expect(await codeOf(call(owner, 'changes.revert', { changeId: rejection.id }))).toBe(
+      'conflict',
+    );
+    await db.execute(
+      sql`update documents.documents set status = 'rejected' where id = ${document.id}`,
+    );
+    await call(owner, 'changes.revert', { changeId: rejection.id });
+    const [row] = await db.execute<{ status: string; latest_snapshot_id: string }>(
+      sql`select status, latest_snapshot_id from documents.documents where id = ${document.id}`,
+    );
+    expect(row).toMatchObject({ status: 'proposed', latest_snapshot_id: 'snp_x' });
+  });
+
+  it('never lets an agent restore a removed or downgraded allowlist source', async () => {
+    const owner = await signUp('allow@example.test');
+    const agent = { ...owner, via: 'mcp' as const, clientName: 'Agent' };
+    const space = await call(owner, 'spaces.create', { name: 'Allowlist', code: 'ALW' });
+    const { sources } = await call(owner, 'sources.save', {
+      spaceId: space.id,
+      sources: [
+        { kind: 'domain', value: 'keep.test', trust: 'primary' },
+        { kind: 'domain', value: 'gone.test', trust: 'primary' },
+      ],
+    });
+    const keep = sources.find((s: { value: string }) => s.value === 'keep.test');
+    await call(owner, 'sources.save', {
+      spaceId: space.id,
+      sources: [{ id: keep.id, kind: 'domain', value: 'keep.test', trust: 'community' }],
+    });
+    const changed = (await opChanges(owner, space.id, 'sources.save')).filter(
+      (c: { kind: string }) => c.kind !== 'create',
+    );
+    expect(changed.map((c: { kind: string }) => c.kind).sort()).toEqual(['delete', 'update']);
+    for (const c of changed)
+      expect(await codeOf(call(agent, 'changes.revert', { changeId: c.id }, 'mcp'))).toBe(
+        'forbidden',
+      );
+    // A person's undo of the downgrade restores the trust tier, not the worker's poll state.
+    await db.execute(
+      sql`update documents.doc_sources set poll_error = 'later' where id = ${keep.id}`,
+    );
+    const downgrade = changed.find((c: { kind: string }) => c.kind === 'update');
+    await call(owner, 'changes.revert', { changeId: downgrade.id });
+    const after = await call(owner, 'sources.list', { spaceId: space.id });
+    expect(after.sources).toEqual([
+      expect.objectContaining({ value: 'keep.test', trust: 'primary', pollError: 'later' }),
+    ]);
+  });
+
+  it('undoes a proposal without touching the space’s settings, and an accepted one source and all', async () => {
+    const owner = await signUp('proposals@example.test');
+    const agent = { ...owner, via: 'mcp' as const, clientName: 'Agent' };
+    const space = await call(owner, 'spaces.create', { name: 'Proposals', code: 'PRP' });
+    const propose = (value: string) =>
+      call(
+        agent,
+        'spaces.proposeSource',
+        { spaceId: space.id, kind: 'domain', value, trust: 'reputable', notes: 'x' },
+        'mcp',
+      );
+    await propose('one.test');
+    await call(owner, 'spaces.update', { spaceId: space.id, name: 'Renamed' });
+    const [mine] = await opChanges(owner, space.id, 'spaces.proposeSource');
+    await call(agent, 'changes.revert', { changeId: mine.id }, 'mcp');
+    const now = await call(owner, 'spaces.get', { spaceId: space.id });
+    expect(now).toMatchObject({ name: 'Renamed', proposedSources: [] });
+
+    // Accepted: the agent can no longer take its proposal back; a person's undo of the
+    // allowlist row removes the source.
+    await propose('two.test');
+    await call(owner, 'spaces.resolveProposal', {
+      spaceId: space.id,
+      kind: 'domain',
+      value: 'two.test',
+      accept: true,
+    });
+    const [second] = await opChanges(owner, space.id, 'spaces.proposeSource');
+    expect(await codeOf(call(agent, 'changes.revert', { changeId: second.id }, 'mcp'))).toBe(
+      'conflict',
+    );
+    const resolved = await opChanges(owner, space.id, 'spaces.resolveProposal');
+    expect(resolved.map((c: { entity: string }) => c.entity).sort()).toEqual([
+      'doc_source',
+      'space_proposals',
+    ]);
+    const added = resolved.find((c: { entity: string }) => c.entity === 'doc_source');
+    expect(await codeOf(call(agent, 'changes.revert', { changeId: added.id }, 'mcp'))).toBe(
+      'forbidden',
+    );
+    await call(owner, 'changes.revert', { changeId: added.id });
+    expect((await call(owner, 'sources.list', { spaceId: space.id })).sources).toEqual([]);
+  });
+});

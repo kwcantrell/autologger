@@ -15,6 +15,7 @@ import {
   jobs,
   newId,
   notFound,
+  pickFields,
   registerChangeEntity,
   revertChange,
   snapshot,
@@ -27,7 +28,34 @@ import type { Space, TeamSummary } from '../contract.ts';
 import { personalTeams, spaces } from '../schema.ts';
 import { requireSpace, requireTeam, type SpaceRow, teamRole } from '../scopes.ts';
 
-registerChangeEntity('space', { table: spaces } as never);
+/** What spaces.update changes: undo writes back just these. */
+const SPACE_SETTINGS = [
+  'name',
+  'description',
+  'topicMap',
+  'exportPluginName',
+  'exportRepo',
+  'exportInstallationId',
+];
+/** What spaces.proposeSource / resolveProposal change: undo writes back only the proposals. */
+const SPACE_PROPOSALS = ['proposedSources'];
+const pick = (row: object | undefined, fields: string[]) =>
+  snapshot(pickFields(row as Record<string, unknown> | undefined, fields));
+
+// Two entities over the same row, so an agent's proposal and a person's settings are undone
+// independently and neither undo ever rewrites the other's columns.
+registerChangeEntity('space', {
+  table: spaces,
+  fields: SPACE_SETTINGS,
+  fieldsMovedMessage:
+    'The space’s settings changed again since; this change can no longer be undone.',
+} as never);
+registerChangeEntity('space_proposals', {
+  table: spaces,
+  fields: SPACE_PROPOSALS,
+  fieldsMovedMessage:
+    'The space’s proposed sources changed again since; this change can no longer be undone.',
+} as never);
 
 const iso = (d: Date | null) => (d ? d.toISOString() : null);
 
@@ -219,8 +247,8 @@ defineOp({
       summary: `Updated space ${row!.name}`,
       showId: space.id,
       teamId: space.teamId,
-      before: snapshot(space),
-      after: snapshot(row),
+      before: pick(space, SPACE_SETTINGS),
+      after: pick(row, SPACE_SETTINGS),
     });
     return toSpace(row!, 'manage');
   },
@@ -248,14 +276,14 @@ defineOp({
       .where(eq(spaces.id, space.id))
       .returning();
     await ctx.record({
-      entity: 'space',
+      entity: 'space_proposals',
       entityId: space.id,
       kind: 'update',
       summary: `Proposed source ${entry.value}`,
       showId: space.id,
       teamId: space.teamId,
-      before: snapshot(space),
-      after: snapshot(row),
+      before: pick(space, SPACE_PROPOSALS),
+      after: pick(row, SPACE_PROPOSALS),
     });
     return toSpace(row!, access);
   },
@@ -290,18 +318,33 @@ defineOp({
             eq(docSources.value, entry.value),
           ),
         );
-      if (!dup)
-        await ctx.db.insert(docSources).values({
-          id: newId('dsr'),
-          spaceId: space!.id,
+      if (!dup) {
+        const [source] = await ctx.db
+          .insert(docSources)
+          .values({
+            id: newId('dsr'),
+            spaceId: space!.id,
+            teamId: space!.teamId,
+            kind: entry.kind,
+            value: normalizeSourceValue(entry.kind, entry.value),
+            trust: entry.trust,
+            label: entry.label ?? null,
+            notes: entry.notes ?? null,
+            approvedBy: ctx.actor.user.id,
+          })
+          .returning();
+        // Same change group as the proposal's removal: undoing this change removes the source.
+        await ctx.record({
+          entity: 'doc_source',
+          entityId: source!.id,
+          kind: 'create',
+          summary: `Added source ${source!.value}`,
+          showId: space!.id,
           teamId: space!.teamId,
-          kind: entry.kind,
-          value: normalizeSourceValue(entry.kind, entry.value),
-          trust: entry.trust,
-          label: entry.label ?? null,
-          notes: entry.notes ?? null,
-          approvedBy: ctx.actor.user.id,
+          before: null,
+          after: snapshot(source),
         });
+      }
     }
     const [row] = await ctx.db
       .update(spaces)
@@ -309,14 +352,14 @@ defineOp({
       .where(eq(spaces.id, space!.id))
       .returning();
     await ctx.record({
-      entity: 'space',
+      entity: 'space_proposals',
       entityId: space!.id,
       kind: 'update',
       summary: `${input.accept ? 'Allowlisted' : 'Dismissed'} proposed source ${proposal.value}`,
       showId: space!.id,
       teamId: space!.teamId,
-      before: snapshot(space),
-      after: snapshot(row),
+      before: pick(space, SPACE_PROPOSALS),
+      after: pick(row, SPACE_PROPOSALS),
     });
     return toSpace(row!, 'manage');
   },
