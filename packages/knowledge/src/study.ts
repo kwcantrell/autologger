@@ -630,7 +630,8 @@ export interface ExportTree {
  * an approval; one approved but edited since (or failing any gate) blocks the release (ok false)
  * unless the manager excludes it on purpose (`exclude`). Pages never approved are listed (ships
  * false) and do not block. Paths: .claude-plugin/plugin.json, skills/<name>/SKILL.md (+ EVALS.md,
- * SECURITY.md), agents/<name>.md (+ <name>.evals.md), SOURCES.md.
+ * SECURITY.md), agents/<name>.md (+ docs/agents/<name>/EVALS.md, SECURITY.md: Claude Code loads every
+ * .md under agents/ as an agent), SOURCES.md.
  */
 export async function buildExport(
   db: DbOrTx,
@@ -741,8 +742,17 @@ export async function buildExport(
         });
     } else {
       files.push({ path: `agents/${name}.md`, content: `${main}\n` });
+      // Claude Code loads every .md under agents/ as an agent, so the notes live outside it.
       if (evals)
-        files.push({ path: `agents/${name}.evals.md`, content: `# Evals\n\n${plain(evals)}\n` });
+        files.push({
+          path: `docs/agents/${name}/EVALS.md`,
+          content: `# Evals\n\n${plain(evals)}\n`,
+        });
+      if (security)
+        files.push({
+          path: `docs/agents/${name}/SECURITY.md`,
+          content: `# Security review\n\n${plain(security)}\n`,
+        });
     }
   }
   const ok = report.every((p) => !p.ships || !p.issues.length) && files.length > 0;
