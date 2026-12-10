@@ -7,8 +7,11 @@ Read ARCHITECTURE.md first. The rules that keep this codebase clean:
   add bespoke REST routes; HTTP RPC, MCP and Companion all dispatch through the registry. The
   only non-op routes are auth, OAuth, MCP transport, file transfers (exports, wiki body uploads)
   and WebSockets.
-- **Authorize inside the op** with `requireShow` / `requireSession` / `requireTeamRole`.
-  Missing access answers `not_found`.
+- **Authorize inside the op** with `requireShow` / `requireSession` / `requireTeamRole`
+  (AutoLogger's wrappers over the kernel's `requireScope`). Missing access answers `not_found`.
+- **`packages/kernel` knows no AutoLogger nouns** and imports nothing from `apps/*` (lint
+  enforces it). AutoLogger plugs in through `apps/server/src/kernel.ts` and the kernel's
+  `register*` hooks. See `packages/kernel/CLAUDE.md` before changing it.
 - **Record content writes** (`ctx.record`) with before/after snapshots so the change can be
   undone, and **publish** realtime messages with `ctx.publish` (delivered after commit).
 - **Op descriptions are agent documentation.** Write them for an LLM reading the MCP tool list:
@@ -16,8 +19,9 @@ Read ARCHITECTURE.md first. The rules that keep this codebase clean:
 - **The app never calls an LLM.** AI features are MCP tools used by external agents.
 - Server code runs on Node type stripping: erasable TypeScript only (no enums, namespaces or
   parameter properties) and relative imports end in `.ts`.
-- Schema changes: edit `apps/server/src/db/schema.ts`, then `npx drizzle-kit generate` in
-  `apps/server`. Never edit generated migrations.
+- Schema changes: edit `apps/server/src/db/schema.ts` (kernel tables:
+  `packages/kernel/src/schema.ts`), then `npx drizzle-kit generate` in `apps/server`. Never edit
+  generated migrations.
 - Tests: ops-level tests against real Postgres in `apps/server/src/test`. Keep them lean.
 - `apps/stt` is the Python speech-to-text service (its own `CLAUDE.md`, pyproject and CI job;
   not an npm workspace). AutoLogger talks to it only through the contract in

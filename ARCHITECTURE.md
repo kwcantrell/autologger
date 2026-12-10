@@ -36,11 +36,17 @@ in the change log, and can be undone from the session's **Agents** tab.
 ## Layout
 
 ```
+packages/kernel     what every module and variant builds on (docs/developers/platform-modules.md):
+                    ops registry, Ctx/actor, errors, ids, change log + undo registry, scope
+                    hooks, realtime bus, job queue, embedding client, and the kernel tables
+                    (users, teams, credentials, changes, jobs, text_vectors) in the `kernel`
+                    Postgres schema. Knows no AutoLogger nouns; imports nothing from apps/*
 packages/contract   Zod schemas + types shared by server, web and companion:
                     entities, op inputs, dashboard spec, WS messages, timecode math
-apps/server         HTTP/WS/MCP server and the worker (same codebase, two entrypoints)
-  src/db            Drizzle schema, client, migrations
-  src/core          ops registry, actor, authz, change log, bus, errors
+apps/server         HTTP/WS/MCP server and the worker (same codebase, two entrypoints): the
+                    AutoLogger variant. src/kernel.ts tells the kernel about it (types + hooks)
+  src/db            Drizzle schema (AutoLogger tables; re-exports the kernel's), client, migrations
+  src/core          AutoLogger authz (team/show/session scope kinds) and realtime messages
   src/ops           one file per domain: teams, shows, sessions, events, transport,
                     transcript, topics, dashboards, wiki, media, search, changes, admin, tokens
   src/http          Hono app: auth routes, /api/rpc/:op, exports, static SPA
@@ -80,8 +86,10 @@ export const createEvent = defineOp({
 - Long-poll ops (`jobs.list` with `waitSec`) define `watch`: it starts listening on the realtime bus
   before the transaction, waits after commit (no DB connection held; ends early on client
   disconnect via the request's AbortSignal), then the op runs again in a new transaction.
-- Authorization is explicit inside `run` via helpers in `core/authz.ts`: `requireTeamRole`,
-  `requireShow(ctx, showId, 'read'|'write')`, `requireSession(ctx, sessionId, 'read'|'write')`.
+- Authorization is explicit inside `run`. The kernel's `requireScope(ctx, { kind, id }, level)`
+  dispatches to scope kinds the variant registers; AutoLogger registers `team`, `show` and
+  `session` in `core/authz.ts`, whose `requireTeamRole`, `requireShow(ctx, showId, level)` and
+  `requireSession(ctx, sessionId, level)` wrap it.
 - Errors: `AppError(code, message)`; codes `bad_request`, `unauthenticated`, `forbidden`,
   `not_found`, `conflict`, `unavailable`. HTTP maps to 400/401/403/404/409/503.
 
@@ -91,10 +99,15 @@ Writes to session/show content (`events`, `topics`, `transcript_edits`, `session
 the active STT run, `dashboards`, `wiki_pages`, `categories`) call `ctx.record({ entity, id, before, after, sessionId?, showId })`
 in the same transaction. Each change row stores actor, surface (`via`), MCP client name, op name,
 before/after JSON. `changes.revert` restores `before` (or deletes when `before` is null) and is
-itself recorded. The Agents tab lists the session's changes and offers undo; `/changes` lists the
+itself recorded. The restore is the kernel's (`revertChange`): each entity is registered with
+`registerChangeEntity` (its table, plus hooks for special cases such as clock changes), and the
+`changes.*` ops in `apps/server/src/ops/changes.ts` dispatch to it. The Agents tab lists the session's changes and offers undo; `/changes` lists the
 whole show's, including show-level ones (wiki pages, event buttons: `sessionId` null).
 
 ## Realtime
+
+Internally the bus has topics `scope:<kind>:<id>` (e.g. `scope:session:<id>`) and `user:<id>`;
+the sockets subscribe to their scope's topic and forward messages unchanged.
 
 Clients open `/ws/session/:id`. After authz the server sends `hello` and then pushes
 `{ type: 'change', entity, op: 'upsert'|'delete', id, data? }` and `{ type: 'transport', state }`.

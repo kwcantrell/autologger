@@ -221,6 +221,43 @@ Each step is its own PR; tests pass at every step; MCP tool names unchanged thro
   module stores its own vectors in its own schema. `EMBED_URL` points at Ollama today and may
   point at `apps/stt` `/v1/embed` later (a config change).
 
+## Step 1 as built (kernel)
+
+`packages/kernel` exists; `apps/server` is the AutoLogger variant on top of it. What differs
+from the plan above, and why:
+
+- **Types come through declaration merging.** A variant augments `Register` (op inputs and
+  outputs, db, bus messages, device) and `Names` (change entities, job kinds) in one file
+  (`apps/server/src/kernel.ts`), and passes the runtime pieces to `configureKernel`. `Names` is
+  separate from `Register` because the kernel tables' types use it and `Register.db` uses the
+  tables. `OpName` is the variant's `opInputs` keys; contract still holds one `opInputs` map,
+  which becomes a merge of module contracts once modules exist.
+- **`changes.*` ops stay in the variant.** The kernel owns the log, the writer
+  (`ctx.record`), the entity registry and the generic undo (`registerChangeEntity`,
+  `revertChange`, `cancelsNewer`). Listing and the revert ops need AutoLogger's scopes (session,
+  show, team) to authorize and its own enrichment (event times, transcript diffs, clock changes
+  undone with their retimed events), so they live in `apps/server/src/ops/changes.ts` and
+  dispatch to the kernel.
+- **Scope ids in `changes` and `jobs` keep AutoLogger's columns** (`session_id`, `show_id`,
+  `team_id`) as plain ids without foreign keys. Generic scope columns need a data migration and
+  a rewrite of the change-list queries; that is a later step. `RecordChange` keeps those fields
+  for the same reason. The delete ops (sessions, shows, teams) delete their rows, as the
+  dropped cascade did. The `jobs_one_active_comment_fetch` partial index (an AutoLogger kind)
+  also stays on the kernel table for now.
+- **The worker loop, MCP server and RPC routes stay in `apps/server`.** The kernel has the
+  generic dispatch (`executeOp`, `listOps`, `getOp`) and the queue mechanics with a claim
+  policy hook (`useClaimPolicy`) and an announcer hook (`useJobAnnouncer`); tool naming, server
+  instructions, the HTTP app and the job handlers are the variant's.
+- **`Surface` still includes `companion`.** A device binding is variant-typed (`Register.device`).
+- **The schema move** is two generated migrations: `0035_kernel_scope_ids` (create the schema,
+  drop the four upward foreign keys) and `0036_kernel_schema` (`SET SCHEMA kernel` for 13 tables,
+  plus re-pointing the module tables' foreign keys). drizzle-kit asks interactively whether each
+  table was moved; the answers were "rename from public". Variant connections put `kernel` on
+  their `search_path`, so existing raw SQL keeps working unqualified.
+- **Embeddings:** the kernel has the HTTP client (`embed`, batching, normalization, dimensions
+  check), `textHash`, `vectorLiteral` and `text_vectors`; instructions stay with the module that
+  embeds.
+
 ## Open questions
 
 - **Rename** `apps/server` + `apps/web` to `apps/autologger-*`? Cosmetic; defer.

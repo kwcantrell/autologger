@@ -46,6 +46,35 @@
           }
         }
       }
+    },
+    {
+      "includes": ["packages/kernel/**"],
+      "linter": {
+        "rules": {
+          "style": {
+            "noRestrictedImports": {
+              "level": "error",
+              "options": {
+                "paths": {
+                  "@autologger/contract": "The kernel knows no variant: shared wire types go in packages/kernel/src/contract.ts.",
+                  "@autologger/server": "The kernel never imports a variant.",
+                  "@autologger/web": "The kernel never imports a variant."
+                },
+                "patterns": [
+                  {
+                    "group": ["**/apps/**"],
+                    "message": "The kernel never imports from apps/* (variants register hooks instead)."
+                  },
+                  {
+                    "group": ["../../**"],
+                    "message": "The kernel imports only its own files and packages."
+                  }
+                ]
+              }
+            }
+          }
+        }
+      }
     }
   ]
 }
