@@ -123,6 +123,8 @@ function ExportForm({
     e.preventDefault();
     if (validVersion) setChecked(version.trim());
   };
+  /** This version was just pushed: exporting it again would only fail. */
+  const pushed = !!run.data?.ok && run.data.version === checked;
   const report = checked && dry.data?.version === checked ? dry.data : undefined;
   const ships = report?.pages.filter((p) => p.ships && !p.excluded) ?? [];
 
@@ -146,12 +148,7 @@ function ExportForm({
   return (
     <div className="flex flex-col gap-3">
       <form className="flex flex-wrap items-end gap-2" onSubmit={check}>
-        <LabeledField
-          id="export-version"
-          label="Version"
-          hint="Semver, e.g. 1.4.0 or 1.4.0-beta.1."
-          className="w-48"
-        >
+        <LabeledField id="export-version" label="Version" className="w-48">
           <Input
             id="export-version"
             aria-describedby="export-version-hint"
@@ -170,13 +167,17 @@ function ExportForm({
         {report?.ok && (
           <Button
             type="button"
-            disabled={run.isPending || exporting || !jobsKnown || dry.isFetching}
+            disabled={run.isPending || exporting || !jobsKnown || dry.isFetching || pushed}
             onClick={push}
           >
             {run.isPending ? 'Exporting…' : `Export ${checked}`}
           </Button>
         )}
       </form>
+      <p id="export-version-hint" className="-mt-1 text-xs text-si-muted">
+        Semver, e.g. 1.4.0 or 1.4.0-beta.1: the branch release/&lt;version&gt; and the tag
+        v&lt;version&gt;.
+      </p>
       {exporting && (
         <p role="status" className="text-sm text-si-muted">
           An export is running; wait for it to finish before starting another.
@@ -234,10 +235,11 @@ function DryRunReport({
                         : 'blocks the release'}
                 </span>
                 {/* An approved page can be left out (e.g. edited since its approval). */}
-                {p.approvedRevision !== null && (p.issues.length > 0 || out) && (
+                {(out || (p.approvedRevision !== null && p.issues.length > 0)) && (
                   <label htmlFor={id} className="ml-auto flex items-center gap-2 text-si-muted">
                     <Checkbox
                       id={id}
+                      aria-label={`Leave ${p.title} out of this release`}
                       checked={out}
                       onCheckedChange={(v) => onExclude(p.pageId, v === true)}
                     />

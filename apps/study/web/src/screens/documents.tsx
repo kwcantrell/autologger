@@ -120,12 +120,7 @@ export function DocumentsScreen({ space }: { space: Space }) {
 
       <Section title={`Approved documents${approved.data ? ` (${approved.data.total})` : ''}`}>
         <form onSubmit={submit} className="flex max-w-2xl flex-wrap items-end gap-2">
-          <LabeledField
-            id="doc-url"
-            label="Document URL"
-            hint="Fetched at once when its domain is on the allowlist; otherwise proposed for a manager to decide."
-            className="min-w-0 flex-1 basis-72"
-          >
+          <LabeledField id="doc-url" label="Document URL" className="min-w-0 flex-1 basis-72">
             <Input
               id="doc-url"
               type="url"
@@ -139,6 +134,10 @@ export function DocumentsScreen({ space }: { space: Space }) {
             {propose.isPending ? 'Adding…' : 'Add document'}
           </Button>
         </form>
+        <p id="doc-url-hint" className="-mt-1 text-xs text-si-muted">
+          Fetched at once when its domain is on the allowlist; otherwise proposed for a manager to
+          decide.
+        </p>
         <ErrorText error={propose.error} />
         {approved.error ? (
           <LoadError what="approved documents" query={approved} />

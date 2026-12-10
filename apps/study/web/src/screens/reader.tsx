@@ -126,7 +126,7 @@ export function DocumentReader({ documentId }: { space: Space; documentId: strin
           </details>
           <nav
             aria-label="Contents"
-            className="sticky top-20 hidden max-h-[calc(100dvh-6rem)] self-start overflow-y-auto lg:block"
+            className="sticky top-20 max-h-[calc(100dvh-6rem)] self-start overflow-y-auto max-lg:hidden"
           >
             {toc}
           </nav>

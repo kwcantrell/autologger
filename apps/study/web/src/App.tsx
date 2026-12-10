@@ -92,7 +92,7 @@ function Shell({ user, children }: { user?: string; children: ReactNode }) {
             <BookOpen className="size-5 text-primary" aria-hidden />
             <span>Study</span>
           </Link>
-          <span className="hidden text-sm text-si-muted sm:inline">
+          <span className="text-sm text-si-muted max-sm:hidden">
             Research wikis from trusted sources, shipped as Claude skills
           </span>
           {user && (
@@ -100,7 +100,7 @@ function Shell({ user, children }: { user?: string; children: ReactNode }) {
               <Link href="/tokens" className="text-si-muted hover:text-si-fg">
                 Connect an agent
               </Link>
-              <span className="hidden text-si-muted sm:inline">{user}</span>
+              <span className="text-si-muted max-sm:hidden">{user}</span>
               <Button size="sm" variant="ghost" onClick={signOut}>
                 Sign out
               </Button>
