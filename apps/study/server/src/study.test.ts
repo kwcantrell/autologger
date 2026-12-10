@@ -140,6 +140,21 @@ describe('tenancy', () => {
     expect(
       await codeOf(call(agent, 'sources.save', { spaceId: space.id, sources: [] }, 'mcp')),
     ).toBe('not_found');
+    // Resolving a proposal is a person's call, one atomic step.
+    const pick = { spaceId: space.id, kind: 'domain', value: 'owasp.org' } as const;
+    expect(
+      await codeOf(call(agent, 'spaces.resolveProposal', { ...pick, accept: true }, 'mcp')),
+    ).toBe('not_found');
+    expect(await codeOf(call(bo, 'spaces.resolveProposal', { ...pick, accept: true }))).toBe(
+      'not_found',
+    );
+    const resolved = await call(ana, 'spaces.resolveProposal', { ...pick, accept: true });
+    expect(resolved.proposedSources).toEqual([]);
+    const { sources } = await call(ana, 'sources.list', { spaceId: space.id });
+    expect(sources.map((s: { value: string }) => s.value)).toEqual(['owasp.org']);
+    expect(await codeOf(call(ana, 'spaces.resolveProposal', { ...pick, accept: false }))).toBe(
+      'not_found',
+    );
     expect(codeFrom('Building distributed applications with Claude')).toBe('BDAWC');
   });
 });

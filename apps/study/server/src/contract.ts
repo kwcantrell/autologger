@@ -100,6 +100,12 @@ export const studyOwnOpInputs = {
     label: z.string().trim().max(200).optional(),
     notes: z.string().trim().max(2000).describe('Why this source is trustworthy.'),
   }),
+  'spaces.resolveProposal': z.object({
+    spaceId: Id,
+    kind: z.enum(['domain', 'rss', 'atom', 'arxiv_query', 'changelog']),
+    value: z.string().trim().min(1).max(2000),
+    accept: z.boolean().describe('true: add it to the allowlist; false: dismiss it.'),
+  }),
   'tokens.list': z.object({}),
   'tokens.create': z.object({ name: z.string().trim().min(1).max(80) }),
   'tokens.revoke': z.object({ tokenId: Id }),
@@ -111,6 +117,10 @@ export const studyOwnOpInputs = {
   'jobs.list': z.object({
     spaceId: Id,
     status: z.array(z.enum(['queued', 'running', 'done', 'failed'])).optional(),
+    kinds: z
+      .array(z.enum(['doc_fetch', 'doc_extract', 'feed_poll', 'knowledge_export']))
+      .optional()
+      .describe('Only these job kinds, e.g. ["knowledge_export"] for export history.'),
     limit: z.number().int().min(1).max(200).default(50),
   }),
 };
@@ -188,6 +198,7 @@ export interface StudyOwnOpOutputs {
   'spaces.create': Space;
   'spaces.update': Space;
   'spaces.proposeSource': Space;
+  'spaces.resolveProposal': Space;
   'tokens.list': TokenSummary[];
   'tokens.create': { token: string; tokenInfo: TokenSummary };
   'tokens.revoke': { revoked: boolean };
