@@ -1,6 +1,5 @@
-# Proposed GitHub Actions workflow for apps/stt (copy to .github/workflows/stt.yml after the move).
-# CPU only: lint, unit/API tests and run-schema checks. GPU tests (pytest -m gpu) and
-# evaluations run on demand on a GPU machine, not in CI.
+# apps/stt (Python): CPU only — lint, unit/API tests and run-schema checks. GPU tests (pytest -m gpu)
+# and evaluations run on demand on a GPU machine.
 name: stt
 on:
   pull_request:
