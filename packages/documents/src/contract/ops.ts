@@ -7,6 +7,7 @@ import type {
   DocumentDiffResult,
   DocumentFindHit,
   DocumentInfo,
+  DocumentLocateResult,
   DocumentReadResult,
   ProposeResult,
 } from './types.ts';
@@ -68,11 +69,48 @@ export const documentOpInputs = {
     fromSnapshotId: id.optional(),
     toSnapshotId: id.optional(),
   }),
-  'sources.list': z.object({ spaceId: id }),
-  'sources.save': z.object({
-    spaceId: id,
-    sources: z.array(SourceInput).max(MAX_SOURCES_PER_SPACE),
+  'documents.locate': z.object({
+    documentId: id,
+    exact: z.string().min(1).max(2000).describe('The quoted text, as cited.'),
+    prefix: z
+      .string()
+      .max(200)
+      .optional()
+      .describe('Text just before the quote (tells repeats apart).'),
+    suffix: z.string().max(200).optional().describe('Text just after the quote.'),
+    sectionPath: z
+      .string()
+      .trim()
+      .min(1)
+      .max(40)
+      .optional()
+      .describe(
+        'The section the quote was in when cited ("2.1", "p3"): `moved` is reported against it.',
+      ),
   }),
+  'sources.list': z.object({ spaceId: id }),
+  'sources.save': z
+    .object({
+      spaceId: id,
+      sources: z
+        .array(SourceInput)
+        .max(MAX_SOURCES_PER_SPACE)
+        .optional()
+        .describe('The whole allowlist (replace form). Omit to use add/remove.'),
+      add: z
+        .array(SourceInput)
+        .max(MAX_SOURCES_PER_SPACE)
+        .optional()
+        .describe('Entries to add (no id) or update (with id); others stay as they are.'),
+      remove: z
+        .array(id)
+        .max(MAX_SOURCES_PER_SPACE)
+        .optional()
+        .describe('Ids of entries to remove; others stay as they are.'),
+    })
+    .refine((v) => (v.sources === undefined) !== (v.add === undefined && v.remove === undefined), {
+      message: 'Pass either sources (the whole list) or add/remove, not both.',
+    }),
 } as const;
 
 export type DocumentOpName = keyof typeof documentOpInputs;
@@ -85,6 +123,7 @@ export interface DocumentOpOutputs {
   'documents.read': DocumentReadResult;
   'documents.find': { hits: DocumentFindHit[] };
   'documents.diff': DocumentDiffResult;
+  'documents.locate': DocumentLocateResult;
   'sources.list': { sources: DocSourceInfo[] };
   'sources.save': { sources: DocSourceInfo[] };
 }

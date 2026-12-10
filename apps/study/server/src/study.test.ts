@@ -604,3 +604,93 @@ describe('OAuth connectors', () => {
     expect(await mcp.text()).toContain(space.id);
   });
 });
+
+describe('ops for the web app', () => {
+  it('locates a cited quote in the latest snapshot, with documents.read’s access', async () => {
+    const owner = await signUp('locate@example.test');
+    const stranger = await signUp('stranger@example.test');
+    const agent = { ...owner, via: 'mcp' as const, clientName: 'Agent' };
+    const space = await call(owner, 'spaces.create', { name: 'Locate', code: 'LOC' });
+    await call(owner, 'sources.save', {
+      spaceId: space.id,
+      add: [{ kind: 'domain', value: 'docs.test', trust: 'primary' }],
+    });
+    fixtures.routes.set('docs.test/locate', () => ({
+      headers: { 'content-type': 'text/html; charset=utf-8' },
+      body: ARTICLE,
+    }));
+    const { document } = await call(owner, 'documents.propose', {
+      spaceId: space.id,
+      url: fixtures.url('docs.test', '/locate'),
+    });
+    const exact = 'simple, composable patterns rather than complex frameworks';
+    const locate = (input: Record<string, unknown>, actor = owner, surface: Surface = 'web') =>
+      call(actor, 'documents.locate', { documentId: document.id, ...input }, surface);
+    expect(await locate({ exact })).toMatchObject({ status: 'gone', snapshotId: null });
+    await drainJobs();
+
+    const found = await locate({ exact }, agent, 'mcp');
+    expect(found).toMatchObject({ status: 'same', snapshotId: expect.any(String) });
+    expect(found.end - found.start).toBe(exact.length);
+    expect(await locate({ exact, sectionPath: found.sectionPath })).toMatchObject({
+      status: 'same',
+    });
+    expect(await locate({ exact, sectionPath: 'no-such-section' })).toMatchObject({
+      status: 'moved',
+      sectionPath: found.sectionPath,
+    });
+    expect(
+      await locate({ exact: 'simple, composable patterns rather than complicated frameworks' }),
+    ).toMatchObject({ status: 'changed', sectionPath: found.sectionPath });
+    expect(await locate({ exact: 'a sentence this article never contains anywhere' })).toEqual({
+      status: 'gone',
+      snapshotId: found.snapshotId,
+      sectionPath: null,
+      start: null,
+      end: null,
+    });
+    expect(await codeOf(locate({ exact }, stranger))).toBe('not_found');
+  });
+
+  it('adds, updates and removes single allowlist entries (people only)', async () => {
+    const owner = await signUp('addremove@example.test');
+    const stranger = await signUp('addremove2@example.test');
+    const agent = { ...owner, via: 'mcp' as const, clientName: 'Agent' };
+    const space = await call(owner, 'spaces.create', { name: 'Add remove', code: 'ADR' });
+    const save = (input: Record<string, unknown>, actor = owner, surface: Surface = 'web') =>
+      call(actor, 'sources.save', { spaceId: space.id, ...input }, surface);
+    const values = (r: { sources: { value: string; trust: string }[] }) =>
+      r.sources.map((s) => `${s.value}:${s.trust}`);
+    await save({ sources: [{ kind: 'domain', value: 'a.test', trust: 'primary' }] });
+    const added = await save({
+      add: [{ kind: 'domain', value: 'https://www.b.test/', trust: 'community' }],
+    });
+    expect(values(added)).toEqual(['a.test:primary', 'b.test:community']);
+    const b = added.sources.find((s: { value: string }) => s.value === 'b.test');
+    const a = added.sources.find((s: { value: string }) => s.value === 'a.test');
+    const entry = { id: b.id, kind: b.kind, value: b.value, trust: b.trust };
+    const updated = await save({ add: [{ ...entry, trust: 'reputable' }] });
+    expect(values(updated)).toEqual(['a.test:primary', 'b.test:reputable']);
+    expect(values(await save({ remove: [a.id] }))).toEqual(['b.test:reputable']);
+    // One change per entry touched, nothing for the entries left alone.
+    const log = (await call(owner, 'changes.list', { spaceId: space.id })).filter(
+      (c: { op: string }) => c.op === 'sources.save',
+    );
+    expect(log.map((c: { kind: string }) => c.kind)).toEqual([
+      'delete',
+      'update',
+      'create',
+      'create',
+    ]);
+
+    expect(await codeOf(save({ remove: ['dsr_missing'] }))).toBe('not_found');
+    expect(await codeOf(save({ add: [entry], remove: [b.id] }))).toBe('bad_request');
+    // Input validation (the RPC and MCP layers answer bad_request).
+    await expect(save({ sources: [], remove: [b.id] })).rejects.toThrow(/either sources/);
+    expect(await codeOf(save({ remove: [b.id] }, agent, 'mcp'))).toBe('not_found');
+    expect(await codeOf(save({ remove: [b.id] }, stranger))).toBe('not_found');
+    expect(values(await call(owner, 'sources.list', { spaceId: space.id }))).toEqual([
+      'b.test:reputable',
+    ]);
+  });
+});

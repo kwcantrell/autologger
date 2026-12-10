@@ -420,3 +420,16 @@ where a wrong guess would expose the server:
 | `STUDY_EXPORT_OWNERS`    | empty                       | Comma-separated GitHub accounts (users or orgs) a space may export to. Empty: every export stays in the local bare repository whatever a space says. A space's installation id must belong to its repository's owner.          |
 | `SUPERADMIN_EMAILS`      | empty                       | Accounts that approve sign-ups. **A superadmin acts as an admin of every team, so they can read and manage every space, personal spaces included** (documents, snapshots, the wiki). Keep the list short.                      |
 | `DEV_LOGIN=1`            | off                         | Password-less dev sign-in. The server refuses to start with it unless the public URL's host is `localhost` or `127.0.0.1` (and it is never offered when `NODE_ENV=production`).                                                |
+
+### Ops for the web app
+
+- **`documents.locate`** (read; web and MCP; access as `documents.read`): `{documentId, exact,
+  prefix?, suffix?, sectionPath?}` → `{status: same|moved|changed|gone, snapshotId, sectionPath,
+  start, end}` in the document's latest snapshot, through `reanchor`. A separate op rather than a
+  `quote` input on `documents.read`: the reader asks for one quote's range without paging the
+  text, and `documents.read`'s output keeps one shape. `moved` is reported against the
+  `sectionPath` passed; `gone` has null range fields (and a null snapshotId when nothing is
+  extracted yet).
+- **`sources.save` add/remove form**: `{spaceId, add?: SourceInput[], remove?: id[]}` instead of
+  `{spaceId, sources}` (exactly one form). `add` entries without an id are added, with an id
+  updated; every other entry is left alone and records no change.
