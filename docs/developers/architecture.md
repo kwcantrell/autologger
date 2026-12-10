@@ -157,6 +157,12 @@ client keeps a clock of its own.
    `compile` job downloads just those sections with yt-dlp, re-encodes and joins them with ffmpeg
    into one MP4.
 
+Recordings (`audio_segments`), YouTube comments, the team YouTube sign-in and compilations are
+the media module's tables (`packages/media`, `media` Postgres schema), with the yt-dlp, ffmpeg,
+comment and compilation code; the ops and jobs above are AutoLogger's and call it. Object storage
+is kernel infrastructure (`@autologger/kernel/storage`); recordings are deleted only through
+the module's `deleteRecordings`, which tells AutoLogger so it removes their transcripts.
+
 Without `DEEPGRAM_API_KEY` or S3 settings those ops answer `unavailable` and the UI says so.
 Configuration, the worker and the job queue are in [Self-hosting](/docs/developers/self-hosting).
 
