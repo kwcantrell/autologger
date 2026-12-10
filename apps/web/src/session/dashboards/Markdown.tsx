@@ -2,9 +2,9 @@
 // raw HTML. Only http(s) links survive; images render as their alt text (no remote fetches from a
 // spec). Wide tables scroll inside their own box.
 
+import { markdownTableComponents } from '@autologger/ui/patterns';
 import ReactMarkdown, { type Components } from 'react-markdown';
 import remarkGfm from 'remark-gfm';
-import { markdownTableComponents } from '@/shared/ui/markdownTable';
 
 const SAFE_URL = /^https?:\/\//i;
 

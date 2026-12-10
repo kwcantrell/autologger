@@ -4,6 +4,7 @@
 // viewport-locked on desktop (tailwind.css), so the page is its own scroll container and the
 // header sticks inside it.
 
+import { Button, cn } from '@autologger/ui';
 import { ArrowRight } from 'lucide-react';
 import {
   type ComponentType,
@@ -18,8 +19,6 @@ import {
   useState,
 } from 'react';
 import { useCapabilities } from '@/api/queries';
-import { Button } from '@/shared/components/ui/button';
-import { cn } from '@/shared/lib/utils';
 import {
   AccountButton,
   ChromeLink,

@@ -67,6 +67,12 @@ packages/documents  the documents module (for the Study variant; AutoLogger does
                     polling; documents.* and sources.* ops a variant registers. Its tables in
                     the `documents` schema with its OWN migrations (packages/documents/drizzle);
                     imports only @autologger/kernel
+packages/ui         browser code shared by variant web apps: the design system (shadcn-style
+                    primitives on Base UI, the Tailwind v4 theme and fonts as
+                    @autologger/ui/styles.css), patterns (responsive Dialog, confirm/prompt,
+                    toasts), the feed table, and the wiki and transcript views. Variants plug in
+                    their router link and URLs through UiProvider; imports only
+                    @autologger/contract and module /contract subpaths
 packages/contract   Zod schemas + types shared by server, web and companion:
                     entities, op inputs, dashboard spec, WS messages, timecode math
 apps/server         HTTP/WS/MCP server and the worker (same codebase, two entrypoints): the
@@ -89,7 +95,9 @@ apps/server         HTTP/WS/MCP server and the worker (same codebase, two entryp
   src/ws            session WebSocket + companion WebSocket
   src/mcp           MCP server (tools generated from the ops registry) + OAuth AS
   src/worker        job runner: transcribe, youtube import
-apps/web            the SPA
+apps/web            the SPA: AutoLogger's routes, data hooks and screens, built on @autologger/ui
+                    (src/styles.css imports the shared theme; src/app/uiAdapter.ts is its
+                    UiProvider adapter)
 apps/companion      Bitfocus Companion module (WebSocket client)
 apps/stt            speech-to-text service (Python, GPU; own image): jobs + profiles API,
                     see docs/developers/transcripts-v2.md

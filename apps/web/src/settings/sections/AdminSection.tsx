@@ -1,29 +1,26 @@
 import type { AdminUser, UserStatus } from '@autologger/contract';
-import { ShieldIcon, UsersIcon } from 'lucide-react';
-import { useState } from 'react';
-import { qk, useAdminUsers, useMe, useOpMutation } from '@/api/queries';
-import { errorMessage } from '@/api/rpc';
-import { showToast } from '@/shared/components/Toast';
-import { Badge } from '@/shared/components/ui/badge';
-import { Button } from '@/shared/components/ui/button';
 import {
+  Badge,
+  Button,
   Card,
   CardContent,
   CardDescription,
   CardHeader,
   CardTitle,
-} from '@/shared/components/ui/card';
-import { Checkbox } from '@/shared/components/ui/checkbox';
-import { Spinner } from '@/shared/components/ui/spinner';
-import {
+  Checkbox,
+  Spinner,
   Table,
   TableBody,
   TableCell,
   TableHead,
   TableHeader,
   TableRow,
-} from '@/shared/components/ui/table';
-import { useConfirm } from '@/shared/ui/ConfirmDialog';
+} from '@autologger/ui';
+import { showToast, useConfirm } from '@autologger/ui/patterns';
+import { ShieldIcon, UsersIcon } from 'lucide-react';
+import { useState } from 'react';
+import { qk, useAdminUsers, useMe, useOpMutation } from '@/api/queries';
+import { errorMessage } from '@/api/rpc';
 import {
   EmptyState,
   ErrorAlert,

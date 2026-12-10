@@ -1,11 +1,7 @@
 // Wiki labels, formatting, link resolution and the write hooks shared by the wiki screens.
 
-import {
-  normTitle,
-  type WikiKind,
-  type WikiPageSummary,
-  wikiCitations,
-} from '@autologger/contract';
+import { normTitle, type WikiPageSummary, wikiCitations } from '@autologger/contract';
+import type { ResolvedPage, SessionTitle, WikiResolver } from '@autologger/ui/wiki';
 import { useMemo } from 'react';
 import {
   qk,
@@ -18,15 +14,6 @@ import {
   wikiScopeOf,
 } from '@/api/queries';
 import { useActive } from '@/app/useActive';
-
-export const WIKI_KIND_LABEL: Record<WikiKind, string> = {
-  person: 'Person',
-  topic: 'Topic',
-  bit: 'Running bit',
-  session: 'Session',
-  question: 'Question',
-  hub: 'Show hub',
-};
 
 /** Any page, show or team wiki: the page itself says which wiki holds it. */
 export const wikiHref = (pageId: string) => `/wiki/${encodeURIComponent(pageId)}`;
@@ -49,19 +36,6 @@ export function fmtDate(iso: string): string {
   // Medium date ("Nov 22, 2026"), like the session meta lines and the wiki page header.
   return Number.isNaN(d.getTime()) ? '' : d.toLocaleDateString(undefined, { dateStyle: 'medium' });
 }
-
-export function fmtWhen(iso: string): string {
-  const d = new Date(iso);
-  return Number.isNaN(d.getTime())
-    ? ''
-    : d.toLocaleString(undefined, { dateStyle: 'medium', timeStyle: 'short' });
-}
-
-export interface ResolvedPage {
-  id: string;
-  title: string;
-}
-export type WikiResolver = (title: string) => ResolvedPage | null;
 
 /** Normalised title or alias → page, titles winning over aliases. */
 function namesOf(pages: WikiPageSummary[]): Map<string, ResolvedPage> {
@@ -119,9 +93,6 @@ export function useWikiResolver(scope: WikiScope | undefined): {
     return { pages, teamPages, resolve: (title: string) => map.get(normTitle(title)) ?? null };
   }, [own.data, team.data, shows.data]);
 }
-
-/** Title of a cited session: null when the show has no such session, undefined while loading. */
-export type SessionTitle = (sessionId: string) => string | null | undefined;
 
 /**
  * Names the sessions a body cites from the cached sessions.list of its show (for a team page, of

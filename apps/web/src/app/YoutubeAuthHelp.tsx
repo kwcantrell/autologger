@@ -3,12 +3,12 @@
 // details › YouTube access, the usual fix), or import from your own computer with the local
 // import helper (Settings › Agents). Shown under such errors in the import dialogs and jobs list.
 
+import { Button } from '@autologger/ui';
 import {
   IMPORT_HELPER_ANCHOR,
   openSettingsAt,
   YOUTUBE_ACCESS_ANCHOR,
 } from '@/settings/openSettingsAt';
-import { Button } from '@/shared/components/ui/button';
 import { useActive } from './useActive';
 
 // The server's YoutubeAuthError messages (apps/server/src/media/youtube.ts) start like this.

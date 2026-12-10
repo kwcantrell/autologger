@@ -1,6 +1,5 @@
+import { cn, Empty } from '@autologger/ui';
 import type { HTMLAttributes, ReactNode } from 'react';
-import { Empty } from '@/shared/components/ui/empty';
-import { cn } from '@/shared/lib/utils';
 import { AUTOLOGGER_LOADING_VIDEO_SRC } from '@/shared/utils/loadingVideo';
 
 /** The route frame under the top bar (every route state renders inside it). */

@@ -32,7 +32,7 @@
   },
   "overrides": [
     {
-      "includes": ["apps/web/src/shared/theme/**"],
+      "includes": ["packages/ui/src/theme/**"],
       "linter": {
         "rules": {
           "suspicious": {
@@ -94,8 +94,8 @@
                 "patterns": [
                   {
                     "group": [
-                      "@autologger/transcripts/*",
-                      "@autologger/media/*",
+                      "@autologger/transcripts/**",
+                      "@autologger/media/**",
                       "@autologger/contract/*"
                     ],
                     "message": "Knowledge reaches sources through its host, not another module or the variant's contract."
@@ -133,8 +133,8 @@
                 "patterns": [
                   {
                     "group": [
-                      "@autologger/knowledge/*",
-                      "@autologger/media/*",
+                      "@autologger/knowledge/**",
+                      "@autologger/media/**",
                       "@autologger/contract/*"
                     ],
                     "message": "Transcripts never imports another module or the variant's contract: ask the host (src/host.ts)."
@@ -172,8 +172,8 @@
                 "patterns": [
                   {
                     "group": [
-                      "@autologger/knowledge/*",
-                      "@autologger/transcripts/*",
+                      "@autologger/knowledge/**",
+                      "@autologger/transcripts/**",
                       "@autologger/contract/*"
                     ],
                     "message": "Media never imports another module or the variant's contract: ask the host (src/host.ts)."
@@ -212,9 +212,9 @@
                 "patterns": [
                   {
                     "group": [
-                      "@autologger/knowledge/*",
-                      "@autologger/transcripts/*",
-                      "@autologger/media/*",
+                      "@autologger/knowledge/**",
+                      "@autologger/transcripts/**",
+                      "@autologger/media/**",
                       "@autologger/contract/*"
                     ],
                     "message": "Documents never imports another module or the variant's contract."
@@ -226,6 +226,56 @@
                   {
                     "group": ["../../../**"],
                     "message": "A module imports only its own files, @autologger/kernel and libraries."
+                  }
+                ]
+              }
+            }
+          }
+        }
+      }
+    },
+    {
+      "includes": ["packages/ui/**"],
+      "linter": {
+        "rules": {
+          "style": {
+            "noRestrictedImports": {
+              "level": "error",
+              "options": {
+                "paths": {
+                  "@autologger/server": "packages/ui never imports a variant.",
+                  "@autologger/contract": "@autologger/contract is AutoLogger's aggregate contract: import the module's /contract subpath (@autologger/knowledge/contract, @autologger/transcripts/contract).",
+                  "@autologger/web": "packages/ui never imports a variant: the variant passes data in through UiProvider.",
+                  "@autologger/kernel": "packages/ui is browser code: the kernel's root entry is server code (its /contract subpath is fine).",
+                  "@autologger/knowledge": "packages/ui is browser code: import @autologger/knowledge/contract, not the module's server entry.",
+                  "@autologger/transcripts": "packages/ui is browser code: import @autologger/transcripts/contract, not the module's server entry.",
+                  "@autologger/media": "packages/ui is browser code: import @autologger/media/contract, not the module's server entry.",
+                  "@autologger/documents": "packages/ui is browser code: import @autologger/documents/contract, not the module's server entry."
+                },
+                "patterns": [
+                  {
+                    "group": [
+                      "@autologger/kernel/**",
+                      "@autologger/knowledge/**",
+                      "@autologger/transcripts/**",
+                      "@autologger/media/**",
+                      "@autologger/documents/**",
+                      "@autologger/contract/**",
+                      "!@autologger/kernel/contract",
+                      "!@autologger/knowledge/contract",
+                      "!@autologger/transcripts/contract",
+                      "!@autologger/media/contract",
+                      "!@autologger/documents/contract"
+                    ],
+                    "message": "Only a module's /contract subpath is browser-safe; its other entries are server code."
+                  },
+                  {
+                    "group": ["@/**"],
+                    "message": "`@/` is a variant app's path alias; packages/ui uses relative imports."
+                  },
+                  {
+                    "group": ["**/apps/**", "../../../**"],
+                    "message": "packages/ui imports only its own files, module /contract subpaths and UI libraries."
                   }
                 ]
               }

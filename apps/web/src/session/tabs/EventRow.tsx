@@ -2,18 +2,19 @@
 // landing page mock renders the same row with sample data.
 
 import type { Category, OpInput, Session, SessionEvent } from '@autologger/contract';
-import { Trash2 } from 'lucide-react';
-import { eventSec, formatFrames, parseTimecode } from '@/lib/timecode';
-import { showToast } from '@/shared/components/Toast';
-import { Badge } from '@/shared/components/ui/badge';
-import { Button } from '@/shared/components/ui/button';
-import { Input } from '@/shared/components/ui/input';
-import { NativeSelect, NativeSelectOption } from '@/shared/components/ui/native-select';
-import { TableCell, TableRow } from '@/shared/components/ui/table';
-import { cn, TOUCH_HIT } from '@/shared/lib/utils';
-import { Tooltip } from '@/shared/ui/Tooltip';
-import { formatWallUtcYmdHms } from '@/shared/utils/timecode';
 import {
+  Badge,
+  Button,
+  cn,
+  Input,
+  NativeSelect,
+  NativeSelectOption,
+  TableCell,
+  TableRow,
+  TOUCH_HIT,
+} from '@autologger/ui';
+import {
+  ChangedElsewhere,
   type Column,
   FEED_CELL,
   FEED_CELL_LABEL,
@@ -24,8 +25,12 @@ import {
   FEED_TC,
   JUMP_COLUMN,
   JumpButton,
-} from '../feed';
-import { ChangedElsewhere, useServerDraft } from '../serverDraft';
+  useServerDraft,
+} from '@autologger/ui/feed';
+import { showToast, Tooltip } from '@autologger/ui/patterns';
+import { Trash2 } from 'lucide-react';
+import { eventSec, formatFrames, parseTimecode } from '@/lib/timecode';
+import { formatWallUtcYmdHms } from '@/shared/utils/timecode';
 
 export type TimeMode = 'session' | 'world';
 

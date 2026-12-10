@@ -1,12 +1,6 @@
 import type { Category, OpInput, Session, SessionEvent } from '@autologger/contract';
-import { memo, useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { useCategories, useEvents } from '@/api/queries';
-import { errorMessage } from '@/api/rpc';
-import { useSessionWrite } from '@/api/session/writes';
-import { useStore } from '@/lib/store';
-import { showToast } from '@/shared/components/Toast';
-import { Button } from '@/shared/components/ui/button';
 import {
+  Button,
   DropdownMenu,
   DropdownMenuCheckboxItem,
   DropdownMenuContent,
@@ -15,9 +9,8 @@ import {
   DropdownMenuRadioGroup,
   DropdownMenuRadioItem,
   DropdownMenuTrigger,
-} from '@/shared/components/ui/dropdown-menu';
-import { useConfirm } from '@/shared/ui/ConfirmDialog';
-import { useSessionSlice, useWorkspace } from '../context';
+  useStore,
+} from '@autologger/ui';
 import {
   FeedShell,
   FeedTable,
@@ -27,7 +20,13 @@ import {
   IconFilter,
   IconPencil,
   ToolbarCaption,
-} from '../feed';
+} from '@autologger/ui/feed';
+import { showToast, useConfirm } from '@autologger/ui/patterns';
+import { memo, useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useCategories, useEvents } from '@/api/queries';
+import { errorMessage } from '@/api/rpc';
+import { useSessionWrite } from '@/api/session/writes';
+import { useSessionSlice, useWorkspace } from '../context';
 import { EventRow, eventColumns, type TimeMode } from './EventRow';
 
 const NO_CATEGORIES: Category[] = [];

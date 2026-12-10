@@ -4,6 +4,22 @@
 // lists, per kind, the team wiki's pages its [[links]] reach (those it has no page of its own for).
 
 import { normTitle, type WikiKind, type WikiPageSummary } from '@autologger/contract';
+import {
+  Button,
+  Empty,
+  EmptyDescription,
+  EmptyHeader,
+  EmptyTitle,
+  InputGroup,
+  InputGroupAddon,
+  InputGroupInput,
+  Spinner,
+  Tabs,
+  TabsContent,
+  TabsList,
+  TabsTrigger,
+} from '@autologger/ui';
+import { LoadErrorAlert, Tooltip } from '@autologger/ui/patterns';
 import { HistoryIcon, LibraryIcon, PlusIcon, SearchIcon } from 'lucide-react';
 import { type ReactNode, useMemo, useState } from 'react';
 import { Link } from 'wouter';
@@ -11,13 +27,6 @@ import { useMe, useWikiList, type WikiScope } from '@/api/queries';
 import { errorMessage } from '@/api/rpc';
 import { useActive } from '@/app/useActive';
 import { PageFrame, RouteLoadingState } from '@/components/RouteState';
-import { Button } from '@/shared/components/ui/button';
-import { Empty, EmptyDescription, EmptyHeader, EmptyTitle } from '@/shared/components/ui/empty';
-import { InputGroup, InputGroupAddon, InputGroupInput } from '@/shared/components/ui/input-group';
-import { Spinner } from '@/shared/components/ui/spinner';
-import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/shared/components/ui/tabs';
-import { LoadErrorAlert } from '@/shared/ui/LoadErrorAlert';
-import { Tooltip } from '@/shared/ui/Tooltip';
 import { NewWikiPageDialog } from './NewWikiPageDialog';
 import { fmtDate, fold, teamWikiHref, wikiHref } from './wikiShared';
 

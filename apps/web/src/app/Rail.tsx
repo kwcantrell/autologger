@@ -1,5 +1,36 @@
 import type { Job, Session } from '@autologger/contract';
 import {
+  Badge,
+  Button,
+  cn,
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuGroup,
+  DropdownMenuItem,
+  DropdownMenuTrigger,
+  InputGroup,
+  InputGroupAddon,
+  InputGroupButton,
+  InputGroupInput,
+  Sidebar,
+  SidebarContent,
+  SidebarFooter,
+  SidebarGroup,
+  SidebarGroupContent,
+  SidebarGroupLabel,
+  SidebarHeader,
+  SidebarMenu,
+  SidebarMenuAction,
+  SidebarMenuButton,
+  SidebarMenuItem,
+  SidebarSeparator,
+  Tooltip,
+  TooltipContent,
+  TooltipTrigger,
+  useSidebar,
+} from '@autologger/ui';
+import { Tooltip as SimpleTooltip, showToast, useConfirm } from '@autologger/ui/patterns';
+import {
   AudioLines,
   Film,
   History,
@@ -17,45 +48,10 @@ import { useLiveShow } from '@/api/liveShow';
 import { qk, useOpMutation, useSessions, useShowJobs } from '@/api/queries';
 import { errorMessage } from '@/api/rpc';
 import { jobsBySession, jobsSummary } from '@/api/showJobs';
+import { newSessionOpen, settingsOpen } from '@/app/uiState';
 import { ErrorBoundary } from '@/components/ErrorBoundary';
 import { LoadingVideo } from '@/components/RouteState';
-import { newSessionOpen, settingsOpen } from '@/lib/store';
 import { fmtSec, formatFrames, isMediaOnly, useTransportClock } from '@/lib/timecode';
-import { showToast } from '@/shared/components/Toast';
-import { Badge } from '@/shared/components/ui/badge';
-import { Button } from '@/shared/components/ui/button';
-import {
-  DropdownMenu,
-  DropdownMenuContent,
-  DropdownMenuGroup,
-  DropdownMenuItem,
-  DropdownMenuTrigger,
-} from '@/shared/components/ui/dropdown-menu';
-import {
-  InputGroup,
-  InputGroupAddon,
-  InputGroupButton,
-  InputGroupInput,
-} from '@/shared/components/ui/input-group';
-import {
-  Sidebar,
-  SidebarContent,
-  SidebarFooter,
-  SidebarGroup,
-  SidebarGroupContent,
-  SidebarGroupLabel,
-  SidebarHeader,
-  SidebarMenu,
-  SidebarMenuAction,
-  SidebarMenuButton,
-  SidebarMenuItem,
-  SidebarSeparator,
-  useSidebar,
-} from '@/shared/components/ui/sidebar';
-import { Tooltip, TooltipContent, TooltipTrigger } from '@/shared/components/ui/tooltip';
-import { cn } from '@/shared/lib/utils';
-import { useConfirm } from '@/shared/ui/ConfirmDialog';
-import { Tooltip as SimpleTooltip } from '@/shared/ui/Tooltip';
 import { fmtDateOnly } from '@/shared/utils/fmtDateOnly';
 import { JobMark, JobsIcon, ShowJobsDialog } from './ShowJobs';
 import { useActive } from './useActive';

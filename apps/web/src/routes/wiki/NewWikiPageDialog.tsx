@@ -5,24 +5,27 @@
 // wiki there are no session pages.
 
 import type { WikiKind } from '@autologger/contract';
-import { type FormEvent, useId, useState } from 'react';
-import { Link, useLocation } from 'wouter';
-import { useSessions, type WikiScope } from '@/api/queries';
-import { errorMessage, RpcError, rpc } from '@/api/rpc';
-import { Button } from '@/shared/components/ui/button';
-import { Field, FieldLabel } from '@/shared/components/ui/field';
-import { Input } from '@/shared/components/ui/input';
-import { RadioGroup, RadioGroupItem } from '@/shared/components/ui/radio-group';
 import {
+  Button,
+  Field,
+  FieldLabel,
+  Input,
+  RadioGroup,
+  RadioGroupItem,
   Select,
   SelectContent,
   SelectItem,
   SelectTrigger,
   SelectValue,
-} from '@/shared/components/ui/select';
-import { Spinner } from '@/shared/components/ui/spinner';
-import { Dialog, DialogActions } from '@/shared/ui/Dialog';
-import { useWikiUpsert, WIKI_KIND_LABEL, wikiHref } from './wikiShared';
+  Spinner,
+} from '@autologger/ui';
+import { Dialog, DialogActions } from '@autologger/ui/patterns';
+import { type FormEvent, useId, useState } from 'react';
+import { Link, useLocation } from 'wouter';
+import { useSessions, type WikiScope } from '@/api/queries';
+import { errorMessage, RpcError, rpc } from '@/api/rpc';
+import { WIKI_KIND_LABEL } from '@/lib/wikiKinds';
+import { useWikiUpsert, wikiHref } from './wikiShared';
 
 const KINDS: WikiKind[] = ['person', 'topic', 'bit', 'session', 'question', 'hub'];
 

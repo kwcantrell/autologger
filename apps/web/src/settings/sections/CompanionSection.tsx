@@ -1,24 +1,15 @@
 import type { CompanionDevice, Show } from '@autologger/contract';
-import { KeyRoundIcon } from 'lucide-react';
-import { type FormEvent, Fragment, useState } from 'react';
-import { qk, useCompanionDevices, useOpMutation, useSessions } from '@/api/queries';
-import { errorMessage } from '@/api/rpc';
-import { useActive } from '@/app/useActive';
-import { DocsLink } from '@/components/DocsLink';
-import { DOC_PAGES } from '@/lib/docsLinks';
-import { showToast } from '@/shared/components/Toast';
-import { Badge } from '@/shared/components/ui/badge';
-import { Button } from '@/shared/components/ui/button';
 import {
+  Badge,
+  Button,
   Card,
   CardContent,
   CardDescription,
   CardHeader,
   CardTitle,
-} from '@/shared/components/ui/card';
-import { FieldGroup, FieldSeparator } from '@/shared/components/ui/field';
-import { Input } from '@/shared/components/ui/input';
-import {
+  FieldGroup,
+  FieldSeparator,
+  Input,
   Item,
   ItemActions,
   ItemContent,
@@ -26,16 +17,21 @@ import {
   ItemGroup,
   ItemSeparator,
   ItemTitle,
-} from '@/shared/components/ui/item';
-import {
   Select,
   SelectContent,
   SelectItem,
   SelectTrigger,
   SelectValue,
-} from '@/shared/components/ui/select';
-import { Spinner } from '@/shared/components/ui/spinner';
-import { useConfirm } from '@/shared/ui/ConfirmDialog';
+  Spinner,
+} from '@autologger/ui';
+import { showToast, useConfirm } from '@autologger/ui/patterns';
+import { KeyRoundIcon } from 'lucide-react';
+import { type FormEvent, Fragment, useState } from 'react';
+import { qk, useCompanionDevices, useOpMutation, useSessions } from '@/api/queries';
+import { errorMessage } from '@/api/rpc';
+import { useActive } from '@/app/useActive';
+import { DocsLink } from '@/components/DocsLink';
+import { DOC_PAGES } from '@/lib/docsLinks';
 import {
   EmptyState,
   ErrorAlert,

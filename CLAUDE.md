@@ -28,6 +28,10 @@ Read ARCHITECTURE.md first. The rules that keep this codebase clean:
   `CLAUDE.md`: read it before changing one. A module imports only `@autologger/kernel` and reaches
   AutoLogger's data through its host (`apps/server/src/knowledge.ts`, `transcripts.ts`,
   `media.ts`), never its tables. Object storage is `@autologger/kernel/storage`.
+- **Web UI** shared by variant apps lives in `packages/ui` (design system, theme, feed, wiki and
+  transcript views; read its `CLAUDE.md`). It never imports `apps/*`: links and URLs come from
+  the app through `UiProvider`. A change there ships to every variant, so keep AutoLogger's
+  screens identical unless the change is meant for them.
 - Tests: ops-level tests against real Postgres in `apps/server/src/test`. Keep them lean.
 - `apps/stt` is the Python speech-to-text service (its own `CLAUDE.md`, pyproject and CI job;
   not an npm workspace). AutoLogger talks to it only through the contract in

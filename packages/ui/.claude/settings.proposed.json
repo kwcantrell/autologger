@@ -1,0 +1,12 @@
+{
+  "$comment": "Proposed permissions for working in packages/ui; merge into the monorepo root .claude/settings.json by hand (nested settings are not loaded from the root). Paths assume the monorepo root as cwd.",
+  "permissions": {
+    "allow": [
+      "Bash(npm test -w @autologger/ui:*)",
+      "Bash(npm run typecheck -w @autologger/ui:*)",
+      "Bash(npm test -w @autologger/web:*)",
+      "Bash(npm run build -w @autologger/web:*)",
+      "Bash(node_modules/.bin/biome check packages/ui:*)"
+    ]
+  }
+}

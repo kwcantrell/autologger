@@ -1,4 +1,26 @@
 import type { Session, WikiListItem } from '@autologger/contract';
+import {
+  Alert,
+  AlertDescription,
+  Badge,
+  Button,
+  cn,
+  createStore,
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuGroup,
+  DropdownMenuItem,
+  DropdownMenuLabel,
+  DropdownMenuSeparator,
+  DropdownMenuTrigger,
+  Spinner,
+  Tabs,
+  TabsContent,
+  TabsList,
+  TabsTrigger,
+} from '@autologger/ui';
+import { jumpUnavailable } from '@autologger/ui/feed';
+import { isOverlayOpen, showToast, useConfirm } from '@autologger/ui/patterns';
 import { BookOpenIcon, FileTextIcon, WifiOffIcon } from 'lucide-react';
 import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useLocation, useSearch } from 'wouter';
@@ -13,32 +35,13 @@ import {
 } from '@/api/queries';
 import { errorMessage, rpc } from '@/api/rpc';
 import { useSessionWrite } from '@/api/session/writes';
+import { type TransportTint, transportStatus } from '@/app/uiState';
 import { isTypingTarget } from '@/lib/keys';
-import { createStore, type TransportTint, transportStatus } from '@/lib/store';
 import { fmtShort, useTransportClockStore } from '@/lib/timecode';
-import { showToast } from '@/shared/components/Toast';
-import { Alert, AlertDescription } from '@/shared/components/ui/alert';
-import { Badge } from '@/shared/components/ui/badge';
-import { Button } from '@/shared/components/ui/button';
-import {
-  DropdownMenu,
-  DropdownMenuContent,
-  DropdownMenuGroup,
-  DropdownMenuItem,
-  DropdownMenuLabel,
-  DropdownMenuSeparator,
-  DropdownMenuTrigger,
-} from '@/shared/components/ui/dropdown-menu';
-import { Spinner } from '@/shared/components/ui/spinner';
-import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/shared/components/ui/tabs';
-import { cn } from '@/shared/lib/utils';
-import { useConfirm } from '@/shared/ui/ConfirmDialog';
-import { isOverlayOpen } from '@/shared/ui/overlayOpen';
 import { AudioMenu, UploadBanner } from './AudioMenu';
 import { usePlayer } from './audio/usePlayer';
 import { useRecorder } from './audio/useRecorder';
 import { WorkspaceContext, type Workspace as WorkspaceCtx, type WorkspaceTab } from './context';
-import { jumpUnavailable } from './feed';
 import { SessionDetailsButton } from './SessionDetailsDialog';
 import { TransportStrip } from './TransportStrip';
 import { EventsTab } from './tabs/EventsTab';

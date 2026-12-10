@@ -5,6 +5,8 @@
 // with the import helper, and delete them. Updates arrive as show-socket hints (liveShow.ts).
 
 import type { Compilation } from '@autologger/contract';
+import { Empty, EmptyDescription, EmptyHeader, EmptyTitle, Spinner } from '@autologger/ui';
+import { LoadErrorAlert, showToast, useConfirm } from '@autologger/ui/patterns';
 import {
   useCapabilities,
   useCompilations,
@@ -16,11 +18,6 @@ import { useActive } from '@/app/useActive';
 import { YoutubeAuthHelp } from '@/app/YoutubeAuthHelp';
 import { PageFrame, RouteLoadingState } from '@/components/RouteState';
 import { IMPORT_HELPER_ANCHOR, openSettingsAt } from '@/settings/openSettingsAt';
-import { showToast } from '@/shared/components/Toast';
-import { Empty, EmptyDescription, EmptyHeader, EmptyTitle } from '@/shared/components/ui/empty';
-import { Spinner } from '@/shared/components/ui/spinner';
-import { useConfirm } from '@/shared/ui/ConfirmDialog';
-import { LoadErrorAlert } from '@/shared/ui/LoadErrorAlert';
 import { CompilationCard } from './CompilationCard';
 
 function copyCommand(value: string) {

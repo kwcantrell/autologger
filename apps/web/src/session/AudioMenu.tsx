@@ -3,6 +3,26 @@
 
 import type { AudioSegment, Capabilities, Session } from '@autologger/contract';
 import {
+  Alert,
+  AlertDescription,
+  AlertTitle,
+  Badge,
+  Button,
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuGroup,
+  DropdownMenuItem,
+  DropdownMenuLabel,
+  DropdownMenuSeparator,
+  DropdownMenuTrigger,
+  Field,
+  FieldDescription,
+  FieldLabel,
+  Input,
+  useStore,
+} from '@autologger/ui';
+import { Dialog, DialogActions, showToast, Tooltip, useConfirm } from '@autologger/ui/patterns';
+import {
   AudioLinesIcon,
   FileAudioIcon,
   FileUpIcon,
@@ -16,26 +36,7 @@ import { useJobs } from '@/api/queries';
 import { errorMessage, type RpcError } from '@/api/rpc';
 import { useSessionMutation } from '@/api/session/writes';
 import { isYoutubeAuthError, YoutubeAuthHelp } from '@/app/YoutubeAuthHelp';
-import { useStore } from '@/lib/store';
 import { fmtSec } from '@/lib/timecode';
-import { showToast } from '@/shared/components/Toast';
-import { Alert, AlertDescription, AlertTitle } from '@/shared/components/ui/alert';
-import { Badge } from '@/shared/components/ui/badge';
-import { Button } from '@/shared/components/ui/button';
-import {
-  DropdownMenu,
-  DropdownMenuContent,
-  DropdownMenuGroup,
-  DropdownMenuItem,
-  DropdownMenuLabel,
-  DropdownMenuSeparator,
-  DropdownMenuTrigger,
-} from '@/shared/components/ui/dropdown-menu';
-import { Field, FieldDescription, FieldLabel } from '@/shared/components/ui/field';
-import { Input } from '@/shared/components/ui/input';
-import { useConfirm } from '@/shared/ui/ConfirmDialog';
-import { Dialog, DialogActions } from '@/shared/ui/Dialog';
-import { Tooltip } from '@/shared/ui/Tooltip';
 import {
   discardUpload,
   downloadUpload,

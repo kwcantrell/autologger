@@ -1,15 +1,16 @@
 // Dashboards tab: the session's agent-authored dashboards, rendered from their declarative spec.
 
 import type { Dashboard } from '@autologger/contract';
-import { Braces, TriangleAlert } from 'lucide-react';
-import { memo, useState } from 'react';
-import { useDashboards } from '@/api/queries';
-import { errorMessage } from '@/api/rpc';
-import { useSessionMutation } from '@/api/session/writes';
-import { settingsOpen } from '@/lib/store';
-import { useSessionSlice, useWorkspace } from '@/session/context';
-import { SpecEditorDialog } from '@/session/dashboards/SpecEditor';
-import { WidgetGrid } from '@/session/dashboards/widgets';
+import {
+  Alert,
+  AlertDescription,
+  Badge,
+  Button,
+  cn,
+  Tabs,
+  TabsList,
+  TabsTrigger,
+} from '@autologger/ui';
 import {
   FEED_EMPTY,
   FeedShell,
@@ -17,16 +18,17 @@ import {
   IconPencil,
   IconTrash,
   ToolbarCaption,
-} from '@/session/feed';
-import { showToast } from '@/shared/components/Toast';
-import { Alert, AlertDescription } from '@/shared/components/ui/alert';
-import { Badge } from '@/shared/components/ui/badge';
-import { Button } from '@/shared/components/ui/button';
-import { Tabs, TabsList, TabsTrigger } from '@/shared/components/ui/tabs';
-import { cn } from '@/shared/lib/utils';
-import { useConfirm } from '@/shared/ui/ConfirmDialog';
-import { useTextPrompt } from '@/shared/ui/PromptDialog';
-import { Tooltip } from '@/shared/ui/Tooltip';
+} from '@autologger/ui/feed';
+import { showToast, Tooltip, useConfirm, useTextPrompt } from '@autologger/ui/patterns';
+import { Braces, TriangleAlert } from 'lucide-react';
+import { memo, useState } from 'react';
+import { useDashboards } from '@/api/queries';
+import { errorMessage } from '@/api/rpc';
+import { useSessionMutation } from '@/api/session/writes';
+import { settingsOpen } from '@/app/uiState';
+import { useSessionSlice, useWorkspace } from '@/session/context';
+import { SpecEditorDialog } from '@/session/dashboards/SpecEditor';
+import { WidgetGrid } from '@/session/dashboards/widgets';
 
 const DATE = new Intl.DateTimeFormat(undefined, { dateStyle: 'medium', timeStyle: 'short' });
 const fmtDate = (iso: string) => DATE.format(new Date(iso));

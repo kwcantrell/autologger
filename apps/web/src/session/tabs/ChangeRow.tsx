@@ -2,8 +2,7 @@
 // feed owns the data and the undo, and the landing page mock renders the same row with sample data.
 
 import type { Change, Via } from '@autologger/contract';
-import { Undo2 } from 'lucide-react';
-import type { ReactNode } from 'react';
+import { Badge, Button, cn, TableCell, TableRow, TOUCH_HIT } from '@autologger/ui';
 import {
   type Column,
   FEED_CELL,
@@ -13,12 +12,10 @@ import {
   type FeedStack,
   JUMP_COLUMN,
   JumpButton,
-} from '@/session/feed';
-import { Badge } from '@/shared/components/ui/badge';
-import { Button } from '@/shared/components/ui/button';
-import { TableCell, TableRow } from '@/shared/components/ui/table';
-import { cn, TOUCH_HIT } from '@/shared/lib/utils';
-import { Tooltip } from '@/shared/ui/Tooltip';
+} from '@autologger/ui/feed';
+import { Tooltip } from '@autologger/ui/patterns';
+import { Undo2 } from 'lucide-react';
+import type { ReactNode } from 'react';
 
 const VIA_LABEL: Record<Via, string> = {
   web: 'web',

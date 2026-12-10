@@ -2,10 +2,10 @@
 // videos it skips. Presentational (props in, markup out), so the landing page mock renders it too.
 
 import type { PlaylistImport } from '@autologger/contract';
+import { Badge } from '@autologger/ui';
 import type { ReactNode } from 'react';
 import { Link } from 'wouter';
 import { fmtSec } from '@/lib/timecode';
-import { Badge } from '@/shared/components/ui/badge';
 
 const SKIP_REASON: Record<PlaylistImport['skipped'][number]['reason'], string> = {
   already_imported: 'Already in the show',

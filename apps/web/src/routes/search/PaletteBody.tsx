@@ -1,11 +1,6 @@
 // The command palette's contents: debounced server search grouped into sessions, moments and wiki
 // pages (cmdk with its own filter off). Lazy-loaded by SearchPalette the first time it opens.
 
-import { BookOpenIcon, SearchIcon } from 'lucide-react';
-import { type ReactNode, useEffect, useRef, useState } from 'react';
-import { useLocation } from 'wouter';
-import { useSearch } from '@/api/queries';
-import { errorMessage } from '@/api/rpc';
 import {
   Command,
   CommandGroup,
@@ -13,8 +8,13 @@ import {
   CommandItem,
   CommandList,
   CommandSeparator,
-} from '@/shared/components/ui/command';
-import { Spinner } from '@/shared/components/ui/spinner';
+  Spinner,
+} from '@autologger/ui';
+import { BookOpenIcon, SearchIcon } from 'lucide-react';
+import { type ReactNode, useEffect, useRef, useState } from 'react';
+import { useLocation } from 'wouter';
+import { useSearch } from '@/api/queries';
+import { errorMessage } from '@/api/rpc';
 import { fmtDateOnly } from '@/shared/utils/fmtDateOnly';
 import { SearchSnippet } from './SearchSnippet';
 import {

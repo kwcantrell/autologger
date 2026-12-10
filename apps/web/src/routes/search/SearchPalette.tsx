@@ -1,17 +1,22 @@
 // The top bar's search: a ghost icon trigger (tooltip "Search ⌘K"), the global ⌘/Ctrl-K shortcut
 // and the command palette dialog. The palette's contents (cmdk) load on first open.
 
+import {
+  Button,
+  Dialog,
+  DialogContent,
+  DialogTitle,
+  Kbd,
+  KbdGroup,
+  Spinner,
+  useStore,
+} from '@autologger/ui';
+import { isOverlayOpen, Tooltip } from '@autologger/ui/patterns';
 import { SearchIcon } from 'lucide-react';
 import { lazy, Suspense, useEffect } from 'react';
+import { paletteOpen } from '@/app/uiState';
 import { ErrorBoundary } from '@/components/ErrorBoundary';
 import { isTypingTarget, MOD_KEY_LABEL } from '@/lib/keys';
-import { paletteOpen, useStore } from '@/lib/store';
-import { Button } from '@/shared/components/ui/button';
-import { Dialog, DialogContent, DialogTitle } from '@/shared/components/ui/dialog';
-import { Kbd, KbdGroup } from '@/shared/components/ui/kbd';
-import { Spinner } from '@/shared/components/ui/spinner';
-import { isOverlayOpen } from '@/shared/ui/overlayOpen';
-import { Tooltip } from '@/shared/ui/Tooltip';
 
 const PaletteBody = lazy(() => import('./PaletteBody').then((m) => ({ default: m.PaletteBody })));
 

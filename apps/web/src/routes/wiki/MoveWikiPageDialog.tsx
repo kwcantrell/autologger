@@ -2,22 +2,22 @@
 // team wiki in one step; a team page asks which show (one the user can write) takes it.
 
 import type { WikiPage } from '@autologger/contract';
-import { useId, useState } from 'react';
-import { wikiScopeOf } from '@/api/queries';
-import { errorMessage } from '@/api/rpc';
-import { useActive } from '@/app/useActive';
-import { showToast } from '@/shared/components/Toast';
-import { Button } from '@/shared/components/ui/button';
-import { Field, FieldLabel } from '@/shared/components/ui/field';
 import {
+  Button,
+  Field,
+  FieldLabel,
   Select,
   SelectContent,
   SelectItem,
   SelectTrigger,
   SelectValue,
-} from '@/shared/components/ui/select';
-import { Spinner } from '@/shared/components/ui/spinner';
-import { Dialog, DialogActions } from '@/shared/ui/Dialog';
+  Spinner,
+} from '@autologger/ui';
+import { Dialog, DialogActions, showToast } from '@autologger/ui/patterns';
+import { useId, useState } from 'react';
+import { wikiScopeOf } from '@/api/queries';
+import { errorMessage } from '@/api/rpc';
+import { useActive } from '@/app/useActive';
 import { useWikiMove } from './wikiShared';
 
 interface Props {

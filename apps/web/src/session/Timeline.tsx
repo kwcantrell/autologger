@@ -2,11 +2,11 @@
 // track with the audio waveform and clips, event markers and the playhead, ticks, and the zoom rail.
 
 import type { Session, SessionEvent } from '@autologger/contract';
+import { cn, TOUCH_HIT } from '@autologger/ui';
+import { isOverlayOpen } from '@autologger/ui/patterns';
 import { type CSSProperties, memo, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { isTypingTarget } from '@/lib/keys';
 import { eventSec, fmtSec } from '@/lib/timecode';
-import { cn, TOUCH_HIT } from '@/shared/lib/utils';
-import { isOverlayOpen } from '@/shared/ui/overlayOpen';
 import type { PlayerSegment } from './audio/usePlayer';
 import { indexAt, usePlayhead, usePlayheadSource } from './context';
 import { TimelineWaveform } from './TimelineWaveform';
