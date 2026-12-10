@@ -3,7 +3,7 @@
 The documents module: a space's **allowlist** of trusted sources (domains and feeds), its
 **documents** (proposed → approved/rejected by a human), dated **snapshots** of their extracted
 text cut into **sections**, **feed items**, and **quote anchors** that let citations survive
-re-fetches. Designs: `docs/developers/study-variant.md` (why, and "documents as built") and
+re-fetches. Designs: `docs/developers/study-variant.md` (why, and "Documents as built") and
 `docs/developers/platform-modules.md` (the module boundary). Same shape as `packages/transcripts`.
 
 AutoLogger does not use this module; the Study variant (`apps/study`, later) will.

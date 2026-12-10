@@ -177,3 +177,65 @@ Each step is its own PR, reviewed like steps 1–3 of the platform plan.
   transcripts modules in the Study variant.
 - **Hosting: this machine.** A separate compose project (own Postgres database, S3 bucket, ports
   and `.env`) beside the AutoLogger dev stack; `apps/stt` and the embedding service are shared.
+
+## Documents as built (build-order step 2, 2026-12-10)
+
+`packages/documents` exists; AutoLogger does not use it (its op lists are unchanged) and
+`apps/study` will wire it. Where it differs from the plan above, or settles what the plan left open:
+
+- **Own migrations.** The module has its own `drizzle.config.ts` and `drizzle/` folder and a
+  `migrateDocuments(conn)` helper (journal table `drizzle.__drizzle_migrations_documents`), and
+  its tables have **no foreign keys outside the `documents` schema** (space, team and user ids are
+  plain ids). It is the first module whose migrations a variant applies separately, which is what
+  `apps/study` needs (it composes modules without AutoLogger's migrations). Kernel, media,
+  transcripts and knowledge migrations still live in `apps/server/drizzle`: `apps/study` will
+  need a way to apply those modules' migrations without AutoLogger's own tables — a decision for
+  step 4.
+- **Tables as planned**, plus: `documents.trust` (copied from the allowlist entry it came through;
+  null for a one-off human approval), `note`, `proposed_by/via`, `decided_by/at`,
+  `latest_snapshot_id`, `fetch_error`; `doc_snapshots.final_url` (after redirects; arXiv's HTML or
+  PDF), `extractor`, `extract_error`; `doc_sections.text` (a copy of the range, with a tsvector, for
+  `documents.find`). Snapshot text is stored whole in `doc_snapshots.text`; sections are ranges of
+  it. Raw bytes go to kernel storage when it is configured; without storage the text is extracted
+  at once and no bytes are kept.
+- **Jobs** are plain handlers the variant's worker calls: `runDocFetch`, `runDocExtract`,
+  `runFeedPoll`, plus `dueFeeds()` for the variant's scheduler. Fetch results (snapshots, feed
+  items) are source data and are not change-logged, like transcript runs.
+- **Fetching rules.** Only `approved` documents are fetched. A fetch may reach the space's
+  allowlisted domains, its feeds' hosts and the document's own host (so a human approval of an
+  off-list URL allows that one document, not its domain). Every hop, including redirects, is
+  checked against those hosts and against public addresses only (`guardedFetch`: private,
+  loopback, link-local, CGNAT, metadata, IPv4-mapped and other special ranges refused after DNS
+  resolution, on the address actually connected; one connection per request, no keep-alive pool).
+  robots.txt is honoured for every document and feed — **except the arXiv API**
+  (`arxiv_query` sources): `export.arxiv.org/robots.txt` disallows crawlers, while API access is
+  governed by arXiv's API terms (≤ 1 request / 3 s; polls are ≥ 15 min apart).
+- **Feeds.** Items become documents `approved` only when the feed is primary/reputable **and** the
+  item's host is on the allowlist's hosts; otherwise `proposed`. A `changelog` source is one page
+  re-fetched on every poll (changes show up as new snapshots and in `documents.diff`).
+- **Ops.** `documents.approve`, `documents.reject` and `sources.save` are **web-only** and need
+  `manage`: the trust decisions stay human. `documents.read` returns the full outline every time
+  and pages section texts by `fromSection` / `nextSection` with a character budget.
+  `documents.find` searches the latest snapshot of approved documents (websearch syntax, `«…»`
+  snippets). `documents.diff` matches sections by path, then heading, and returns word counts and
+  up to three excerpts per changed section.
+- **Anchors.** The plan said "the same matching as transcript re-anchoring". The generic part
+  (normalized tokens, word distance, token diff) moved into the kernel (`packages/kernel/src/text.ts`),
+  shared by both modules; transcripts re-exports it unchanged. The quote matcher itself is
+  documents' own (`findQuote`): exact match with whitespace, curly quotes and dashes normalized,
+  disambiguated by prefix/suffix context and the selector's section; else a fuzzy word window
+  (≤ 0.35 word distance — about a third of the words changed — wider than transcripts' 0.25,
+  since prose is edited more freely than a transcript is re-heard). `reanchor` reports `same`,
+  `moved`, `changed` (fuzzy: re-check the citation) or `gone`.
+- **Extraction.** HTML: Mozilla Readability on a linkedom DOM, sections from h1–h6 numbered from
+  the top heading level present (Readability drops the page's h1, so an article's h2s become
+  `1`, `2`, …). PDF: unpdf (pdf.js); headings from the PDF outline when it matches lines, else
+  numbered heading lines (`3.2 Method`), else one section per page (`p3`). Licence: only from
+  `rel="license"` / `dc.rights` meta today (arXiv's HTML pages carry none we detect).
+- **Change log.** Entities `document` and `doc_source`; the space id goes in the kernel's
+  `show_id` column (AutoLogger's name for it) and the team in `team_id`. The variant registers
+  `documentChangeEntities`.
+- **Live check** (opt-in `scripts/smoke.ts`): Anthropic's "Building effective agents" (redirected
+  from /engineering to /research, same allowlisted domain) → 18 sections, 17.7k characters;
+  arXiv 2310.06770 → its HTML version, 46 numbered sections, 126k characters; an arXiv API query →
+  25 items, all proposed (community tier).
