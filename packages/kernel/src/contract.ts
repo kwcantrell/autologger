@@ -6,6 +6,12 @@ import type { z } from 'zod';
 /** Which surface a write came through (the change log's `via`). */
 export type Via = 'web' | 'mcp' | 'companion' | 'worker' | 'system';
 
+/** A user as other records show them (who created, edited or authored something). */
+export interface UserRef {
+  id: string;
+  name: string;
+}
+
 export interface RpcError {
   code:
     | 'bad_request'
