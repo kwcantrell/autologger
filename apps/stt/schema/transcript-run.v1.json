@@ -4,25 +4,100 @@
   "title": "TranscriptRun v1",
   "description": "Output of an ~/stt job (AutoLogger docs/developers/transcripts-v2.md, 'Run format'). Times are seconds from the start of the submitted audio. Optional parts are omitted, never null. Hand-written placeholder until packages/contract exports the generated schema.",
   "type": "object",
-  "required": ["schema", "model", "modelVersion", "durationSec", "language", "words"],
+  "required": [
+    "schema",
+    "model",
+    "modelVersion",
+    "durationSec",
+    "language",
+    "words"
+  ],
   "properties": {
-    "schema": { "const": "transcript-run/1" },
-    "model": { "type": "string", "minLength": 1 },
-    "modelVersion": { "type": "string", "minLength": 1 },
-    "profileVersion": { "type": "integer", "minimum": 0 },
-    "durationSec": { "type": "number", "minimum": 0 },
-    "language": { "type": "string" },
+    "schema": {
+      "const": "transcript-run/1"
+    },
+    "model": {
+      "type": "string",
+      "minLength": 1
+    },
+    "modelVersion": {
+      "type": "string",
+      "minLength": 1
+    },
+    "profileVersion": {
+      "type": "integer",
+      "minimum": 0
+    },
+    "durationSec": {
+      "type": "number",
+      "minimum": 0
+    },
+    "language": {
+      "type": "string"
+    },
     "words": {
       "type": "object",
-      "required": ["text", "start", "end", "conf", "spk", "chan", "flags"],
+      "required": [
+        "text",
+        "start",
+        "end",
+        "conf",
+        "spk",
+        "chan",
+        "flags"
+      ],
       "properties": {
-        "text": { "type": "array", "items": { "type": "string" } },
-        "start": { "type": "array", "items": { "type": "number", "minimum": 0 } },
-        "end": { "type": "array", "items": { "type": "number", "minimum": 0 } },
-        "conf": { "type": "array", "items": { "type": "number", "minimum": 0, "maximum": 1 } },
-        "spk": { "type": "array", "items": { "type": "integer", "minimum": -1 } },
-        "chan": { "type": "array", "items": { "type": "integer", "minimum": 0 } },
-        "flags": { "type": "array", "items": { "type": "integer", "minimum": 0, "maximum": 31 } }
+        "text": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "start": {
+          "type": "array",
+          "items": {
+            "type": "number",
+            "minimum": 0
+          }
+        },
+        "end": {
+          "type": "array",
+          "items": {
+            "type": "number",
+            "minimum": 0
+          }
+        },
+        "conf": {
+          "type": "array",
+          "items": {
+            "type": "number",
+            "minimum": 0,
+            "maximum": 1
+          }
+        },
+        "spk": {
+          "type": "array",
+          "items": {
+            "type": "integer",
+            "minimum": -1
+          },
+          "description": "Cluster index into speakers, or -1 when no cluster applies (CONTRACT-NOTES.md 7)."
+        },
+        "chan": {
+          "type": "array",
+          "items": {
+            "type": "integer",
+            "minimum": 0
+          }
+        },
+        "flags": {
+          "type": "array",
+          "items": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 31
+          }
+        }
       },
       "additionalProperties": false
     },
@@ -30,14 +105,29 @@
       "type": "array",
       "items": {
         "type": "object",
-        "required": ["i", "alts"],
+        "required": [
+          "i",
+          "alts"
+        ],
         "properties": {
-          "i": { "type": "integer", "minimum": 0 },
+          "i": {
+            "type": "integer",
+            "minimum": 0
+          },
           "alts": {
             "type": "array",
             "items": {
               "type": "array",
-              "prefixItems": [{ "type": "string" }, { "type": "number", "minimum": 0, "maximum": 1 }],
+              "prefixItems": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "number",
+                  "minimum": 0,
+                  "maximum": 1
+                }
+              ],
               "minItems": 2,
               "maxItems": 2
             }
@@ -49,78 +139,217 @@
       "type": "array",
       "items": {
         "type": "object",
-        "required": ["cluster", "talkSec"],
+        "required": [
+          "cluster",
+          "talkSec"
+        ],
         "properties": {
-          "cluster": { "type": "integer", "minimum": 0 },
-          "embedding": { "type": "string", "contentEncoding": "base64" },
-          "talkSec": { "type": "number", "minimum": 0 },
+          "cluster": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "embedding": {
+            "type": "string",
+            "contentEncoding": "base64"
+          },
+          "talkSec": {
+            "type": "number",
+            "minimum": 0
+          },
           "match": {
             "type": "object",
-            "required": ["speakerId", "score"],
+            "required": [
+              "speakerId",
+              "score"
+            ],
             "properties": {
-              "speakerId": { "type": "string" },
-              "score": { "type": "number", "minimum": 0, "maximum": 1 }
+              "speakerId": {
+                "type": "string"
+              },
+              "score": {
+                "type": "number",
+                "minimum": 0,
+                "maximum": 1
+              }
             }
           }
         }
       }
     },
-    "speakerModel": { "type": "string", "description": "Extension (CONTRACT-NOTES.md): the model speakers[].embedding came from." },
+    "speakerModel": {
+      "type": "string",
+      "description": "Accepted extension (CONTRACT-NOTES.md 5): the model speakers[].embedding came from."
+    },
     "spans": {
       "type": "array",
       "items": {
         "type": "object",
-        "required": ["kind", "start", "end"],
+        "required": [
+          "kind",
+          "start",
+          "end"
+        ],
         "properties": {
           "kind": {
-            "enum": ["laughter", "applause", "music", "silence", "crosstalk", "noise", "clipping", "level_drop",
-                     "dead_air", "shot_change", "face", "on_screen_text", "language", "emotion"]
+            "enum": [
+              "laughter",
+              "applause",
+              "music",
+              "silence",
+              "crosstalk",
+              "noise",
+              "clipping",
+              "level_drop",
+              "dead_air",
+              "shot_change",
+              "face",
+              "on_screen_text",
+              "language",
+              "emotion"
+            ]
           },
-          "start": { "type": "number", "minimum": 0 },
-          "end": { "type": "number", "minimum": 0 },
-          "conf": { "type": "number", "minimum": 0, "maximum": 1 },
-          "spk": { "type": "integer", "minimum": 0 },
-          "value": { "type": "string" }
+          "start": {
+            "type": "number",
+            "minimum": 0
+          },
+          "end": {
+            "type": "number",
+            "minimum": 0
+          },
+          "conf": {
+            "type": "number",
+            "minimum": 0,
+            "maximum": 1
+          },
+          "spk": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "value": {
+            "type": "string"
+          }
         }
       }
     },
     "cutPoints": {
       "type": "object",
-      "required": ["at", "gapSec"],
+      "required": [
+        "at",
+        "gapSec"
+      ],
       "properties": {
-        "at": { "type": "array", "items": { "type": "number" } },
-        "gapSec": { "type": "array", "items": { "type": "number" } }
+        "at": {
+          "type": "array",
+          "items": {
+            "type": "number"
+          }
+        },
+        "gapSec": {
+          "type": "array",
+          "items": {
+            "type": "number"
+          }
+        }
       }
     },
     "energy": {
       "type": "object",
-      "required": ["hopSec", "values"],
+      "required": [
+        "hopSec",
+        "values"
+      ],
       "properties": {
-        "hopSec": { "type": "number", "exclusiveMinimum": 0 },
-        "values": { "type": "array", "items": { "type": "number" } }
+        "hopSec": {
+          "type": "number",
+          "exclusiveMinimum": 0
+        },
+        "values": {
+          "type": "array",
+          "items": {
+            "type": "number"
+          }
+        }
       }
     },
     "embeddings": {
       "type": "object",
       "properties": {
-        "text": { "$ref": "#/$defs/windows" },
-        "audio": { "$ref": "#/$defs/windows" }
+        "text": {
+          "$ref": "#/$defs/windows"
+        },
+        "audio": {
+          "$ref": "#/$defs/windows"
+        }
       }
     },
-    "chunkState": { "type": "string" }
+    "chunkState": {
+      "type": "string"
+    },
+    "stats": {
+      "type": "object",
+      "description": "Accepted extension (CONTRACT-NOTES.md 13): job stats, for stt_runs.stats.",
+      "properties": {
+        "durationSec": {
+          "type": "number"
+        },
+        "processSec": {
+          "type": "number"
+        },
+        "rtf": {
+          "type": "number"
+        },
+        "words": {
+          "type": "integer"
+        },
+        "meanConf": {
+          "type": "number"
+        },
+        "speakers": {
+          "type": "integer"
+        },
+        "backend": {
+          "type": "string"
+        },
+        "timings": {
+          "type": "object",
+          "additionalProperties": {
+            "type": "number"
+          }
+        }
+      }
+    }
   },
   "$defs": {
     "windows": {
       "type": "object",
-      "required": ["model", "windows"],
+      "required": [
+        "model",
+        "windows"
+      ],
       "properties": {
-        "model": { "type": "string" },
+        "model": {
+          "type": "string"
+        },
         "windows": {
           "type": "array",
           "items": {
             "type": "object",
-            "required": ["start", "end", "v"],
-            "properties": { "start": { "type": "number" }, "end": { "type": "number" }, "v": { "type": "string" } }
+            "required": [
+              "start",
+              "end",
+              "v"
+            ],
+            "properties": {
+              "start": {
+                "type": "number"
+              },
+              "end": {
+                "type": "number"
+              },
+              "v": {
+                "type": "string"
+              }
+            }
           }
         }
       }

@@ -6,8 +6,9 @@ embeddings and voiceprint matches, non-speech spans), PUTs a `TranscriptRun` JSO
 URL and sends an HMAC-signed callback. A Deepgram adapter returns the same format as a fallback.
 
 - Contract: AutoLogger `docs/developers/transcripts-v2.md` ("Run format", "`~/stt` API").
-  Schema: `schema/transcript-run.v1.json`. Open questions and proposed changes:
-  `CONTRACT-NOTES.md`.
+  Schema: `schema/transcript-run.v1.json`. Decisions beyond the doc (callback signing, error
+  codes, profile versions, voiceprint models and thresholds, `spk: -1`, rules staying in
+  AutoLogger, `idempotencyKey`, `engine`, run `stats`): `CONTRACT-NOTES.md` (accepted).
 - Models and why: `docs/models.md`.
 
 All paths below are relative to this directory.
@@ -36,6 +37,8 @@ The first job downloads the models from Hugging Face (~3 GB, cached in
 | `STT_SPEAKER_MODEL` | `nvidia/speakerverification_en_titanet_large` | |
 | `STT_TAGGER_MODEL` | `MIT/ast-finetuned-audioset-10-10-0.4593` | laughter/applause/music |
 | `STT_ENABLE_TAGGER` | `1` | |
+| `STT_MATCH_SUGGEST` | `0.50` | voiceprint `match` is emitted at or above this cosine score |
+| `STT_MATCH_AUTO` | `0.70` | score AutoLogger auto-applies at (reported by `/healthz`) |
 
 Docker (build context = this directory; GPU needs the NVIDIA Container Toolkit on the host):
 
@@ -49,13 +52,18 @@ docker run --gpus all -p 8090:8090 -e STT_TOKEN=change-me -v stt-data:/data \
 
 ```
 PUT    /v1/profiles/{id}       body: {vocabulary, speakers, corrections, rules} → {version}
+                               (rules are applied by AutoLogger; here only biasing phrases)
 GET    /v1/profiles/{id}       → {version, adapterStatus, counts}
 DELETE /v1/profiles/{id}       → 204 (purges prints, corrections, adapters)
-POST   /v1/jobs                → 202 {jobId, etaSec}
-GET    /v1/jobs/{id}           → {status, progress, etaSec?, stage?, error?, stats?}
+POST   /v1/jobs                → 202 {jobId, etaSec}   (optional idempotencyKey, engine)
+GET    /v1/jobs/{id}           → {status, progress, etaSec?, stage?, error?: {code, message}, stats?}
+
+Callbacks: POST {jobId, status, error?} with X-STT-Timestamp and
+X-STT-Signature: sha256=hex(HMAC-SHA256(secret, "<timestamp>." + body)).
+Results: gzip JSON PUT with Content-Encoding: gzip.
 POST   /v1/jobs/{id}/cancel
 POST   /v1/embed               → 501 for now
-GET    /healthz
+GET    /healthz                → {ok, backends, speakerModel, matchThresholds}
 ```
 
 Example (a local file served over HTTP stands in for presigned S3 URLs):

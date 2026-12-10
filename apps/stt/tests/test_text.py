@@ -21,14 +21,10 @@ def test_sounds_like_maps_to_vocabulary_term():
     assert [w.text for w in out] == ["Bert", "Kreischer", "is"]
 
 
-def test_literal_rule_and_case():
-    profile = {"rules": [{"find": "dsdt", "replace": "ds dt"}]}
-    out, _ = apply_replacements(ws("Dsdt", "works"), profile_replacements(profile))
-    assert [w.text for w in out] == ["Ds", "dt", "works"]
-
-
-def test_regex_rules_are_skipped():
-    assert profile_replacements({"rules": [{"find": "a+", "replace": "b", "regex": True}]}) == []
+def test_rules_are_not_applied_only_used_as_phrases():
+    profile = {"rules": [{"find": "dsdt", "replace": "ds dt"}, {"find": "a+", "replace": "b", "regex": True}]}
+    assert profile_replacements(profile) == []
+    assert key_terms(profile, []) == ["ds dt"]
 
 
 def test_keyterm_casing_and_flag():

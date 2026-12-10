@@ -1,5 +1,8 @@
 """Word-level text adaptation from a team profile: corrections ("heard" → "meant"), vocabulary
-`soundsLike` spellings, literal replacement rules, key-term casing and the key-term flag.
+`soundsLike` spellings, key-term casing and the key-term flag.
+
+Show replacement `rules` are applied by AutoLogger (as edits in its read model, accepted in
+CONTRACT-NOTES.md); here they only contribute their replacement text as biasing phrases.
 
 Everything works on the word list so timings stay attached: a replaced run of words gets the
 time span of the words it replaces, split across the new words by character length.
@@ -125,8 +128,8 @@ def flag_keyterms(words: list[Word], terms: list[str]) -> list[Word]:
 
 
 def profile_replacements(profile: dict | None) -> list[Replacement]:
-    """Corrections, vocabulary soundsLike spellings and literal rules, in that order of
-    precedence. Regex rules are not applied here (see CONTRACT-NOTES.md)."""
+    """Corrections, then vocabulary soundsLike spellings. Show `rules` are not applied: AutoLogger
+    owns them (CONTRACT-NOTES.md, accepted)."""
     if not profile:
         return []
     reps: list[Replacement] = []
@@ -135,23 +138,18 @@ def profile_replacements(profile: dict | None) -> list[Replacement]:
     for v in profile.get("vocabulary") or []:
         for s in v.get("soundsLike") or []:
             reps.append(Replacement(tokens(s), v["term"], True, False, f"soundsLike:{s}"))
-    for r in profile.get("rules") or []:
-        if r.get("regex"):
-            continue
-        # Literal rules are matched on whole words here; AutoLogger's rules may also match inside
-        # words (wholeWord false), which AutoLogger can keep applying in its read model.
-        reps.append(Replacement(tokens(r["find"]), r.get("replace", ""), False,
-                                r.get("preserveCase", True) and not r.get("caseSensitive"),
-                                f"rule:{r['find']}"))
     return [r for r in reps if r.find]
 
 
 def key_terms(profile: dict | None, session_terms: list[str] | None) -> list[str]:
-    """Session terms first (they are the most specific), then profile vocabulary by weight."""
+    """Phrases to bias decoding toward: session terms first (the most specific), then profile
+    vocabulary by weight, then the replacement text of literal show rules (what the show wants
+    written, e.g. a name a rule fixes)."""
     out: list[str] = []
     seen: set[str] = set()
     vocab = sorted((profile or {}).get("vocabulary") or [], key=lambda v: -float(v.get("weight", 1)))
-    for t in [*(session_terms or []), *(v["term"] for v in vocab)]:
+    rule_terms = [r.get("replace", "") for r in (profile or {}).get("rules") or [] if not r.get("regex")]
+    for t in [*(session_terms or []), *(v["term"] for v in vocab), *rule_terms]:
         t = t.strip()
         if t and t.lower() not in seen:
             seen.add(t.lower())

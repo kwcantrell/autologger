@@ -92,7 +92,7 @@ class LocalBackend:
             d = self.diar.diarize(audio, words, check=ctx.check)
             for w, lab in zip(words, d.labels):
                 w.spk = lab
-            match_speakers(d.clusters, ctx.profile)
+            match_speakers(d.clusters, ctx.profile, self.settings.match_suggest, self.speaker_model)
             run.speakers = d.clusters
             run.speaker_model = self.speaker_model
             timings["diarize"] = time.time() - t

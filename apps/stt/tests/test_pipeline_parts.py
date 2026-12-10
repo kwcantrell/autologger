@@ -80,3 +80,20 @@ def test_voiceprint_matching_one_to_one():
     match_speakers(cl, prof)
     assert cl[0].match[0] == "spk_a" and cl[0].match[1] > 0.99
     assert cl[1].match[0] == "spk_b"
+
+
+def test_voiceprints_of_another_model_are_ignored_and_threshold_applies():
+    rng = np.random.default_rng(1)
+    a = rng.normal(size=192)
+    a /= np.linalg.norm(a)
+    noise = rng.normal(size=192)
+    near = a + 0.9 * noise / np.linalg.norm(noise)
+    near /= np.linalg.norm(near)  # cosine with a ≈ 0.74
+    prof = {"speakers": [{"id": "spk_a", "embeddings": [{"v": encode_f16(a), "model": "other/model"}]},
+                         {"id": "spk_b", "model": "titanet", "embeddings": [encode_f16(near)]}]}
+    cl = [SpeakerCluster(0, 10, a.astype(np.float32))]
+    match_speakers(cl, prof, min_score=0.5, model="titanet")
+    assert cl[0].match[0] == "spk_b" and 0.6 < cl[0].match[1] < 0.85
+    cl = [SpeakerCluster(0, 10, a.astype(np.float32))]
+    match_speakers(cl, prof, min_score=0.9, model="titanet")
+    assert cl[0].match is None

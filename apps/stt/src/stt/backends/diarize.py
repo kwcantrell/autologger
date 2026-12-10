@@ -287,19 +287,36 @@ def smooth_labels(words: list[Word], labels: list[int], max_words: int = 2, max_
     return out
 
 
-def match_speakers(clusters: list[SpeakerCluster], profile: dict | None, min_score: float = 0.3) -> None:
-    """Match cluster embeddings to profile voiceprints, one cluster per profile speaker (greedy on
-    the best score). Score is the cosine similarity of the cluster embedding with the speaker's
-    mean voiceprint, clipped to 0..1. Sets `match` on clusters scoring at least `min_score`."""
+def profile_prints(profile: dict | None, model: str | None = None, dim: int = 192) -> list[tuple[str, np.ndarray]]:
+    """(speakerId, mean voiceprint) per profile speaker, using only prints made with our speaker
+    model. A print is a base64 f16 string (model given by `speakers[].model`) or
+    `{"v": "<b64>", "model": "..."}`; prints with another model or dimension are skipped, prints
+    without any model are assumed to be ours."""
     from ..run_format import decode_f16
 
-    speakers = (profile or {}).get("speakers") or []
-    prints: list[tuple[str, np.ndarray]] = []
-    for sp in speakers:
-        vs = [decode_f16(e) for e in sp.get("embeddings") or []]
-        vs = [v for v in vs if v.shape == (192,)]
+    out: list[tuple[str, np.ndarray]] = []
+    for sp in (profile or {}).get("speakers") or []:
+        vs = []
+        for e in sp.get("embeddings") or []:
+            b64, m = (e.get("v"), e.get("model")) if isinstance(e, dict) else (e, None)
+            m = m or sp.get("model")
+            if not b64 or (model and m and m != model):
+                continue
+            v = decode_f16(b64)
+            if v.shape == (dim,):
+                vs.append(v)
         if vs:
-            prints.append((sp["id"], _norm(_norm(np.stack(vs)).mean(0))))
+            out.append((sp["id"], _norm(_norm(np.stack(vs)).mean(0))))
+    return out
+
+
+def match_speakers(clusters: list[SpeakerCluster], profile: dict | None, min_score: float = 0.5,
+                   model: str | None = None) -> None:
+    """Match cluster embeddings to profile voiceprints, one cluster per profile speaker (greedy on
+    the best score). Score is the cosine similarity of the cluster embedding with the speaker's
+    mean voiceprint, clipped to 0..1. Sets `match` on clusters scoring at least `min_score`
+    (STT_MATCH_SUGGEST; AutoLogger auto-applies from STT_MATCH_AUTO, see /healthz)."""
+    prints = profile_prints(profile, model)
     cl = [c for c in clusters if c.embedding is not None]
     if not prints or not cl:
         return

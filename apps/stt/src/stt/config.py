@@ -31,6 +31,10 @@ class Settings:
     enable_tagger: bool = field(default_factory=lambda: _bool("STT_ENABLE_TAGGER", True))
     # Load models at startup instead of on the first job.
     preload: bool = field(default_factory=lambda: _bool("STT_PRELOAD", False))
+    # Voiceprint match thresholds (cosine, 0..1). `match` is emitted at or above `suggest`;
+    # AutoLogger auto-applies at or above `auto`. Defaults agreed 2026-12-10; tune on real data.
+    match_auto: float = field(default_factory=lambda: float(os.environ.get("STT_MATCH_AUTO", "0.70")))
+    match_suggest: float = field(default_factory=lambda: float(os.environ.get("STT_MATCH_SUGGEST", "0.50")))
     max_audio_bytes: int = field(default_factory=lambda: int(os.environ.get("STT_MAX_AUDIO_BYTES", str(4 << 30))))
     callback_timeout: float = 15.0
     callback_retries: int = 5
