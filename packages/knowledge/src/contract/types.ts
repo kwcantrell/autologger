@@ -140,7 +140,9 @@ export type DocCitationStatus =
   | 'gone'
   | 'stale_snapshot'
   | 'unknown_document'
-  | 'no_text';
+  | 'no_text'
+  /** On a team page: document citations need a space's page. */
+  | 'team_page';
 
 /** wiki.lint's Study part: document citations, claims, skill and agent pages, long quotes. */
 export interface StudyLint {

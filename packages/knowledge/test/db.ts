@@ -8,16 +8,19 @@ import {
   type Actor,
   changes,
   configureKernel,
+  defineOp,
   forbidden,
   notFound,
   registerChangeEntity,
   registerScopeKind,
+  revertChange,
   users,
 } from '@autologger/kernel';
-import { sql } from 'drizzle-orm';
+import { eq, sql } from 'drizzle-orm';
 import { drizzle } from 'drizzle-orm/postgres-js';
 import { migrate } from 'drizzle-orm/postgres-js/migrator';
 import postgres from 'postgres';
+import { z } from 'zod';
 import { configureKnowledge, type KnowledgeConfig } from '../src/config.ts';
 import {
   knowledgeOpInputsFor,
@@ -171,7 +174,11 @@ export function setupDb(): Promise<void> {
     configureKernel({
       db: db as never,
       sqlClient,
-      opInputs: { ...knowledgeOpInputsFor(STUDY_KINDS), ...studyKnowledgeOpInputs } as never,
+      opInputs: {
+        ...knowledgeOpInputsFor(STUDY_KINDS),
+        ...studyKnowledgeOpInputs,
+        'test.revert': z.object({ changeId: z.string() }),
+      } as never,
     });
     const access = (spaceId: string, userId: string) => courses.get(spaceId)?.access.get(userId);
     registerScopeKind<{ id: string }>('sTeam', {
@@ -203,6 +210,21 @@ export function setupDb(): Promise<void> {
     const study = await import('../src/ops/study.ts');
     registerChangeEntity('wiki_gate_result', study.wikiGateResultChangeEntity as never);
     registerChangeEntity('wiki_approval', study.wikiApprovalChangeEntity as never);
+    // What a variant's changes.revert does, minus its listing and access rules: undo one change.
+    defineOp({
+      name: 'test.revert' as never,
+      description: 'test only',
+      kind: 'write',
+      surfaces: ['web', 'mcp'],
+      async run(ctx, input) {
+        const [c] = await ctx.db
+          .select()
+          .from(changes)
+          .where(eq(changes.id, (input as { changeId: string }).changeId));
+        if (!c) throw notFound('Change');
+        return { undo: await revertChange(ctx, c) } as never;
+      },
+    });
   })();
   return ready;
 }

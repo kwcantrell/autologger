@@ -330,3 +330,37 @@ real shows, main vs branch).
 - **Not done here:** the web screens for approval and gate state (`apps/study`, after
   `packages/ui`); feeding gate results from an eval runner (the research-wiki skill records
   them with `wiki.recordGate`).
+
+### Hardening after review (#459)
+
+- **Everything exported is traced.** Outside `## Evals`, `## Security review`, `## Versions` and
+  `## Notes`, every exported line of a skill or agent page ends with a `[[Page#claim-N]]` link:
+  instructions, text before the first heading, other headings. A code block there needs a claim
+  link on the line right after it. Any `##` section other than the five is an issue.
+- **Frontmatter.** `allowed-tools` / `tools` are read as Claude Code does (comma- and/or
+  space-separated, `[…]` lists, `Bash(git status:*)` kept whole). Any key beyond `name`,
+  `description`, the tool keys, `model`, `color`, `version`, `license`, `argument-hint` and
+  `when_to_use` (e.g. `hooks`, `mcpServers`, `permissionMode`) can widen what the skill does and
+  needs a justification line with a claim link under `## Security review`.
+- **Approval policy.** A revision may be approved again (one row per approval; the newest
+  counts), which is how a versions issue (a cited claim or source changed) clears. A page approved
+  earlier but edited since blocks the whole release (the safe default); a manager who means to
+  ship without it passes its id in `knowledge.export` `exclude`, and the report lists it under
+  `excluded`. Approvals are a person's decision: `wiki.approve` is web only, and undoing or
+  redoing a `wiki_approval` change from MCP is refused (`forbidden`, the change entity's
+  `beforeRevert`).
+- **Evidence changes count.** A claim's `changed_at` moves when its text, status, applies-to,
+  `checked` date, tags or cited documents change.
+- **Export copyright.** A cited claim over 50 words or 2 sentences blocks the pages that cite it
+  (SOURCES.md would quote it). Shipped files carry citations as plain text: a document citation
+  becomes its label and the document's title, never the internal id.
+- **Team pages.** Document citations need a space; on a team page they lint as `team_page`.
+  Moving a page between the team wiki and a space re-indexes them.
+- **Gate records.** `details` at most 20,000 characters; at most 30 results per page per hour
+  (`conflict`).
+- **Export repository.** Paths may not contain `..`, a `.git` segment or any dot segment except
+  `.claude-plugin`; git runs with no user or system config, no hooks and no signing.
+- **Linear parsers.** The heading pattern (also on every AutoLogger save), the claim field and
+  `[[…]]` / `|` / trailing-punctuation patterns were replaced with linear scanners; tests time
+  100k-character hostile lines (all under 12 ms), and fuzzing showed identical results to the old
+  patterns on normal input.

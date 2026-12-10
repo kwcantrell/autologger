@@ -6,20 +6,26 @@
 
 import {
   badRequest,
+  type Ctx,
   conflict,
   defineOp,
+  forbidden,
   newId,
   notFound,
   snapshot,
   unavailable,
 } from '@autologger/kernel';
-import { and, eq } from 'drizzle-orm';
+import { and, count, eq, gt, sql } from 'drizzle-orm';
+
 import { knowledgeExtensions, knowledgeHost } from '../config.ts';
 import type { ExportResult, GateRecord } from '../contract/index.ts';
 import type { ExportJob, ExportPushResult } from '../host.ts';
 import { wikiApprovals as approvals, wikiGateResults as gates } from '../schema.ts';
 import { buildExport, gateStates, isCurrent, skillKindOf, skillReport } from '../study.ts';
 import { layerOf, loadPage, requireSpace, wikiNames } from '../wiki.ts';
+
+/** Gate results a page takes per hour (wiki.recordGate refuses more with conflict). */
+export const GATE_RECORDS_PER_HOUR = 30;
 
 function skillPage(kind: string): 'skill' | 'agent' {
   const sk = skillKindOf(knowledgeExtensions(), kind);
@@ -36,6 +42,15 @@ defineOp({
   async run(ctx, input): Promise<GateRecord> {
     const page = await loadPage(ctx, input.pageId, 'write');
     skillPage(page.kind);
+    const [row0] = await ctx.db
+      .select({ recent: count() })
+      .from(gates)
+      .where(and(eq(gates.pageId, page.id), gt(gates.createdAt, sql`now() - interval '1 hour'`)));
+    const recent = row0?.recent ?? 0;
+    if (recent >= GATE_RECORDS_PER_HOUR)
+      throw conflict(
+        `This page already has ${recent} gate results in the last hour (at most ${GATE_RECORDS_PER_HOUR}): wait before recording more.`,
+      );
     const revision = input.revision ?? page.revision;
     if (revision > page.revision)
       throw badRequest(
@@ -100,11 +115,7 @@ defineOp({
       throw conflict(
         `The page is now at revision ${page.revision}: review that revision and approve it.`,
       );
-    const [existing] = await ctx.db
-      .select({ id: approvals.id })
-      .from(approvals)
-      .where(and(eq(approvals.pageId, page.id), eq(approvals.revision, input.revision)));
-    if (existing) throw conflict(`Revision ${input.revision} is already approved.`);
+    // Approving a revision again is allowed (after a cited claim or source changed): a new row.
     const [row] = await ctx.db
       .insert(approvals)
       .values({
@@ -132,7 +143,7 @@ defineOp({
 defineOp({
   name: 'knowledge.export',
   description:
-    "Export a space's approved skill and agent pages as a Claude Code plugin release (web only; needs manage access). Every page approved at its current revision ships, after the app-side checks (traceability to claims, version pinning, least-privilege tools, quote length, cost notes) and with current passing results of the agent-side gates (evals, trigger, security, validation — wiki_recordGate); one failing page blocks the release (ok false, nothing pushed). Pages never approved are listed (ships false) and left out. dryRun reports the tree and every issue without pushing. Otherwise a job pushes the branch release/<version> and tag v<version> to the space's repository (never the default branch, never a force-push); wait for it with jobs_list. Files: .claude-plugin/plugin.json, skills/<name>/SKILL.md (+ EVALS.md, SECURITY.md), agents/<name>.md, SOURCES.md (each cited claim with its documents).",
+    "Export a space's approved skill and agent pages as a Claude Code plugin release (web only; needs manage access). Every page approved at its current revision ships, after the app-side checks (traceability to claims, version pinning, least-privilege tools, quote length, cost notes) and with current passing results of the agent-side gates (evals, trigger, security, validation — wiki_recordGate); one failing page blocks the release (ok false, nothing pushed). Pages never approved are listed (ships false) and left out. A page approved earlier but edited since (or failing a gate) blocks the whole release, the safe default; to ship without it on purpose, pass its id in exclude (the report lists what was excluded). dryRun reports the tree and every issue without pushing. Otherwise a job pushes the branch release/<version> and tag v<version> to the space's repository (never the default branch, never a force-push); wait for it with jobs_list. Files: .claude-plugin/plugin.json, skills/<name>/SKILL.md (+ EVALS.md, SECURITY.md), agents/<name>.md, SOURCES.md (each cited claim with its documents).",
   kind: 'write',
   surfaces: ['web'],
   async run(ctx, input): Promise<ExportResult> {
@@ -141,7 +152,8 @@ defineOp({
     const space = await host.space(ctx, input.showId);
     if (!space) throw notFound('Space');
     const byName = await wikiNames(ctx.db, { showId: input.showId, teamId }, false, ctx);
-    const tree = await buildExport(ctx.db, space, input.version, byName);
+    const exclude = new Set(input.exclude ?? []);
+    const tree = await buildExport(ctx.db, space, input.version, byName, exclude);
     let jobId: string | null = null;
     if (!input.dryRun && tree.ok) {
       if (!host.enqueueExport || !host.pushExport)
@@ -159,6 +171,7 @@ defineOp({
       dryRun: input.dryRun,
       ok: tree.ok,
       pages: tree.pages,
+      excluded: tree.pages.filter((p) => p.excluded).map((p) => p.pageId),
       files: tree.files.map((f) => ({ path: f.path, bytes: Buffer.byteLength(f.content) })),
       jobId,
     };
@@ -181,7 +194,17 @@ export async function runKnowledgeExport(job: ExportJob): Promise<ExportPushResu
 
 /** Undo of gate results and approvals (the variant registers them with registerChangeEntity). */
 export const wikiGateResultChangeEntity = { table: gates } as const;
-export const wikiApprovalChangeEntity = { table: approvals } as const;
+/**
+ * Approvals are a person's decision: an agent can neither approve (wiki.approve is web only) nor
+ * undo or redo one through the change log.
+ */
+export const wikiApprovalChangeEntity = {
+  table: approvals,
+  async beforeRevert(ctx: Ctx) {
+    if (ctx.actor.via === 'mcp')
+      throw forbidden('Approvals are made and undone by a person in the web app.');
+  },
+} as const;
 
 /** Gate states of a page, for a variant's approval screen. */
 export { gateStates };

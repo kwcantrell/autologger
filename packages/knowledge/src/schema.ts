@@ -255,8 +255,9 @@ export const wikiGateResults = knowledge.table(
 );
 
 /**
- * Human approvals of a skill or agent page revision (wiki.approve, web only). Export ships the
- * approved revision only while it is still the page's current one.
+ * Human approvals of a skill or agent page revision (wiki.approve, web only), one row per
+ * approval: a revision may be approved again (after a cited claim or source changed). The newest
+ * row is the page's approval; export ships it only while its revision is the page's current one.
  */
 export const wikiApprovals = knowledge.table(
   'wiki_approvals',
@@ -270,5 +271,5 @@ export const wikiApprovals = knowledge.table(
     note: text('note').notNull().default(''),
     createdAt: created(),
   },
-  (t) => [uniqueIndex('wiki_approvals_page_revision').on(t.pageId, t.revision)],
+  (t) => [index('wiki_approvals_page').on(t.pageId, t.createdAt)],
 );

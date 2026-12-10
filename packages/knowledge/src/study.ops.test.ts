@@ -7,8 +7,8 @@ import { execFileSync } from 'node:child_process';
 import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { type Actor, executeOp, type OpName, type Surface } from '@autologger/kernel';
-import { eq } from 'drizzle-orm';
+import { type Actor, changes, executeOp, type OpName, type Surface } from '@autologger/kernel';
+import { and, desc, eq } from 'drizzle-orm';
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import {
   db,
@@ -24,6 +24,8 @@ import {
 import type { StudyLint } from './contract/index.ts';
 import { gitPushExport } from './exportGit.ts';
 import { wikiClaims, wikiDocCitations } from './schema.ts';
+import { buildExport } from './study.ts';
+import { wikiNames } from './wiki.ts';
 
 beforeAll(setupDb);
 afterAll(() => sqlClient.end());
@@ -432,5 +434,201 @@ describe('skill pages: gates, approval, export', () => {
     } finally {
       rmSync(dir, { recursive: true, force: true });
     }
+  });
+});
+
+describe('review fixes', () => {
+  async function skillSetup(title = 'Claude retries', name = 'claude-retries') {
+    const ctx = await setup();
+    const skill = await call(
+      ctx.agent,
+      'wiki.upsert',
+      {
+        showId: COURSE,
+        kind: 'skill',
+        title,
+        bodyMd: skillBody().replace('name: claude-retries', `name: ${name}`),
+      },
+      'mcp',
+    );
+    return { ...ctx, skill };
+  }
+  const passGates = async (agent: Actor, pageId: string) => {
+    for (const gate of ['evals', 'trigger', 'security', 'validation'] as const)
+      await call(
+        agent,
+        'wiki.recordGate',
+        { pageId, gate, result: 'pass', runId: `run-${gate}` },
+        'mcp',
+      );
+  };
+  const issuesOf = async (owner: Actor, title = 'Claude retries') =>
+    (await lint(owner)).skills.find((s) => s.title === title)?.issues.map((i) => i.gate) ?? [];
+  const lastChange = async (entity: string) => {
+    const [c] = await db
+      .select()
+      .from(changes)
+      .where(eq(changes.entity, entity as never))
+      .orderBy(desc(changes.at))
+      .limit(1);
+    return c!;
+  };
+
+  it('re-approves the same revision after a cited claim changed', async () => {
+    const { owner, agent, page, skill } = await skillSetup();
+    await passGates(agent, skill.id);
+    await call(owner, 'wiki.approve', { pageId: skill.id, revision: skill.revision });
+    await new Promise((r) => setTimeout(r, 5));
+    await call(
+      agent,
+      'wiki.patch',
+      {
+        pageId: page.id,
+        edits: [{ find: 'backoff and jitter —', replace: 'backoff, jitter and a cap —' }],
+      },
+      'mcp',
+    );
+    expect(await issuesOf(owner)).toContain('versions');
+    await new Promise((r) => setTimeout(r, 5));
+    await passGates(agent, skill.id);
+    await call(owner, 'wiki.approve', { pageId: skill.id, revision: skill.revision });
+    expect(await issuesOf(owner)).toEqual([]);
+  });
+
+  it("a claim's swapped evidence counts as a change", async () => {
+    const { agent, page } = await setup();
+    const before = await db.select().from(wikiClaims).where(eq(wikiClaims.pageId, page.id));
+    await new Promise((r) => setTimeout(r, 5));
+    await call(
+      agent,
+      'wiki.patch',
+      { pageId: page.id, edits: [{ find: '(@doc:doc_blog#', replace: '(@doc:doc_retry#' }] },
+      'mcp',
+    );
+    const after = await db.select().from(wikiClaims).where(eq(wikiClaims.pageId, page.id));
+    expect(after[0]!.changedAt.getTime()).toBe(before[0]!.changedAt.getTime());
+    expect(after[1]!.changedAt.getTime()).toBeGreaterThan(before[1]!.changedAt.getTime());
+  });
+
+  it('undoes an approval and a gate result; an agent may not undo an approval', async () => {
+    const { owner, agent, skill } = await skillSetup();
+    await passGates(agent, skill.id);
+    await call(owner, 'wiki.approve', { pageId: skill.id, revision: skill.revision });
+    const approval = await lastChange('wiki_approval');
+    expect(
+      await codeOf(call(agent, 'test.revert' as OpName, { changeId: approval.id }, 'mcp')),
+    ).toBe('forbidden');
+    expect(await issuesOf(owner)).toEqual([]);
+    await call(owner, 'test.revert' as OpName, { changeId: approval.id });
+    expect(await issuesOf(owner)).toEqual(['approval']);
+    const gate = await lastChange('wiki_gate_result');
+    await call(agent, 'test.revert' as OpName, { changeId: gate.id }, 'mcp');
+    expect(await issuesOf(owner)).toEqual(['validation', 'approval']);
+  });
+
+  it('caps gate records per page per hour', async () => {
+    const { agent, skill } = await skillSetup();
+    const record = (runId: string) =>
+      call(
+        agent,
+        'wiki.recordGate',
+        { pageId: skill.id, gate: 'evals', result: 'pass', runId },
+        'mcp',
+      );
+    for (let i = 0; i < 30; i++) await record(`r${i}`);
+    expect(await codeOf(record('r31'))).toBe('conflict');
+  });
+
+  it('a page approved then edited blocks the release unless excluded on purpose', async () => {
+    const { owner, agent, skill } = await skillSetup();
+    const other = await call(
+      agent,
+      'wiki.upsert',
+      {
+        showId: COURSE,
+        kind: 'skill',
+        title: 'Other skill',
+        bodyMd: skillBody().replace('name: claude-retries', 'name: other-skill'),
+      },
+      'mcp',
+    );
+    for (const p of [skill, other]) {
+      await passGates(agent, p.id);
+      await call(owner, 'wiki.approve', { pageId: p.id, revision: p.revision });
+    }
+    await call(agent, 'wiki.patch', { pageId: other.id, append: '\nMore notes.' }, 'mcp');
+    let r = await call(owner, 'knowledge.export', {
+      showId: COURSE,
+      version: '1.1.0',
+      dryRun: true,
+    });
+    expect(r.ok).toBe(false);
+    r = await call(owner, 'knowledge.export', {
+      showId: COURSE,
+      version: '1.1.0',
+      dryRun: true,
+      exclude: [other.id],
+    });
+    expect(r.ok).toBe(true);
+    expect(r.excluded).toEqual([other.id]);
+    expect(r.files.map((f: { path: string }) => f.path)).not.toContain(
+      'skills/other-skill/SKILL.md',
+    );
+  });
+
+  it('a long claim blocks the export; shipped files carry document titles, never ids', async () => {
+    const { owner, agent, skill } = await skillSetup();
+    await passGates(agent, skill.id);
+    await call(owner, 'wiki.approve', { pageId: skill.id, revision: skill.revision });
+    const byName = await wikiNames(db as never, { showId: COURSE, teamId: 'team_study' });
+    const space = { id: COURSE, name: 'Claude Apps' };
+    let tree = await buildExport(db as never, space, '1.0.0', byName);
+    expect(tree.ok).toBe(true);
+    const all = tree.files.map((f) => f.content).join('\n');
+    expect(all).not.toContain('doc_retry');
+    expect(all).not.toContain('@doc:');
+    expect(all).toContain('Handling API errors');
+    const retries = await call(owner, 'wiki.get', { showId: COURSE, title: 'Retries' });
+    await call(
+      agent,
+      'wiki.upsert',
+      {
+        showId: COURSE,
+        pageId: retries.id,
+        kind: 'practice',
+        title: 'Retries',
+        bodyMd: practice().replace(
+          'Retry 529s with exponential backoff and jitter',
+          'Retry 529s. Use exponential backoff. Add jitter',
+        ),
+      },
+      'mcp',
+    );
+    tree = await buildExport(db as never, space, '1.0.0', byName);
+    expect(tree.ok).toBe(false);
+    expect(tree.pages[0]!.issues.map((i) => i.gate)).toContain('copyright');
+  });
+
+  it('doc citations on team pages lint as team_page; moving into a course re-indexes them', async () => {
+    const { owner } = await setup();
+    const team = await call(owner, 'wiki.upsert', {
+      teamId: 'team_study',
+      kind: 'concept',
+      title: 'Backoff',
+      bodyMd: 'See [errors](@doc:doc_retry#"retry with exponential backoff").',
+    });
+    const s = (await call(owner, 'wiki.lint', { teamId: 'team_study' })).study as StudyLint;
+    expect(s.docCitations[0]!.items[0]!.status).toBe('team_page');
+    let [row] = await db
+      .select()
+      .from(wikiDocCitations)
+      .where(eq(wikiDocCitations.fromPageId, team.id));
+    expect(row!.snapshotId).toBeNull();
+    await call(owner, 'wiki.move', { pageId: team.id, showId: COURSE });
+    [row] = await db
+      .select()
+      .from(wikiDocCitations)
+      .where(and(eq(wikiDocCitations.fromPageId, team.id), eq(wikiDocCitations.ord, 1)));
+    expect(row!.snapshotId).toBe('snap_1');
   });
 });

@@ -16,11 +16,14 @@ import {
   longQuotes,
   normTitle,
   parseClaims,
+  parseHeading,
+  quoteTooLong,
   type SkillIssue,
   type StudyLint,
   sectionLines,
   skillIssues,
   WIKI_LINK,
+  wikiCitationSpans,
   withoutFragment,
 } from './contract/index.ts';
 import type { DocAnchor } from './host.ts';
@@ -123,7 +126,11 @@ export async function indexStudy(db: DbOrTx, pageId: string): Promise<void> {
   const rows = parsed
     .filter((c) => !seen.has(c.anchor) && seen.add(c.anchor))
     .map((c) => {
-      const hash = md5(`${c.text}␟${c.status}␟${c.applies}`);
+      const hash = md5(
+        [c.text, c.status, c.applies, c.checked, c.tags.join(','), c.docIds.join(',')].join(
+          '\u241f',
+        ),
+      );
       const prev = before.get(c.anchor);
       return {
         pageId,
@@ -242,7 +249,7 @@ async function latestApproval(db: DbOrTx, pageId: string) {
     .select()
     .from(approvals)
     .where(eq(approvals.pageId, pageId))
-    .orderBy(desc(approvals.revision))
+    .orderBy(desc(approvals.createdAt), desc(approvals.id))
     .limit(1);
   return a ?? null;
 }
@@ -330,7 +337,7 @@ export async function skillReport(
 /** What wiki.lint's description adds when extensions are on ('' otherwise: AutoLogger). */
 export function studyLintNote(): string {
   if (!knowledgeExtensions()) return '';
-  return ' study (this wiki\'s research extensions): docCitations — document citations ([label](@doc:<docId>#"exact quote"), optionally before="…" after="…") whose quote moved (another section), changed (only a fuzzy match: the wording changed — re-read it), is gone, sits on an older snapshot (stale_snapshot: save the page again), or names an unknown document / one with no text yet; claims — ## Claims items with problems: written as `- <claim> — status: consensus|contested|superseded; applies: <versions>; checked: YYYY-MM-DD; tags: cost, latency; [cite](@doc:…)` with an optional {#claim-N} anchor ([[Page#claim-N]] links it), each needing a primary or reputable source or two community ones, flagged when checked long ago or a cited document changed since; skills — skill and agent pages with what stops them shipping: traceability (an instruction not ending in a [[Page#claim-N]] link to a live, not superseded claim), versions (no ## Versions, or a cited claim or source changed since approval), privilege (no explicit allowed-tools / tools; Write, Edit, unrestricted Bash or a wildcard not justified under ## Security review with a claim link), copyright (a quote over 50 words or 2 sentences), cost (a cited claim tagged cost or latency with no ## Notes about it), the agent-side gates (evals, trigger, security, validation: missing, failed, or stale — run again and record with wiki_recordGate) and approval (a person approves each revision in the web app); longQuotes — other pages\' quotes over the export limit.';
+  return ' study (this wiki\'s research extensions): docCitations — document citations ([label](@doc:<docId>#"exact quote"), optionally before="…" after="…") whose quote moved (another section), changed (only a fuzzy match: the wording changed — re-read it), is gone, sits on an older snapshot (stale_snapshot: save the page again), names an unknown document / one with no text yet, or is on a team page (team_page: document citations work only on the pages of a space — move the passage to a space page and link it); claims — ## Claims items with problems: written as `- <claim> — status: consensus|contested|superseded; applies: <versions>; checked: YYYY-MM-DD; tags: cost, latency; [cite](@doc:…)` with an optional {#claim-N} anchor ([[Page#claim-N]] links it), each needing a primary or reputable source or two community ones, flagged when checked long ago or a cited document changed since; skills — skill and agent pages with what stops them shipping: traceability (every exported line outside ## Evals, ## Security review, ## Versions and ## Notes — instructions, text before the first heading, other headings — must end in a [[Page#claim-N]] link to a live, not superseded claim, and a code block there needs one on the line right after it; no other ## sections), versions (no ## Versions, or a cited claim or source changed since approval), privilege (no explicit allowed-tools / tools, comma- or space-separated; Write, Edit, unrestricted Bash, Bash(*) or a wildcard, or a frontmatter key beyond name, description, tools, model and the like — hooks, mcpServers, permissionMode… — not justified under ## Security review with a claim link), copyright (a quote over 50 words or 2 sentences), cost (a cited claim tagged cost or latency with no ## Notes about it), the agent-side gates (evals, trigger, security, validation: missing, failed, or stale — run again and record with wiki_recordGate) and approval (a person approves each revision in the web app); longQuotes — other pages\' quotes over the export limit.';
 }
 
 const TRUSTED = new Set(['primary', 'reputable']);
@@ -391,11 +398,14 @@ export async function studyLint(
   const byPage = new Map<string, StudyLint['docCitations'][number]['items']>();
   rows.forEach((r, i) => {
     const a = anchors[i];
-    const status = !a
-      ? 'unknown_document'
-      : a.status === 'same' && r.snapshotId && a.snapshotId !== r.snapshotId
-        ? 'stale_snapshot'
-        : a.status;
+    // A team page has no space, so its document citations name no document it can resolve.
+    const status = !spaceId
+      ? 'team_page'
+      : !a
+        ? 'unknown_document'
+        : a.status === 'same' && r.snapshotId && a.snapshotId !== r.snapshotId
+          ? 'stale_snapshot'
+          : a.status;
     if (status === 'same') return;
     const list = byPage.get(r.fromPageId) ?? [];
     list.push({
@@ -500,8 +510,9 @@ function withoutSection(bodyMd: string, name: string): string {
   for (const line of lines) {
     const f = /^\s{0,3}(`{3,}|~{3,})/.exec(line);
     if (f) fence = fence ? (line.trimStart().startsWith(fence) ? null : fence) : f[1]!;
-    const h = !fence && !f ? /^(#{1,2})\s+(.+?)\s*#*\s*$/.exec(line) : null;
-    if (h) skip = h[1] === '##' && h[2]!.trim().toLowerCase() === name.toLowerCase();
+    const h = !fence && !f ? parseHeading(line) : null;
+    if (h && h[1].length <= 2)
+      skip = h[1] === '##' && h[2].trim().toLowerCase() === name.toLowerCase();
     if (!skip) out.push(line);
   }
   return out.join('\n').replace(/\n{3,}/g, '\n\n');
@@ -511,10 +522,30 @@ function withoutSection(bodyMd: string, name: string): string {
 function unlink(bodyMd: string): string {
   return bodyMd.replace(new RegExp(WIKI_LINK.source, 'g'), (_m, target: string, label?: string) => {
     const t = target.trim();
-    const claim = /^(.*?)#claim-(\d+)$/.exec(t);
-    const name = claim ? `${claim[1]!.trim()}, claim ${claim[2]}` : t;
+    const hash = t.lastIndexOf('#claim-');
+    const name = hash > 0 ? `${t.slice(0, hash).trim()}, claim ${t.slice(hash + 7)}` : t;
     return label ? `${label.trim()} (${name})` : `(${name})`;
   });
+}
+
+/**
+ * Citations made plain for a shipped file: a document citation becomes its label and the
+ * document's title (never the internal id), a source citation its label (bare `[@…]` forms go).
+ */
+function plainCitations(bodyMd: string, titles: Map<string, string>): string {
+  const spans = [
+    ...docCitations(bodyMd).map((c) => ({
+      start: c.start,
+      end: c.end,
+      text: [c.label, titles.get(c.docId) ? `(${titles.get(c.docId)})` : '']
+        .filter(Boolean)
+        .join(' '),
+    })),
+    ...wikiCitationSpans(bodyMd).map((c) => ({ start: c.start, end: c.end, text: c.label })),
+  ].sort((a, b) => b.start - a.start);
+  let out = bodyMd;
+  for (const s of spans) out = out.slice(0, s.start) + s.text + out.slice(s.end);
+  return out;
 }
 
 export interface ExportTree {
@@ -525,23 +556,26 @@ export interface ExportTree {
     kind: string;
     approvedRevision: number | null;
     ships: boolean;
+    /** Left out on purpose (knowledge.export `exclude`). */
+    excluded: boolean;
     issues: { gate: string; message: string }[];
   }[];
   files: { path: string; content: string }[];
 }
 
 /**
- * The plugin tree of a space's approved skill and agent pages, after every gate: a page ships when
- * it was approved at its current revision; a page with issues blocks the export (ok false).
- * Pages never approved are listed (ships false) and do not block. Paths: .claude-plugin/plugin.json,
- * skills/<name>/SKILL.md (+ EVALS.md, SECURITY.md), agents/<name>.md (+ <name>.evals.md),
- * SOURCES.md.
+ * The plugin tree of a space's skill and agent pages, after every gate. A page ships when it has
+ * an approval; one approved but edited since (or failing any gate) blocks the release (ok false)
+ * unless the manager excludes it on purpose (`exclude`). Pages never approved are listed (ships
+ * false) and do not block. Paths: .claude-plugin/plugin.json, skills/<name>/SKILL.md (+ EVALS.md,
+ * SECURITY.md), agents/<name>.md (+ <name>.evals.md), SOURCES.md.
  */
 export async function buildExport(
   db: DbOrTx,
   space: { id: string; name: string },
   version: string,
   byName: Map<string, string>,
+  exclude: ReadonlySet<string> = new Set(),
 ): Promise<ExportTree> {
   const ext = knowledgeExtensions();
   if (!ext?.skillKinds) return { ok: false, pages: [], files: [] };
@@ -556,11 +590,20 @@ export async function buildExport(
       ),
     )
     .orderBy(asc(pages.title));
-  const files: { path: string; content: string }[] = [];
   const report: ExportTree['pages'] = [];
+  const shipping: {
+    page: (typeof rows)[number];
+    name: string;
+    report: ExportTree['pages'][number];
+  }[] = [];
   const citedAll = new Map<string, { claim: ClaimInfo; skills: Set<string> }>();
   const names = new Set<string>();
   for (const p of rows) {
+    const head = { pageId: p.id, title: p.title, kind: p.kind };
+    if (exclude.has(p.id)) {
+      report.push({ ...head, approvedRevision: null, ships: false, excluded: true, issues: [] });
+      continue;
+    }
     const r = await skillReport(db, space.id, p, byName);
     const ships = r.approvedRevision !== null;
     const fm = frontmatter(p.bodyMd);
@@ -568,46 +611,19 @@ export async function buildExport(
     const issues = [...r.issues];
     if (ships && names.has(name))
       issues.push({ gate: 'privilege', message: `another page exports as "${name}"` });
-    report.push({
-      pageId: p.id,
-      title: p.title,
-      kind: p.kind,
-      approvedRevision: r.approvedRevision,
-      ships,
-      issues,
-    });
-    if (!ships || issues.length) continue;
+    const entry = { ...head, approvedRevision: r.approvedRevision, ships, excluded: false, issues };
+    report.push(entry);
+    if (!ships) continue;
     names.add(name);
+    shipping.push({ page: p, name, report: entry });
     for (const c of r.cited) {
       const key = `${c.pageId}#${c.anchor}`;
-      const entry = citedAll.get(key) ?? { claim: c, skills: new Set<string>() };
-      entry.skills.add(name);
-      citedAll.set(key, entry);
-    }
-    const evals = sectionLines(p.bodyMd, 'Evals').join('\n').trim();
-    const security = sectionLines(p.bodyMd, 'Security review').join('\n').trim();
-    const main = unlink(
-      withoutSection(withoutSection(p.bodyMd, 'Evals'), 'Security review'),
-    ).trim();
-    if (skillKindOf(ext, p.kind) === 'skill') {
-      files.push({ path: `skills/${name}/SKILL.md`, content: `${main}\n` });
-      if (evals) files.push({ path: `skills/${name}/EVALS.md`, content: `# Evals\n\n${evals}\n` });
-      if (security)
-        files.push({
-          path: `skills/${name}/SECURITY.md`,
-          content: `# Security review\n\n${unlink(security)}\n`,
-        });
-    } else {
-      files.push({ path: `agents/${name}.md`, content: `${main}\n` });
-      if (evals) files.push({ path: `agents/${name}.evals.md`, content: `# Evals\n\n${evals}\n` });
+      const e = citedAll.get(key) ?? { claim: c, skills: new Set<string>() };
+      e.skills.add(name);
+      citedAll.set(key, e);
     }
   }
-  const ok = report.every((p) => !p.ships || !p.issues.length) && files.length > 0;
-  if (!files.length && report.length)
-    report.forEach((p) => {
-      if (!p.issues.length) p.issues.push({ gate: 'approval', message: 'nothing to ship' });
-    });
-  // SOURCES.md: every cited claim with the documents behind it.
+  // SOURCES.md carries every cited claim's text: a claim over the quote limit blocks its skills.
   const claimPageIds = [...new Set([...citedAll.values()].map((v) => v.claim.pageId))];
   const claimPages = new Map(
     (claimPageIds.length
@@ -623,26 +639,66 @@ export async function buildExport(
       : []
     ).map((p) => [p.id, p]),
   );
-  const docs = await docMeta(
-    db,
-    space.id,
-    [...citedAll.values()].flatMap((v) => v.claim.docIds),
-  );
-  const lines = [`# Sources`, '', `What the skills and agents of ${space.name} rest on.`, ''];
-  for (const { claim, skills } of [...citedAll.values()].sort((a, b) =>
-    `${a.claim.pageId}${a.claim.anchor}`.localeCompare(`${b.claim.pageId}${b.claim.anchor}`),
-  )) {
+  const claimText = new Map<string, string>();
+  for (const [key, { claim, skills }] of citedAll) {
     const page = claimPages.get(claim.pageId);
-    const parsed = page
-      ? parseClaims(page.bodyMd, page.sessionId).find((c) => c.anchor === claim.anchor)
-      : undefined;
+    const text =
+      (page &&
+        parseClaims(page.bodyMd, page.sessionId).find((c) => c.anchor === claim.anchor)?.text) ??
+      '';
+    claimText.set(key, text);
+    if (quoteTooLong(text))
+      for (const s of shipping)
+        if (skills.has(s.name))
+          s.report.issues.push({
+            gate: 'copyright',
+            message: `${page?.title ?? 'a page'} ${claim.anchor} is over 50 words or 2 sentences: SOURCES.md would quote it — shorten the claim`,
+          });
+  }
+  const docs = await docMeta(db, space.id, [
+    ...[...citedAll.values()].flatMap((v) => v.claim.docIds),
+    ...shipping.flatMap((s) => docCitations(s.page.bodyMd).map((c) => c.docId)),
+  ]);
+  const titles = new Map(
+    [...docs].filter(([, d]) => d.title).map(([id, d]) => [id, d.title as string]),
+  );
+  const files: { path: string; content: string }[] = [];
+  for (const { page: p, name } of shipping) {
+    const plain = (s: string) => unlink(plainCitations(s, titles));
+    const evals = sectionLines(p.bodyMd, 'Evals').join('\n').trim();
+    const security = sectionLines(p.bodyMd, 'Security review').join('\n').trim();
+    const main = plain(withoutSection(withoutSection(p.bodyMd, 'Evals'), 'Security review')).trim();
+    if (skillKindOf(ext, p.kind) === 'skill') {
+      files.push({ path: `skills/${name}/SKILL.md`, content: `${main}\n` });
+      if (evals)
+        files.push({ path: `skills/${name}/EVALS.md`, content: `# Evals\n\n${plain(evals)}\n` });
+      if (security)
+        files.push({
+          path: `skills/${name}/SECURITY.md`,
+          content: `# Security review\n\n${plain(security)}\n`,
+        });
+    } else {
+      files.push({ path: `agents/${name}.md`, content: `${main}\n` });
+      if (evals)
+        files.push({ path: `agents/${name}.evals.md`, content: `# Evals\n\n${plain(evals)}\n` });
+    }
+  }
+  const ok = report.every((p) => !p.ships || !p.issues.length) && files.length > 0;
+  if (!files.length && report.length)
+    report.forEach((p) => {
+      if (!p.issues.length && !p.excluded)
+        p.issues.push({ gate: 'approval', message: 'nothing to ship' });
+    });
+  const lines = [`# Sources`, '', `What the skills and agents of ${space.name} rest on.`, ''];
+  for (const [key, { claim, skills }] of [...citedAll].sort(([a], [b]) => a.localeCompare(b))) {
+    const page = claimPages.get(claim.pageId);
     lines.push(
-      `- **${page?.title ?? claim.pageId}, ${claim.anchor.replace('-', ' ')}**: ${parsed?.text ?? ''} (${claim.status}; checked ${claim.checked}; used by ${[...skills].sort().join(', ')})`,
+      `- **${page?.title ?? 'A wiki page'}, ${claim.anchor.replace('-', ' ')}**: ${claimText.get(key) ?? ''} (${claim.status}; checked ${claim.checked}; used by ${[...skills].sort().join(', ')})`,
     );
     for (const d of claim.docIds) {
       const m = docs.get(d);
       lines.push(
-        `  - ${m?.title ?? d}${m?.url && /^https:\/\//.test(m.url) ? ` — ${m.url}` : ''}${m?.trust ? ` (${m.trust})` : ''}`,
+        `  - ${m?.title ?? 'A cited document'}${m?.url && /^https:\/\//.test(m.url) ? ` — ${m.url}` : ''}${m?.trust ? ` (${m.trust})` : ''}`,
       );
     }
   }

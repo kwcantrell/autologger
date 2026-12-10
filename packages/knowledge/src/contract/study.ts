@@ -3,6 +3,7 @@
 // (configureKnowledge `extensions`); AutoLogger leaves them off, and none of these forms parses
 // as an AutoLogger citation.
 
+import { parseHeading } from './knowledge.ts';
 import { maskCode, WIKI_LINK, wikiCitations } from './wikiLinks.ts';
 
 // ── Document citations ───────────────────────────────────────────────────
@@ -111,11 +112,24 @@ export interface ParsedClaim {
   problems: string[];
 }
 
-const HEADING = /^(#{1,6})\s+(.+?)\s*#*\s*$/;
 const FENCE = /^\s{0,3}(`{3,}|~{3,})/;
 const ANCHOR = /\{#(claim-\d+)\}/;
-const META = /\s+(?:—|–|--?)\s*status\s*:/i;
 const ISO_DATE = /^\d{4}-\d{2}-\d{2}$/;
+
+/**
+ * Where a claim's fields start: the first ` — status:` (an em or en dash, `-` or `--`, with
+ * whitespace before it). Linear: a dash literal anchors each try.
+ */
+function findMeta(line: string): { index: number; length: number } | null {
+  const re = /(?:—|–|--?)[ \t]*status[ \t]*:/gi;
+  for (let m = re.exec(line); m; m = re.exec(line))
+    if (m.index > 0 && /\s/.test(line[m.index - 1]!)) {
+      let i = m.index;
+      while (i > 0 && /\s/.test(line[i - 1]!)) i--;
+      return { index: i, length: m.index + m[0].length - i };
+    }
+  return null;
+}
 
 /** The lines under a `## <name>` section (up to the next `#`/`##` heading), code kept out. */
 export function sectionLines(bodyMd: string, name: string): string[] {
@@ -130,9 +144,9 @@ export function sectionLines(bodyMd: string, name: string): string[] {
       continue;
     }
     if (fence) continue;
-    const h = HEADING.exec(line);
-    if (h && h[1]!.length <= 2) {
-      inSection = h[1] === '##' && h[2]!.trim().toLowerCase() === want;
+    const h = parseHeading(line);
+    if (h && h[1].length <= 2) {
+      inSection = h[1] === '##' && h[2].trim().toLowerCase() === want;
       continue;
     }
     if (inSection) out.push(line);
@@ -165,16 +179,17 @@ export function parseClaims(bodyMd: string, pageSessionId?: string | null): Pars
     const problems: string[] = [];
     const anchor = ANCHOR.exec(raw)?.[1] ?? `claim-${i + 1}`;
     const line = raw.replace(ANCHOR, ' ');
-    const meta = META.exec(line);
+    const meta = findMeta(line);
     const text = (meta ? line.slice(0, meta.index) : stripCitations(line))
       .replace(/\s+/g, ' ')
       .trim();
     const fields = new Map<string, string>();
     if (meta) {
-      const rest = `status:${stripCitations(line.slice(meta.index + meta[0].length))}`;
+      const rest = `status:${stripCitations(line.slice(meta.index + meta.length))}`;
       for (const part of rest.split(';')) {
-        const kv = /^\s*([a-z]+)\s*:\s*(.*?)\s*$/i.exec(part);
-        if (kv) fields.set(kv[1]!.toLowerCase(), kv[2]!);
+        const p = part.trim();
+        const kv = /^([a-z]+)[ \t]*:/i.exec(p);
+        if (kv) fields.set(kv[1]!.toLowerCase(), p.slice(kv[0].length).trim());
       }
     } else problems.push('no "— status: …" after the claim');
     const status = (fields.get('status') ?? '').toLowerCase();
@@ -230,47 +245,102 @@ export const withoutFragment = (target: string) => target.replace(/#[^#]*$/, '')
 
 // ── Skill and agent pages ───────────────────────────────────────────────
 
-/** The fixed sections of skill and agent pages. */
+/** The fixed sections of skill and agent pages (the only `##` sections allowed). */
 export const SKILL_SECTIONS = ['Instructions', 'Evals', 'Security review', 'Versions', 'Notes'];
+/** Sections whose lines need no claim link (everything else exported does). */
+const UNTRACED_SECTIONS = new Set(['evals', 'security review', 'versions', 'notes']);
 
-/** Frontmatter `key: value` fields (lists as YAML `- item` lines or comma-separated). */
+/** Where the frontmatter block ends (0 when there is none). */
+function frontmatterEnd(bodyMd: string): number {
+  if (!bodyMd.startsWith('---\n')) return 0;
+  const close = bodyMd.indexOf('\n---', 3);
+  if (close < 0) return 0;
+  const after = close + 4;
+  if (after < bodyMd.length && bodyMd[after] !== '\n') return 0;
+  return Math.min(after + 1, bodyMd.length);
+}
+
+/**
+ * Frontmatter `key: value` fields, keys lower-cased: a scalar value is one item as written; YAML
+ * `- item` lines under a key are its items. Null without a frontmatter block.
+ */
 export function frontmatter(bodyMd: string): Map<string, string[]> | null {
-  const m = /^---\n([\s\S]*?)\n---(?:\n|$)/.exec(bodyMd.replace(/^﻿/, ''));
-  if (!m) return null;
+  const body = bodyMd.replace(/^﻿/, '');
+  const end = frontmatterEnd(body);
+  if (!end) return null;
   const out = new Map<string, string[]>();
   let key: string | null = null;
-  for (const line of m[1]!.split('\n')) {
-    const kv = /^([A-Za-z][\w-]*)\s*:\s*(.*)$/.exec(line);
-    if (kv) {
-      key = kv[1]!.toLowerCase();
-      const value = kv[2]!.trim().replace(/^\[(.*)\]$/, '$1');
-      out.set(
-        key,
-        value
-          ? value
-              .split(',')
-              .map((v) => v.trim().replace(/^["']|["']$/g, ''))
-              .filter(Boolean)
-          : [],
-      );
+  for (const line of body.slice(4, end).split('\n')) {
+    if (line.startsWith('---')) break;
+    const colon = line.indexOf(':');
+    if (colon > 0 && /^[A-Za-z][\w-]*$/.test(line.slice(0, colon).trimEnd())) {
+      key = line.slice(0, colon).trimEnd().toLowerCase();
+      const value = line.slice(colon + 1).trim();
+      out.set(key, value ? [value] : []);
       continue;
     }
-    const item = /^\s+-\s+(.*)$/.exec(line);
-    if (item && key) out.get(key)!.push(item[1]!.trim().replace(/^["']|["']$/g, ''));
+    const t = line.trim();
+    if (key && /^\s/.test(line) && t.startsWith('- ')) out.get(key)!.push(t.slice(2).trim());
+  }
+  return out;
+}
+
+const unquote = (s: string) => s.trim().replace(/^["']/, '').replace(/["']$/, '');
+
+/**
+ * A tool list as Claude Code reads it: comma- and/or whitespace-separated, a `[…]` YAML flow list
+ * too, keeping parenthesised arguments together (`Bash(git status:*)`, `Bash(npm run test)`).
+ */
+export function splitTools(values: string[]): string[] {
+  const out: string[] = [];
+  for (const raw of values) {
+    let s = raw.trim();
+    if (s.startsWith('[') && s.endsWith(']')) s = s.slice(1, -1);
+    let depth = 0;
+    let cur = '';
+    for (const ch of s) {
+      if (ch === '(') depth++;
+      else if (ch === ')') depth = Math.max(0, depth - 1);
+      if (depth === 0 && (ch === ',' || /\s/.test(ch))) {
+        if (unquote(cur)) out.push(unquote(cur));
+        cur = '';
+      } else cur += ch;
+    }
+    if (unquote(cur)) out.push(unquote(cur));
   }
   return out;
 }
 
 /** Tools that write files or run commands, or a wildcard: they need a justification. */
 export function riskyTool(tool: string): boolean {
-  const name = tool.replace(/\(.*$/, '').trim();
-  const pattern = /\((.*)\)\s*$/.exec(tool)?.[1]?.trim();
+  const open = tool.indexOf('(');
+  const name = (open >= 0 ? tool.slice(0, open) : tool).trim();
+  const pattern = open >= 0 && tool.endsWith(')') ? tool.slice(open + 1, -1).trim() : undefined;
   // A wildcard tool name (`*`, `mcp__*`) or a pattern that allows everything (`Bash(*)`).
-  if (name.includes('*') || pattern === '*' || pattern === ':*') return true;
+  if (name.includes('*') || pattern === '*' || pattern === ':*' || pattern === '') return true;
   if (['Write', 'Edit', 'MultiEdit', 'NotebookEdit'].includes(name)) return true;
   // Bash without a command pattern runs anything; `Bash(npm test:*)` is narrow.
-  return name === 'Bash' && !pattern;
+  return name === 'Bash' && pattern === undefined;
 }
+
+/**
+ * Frontmatter keys that only name or describe; any other key (hooks, mcpServers, permissionMode,
+ * …) can widen what a skill or agent does and needs a justification.
+ */
+const PLAIN_KEYS = new Set([
+  'name',
+  'description',
+  'allowed-tools',
+  'tools',
+  'disallowed-tools',
+  'disallowedtools',
+  'model',
+  'color',
+  'version',
+  'license',
+  'argument-hint',
+  'when_to_use',
+]);
 
 /** What a skill page's checks know about a claim it cites (null: no such page or claim). */
 export interface CitedClaim {
@@ -283,29 +353,124 @@ export interface SkillIssue {
   message: string;
 }
 
-/** Instruction lines of a skill page: the `## Instructions` items and paragraph lines. */
-export function instructionLines(bodyMd: string): string[] {
-  const lines = sectionLines(bodyMd, 'Instructions');
-  const out: string[] = [];
-  for (const line of lines) {
-    if (!line.trim() || HEADING.test(line)) continue;
-    const item = /^\s{0,3}(?:[-*+]|\d+[.)])\s+(.*)$/.exec(line);
-    if (item) out.push(item[1]!);
-    else if (out.length && /^\s+\S/.test(line)) out[out.length - 1] += ` ${line.trim()}`;
-    else out.push(line.trim());
-  }
-  return out;
+/**
+ * Whether text ends with a `[[Page#claim-N]]` (or `[[Page#claim-N|label]]`) link, trailing
+ * spaces and `.,;:)` allowed after it. Linear: no backtracking pattern over the whole line.
+ */
+export function endsWithClaimLink(text: string): boolean {
+  let end = text.length;
+  while (end > 0 && ' \t.,;:)'.includes(text[end - 1]!)) end--;
+  if (end < 4 || text[end - 1] !== ']' || text[end - 2] !== ']') return false;
+  const open = text.lastIndexOf('[[', end - 2);
+  if (open < 0) return false;
+  const inner = text.slice(open + 2, end - 2);
+  if (inner.includes('[') || inner.includes(']')) return false;
+  const bar = inner.indexOf('|');
+  const target = bar >= 0 ? inner.slice(0, bar) : inner;
+  return /#claim-\d+\s*$/.test(target);
 }
 
-const ENDS_WITH_CLAIM = /\[\[[^[\]]+#claim-\d+(?:\|[^[\]]*)?\]\][\s.,;:)]*$/;
+/** One stretch of a skill body that must end with a claim link, and where it is. */
+interface Traced {
+  text: string;
+  where: string;
+}
+
+/**
+ * Walk a skill/agent body (after its frontmatter): what must be traced (instructions, text before
+ * the first heading, unknown sections, headings other than the fixed `##` sections), code blocks
+ * outside the untraced sections, and structural problems.
+ */
+function walkSkill(bodyMd: string): { traced: Traced[]; problems: string[] } {
+  const body = bodyMd.slice(frontmatterEnd(bodyMd));
+  const traced: Traced[] = [];
+  const problems: string[] = [];
+  let section = '(before the first heading)';
+  let untraced = false;
+  let fence: string | null = null;
+  let fenceWhere = '';
+  let afterFence = false;
+  let item: Traced | null = null;
+  const lines = body.split('\n');
+  for (const line of lines) {
+    const f = /^ {0,3}(`{3,}|~{3,})/.exec(line);
+    if (fence) {
+      if (f && line.trimStart().startsWith(fence)) {
+        fence = null;
+        afterFence = !untraced;
+      }
+      continue;
+    }
+    if (afterFence) {
+      afterFence = false;
+      if (!claimRefs(line).length)
+        problems.push(
+          `code block in ${fenceWhere} is not traced: put a [[Page#claim-N]] link on the line right after it`,
+        );
+    }
+    if (f) {
+      fence = f[1]!;
+      fenceWhere = section;
+      item = null;
+      continue;
+    }
+    const h = parseHeading(line);
+    if (h) {
+      item = null;
+      if (h[1] === '##') {
+        const name = h[2].toLowerCase();
+        if (!SKILL_SECTIONS.some((s) => s.toLowerCase() === name))
+          problems.push(
+            `unknown section "## ${h[2]}": a skill page has only ${SKILL_SECTIONS.map((s) => `## ${s}`).join(', ')}`,
+          );
+        section = `## ${h[2]}`;
+        untraced = UNTRACED_SECTIONS.has(name);
+        continue;
+      }
+      if (!untraced) traced.push({ text: h[2], where: `heading "${h[1]} ${h[2]}"` });
+      continue;
+    }
+    if (untraced) continue;
+    if (!line.trim()) {
+      item = null;
+      continue;
+    }
+    const li = /^ {0,3}(?:[-*+]|\d{1,9}[.)])[ \t]/.exec(line);
+    if (li) {
+      item = { text: line.slice(li[0].length).trim(), where: section };
+      traced.push(item);
+    } else if (item && /^\s/.test(line)) item.text += ` ${line.trim()}`;
+    else {
+      item = { text: line.trim(), where: section };
+      traced.push(item);
+    }
+  }
+  if (fence) problems.push(`unclosed code block in ${fenceWhere}`);
+  if (afterFence)
+    problems.push(
+      `code block in ${fenceWhere} is not traced: put a [[Page#claim-N]] link on the line right after it`,
+    );
+  return { traced, problems };
+}
+
+/** Instruction lines of a skill page: the `## Instructions` items and paragraph lines. */
+export function instructionLines(bodyMd: string): string[] {
+  return walkSkill(bodyMd)
+    .traced.filter((t) => t.where.toLowerCase() === '## instructions')
+    .map((t) => t.text);
+}
 
 /**
  * The app-side checks of a skill or agent page body (export runs them again):
- * traceability (every instruction ends with a [[Page#claim-N]] link to a live claim that is not
- * superseded), versions (a non-empty ## Versions section), privilege (tools listed explicitly in
- * frontmatter; risky tools justified in ## Security review with a claim link), copyright (no
- * quote over 50 words or 2 sentences) and cost (a ## Notes mention of cost / latency when a cited
- * claim is tagged so). `claim(target, anchor)` looks up a cited claim.
+ * traceability (every exported line outside ## Evals, ## Security review, ## Versions and
+ * ## Notes — instructions, text before the first heading, other headings — ends with a
+ * [[Page#claim-N]] link to a live claim that is not superseded; code blocks there are followed by
+ * a claim link; no other ## sections), versions (a non-empty ## Versions section), privilege
+ * (tools listed explicitly in frontmatter; risky tools and any frontmatter key beyond name,
+ * description, tools, model and the like — hooks, mcpServers, permissionMode… — justified in
+ * ## Security review with a claim link), copyright (no quote over 50 words or 2 sentences) and
+ * cost (a ## Notes mention of cost / latency when a cited claim is tagged so). `claim(target,
+ * anchor)` looks up a cited claim.
  */
 export function skillIssues(
   bodyMd: string,
@@ -314,16 +479,17 @@ export function skillIssues(
 ): SkillIssue[] {
   const out: SkillIssue[] = [];
   const cited: CitedClaim[] = [];
-  const lines = instructionLines(bodyMd);
-  if (!lines.length)
+  const { traced, problems } = walkSkill(bodyMd);
+  for (const p of problems) out.push({ gate: 'traceability', message: p });
+  if (!traced.some((t) => t.where.toLowerCase() === '## instructions'))
     out.push({ gate: 'traceability', message: 'no instructions under "## Instructions"' });
-  for (const line of lines) {
-    const short = line.length > 80 ? `${line.slice(0, 77)}…` : line;
-    if (!ENDS_WITH_CLAIM.test(line)) {
-      out.push({ gate: 'traceability', message: `instruction cites no claim: ${short}` });
+  for (const t of traced) {
+    const short = t.text.length > 80 ? `${t.text.slice(0, 77)}…` : t.text;
+    if (!endsWithClaimLink(t.text)) {
+      out.push({ gate: 'traceability', message: `${t.where}: cites no claim: ${short}` });
       continue;
     }
-    for (const ref of claimRefs(line)) {
+    for (const ref of claimRefs(t.text)) {
       const c = claim(ref.target, ref.anchor);
       if (!c)
         out.push({
@@ -346,29 +512,34 @@ export function skillIssues(
     });
   const fm = frontmatter(bodyMd);
   const toolsKey = kind === 'skill' ? 'allowed-tools' : 'tools';
+  const review = sectionLines(bodyMd, 'Security review');
+  const justified = (word: string) =>
+    review.some((l) => l.toLowerCase().includes(word.toLowerCase()) && claimRefs(l).length > 0);
   if (!fm) out.push({ gate: 'privilege', message: 'no frontmatter (--- name, description … ---)' });
   else {
     for (const key of ['name', 'description'])
       if (!fm.get(key)?.length)
         out.push({ gate: 'privilege', message: `frontmatter has no ${key}` });
-    const tools = fm.get(toolsKey);
-    if (!tools?.length)
+    const tools = splitTools(fm.get(toolsKey) ?? []);
+    if (!tools.length)
       out.push({
         gate: 'privilege',
         message: `frontmatter must list ${toolsKey} explicitly (least privilege)`,
       });
-    else {
-      const review = sectionLines(bodyMd, 'Security review');
-      for (const tool of tools.filter(riskyTool)) {
-        const name = tool.replace(/\(.*$/, '').trim();
-        const ok = review.some((l) => l.includes(name) && claimRefs(l).length > 0);
-        if (!ok)
-          out.push({
-            gate: 'privilege',
-            message: `${tool} writes or runs anything: justify it under "## Security review" with a claim link`,
-          });
-      }
+    for (const tool of tools.filter(riskyTool)) {
+      const open = tool.indexOf('(');
+      if (!justified((open >= 0 ? tool.slice(0, open) : tool).trim()))
+        out.push({
+          gate: 'privilege',
+          message: `${tool} writes or runs anything: justify it under "## Security review" with a claim link`,
+        });
     }
+    for (const key of fm.keys())
+      if (!PLAIN_KEYS.has(key) && !justified(key))
+        out.push({
+          gate: 'privilege',
+          message: `frontmatter "${key}" can widen what it does: justify it under "## Security review" with a claim link, or remove it`,
+        });
   }
   for (const q of longQuotes(bodyMd))
     out.push({ gate: 'copyright', message: `quote over 50 words or 2 sentences: ${q}` });

@@ -1,5 +1,5 @@
 {
-  "id": "7cc21124-e325-46e4-aba1-ce945c344c39",
+  "id": "0fa80038-3db6-4d63-9be4-356b7bddc80d",
   "prevId": "7c6167fc-cbb9-4d5f-a985-94ac90086ad1",
   "version": "7",
   "dialect": "postgresql",
@@ -4258,8 +4258,8 @@
         }
       },
       "indexes": {
-        "wiki_approvals_page_revision": {
-          "name": "wiki_approvals_page_revision",
+        "wiki_approvals_page": {
+          "name": "wiki_approvals_page",
           "columns": [
             {
               "expression": "page_id",
@@ -4268,13 +4268,13 @@
               "nulls": "last"
             },
             {
-              "expression": "revision",
+              "expression": "created_at",
               "isExpression": false,
               "asc": true,
               "nulls": "last"
             }
           ],
-          "isUnique": true,
+          "isUnique": false,
           "concurrently": false,
           "method": "btree",
           "with": {}

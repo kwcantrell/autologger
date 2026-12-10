@@ -220,6 +220,8 @@ export const studyKnowledgeOpInputs = {
       .regex(/^\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?$/, 'version must be semver, e.g. 1.4.0'),
     /** Report what would ship and every gate's result without pushing anything. */
     dryRun: z.boolean().default(false),
+    /** Pages (ids) to leave out on purpose, e.g. one approved but edited since; the report lists them. */
+    exclude: z.array(id).max(200).optional(),
   }),
 } as const;
 
@@ -241,6 +243,10 @@ export interface ExportPageReport {
   kind: string;
   /** The approved revision that would ship (null: never approved). */
   approvedRevision: number | null;
+  /** It has an approval (its newest), so it ships unless excluded or it has issues. */
+  ships: boolean;
+  /** Left out on purpose (`exclude`). */
+  excluded: boolean;
   /** Why the page can't ship: app-side issues, stale or failed agent gates, approval. */
   issues: { gate: string; message: string }[];
 }
@@ -251,6 +257,8 @@ export interface ExportResult {
   /** False when any page has issues: nothing is pushed. */
   ok: boolean;
   pages: ExportPageReport[];
+  /** Page ids left out on purpose (`exclude`). */
+  excluded: string[];
   /** The plugin tree that ships (paths and sizes). */
   files: { path: string; bytes: number }[];
   /** The export job (not dryRun, ok); its result has the pushed branch, tag and commit. */

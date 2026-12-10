@@ -79,7 +79,29 @@ export interface WikiSection {
 }
 
 const FENCE = /^ {0,3}(`{3,}|~{3,})/;
-const HEADING = /^ {0,3}(#{1,6})\s+(.*?)\s*#*\s*$/;
+/**
+ * An ATX heading, `[line, hashes, text]`, or null — what `/^ {0,3}(#{1,6})\s+(.*?)\s*#*\s*$/`
+ * matched (up to 3 spaces, 1–6 `#`, whitespace, the text with trailing whitespace and `#`s
+ * stripped), in linear time: that pattern backtracks cubically on long whitespace/`#` runs.
+ */
+export function parseHeading(line: string): [string, string, string] | null {
+  let i = 0;
+  while (i < 3 && line[i] === ' ') i++;
+  let j = i;
+  while (j < line.length && line[j] === '#') j++;
+  const level = j - i;
+  if (level < 1 || level > 6 || j >= line.length || !/\s/.test(line[j]!)) return null;
+  // The longest suffix of the form whitespace* #* whitespace* goes; the text keeps the rest.
+  let end = line.length;
+  while (end > j && /\s/.test(line[end - 1]!)) end--;
+  while (end > j && line[end - 1] === '#') end--;
+  while (end > j && /\s/.test(line[end - 1]!)) end--;
+  let start = j;
+  while (start < end && /\s/.test(line[start]!)) start++;
+  return [line, line.slice(i, j), line.slice(start, end)];
+}
+
+const HEADING = { exec: parseHeading };
 const LIST_ITEM = /^\s*(?:[-*+]|\d{1,3}[.)])\s+/;
 
 /** What a block is: a list item, a table row or a paragraph. */
@@ -91,13 +113,58 @@ const TABLE_ROW = /^\s*\|/;
 const TABLE_RULE = /^\s*\|?\s*:?-{2,}:?\s*(?:\|\s*:?-{2,}:?\s*)*\|?\s*$/;
 
 /**
+ * `text.replace(/\[\[[^\]\n]*\]\]/g, fn)` in linear time: that pattern rescans to the line end from
+ * every `[[` when no `]]` closes it. A match runs from `[[` to the first `]` on its line, which
+ * must be followed by a second `]`.
+ */
+export function replaceDoubleBrackets(text: string, fn: (match: string) => string): string {
+  let out = '';
+  let last = 0;
+  let i = text.indexOf('[[');
+  while (i >= 0) {
+    let j = i + 2;
+    while (j < text.length && text[j] !== ']' && text[j] !== '\n') j++;
+    if (text[j] === ']' && text[j + 1] === ']') {
+      out += text.slice(last, i) + fn(text.slice(i, j + 2));
+      last = j + 2;
+      i = text.indexOf('[[', last);
+    } else i = text.indexOf('[[', j);
+  }
+  return out + text.slice(last);
+}
+
+/**
+ * Each `|` with the whitespace around it replaced by `sep`, as the regex `\s*\|\s*` (global) did,
+ * in linear time: that pattern is quadratic on long whitespace runs.
+ */
+function replacePipes(text: string, sep: string): string {
+  if (!text.includes('|')) return text;
+  const parts = text.split('|');
+  return parts
+    .map((part, i) => {
+      let p = part;
+      if (i > 0) p = p.trimStart();
+      if (i < parts.length - 1) p = p.trimEnd();
+      return p;
+    })
+    .join(sep);
+}
+
+/** `text.replace(/[\s.,;:]+$/, '')` in linear time. */
+function trimEndPunctuation(text: string): string {
+  let end = text.length;
+  while (end > 0 && (/\s/.test(text[end - 1]!) || '.,;:'.includes(text[end - 1]!))) end--;
+  return text.slice(0, end);
+}
+
+/**
  * Markdown → readable text: citations and links become their labels (a bare citation `[@…]`
  * disappears; `citations: false` drops citations entirely), [[Title|label]] becomes label,
  * emphasis/code/heading/list/quote marks go, table pipes become " · ", whitespace collapses.
  * Emphasis spans are bounded (one line, a few hundred characters) so long text stays linear.
  */
 export function plainText(markdown: string, opts: { citations?: boolean } = {}): string {
-  return (opts.citations === false ? withoutCitations(markdown) : markdown)
+  const text = (opts.citations === false ? withoutCitations(markdown) : markdown)
     .replace(/<!--[\s\S]*?-->/g, ' ')
     .replace(/\[\[([^[\]|\n]+?)(?:\\?\|([^[\]\n]+?))?\]\]/g, (_, t: string, l?: string) =>
       (l ?? t).trim(),
@@ -110,8 +177,8 @@ export function plainText(markdown: string, opts: { citations?: boolean } = {}):
     .replace(/(\*\*|__)([^\n]{1,300}?)\1/g, '$2')
     .replace(/(?<![\w*])([*_])(?!\s)([^\n]{1,300}?)(?<!\s)\1(?![\w*])/g, '$2')
     .replace(/`+([^`]*)`+/g, '$1')
-    .replace(/\\\|/g, '|')
-    .replace(/\s*\|\s*/g, ' · ')
+    .replace(/\\\|/g, '|');
+  return replacePipes(text, ' · ')
     .replace(/^ · | · $/g, '')
     .replace(/\s+/g, ' ')
     .replace(/([([]) /g, '$1')
@@ -232,7 +299,7 @@ const CLAIM_MAX_CHARS = 600;
 function blockClaims(markdown: string, pageSessionId: string | null | undefined): BlockCitation[] {
   const all = allCitationSpans(markdown);
   const noCites = blankSpans(markdown, all);
-  const masked = noCites.replace(/\[\[[^\]\n]*\]\]/g, (l) => 'X'.repeat(l.length));
+  const masked = replaceDoubleBrackets(noCites, (l) => 'X'.repeat(l.length));
   const starts = claimStarts(masked);
   const row = markdown.trimStart().startsWith('|');
   let k = 0;
@@ -256,7 +323,7 @@ function blockClaims(markdown: string, pageSessionId: string | null | undefined)
     // `…; [[Bert Kreischer]] [cite]`) says nothing by itself: its text reaches back to one with words.
     let t = k;
     const wordless = (at: number) =>
-      !HAS_WORD.test(noCites.slice(at, start).replace(/\[\[[^\]\n]*\]\]/g, ''));
+      !HAS_WORD.test(replaceDoubleBrackets(noCites.slice(at, start), () => ''));
     // Bounded (a few sentences, within the claim length), so huge blocks stay linear.
     while (t > 0 && k - t < 3 && start - starts[t]! <= CLAIM_MAX_CHARS && wordless(starts[t]!)) t--;
     let textFrom = capped(starts[t]!);
@@ -279,10 +346,7 @@ function blockClaims(markdown: string, pageSessionId: string | null | undefined)
     }
     return {
       citation,
-      text: plainText(markdown.slice(textFrom, end), { citations: false }).replace(
-        /[\s.,;:]+$/,
-        '',
-      ),
+      text: trimEndPunctuation(plainText(markdown.slice(textFrom, end), { citations: false })),
       links,
       linksSoFar,
       sentenceEnd,
@@ -466,7 +530,7 @@ export function proseSeconds(bodyMd: string, max = 5): string[] {
   const masked = blankSpans(bodyMd, allCitationSpans(bodyMd))
     .replace(/^ {0,3}(`{3,}|~{3,})[^\n]*\n[\s\S]*?(^ {0,3}\1[^\n]*$|(?![\s\S]))/gm, blank)
     .replace(/`[^`\n]*`/g, blank)
-    .replace(/\[\[[^\]\n]*\]\]/g, blank)
+    .replace(/[\s\S]+/, (t) => replaceDoubleBrackets(t, blank))
     .replace(/\]\([^)\n]*\)/g, blank);
   const out: string[] = [];
   for (const m of masked.matchAll(PROSE_SECONDS)) {
@@ -527,7 +591,7 @@ export function toolWords(bodyMd: string, max = 5): string[] {
   const masked = blankSpans(bodyMd, allCitationSpans(bodyMd))
     .replace(/^ {0,3}(`{3,}|~{3,})[^\n]*\n[\s\S]*?(^ {0,3}\1[^\n]*$|(?![\s\S]))/gm, blank)
     .replace(/`[^`\n]*`/g, blank)
-    .replace(/\[\[[^\]\n]*\]\]/g, blank)
+    .replace(/[\s\S]+/, (t) => replaceDoubleBrackets(t, blank))
     .replace(/\]\([^)\n]*\)/g, blank);
   const out: string[] = [];
   for (const m of masked.matchAll(TOOL_WORDS)) {

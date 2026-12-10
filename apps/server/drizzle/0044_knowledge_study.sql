@@ -53,6 +53,6 @@ ALTER TABLE "knowledge"."wiki_claims" ADD CONSTRAINT "wiki_claims_page_id_wiki_p
 ALTER TABLE "knowledge"."wiki_doc_citations" ADD CONSTRAINT "wiki_doc_citations_from_page_id_wiki_pages_id_fk" FOREIGN KEY ("from_page_id") REFERENCES "knowledge"."wiki_pages"("id") ON DELETE cascade ON UPDATE no action;--> statement-breakpoint
 ALTER TABLE "knowledge"."wiki_gate_results" ADD CONSTRAINT "wiki_gate_results_page_id_wiki_pages_id_fk" FOREIGN KEY ("page_id") REFERENCES "knowledge"."wiki_pages"("id") ON DELETE cascade ON UPDATE no action;--> statement-breakpoint
 ALTER TABLE "knowledge"."wiki_gate_results" ADD CONSTRAINT "wiki_gate_results_created_by_users_id_fk" FOREIGN KEY ("created_by") REFERENCES "kernel"."users"("id") ON DELETE set null ON UPDATE no action;--> statement-breakpoint
-CREATE UNIQUE INDEX "wiki_approvals_page_revision" ON "knowledge"."wiki_approvals" USING btree ("page_id","revision");--> statement-breakpoint
+CREATE INDEX "wiki_approvals_page" ON "knowledge"."wiki_approvals" USING btree ("page_id","created_at");--> statement-breakpoint
 CREATE INDEX "wiki_doc_citations_doc" ON "knowledge"."wiki_doc_citations" USING btree ("doc_id");--> statement-breakpoint
 CREATE INDEX "wiki_gate_results_page" ON "knowledge"."wiki_gate_results" USING btree ("page_id","gate","created_at");

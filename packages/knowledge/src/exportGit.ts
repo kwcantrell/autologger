@@ -16,11 +16,25 @@ import type { ExportPushResult, ExportRelease } from './host.ts';
 const run = promisify(execFile);
 const SEMVER = /^\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?$/;
 
-/** A file path safe to write under the tree root (relative, no `..`, no absolute paths). */
-function safePath(path: string): string {
+/**
+ * A file path safe to write under the tree root: relative, no `..`, no `.git` segment, and no
+ * segment starting with `.` other than `.claude-plugin` (no dotfiles: .gitattributes, .github…).
+ */
+export function safeExportPath(path: string): string {
   const p = normalize(path).replace(/\\/g, '/');
-  if (!p || p.startsWith('/') || p.startsWith('../') || p === '..' || p.includes('/../'))
-    throw badRequest(`Unsafe export path: ${path}`);
+  const segments = p.split('/');
+  const bad =
+    !p ||
+    p.startsWith('/') ||
+    segments.some(
+      (s) =>
+        !s ||
+        s === '..' ||
+        s === '.' ||
+        s.toLowerCase() === '.git' ||
+        (s.startsWith('.') && s !== '.claude-plugin'),
+    );
+  if (bad) throw badRequest(`Unsafe export path: ${path}`);
   return p;
 }
 
@@ -37,8 +51,29 @@ export function gitPushExport(opts: GitExportOptions) {
     if (!SEMVER.test(release.version)) throw badRequest('version must be semver, e.g. 1.4.0');
     const branch = `release/${release.version}`;
     const tag = `v${release.version}`;
+    // No user or system config, no hooks, no signing: the push does only what is written here.
     const git = (cwd: string, ...args: string[]) =>
-      run('git', args, { cwd, env: { ...process.env, GIT_TERMINAL_PROMPT: '0' } });
+      run(
+        'git',
+        [
+          '-c',
+          'core.hooksPath=/dev/null',
+          '-c',
+          'commit.gpgsign=false',
+          '-c',
+          'tag.gpgsign=false',
+          ...args,
+        ],
+        {
+          cwd,
+          env: {
+            ...process.env,
+            GIT_TERMINAL_PROMPT: '0',
+            GIT_CONFIG_GLOBAL: '/dev/null',
+            GIT_CONFIG_NOSYSTEM: '1',
+          },
+        },
+      );
     const dir = await mkdtemp(join(tmpdir(), 'kexport-'));
     try {
       await git(dir, 'init', '-q');
@@ -53,7 +88,7 @@ export function gitPushExport(opts: GitExportOptions) {
         throw conflict(`Release ${release.version} already exists (${branch} or ${tag}).`);
       await git(dir, 'checkout', '-q', '-b', branch);
       for (const f of release.files) {
-        const path = join(dir, safePath(f.path));
+        const path = join(dir, safeExportPath(f.path));
         await mkdir(dirname(path), { recursive: true });
         await writeFile(path, f.content, 'utf8');
       }
