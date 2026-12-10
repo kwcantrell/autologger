@@ -67,7 +67,10 @@ class NemoAsr:
         if self._model is None:
             import nemo.collections.asr as nemo_asr  # heavy import, only when needed
 
-            m = nemo_asr.models.ASRModel.from_pretrained(self.model_name, map_location=self.device)
+            from . import nemo_nvrtc
+
+            nemo_nvrtc.install()  # before the first decode; see nemo_nvrtc.py
+            m =nemo_asr.models.ASRModel.from_pretrained(self.model_name, map_location=self.device)
             m.eval()
             self._model = m
             self._configure(())
