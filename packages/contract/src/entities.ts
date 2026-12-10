@@ -613,6 +613,8 @@ export type ChangeEntity =
   | 'session_speaker'
   /** The active transcription run of a recording (transcript.import, transcript.setActiveRun). */
   | 'stt_run'
+  /** A show's key terms and transcript rules changed by transcript.promote. */
+  | 'show_transcription'
   | 'dashboard'
   | 'wiki_page'
   | 'category'

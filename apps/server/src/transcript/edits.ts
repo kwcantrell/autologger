@@ -3,6 +3,7 @@
 // and the speaker targets they name. Ops record the rows in the change log; the worker's rule
 // edits and the v2 data migration store them without.
 
+import { secondsToClock } from '@autologger/contract';
 import { and, eq, sql } from 'drizzle-orm';
 import { newId } from '../core/ids.ts';
 import type { DbOrTx } from '../db/client.ts';
@@ -48,13 +49,6 @@ export async function speakerTarget(
 export const keyOfTarget = (t: SpeakerTarget) =>
   t.speakerId ? `s:${t.speakerId}` : `l:${t.label}`;
 
-let lastSeq = 0;
-/** Increasing edit order across calls (microseconds since the epoch, never repeating). */
-export function nextSeq(): number {
-  lastSeq = Math.max(lastSeq + 1, Date.now() * 1000);
-  return lastSeq;
-}
-
 /** Writes edits for one session, keeping its words (by lane, midpoint order) in step. */
 export class EditWriter {
   readonly rows: EditRow[] = [];
@@ -92,7 +86,6 @@ export class EditWriter {
       .values({
         id: newId('ted'),
         sessionId: this.sessionId,
-        seq: nextSeq(),
         startSec: draft.startSec,
         endSec: draft.endSec,
         kind: draft.kind,
@@ -155,4 +148,40 @@ export class EditWriter {
   range(lane: number, s: number, e: number): [number, number] {
     return wordsIn(this.words(lane), s, e);
   }
+}
+
+/**
+ * Change-log entries for edits the worker made (the show's rules at transcription): attributed to
+ * the job's actor via "worker", one group per call, undoable one by one like any edit.
+ */
+export async function recordWorkerEdits(
+  db: DbOrTx,
+  rows: EditRow[],
+  opts: { sessionId: string; actorId: string | null; op?: string },
+): Promise<void> {
+  if (!rows.length) return;
+  const [session] = await db
+    .select({ showId: schema.sessions.showId })
+    .from(schema.sessions)
+    .where(eq(schema.sessions.id, opts.sessionId));
+  if (!session) return;
+  const groupId = newId('grp');
+  await db.insert(schema.changes).values(
+    rows.map((e) => ({
+      id: newId('chg'),
+      at: sql`clock_timestamp()`,
+      actorId: opts.actorId,
+      via: 'worker' as const,
+      op: opts.op ?? 'transcribe',
+      entity: 'transcript_edit' as const,
+      entityId: e.id,
+      kind: 'create' as const,
+      summary: `Show rule at ${secondsToClock(e.startSec)}: "${e.fromText.slice(0, 60)}" → "${(e.toText ?? '').slice(0, 60)}"`,
+      sessionId: opts.sessionId,
+      showId: session.showId,
+      before: null,
+      after: JSON.parse(JSON.stringify(e)),
+      groupId,
+    })),
+  );
 }

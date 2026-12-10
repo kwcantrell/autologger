@@ -63,7 +63,9 @@ import {
 } from '../media/youtube.ts';
 import { youtubeCookiesForShow } from '../media/youtubeCookies.ts';
 import { toAudioSegment } from '../ops/map.ts';
-import { EditWriter } from '../transcript/edits.ts';
+import { EditWriter, recordWorkerEdits } from '../transcript/edits.ts';
+import { lockTranscript } from '../transcript/lock.ts';
+import { ensureMigrated } from '../transcript/migrateV2.ts';
 import { resolvedWords, resolveTranscript } from '../transcript/resolve.ts';
 import { activateRun, deepgramToRun, insertRun, runBlobKey } from '../transcript/runs.ts';
 import { runEmbed } from './embed.ts';
@@ -171,6 +173,9 @@ const transcribe: Handler = {
     if (rules.length) await setProgress(job, 'Applying replacement rules');
 
     const done = await db.transaction(async (tx) => {
+      // A pre-v2 transcript becomes runs + edits first, so its edits re-anchor onto this run.
+      await ensureMigrated(tx, seg.sessionId);
+      await lockTranscript(tx, seg.sessionId);
       const [still] = await tx
         .select()
         .from(audioSegments)
@@ -223,7 +228,14 @@ const transcribe: Handler = {
           );
           await writer.text(t.lane, i0, i1, text.split(/\s+/).filter(Boolean));
         }
-        if (writer.rows.length) await resolveTranscript(tx, seg.sessionId);
+        if (writer.rows.length) {
+          await resolveTranscript(tx, seg.sessionId);
+          // In the change log as the worker's (one group per job), so each can be undone.
+          await recordWorkerEdits(tx, writer.rows, {
+            sessionId: seg.sessionId,
+            actorId: job.actorId,
+          });
+        }
       }
       const texts = (
         await tx
@@ -255,6 +267,7 @@ const transcribe: Handler = {
     publishSegment(done.updated);
     publish(topic, { type: 'invalidate', entity: 'transcript' });
     publish(topic, { type: 'invalidate', entity: 'session' });
+    publish(topic, { type: 'invalidate', entity: 'change' });
     const { applied, conflict, satisfied } = done.anchored;
     const notes = [
       describeRuleCounts(done.counts, done.skipped),

@@ -62,6 +62,8 @@ import {
   SIGNED_OUT_MESSAGE,
   youtubeCookiesForShow,
 } from '../media/youtubeCookies.ts';
+import { lockTranscript } from '../transcript/lock.ts';
+import { ensureMigrated } from '../transcript/migrateV2.ts';
 import { reanchorSession } from '../transcript/resolve.ts';
 import { toAudioSegment } from './map.ts';
 import { insertSession, publishSession, reserveEpisodes } from './sessions.ts';
@@ -946,12 +948,14 @@ defineOp({
     let ids: string[];
     if (sessionId) {
       await requireSession(ctx, sessionId, 'write');
+      await ensureMigrated(ctx.db, sessionId);
       ids = [sessionId];
     } else {
       await requireShow(ctx, showId!, 'write');
       const rows = await ctx.db.execute<{ id: string }>(sql`select s.id from sessions s
         where s.show_id = ${showId!}
-          and exists (select 1 from transcript_turns t where t.session_id = s.id)
+          and (exists (select 1 from transcript_turns t where t.session_id = s.id)
+            or exists (select 1 from transcript_segments t where t.session_id = s.id))
         order by s.created_at, s.id`);
       ids = rows.map((r) => r.id);
     }
@@ -988,6 +992,8 @@ defineOp({
   async run(ctx, { sessionId, segmentId, keyTerms }) {
     requireTranscription();
     await requireSession(ctx, sessionId, 'write');
+    // Its edits must exist as edits before a new run re-anchors them.
+    await ensureMigrated(ctx.db, sessionId);
     const where = segmentId
       ? and(eq(audioSegments.sessionId, sessionId), eq(audioSegments.id, segmentId))
       : eq(audioSegments.sessionId, sessionId);
@@ -1046,6 +1052,8 @@ defineOp({
     const { row, session } = await loadSegment(ctx, segmentId, 'write');
     // Its transcription runs and turns cascade with the segment; edits stay (anchored by time)
     // and are re-anchored onto what is left (those over its words become conflicts).
+    await ensureMigrated(ctx.db, session.id);
+    await lockTranscript(ctx.db, session.id);
     await ctx.db.delete(audioSegments).where(eq(audioSegments.id, segmentId));
     await reanchorSession(ctx.db, session.id);
     // The segment's jobs can't run or be retried any more: cancel the queued ones and dismiss

@@ -37,6 +37,7 @@ import {
 import { conflict, notFound } from '../core/errors.ts';
 import { type Ctx, defineOp, snapshot } from '../core/op.ts';
 import { schema } from '../db/client.ts';
+import { lockTranscript } from '../transcript/lock.ts';
 import { resolveTranscript } from '../transcript/resolve.ts';
 import { activateRun, deactivateRun } from '../transcript/runs.ts';
 import { iso, userRefs } from './map.ts';
@@ -68,7 +69,8 @@ const TABLES: Record<
 > = {
   event: { table: schema.events, live: 'event' },
   topic: { table: schema.topics, live: 'topic' },
-  // Pre-v2 segment edits: listed as history, refused by undo (undoChange).
+  // Pre-v2 segment edits stay in the log as history only: the segments table is no longer read,
+  // so undoChange refuses them (and the web app offers no undo for them).
   transcript_segment: { table: schema.transcriptSegments, live: null },
   // Transcript edits and speaker names: undo removes or restores the row, then the session's
   // transcript is rebuilt (resolve).
@@ -76,6 +78,12 @@ const TABLES: Record<
   session_speaker: { table: schema.sessionSpeakers, live: 'transcript', resolve: true },
   // Run switches are undone by undoRunSwitch.
   stt_run: { table: schema.sttRuns, live: 'transcript' },
+  // transcript.promote: the show's transcription settings (undo writes back just these).
+  show_transcription: {
+    table: schema.shows,
+    live: null,
+    fields: ['keyTerms', 'transcriptRules'],
+  },
   dashboard: { table: schema.dashboards, live: 'dashboard' },
   wiki_page: {
     table: schema.wikiPages,
@@ -95,6 +103,13 @@ const TABLES: Record<
     fields: ['status', 'error'],
   },
 };
+
+/** Undoing these rewrites a session transcript: under its transcript lock. */
+const TRANSCRIPT_ENTITIES = new Set<ChangeEntity>([
+  'transcript_edit',
+  'session_speaker',
+  'stt_run',
+]);
 
 const isUniqueViolation = (e: unknown) =>
   ((e as { cause?: { code?: string } })?.cause?.code ?? (e as { code?: string })?.code) === '23505';
@@ -467,7 +482,12 @@ defineOp({
 
 async function requireRevertAccess(ctx: Ctx, c: ChangeRow): Promise<void> {
   if (c.sessionId) await requireSession(ctx, c.sessionId, 'write');
-  else if (c.showId) await requireShow(ctx, c.showId, c.entity === 'category' ? 'manage' : 'write');
+  else if (c.showId)
+    await requireShow(
+      ctx,
+      c.showId,
+      c.entity === 'category' || c.entity === 'show_transcription' ? 'manage' : 'write',
+    );
   // Team wiki changes (and moves between a show and the team wiki) also need team membership.
   if (c.teamId) await requireTeamRole(ctx, c.teamId, 'member');
 }
@@ -487,6 +507,7 @@ async function resolveSessions(ctx: Ctx, ids: Set<string>) {
  * re-anchored either way.
  */
 async function undoRunSwitch(ctx: Ctx, c: ChangeRow): Promise<string> {
+  if (c.sessionId) await lockTranscript(ctx.db, c.sessionId);
   const before = (c.before ?? {}) as { activeRunId?: string | null };
   const after = (c.after ?? {}) as { activeRunId?: string | null };
   const runs = schema.sttRuns;
@@ -527,7 +548,16 @@ async function undoRunSwitch(ctx: Ctx, c: ChangeRow): Promise<string> {
  */
 async function refuseIfEditedSince(ctx: Ctx, c: ChangeRow): Promise<void> {
   const edits = schema.transcriptEdits;
-  const [own] = await ctx.db.select().from(edits).where(eq(edits.id, c.entityId));
+  // Undo of a create: the edit as it is; redo (undo of a delete): the edit about to come back.
+  const [row] = await ctx.db.select().from(edits).where(eq(edits.id, c.entityId));
+  const snap = (c.kind === 'delete' ? c.before : null) as {
+    sessionId: string;
+    seq: number;
+    lane: number;
+    startSec: number;
+    endSec: number;
+  } | null;
+  const own = row ?? snap;
   if (!own) return;
   const [later] = await ctx.db
     .select({ id: edits.id })
@@ -535,7 +565,9 @@ async function refuseIfEditedSince(ctx: Ctx, c: ChangeRow): Promise<void> {
     .where(
       and(
         eq(edits.sessionId, own.sessionId),
+        eq(edits.lane, own.lane ?? 0),
         gt(edits.seq, own.seq),
+        sql`${edits.id} <> ${c.entityId}`,
         sql`${edits.startSec} <= ${own.endSec} and ${edits.endSec} >= ${own.startSec}`,
       ),
     )
@@ -554,7 +586,8 @@ async function undoChange(ctx: Ctx, c: ChangeRow, resolveLater?: Set<string>): P
     throw conflict(
       'This transcript change was made before transcripts were rebuilt as edits and can no longer be undone here; correct the text with transcript_edit instead.',
     );
-  if (c.entity === 'transcript_edit' && c.kind === 'create') await refuseIfEditedSince(ctx, c);
+  if (c.sessionId && TRANSCRIPT_ENTITIES.has(c.entity)) await lockTranscript(ctx.db, c.sessionId);
+  if (c.entity === 'transcript_edit') await refuseIfEditedSince(ctx, c);
   const { table, live, softDelete, reindex, fields, resolve } = TABLES[c.entity];
   const idCol = table.id;
   const [current] = (await ctx.db.select().from(table).where(eq(idCol, c.entityId))) as
@@ -577,9 +610,11 @@ async function undoChange(ctx: Ctx, c: ChangeRow, resolveLater?: Set<string>): P
     } else if (c.kind === 'update') {
       if (!visible) throw conflict('That item no longer exists.');
       const after = c.after as Record<string, unknown>;
-      if (fields?.some((f) => current?.[f] !== after?.[f]))
+      if (fields?.some((f) => JSON.stringify(current?.[f]) !== JSON.stringify(after?.[f])))
         throw conflict(
-          'The recording’s transcription status changed since (a transcription ran or is running); this change can no longer be undone.',
+          c.entity === 'audio_segment'
+            ? 'The recording’s transcription status changed since (a transcription ran or is running); this change can no longer be undone.'
+            : 'These settings changed again since; this change can no longer be undone.',
         );
       [restored] = (await ctx.db
         .update(table)
@@ -633,11 +668,11 @@ async function undoChange(ctx: Ctx, c: ChangeRow, resolveLater?: Set<string>): P
     ctx.publish(`session:${c.sessionId}`, { type: 'invalidate', entity: 'session' });
   // The session's transcriptStatus is derived from its recordings' statuses.
   if (c.sessionId && c.entity === 'audio_segment') await publishSession(ctx, c.sessionId);
-  if (c.entity === 'category' && c.showId)
+  if ((c.entity === 'category' || c.entity === 'show_transcription') && c.showId)
     ctx.publish(`show:${c.showId}`, {
       type: 'show_changed',
       showId: c.showId,
-      entity: 'category',
+      entity: c.entity === 'category' ? 'category' : 'show',
     });
   return revertId;
 }

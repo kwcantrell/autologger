@@ -42,7 +42,7 @@ CREATE TABLE "stt_runs" (
 CREATE TABLE "transcript_edits" (
 	"id" text PRIMARY KEY NOT NULL,
 	"session_id" text NOT NULL,
-	"seq" bigint NOT NULL,
+	"seq" bigserial NOT NULL,
 	"start_sec" double precision NOT NULL,
 	"end_sec" double precision NOT NULL,
 	"kind" text NOT NULL,
@@ -56,6 +56,15 @@ CREATE TABLE "transcript_edits" (
 	"created_by" text,
 	"via" text NOT NULL,
 	"created_at" timestamp with time zone DEFAULT now() NOT NULL,
+	"updated_at" timestamp with time zone DEFAULT now() NOT NULL
+);
+--> statement-breakpoint
+CREATE TABLE "transcript_migrations" (
+	"session_id" text PRIMARY KEY NOT NULL,
+	"state" text NOT NULL,
+	"outcome" text,
+	"attempts" integer DEFAULT 0 NOT NULL,
+	"error" text,
 	"updated_at" timestamp with time zone DEFAULT now() NOT NULL
 );
 --> statement-breakpoint
@@ -102,6 +111,7 @@ ALTER TABLE "stt_runs" ADD CONSTRAINT "stt_runs_created_by_users_id_fk" FOREIGN 
 ALTER TABLE "transcript_edits" ADD CONSTRAINT "transcript_edits_session_id_sessions_id_fk" FOREIGN KEY ("session_id") REFERENCES "public"."sessions"("id") ON DELETE cascade ON UPDATE no action;--> statement-breakpoint
 ALTER TABLE "transcript_edits" ADD CONSTRAINT "transcript_edits_speaker_id_speakers_id_fk" FOREIGN KEY ("speaker_id") REFERENCES "public"."speakers"("id") ON DELETE set null ON UPDATE no action;--> statement-breakpoint
 ALTER TABLE "transcript_edits" ADD CONSTRAINT "transcript_edits_created_by_users_id_fk" FOREIGN KEY ("created_by") REFERENCES "public"."users"("id") ON DELETE set null ON UPDATE no action;--> statement-breakpoint
+ALTER TABLE "transcript_migrations" ADD CONSTRAINT "transcript_migrations_session_id_sessions_id_fk" FOREIGN KEY ("session_id") REFERENCES "public"."sessions"("id") ON DELETE cascade ON UPDATE no action;--> statement-breakpoint
 ALTER TABLE "transcript_spans" ADD CONSTRAINT "transcript_spans_session_id_sessions_id_fk" FOREIGN KEY ("session_id") REFERENCES "public"."sessions"("id") ON DELETE cascade ON UPDATE no action;--> statement-breakpoint
 ALTER TABLE "transcript_spans" ADD CONSTRAINT "transcript_spans_run_id_stt_runs_id_fk" FOREIGN KEY ("run_id") REFERENCES "public"."stt_runs"("id") ON DELETE cascade ON UPDATE no action;--> statement-breakpoint
 ALTER TABLE "transcript_turns" ADD CONSTRAINT "transcript_turns_session_id_sessions_id_fk" FOREIGN KEY ("session_id") REFERENCES "public"."sessions"("id") ON DELETE cascade ON UPDATE no action;--> statement-breakpoint

@@ -83,6 +83,7 @@ const KIND_LABEL: Record<Kind, string> = {
   transcript_edit: 'Transcript',
   session_speaker: 'Speakers',
   stt_run: 'Transcriptions',
+  show_transcription: 'Transcription settings',
   dashboard: 'Dashboards',
   session: 'Session clock',
   audio_segment: 'Recording status',

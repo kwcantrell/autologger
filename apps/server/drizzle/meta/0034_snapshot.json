@@ -1,5 +1,5 @@
 {
-  "id": "fc04d29a-1439-4dfb-b0e9-cd7cecb9c085",
+  "id": "f3dd5fa7-aea5-44d8-ab6c-397874b12a0b",
   "prevId": "45947afa-9711-4d25-8006-91b0d44e610e",
   "version": "7",
   "dialect": "postgresql",
@@ -3465,7 +3465,7 @@
         },
         "seq": {
           "name": "seq",
-          "type": "bigint",
+          "type": "bigserial",
           "primaryKey": false,
           "notNull": true
         },
@@ -3620,6 +3620,71 @@
             "id"
           ],
           "onDelete": "set null",
+          "onUpdate": "no action"
+        }
+      },
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {},
+      "policies": {},
+      "checkConstraints": {},
+      "isRLSEnabled": false
+    },
+    "public.transcript_migrations": {
+      "name": "transcript_migrations",
+      "schema": "",
+      "columns": {
+        "session_id": {
+          "name": "session_id",
+          "type": "text",
+          "primaryKey": true,
+          "notNull": true
+        },
+        "state": {
+          "name": "state",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "outcome": {
+          "name": "outcome",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "attempts": {
+          "name": "attempts",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true,
+          "default": 0
+        },
+        "error": {
+          "name": "error",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "updated_at": {
+          "name": "updated_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "now()"
+        }
+      },
+      "indexes": {},
+      "foreignKeys": {
+        "transcript_migrations_session_id_sessions_id_fk": {
+          "name": "transcript_migrations_session_id_sessions_id_fk",
+          "tableFrom": "transcript_migrations",
+          "tableTo": "sessions",
+          "columnsFrom": [
+            "session_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "cascade",
           "onUpdate": "no action"
         }
       },

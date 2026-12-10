@@ -1041,6 +1041,7 @@ export const opInputs = {
           'transcript_edit',
           'session_speaker',
           'stt_run',
+          'show_transcription',
           'dashboard',
           'wiki_page',
           'category',

@@ -8,6 +8,7 @@ import type {
 import { sql } from 'drizzle-orm';
 import {
   bigint,
+  bigserial,
   boolean,
   check,
   customType,
@@ -360,6 +361,22 @@ export const sttRuns = pgTable(
   ],
 );
 
+/**
+ * The move of a session's pre-v2 transcript (transcript_segments) to runs + edits
+ * (transcript/migrateV2.ts): done once, or failed with its error after `attempts` tries.
+ */
+export const transcriptMigrations = pgTable('transcript_migrations', {
+  sessionId: text('session_id')
+    .primaryKey()
+    .references(() => sessions.id, { onDelete: 'cascade' }),
+  state: text('state', { enum: ['done', 'failed'] }).notNull(),
+  /** done: edits | unchanged | baked | empty. */
+  outcome: text('outcome'),
+  attempts: integer('attempts').notNull().default(0),
+  error: text('error'),
+  updatedAt: ts('updated_at').notNull().defaultNow(),
+});
+
 /** A person who speaks in the team's sessions (team-level; voiceprints come later). */
 export const speakers = pgTable(
   'speakers',
@@ -420,7 +437,8 @@ export const transcriptEdits = pgTable(
     sessionId: text('session_id')
       .notNull()
       .references(() => sessions.id, { onDelete: 'cascade' }),
-    seq: bigint('seq', { mode: 'number' }).notNull(),
+    /** Order of application (a database sequence: safe across processes). */
+    seq: bigserial('seq', { mode: 'number' }).notNull(),
     startSec: doublePrecision('start_sec').notNull(),
     endSec: doublePrecision('end_sec').notNull(),
     kind: text('kind', { enum: ['text', 'speaker'] }).notNull(),
@@ -851,6 +869,7 @@ export const changes = pgTable(
         'transcript_edit',
         'session_speaker',
         'stt_run',
+        'show_transcription',
         'dashboard',
         'wiki_page',
         'category',

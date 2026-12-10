@@ -15,6 +15,7 @@ import {
   MATCH_SKIP_START_SEC,
 } from '../media/embeddings.ts';
 import type { JobRow } from '../media/jobs.ts';
+import { ensureMigrated } from '../transcript/migrateV2.ts';
 import { setProgress } from './queue.ts';
 
 const {
@@ -36,6 +37,8 @@ const INSERT_CHUNK = 200;
 
 export async function runEmbed(job: JobRow): Promise<string> {
   const sessionId = job.sessionId!;
+  // A session still on its pre-v2 transcript is moved first (its windows come from turns).
+  await db.transaction((tx) => ensureMigrated(tx, sessionId));
   const model = env.embed.model;
   const [alive] = await db
     .select({ id: sessions.id })
