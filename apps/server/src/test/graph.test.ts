@@ -1,5 +1,5 @@
+import { newId } from '@autologger/kernel';
 import { beforeAll, beforeEach, describe, expect, it } from 'vitest';
-import { newId } from '../core/ids.ts';
 import { db, schema } from '../db/client.ts';
 import { call, failsWith, makeUser, resetDb, seedSegments, setupDb, studio } from './harness.ts';
 

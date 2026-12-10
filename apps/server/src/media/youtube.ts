@@ -4,8 +4,8 @@ import { spawn } from 'node:child_process';
 import { chmod, copyFile, mkdtemp, readdir, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { PermanentError } from '@autologger/kernel';
 import { env } from '../env.ts';
-import { PermanentError } from './deepgram.ts';
 
 const YT_HOSTS = new Set([
   'youtube.com',

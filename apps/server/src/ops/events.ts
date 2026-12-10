@@ -7,12 +7,18 @@ import {
   type SessionEvent,
   transportFrames,
 } from '@autologger/contract';
+import {
+  AppError,
+  badRequest,
+  type Ctx,
+  defineOp,
+  newId,
+  notFound,
+  snapshot,
+} from '@autologger/kernel';
 import { and, asc, eq, inArray, sql } from 'drizzle-orm';
 import { requireSession, type SessionRow } from '../core/authz.ts';
 import { changeMessage } from '../core/bus.ts';
-import { AppError, badRequest, notFound } from '../core/errors.ts';
-import { newId } from '../core/ids.ts';
-import { type Ctx, defineOp, snapshot } from '../core/op.ts';
 import { schema } from '../db/client.ts';
 import { iso, toEvent, userRefs } from './map.ts';
 import { publishSession } from './sessions.ts';
@@ -146,7 +152,7 @@ export async function publishEvents(
 ): Promise<SessionEvent[]> {
   const out = await eventEntities(ctx, session, rows);
   for (const e of out)
-    ctx.publish(`session:${session.id}`, changeMessage('event', 'upsert', e.id, e));
+    ctx.publish(`scope:session:${session.id}`, changeMessage('event', 'upsert', e.id, e));
   await publishSession(ctx, session.id);
   return out;
 }
@@ -362,7 +368,7 @@ export async function deleteEvent(ctx: Ctx, session: SessionRow, row: EventRow):
     sessionId: session.id,
     before: snapshot(row),
   });
-  ctx.publish(`session:${session.id}`, changeMessage('event', 'delete', row.id));
+  ctx.publish(`scope:session:${session.id}`, changeMessage('event', 'delete', row.id));
 }
 
 defineOp({
@@ -515,7 +521,7 @@ defineOp({
       }
       inserted.push(await insertEvent(ctx, session, { timecode: tc, ...fields.data }, 'import'));
     }
-    ctx.publish(`session:${sessionId}`, { type: 'invalidate', entity: 'event' });
+    ctx.publish(`scope:session:${sessionId}`, { type: 'invalidate', entity: 'event' });
     await publishSession(ctx, sessionId);
     return { imported: inserted.length, skipped };
   },

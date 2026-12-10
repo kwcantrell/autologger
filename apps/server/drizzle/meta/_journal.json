@@ -246,6 +246,20 @@
       "when": 1796865028643,
       "tag": "0034_transcripts_v2",
       "breakpoints": true
+    },
+    {
+      "idx": 35,
+      "version": "7",
+      "when": 1796869395349,
+      "tag": "0035_kernel_scope_ids",
+      "breakpoints": true
+    },
+    {
+      "idx": 36,
+      "version": "7",
+      "when": 1796869410290,
+      "tag": "0036_kernel_schema",
+      "breakpoints": true
     }
   ]
 }

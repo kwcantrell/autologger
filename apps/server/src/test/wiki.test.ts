@@ -1,8 +1,8 @@
 import { normTitle, wikiLinkTargets } from '@autologger/contract';
+import type { Actor } from '@autologger/kernel';
+import { newId } from '@autologger/kernel';
 import { asc, eq } from 'drizzle-orm';
 import { beforeAll, beforeEach, describe, expect, it } from 'vitest';
-import { newId } from '../core/ids.ts';
-import type { Actor } from '../core/op.ts';
 import { db, schema } from '../db/client.ts';
 import { backfillWikiLinks, wikiNames } from '../ops/wiki.ts';
 import { asAgent, call, failsWith, makeUser, resetDb, setupDb, studio } from './harness.ts';

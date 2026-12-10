@@ -12,9 +12,9 @@ vi.mock('../env.ts', async (orig) => {
   const mod = await orig<typeof import('../env.ts')>();
   return { ...mod, env: { ...mod.env, youtubeEnabled: true } };
 });
-const { claimJob, completeJob } = await import('../worker/queue.ts');
+const { claimJob, completeJob } = await import('@autologger/kernel');
 const { handlers } = await import('../worker/handlers.ts');
-const { PermanentError } = await import('../media/deepgram.ts');
+const { PermanentError } = await import('@autologger/kernel');
 
 let jsonFile = '';
 /** While this file exists, the fake yt-dlp fails like an age-restricted video. */

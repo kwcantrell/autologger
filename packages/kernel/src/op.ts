@@ -1,23 +1,42 @@
 // The ops registry. Every capability is defined once here and dispatched from HTTP RPC,
 // MCP tools and the Companion socket.
 
-import {
-  type ChangeEntity,
-  issuePath,
-  type OpName,
-  type OpParsed,
-  type OpResult,
-  opInputs,
-  type Via,
-} from '@autologger/contract';
 import { sql } from 'drizzle-orm';
 import { z } from 'zod';
-import { db, schema, type Tx } from '../db/client.ts';
-import { type BusMessage, publish, type Topic } from './bus.ts';
+import { publish, type Topic } from './bus.ts';
+import { issuePath, type Via } from './contract.ts';
+import { db } from './db.ts';
 import { AppError, forbidden } from './errors.ts';
 import { newId } from './ids.ts';
+import type {
+  BusMessage,
+  ChangeEntity,
+  OpInputs,
+  OpName,
+  OpParsed,
+  OpResult,
+  Register,
+  Tx,
+} from './register.ts';
+import { changes } from './schema.ts';
+
+/** Op name → Zod input schema, set by the variant (configureKernel) before ops run. */
+let opInputs = {} as OpInputs;
+
+export function useOpInputs(inputs: OpInputs): void {
+  opInputs = inputs;
+}
+
+const inputSchema = (name: OpName): z.ZodType => {
+  const schema = (opInputs as Record<string, z.ZodType | undefined>)[name];
+  if (!schema) throw new Error(`op ${name} has no input schema`);
+  return schema;
+};
 
 export type Surface = 'web' | 'mcp' | 'companion';
+
+/** A device credential's binding, as the variant defines it (Register `device`). */
+export type Device = Register extends { device: infer D } ? D : { id: string };
 
 export interface ActorUser {
   id: string;
@@ -33,8 +52,8 @@ export interface Actor {
   /** MCP client / PAT name / device name, for attribution. */
   clientName: string | null;
   tokenId: string | null;
-  /** Set for Companion devices: the only show the device may touch. */
-  device: { id: string; showId: string; targetSessionId: string | null } | null;
+  /** Set for hardware devices (AutoLogger: a Companion device bound to one show). */
+  device: Device | null;
 }
 
 export interface RecordChange {
@@ -156,7 +175,7 @@ export async function executeOp<N extends OpName, I = unknown>(
         unknown.map((path) => ({ path, message: 'Unknown field.' })),
       );
   }
-  const input = opInputs[name].parse(surfaceDefaults(name, rawInput, surface)) as OpParsed<N>;
+  const input = inputSchema(name).parse(surfaceDefaults(name, rawInput, surface)) as OpParsed<N>;
   const prepared = op.prepare ? await op.prepare(actor, input) : undefined;
 
   const watch = op.watch?.(input, signal);
@@ -195,7 +214,7 @@ const toolName = (name: OpName) => name.replaceAll('.', '_');
 
 /** The fields of op `name`'s input object, or undefined when its input is not one object. */
 function objectShape(name: OpName): Record<string, unknown> | undefined {
-  const schema = opInputs[name] as z.ZodType;
+  const schema = inputSchema(name);
   return schema instanceof z.ZodObject ? schema.shape : undefined;
 }
 
@@ -210,7 +229,7 @@ function unknownFields(name: OpName, raw: unknown): string[] {
 }
 
 export function hasCompactOption(name: OpName): boolean {
-  const schema = opInputs[name] as z.ZodType;
+  const schema = inputSchema(name);
   return schema instanceof z.ZodObject && 'compact' in schema.shape;
 }
 
@@ -291,14 +310,12 @@ async function runInTransaction<N extends OpName>(
         }));
         // Chunked to stay under the Postgres bind-parameter limit.
         for (let i = 0; i < rows.length; i += 1000)
-          await tx.insert(schema.changes).values(rows.slice(i, i + 1000));
-        // Show-level changes (wiki pages, event buttons) reach the show socket's change log.
-        // Team-level changes have no socket; the team's change list refetches on its own.
-        for (const c of list)
-          if (c.sessionId)
-            outbox.push([`session:${c.sessionId}`, { type: 'invalidate', entity: 'change' }]);
-          else if (c.showId)
-            outbox.push([`show:${c.showId}`, { type: 'invalidate', entity: 'change' }]);
+          await tx.insert(changes).values(rows.slice(i, i + 1000));
+        // Tell the scope's clients their change log moved (the variant says how).
+        for (const c of list) {
+          const hint = changeHint?.(c);
+          if (hint) outbox.push(hint);
+        }
         return rows.map((r) => r.id);
       },
     };
@@ -322,7 +339,12 @@ async function runInTransaction<N extends OpName>(
   return result;
 }
 
-/** Ops register themselves on import. */
-export async function loadOps(): Promise<void> {
-  await import('../ops/index.ts');
+/**
+ * The realtime message (and its topic) that tells a scope's clients their change log moved; set
+ * by the variant. AutoLogger: an `invalidate change` on the session's topic, else the show's.
+ */
+let changeHint: ((c: RecordChange) => [Topic, BusMessage] | null) | null = null;
+
+export function useChangeHint(fn: (c: RecordChange) => [Topic, BusMessage] | null): void {
+  changeHint = fn;
 }

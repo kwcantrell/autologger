@@ -1,5 +1,5 @@
+import { newId } from '@autologger/kernel';
 import { beforeAll, beforeEach, describe, expect, it } from 'vitest';
-import { newId } from '../core/ids.ts';
 import {
   asAgent,
   call,

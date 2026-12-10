@@ -1,11 +1,11 @@
 import type { Server } from 'node:http';
 import { serve } from '@hono/node-server';
 import { listenForRemote } from './core/bus.ts';
-import { loadOps } from './core/op.ts';
 import { db } from './db/client.ts';
 import { runMigrations } from './db/migrate.ts';
 import { env } from './env.ts';
 import { createApp } from './http/app.ts';
+import { loadOps } from './kernel.ts';
 import { backfillWikiLinks } from './ops/wiki.ts';
 import { attachWebSockets } from './ws/upgrade.ts';
 import './ws/session.ts';

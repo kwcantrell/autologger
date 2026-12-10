@@ -2,15 +2,20 @@
 // (src/worker) claims with FOR UPDATE SKIP LOCKED. A NOTIFY on JOBS_CHANNEL wakes the worker as
 // soon as the enqueuing transaction commits.
 
-import type { Job } from '@autologger/contract';
+import { newId } from '@autologger/kernel';
 import { and, inArray, sql } from 'drizzle-orm';
-import { newId } from '../core/ids.ts';
 import { type DbOrTx, schema } from '../db/client.ts';
 import { env } from '../env.ts';
+import { JOB_KINDS } from '../kernel.ts';
+
+export { jobTopic, toJob } from './jobMessages.ts';
 
 export const JOBS_CHANNEL = 'autologger_jobs';
 
-export type JobRow = typeof schema.jobs.$inferSelect;
+import type { Job } from '@autologger/contract';
+import type { JobRow } from '@autologger/kernel';
+
+export type { JobRow };
 
 export type JobSpec =
   | {
@@ -164,42 +169,6 @@ export async function enqueueEmbedJob(
   return enqueueJob(tx, { kind: 'embed', sessionId, actorId, payload: {} });
 }
 
-export function toJob(r: JobRow): Job {
-  const payload = r.payload as {
-    segmentId?: unknown;
-    compilationId?: unknown;
-    url?: unknown;
-  } | null;
-  const segmentId = payload?.segmentId;
-  const compilationId = payload?.compilationId;
-  const sourceUrl =
-    r.kind === 'youtube_import' || r.kind === 'youtube_comments' ? payload?.url : undefined;
-  return {
-    id: r.id,
-    kind: r.kind,
-    status: r.status,
-    sessionId: r.sessionId,
-    ...(typeof segmentId === 'string' ? { segmentId } : {}),
-    ...(typeof sourceUrl === 'string' ? { sourceUrl } : {}),
-    ...(typeof compilationId === 'string' ? { compilationId } : {}),
-    error: r.error,
-    progress: r.progress,
-    startedAt: r.startedAt?.toISOString() ?? null,
-    dismissedAt: r.dismissedAt?.toISOString() ?? null,
-    createdAt: r.createdAt.toISOString(),
-    updatedAt: r.updatedAt.toISOString(),
-  };
-}
-
-/**
- * Where a job's realtime changes go: its session's topic, or its show's for show-level jobs
- * (compile). The show socket and jobs.list waits listen on both.
- */
-export function jobTopic(job: JobRow): `session:${string}` | `show:${string}` | null {
-  if (job.sessionId) return `session:${job.sessionId}`;
-  return job.showId ? `show:${job.showId}` : null;
-}
-
 const { jobs } = schema;
 
 /**
@@ -274,7 +243,7 @@ export async function withJobEstimates<T extends Job>(
   }
 
   const kinds = sql.join(
-    jobs.kind.enumValues.map((k) => sql`(${k})`),
+    JOB_KINDS.map((k) => sql`(${k})`),
     sql`, `,
   );
   const ids = sql.join(

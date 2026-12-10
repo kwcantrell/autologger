@@ -1,10 +1,17 @@
 import type { Me, Team, TeamDetail } from '@autologger/contract';
+import {
+  badRequest,
+  type Ctx,
+  conflict,
+  defineOp,
+  forbidden,
+  newId,
+  notFound,
+} from '@autologger/kernel';
 import { and, asc, eq, inArray } from 'drizzle-orm';
 import { requireTeamRole } from '../core/authz.ts';
-import { badRequest, conflict, forbidden, notFound } from '../core/errors.ts';
-import { newId } from '../core/ids.ts';
-import { type Ctx, defineOp } from '../core/op.ts';
 import { schema } from '../db/client.ts';
+import { deleteScopeRows } from '../db/scopeRows.ts';
 import { iso } from './map.ts';
 import { deleteSessionMedia, deleteShowMedia } from './sessions.ts';
 
@@ -188,6 +195,10 @@ defineOp({
       .select({ id: shows.id })
       .from(shows)
       .where(eq(shows.teamId, teamId));
+    await deleteScopeRows(ctx.db, {
+      sessionIds: doomed.map((s) => s.id),
+      showIds: doomedShows.map((s) => s.id),
+    });
     await ctx.db.delete(teams).where(eq(teams.id, teamId));
     deleteSessionMedia(
       ctx,

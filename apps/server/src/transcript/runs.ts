@@ -8,8 +8,8 @@ import {
   type TranscriptRunWords,
   WORD_FLAGS,
 } from '@autologger/contract';
+import { newId } from '@autologger/kernel';
 import { and, eq, isNull } from 'drizzle-orm';
-import { newId } from '../core/ids.ts';
 import type { DbOrTx } from '../db/client.ts';
 import { schema } from '../db/client.ts';
 import { type DeepgramResponse, speakerRuns } from '../media/deepgram.ts';

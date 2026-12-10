@@ -8,7 +8,10 @@ import type { WikiCitation } from './wikiLinks.ts';
 
 export type TeamRole = 'owner' | 'admin' | 'member';
 export type UserStatus = 'pending' | 'active' | 'disabled';
-export type Via = 'web' | 'mcp' | 'companion' | 'worker' | 'system';
+
+import type { Via } from '@autologger/kernel/contract';
+
+export type { Via };
 export type ShowAccess = 'manage' | 'write' | 'read';
 
 export interface UserRef {

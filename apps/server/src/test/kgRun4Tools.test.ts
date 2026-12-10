@@ -1,6 +1,7 @@
 // Tool fixes from the fourth run of the team knowledge-graph test (#433–#436).
+
+import { newId } from '@autologger/kernel';
 import { beforeAll, beforeEach, describe, expect, it } from 'vitest';
-import { newId } from '../core/ids.ts';
 import { db, schema } from '../db/client.ts';
 import {
   asAgent,

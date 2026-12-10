@@ -39,7 +39,7 @@ vi.mock('../media/s3.ts', async (importOriginal) => ({
 }));
 
 const { db, schema } = await import('../db/client.ts');
-const { newId } = await import('../core/ids.ts');
+const { newId } = await import('@autologger/kernel');
 const { sweepMedia } = await import('../worker/sweep.ts');
 const { call, resetDb, setupDb, studio } = await import('./harness.ts');
 

@@ -5,12 +5,19 @@
 // "Compilation" events create logs in the source sessions are content: recorded and undoable.
 
 import type { Compilation } from '@autologger/contract';
+import {
+  badRequest,
+  type Ctx,
+  conflict,
+  defineOp,
+  newId,
+  notFound,
+  type OpWatch,
+  unavailable,
+} from '@autologger/kernel';
 import { and, desc, eq, inArray, isNull, sql } from 'drizzle-orm';
 import { requireSession, requireShow, type SessionRow } from '../core/authz.ts';
 import { type BusMessage, changeMessage, subscribeAll, type Topic } from '../core/bus.ts';
-import { badRequest, conflict, notFound, unavailable } from '../core/errors.ts';
-import { newId } from '../core/ids.ts';
-import { type Ctx, defineOp, type OpWatch } from '../core/op.ts';
 import { schema } from '../db/client.ts';
 import type { CompilationClipRow } from '../db/schema.ts';
 import { env, storageConfigured } from '../env.ts';
@@ -233,7 +240,7 @@ defineOp({
       })
       .returning();
     if (buildLocally) {
-      ctx.publish(`show:${showId}`, compilationMessage(showId, id, 'queued'));
+      ctx.publish(`scope:show:${showId}`, compilationMessage(showId, id, 'queued'));
       const [out] = await toEntities(ctx, [row!]);
       return out!;
     }
@@ -244,8 +251,8 @@ defineOp({
       actorId: ctx.actor.user.id,
       payload: { compilationId: id },
     });
-    ctx.publish(`show:${showId}`, changeMessage('job', 'upsert', job.id, toJob(job)));
-    ctx.publish(`show:${showId}`, compilationMessage(showId, id, 'queued'));
+    ctx.publish(`scope:show:${showId}`, changeMessage('job', 'upsert', job.id, toJob(job)));
+    ctx.publish(`scope:show:${showId}`, compilationMessage(showId, id, 'queued'));
     const [out] = await toEntities(ctx, [row!]);
     return out!;
   },
@@ -348,7 +355,7 @@ defineOp({
       .update(jobs)
       .set({ dismissedAt: now })
       .where(and(ofThis, eq(jobs.status, 'failed'), isNull(jobs.dismissedAt)));
-    ctx.publish(`show:${row.showId}`, { type: 'invalidate', entity: 'job' });
+    ctx.publish(`scope:show:${row.showId}`, { type: 'invalidate', entity: 'job' });
     const key = row.objectKey;
     if (key && storageConfigured)
       ctx.afterCommit(async () => {
@@ -358,7 +365,7 @@ defineOp({
           console.warn(`could not delete object ${key}: ${(e as Error).message}`);
         }
       });
-    ctx.publish(`show:${row.showId}`, compilationMessage(row.showId, row.id, 'deleted'));
+    ctx.publish(`scope:show:${row.showId}`, compilationMessage(row.showId, row.id, 'deleted'));
     return { ok: true as const };
   },
 });
@@ -398,8 +405,8 @@ defineOp({
       actorId: ctx.actor.user.id,
       payload: { compilationId: row.id },
     });
-    ctx.publish(`show:${row.showId}`, changeMessage('job', 'upsert', job.id, toJob(job)));
-    ctx.publish(`show:${row.showId}`, compilationMessage(row.showId, row.id, 'queued'));
+    ctx.publish(`scope:show:${row.showId}`, changeMessage('job', 'upsert', job.id, toJob(job)));
+    ctx.publish(`scope:show:${row.showId}`, compilationMessage(row.showId, row.id, 'queued'));
     const [out] = await toEntities(ctx, [row]);
     return out!;
   },
@@ -450,8 +457,8 @@ async function switchToLocalBuild(ctx: Ctx, found: Row): Promise<Compilation> {
     .where(and(eq(compilations.id, found.id), eq(compilations.status, found.status)))
     .returning();
   if (!row) throw conflict('This compilation changed meanwhile; load it again.');
-  ctx.publish(`show:${row.showId}`, { type: 'invalidate', entity: 'job' });
-  ctx.publish(`show:${row.showId}`, compilationMessage(row.showId, row.id, 'queued'));
+  ctx.publish(`scope:show:${row.showId}`, { type: 'invalidate', entity: 'job' });
+  ctx.publish(`scope:show:${row.showId}`, compilationMessage(row.showId, row.id, 'queued'));
   return (await toEntities(ctx, [row]))[0]!;
 }
 
@@ -521,7 +528,7 @@ defineOp({
       })
       .where(eq(compilations.id, found.id))
       .returning();
-    ctx.publish(`show:${row!.showId}`, compilationMessage(row!.showId, row!.id, 'ready'));
+    ctx.publish(`scope:show:${row!.showId}`, compilationMessage(row!.showId, row!.id, 'ready'));
     return (await toEntities(ctx, [row!]))[0]!;
   },
 });

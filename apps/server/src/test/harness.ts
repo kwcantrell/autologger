@@ -1,11 +1,11 @@
 // Test harness: real Postgres, real ops, actors constructed directly.
 
 import type { OpInput, OpName, OpResult } from '@autologger/contract';
+import { type Actor, executeOp, newId, type Surface } from '@autologger/kernel';
 import { sql } from 'drizzle-orm';
-import { newId } from '../core/ids.ts';
-import { type Actor, executeOp, loadOps, type Surface } from '../core/op.ts';
 import { db, schema } from '../db/client.ts';
 import { runMigrations } from '../db/migrate.ts';
+import { loadOps } from '../kernel.ts';
 import { activateRun, activeRun, appendRun, insertRun, linesToRun } from '../transcript/runs.ts';
 
 let ready: Promise<void> | null = null;
@@ -62,12 +62,14 @@ export function call<N extends OpName, I extends OpInput<N>>(
   input: I,
   surface?: Surface,
 ): Promise<OpResult<N, I>> {
+  // The kernel's OpResult is the contract's, built from the registered output maps; TypeScript
+  // can't tell the two generic conditional types are equal.
   return executeOp(
     name,
     input,
     actor,
     surface ?? (actor.via === 'mcp' ? 'mcp' : actor.via === 'companion' ? 'companion' : 'web'),
-  );
+  ) as Promise<OpResult<N, I>>;
 }
 
 /** Expect an op to fail with a given error code. */

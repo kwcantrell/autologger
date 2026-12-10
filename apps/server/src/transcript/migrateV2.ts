@@ -18,8 +18,8 @@
 //
 // It prints one line per session and a summary; --dry-run rolls every session back.
 
+import { newId } from '@autologger/kernel';
 import { and, asc, eq, inArray, isNull, lt, or, sql } from 'drizzle-orm';
-import { newId } from '../core/ids.ts';
 import type { DbOrTx } from '../db/client.ts';
 import { db as rootDb, schema, sqlClient } from '../db/client.ts';
 import { flatLanes, type RWord, toLanes } from './core.ts';

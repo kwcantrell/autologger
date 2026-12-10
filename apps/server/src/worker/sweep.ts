@@ -347,7 +347,7 @@ export async function sweepMedia(opts: SweepOptions = {}): Promise<SweepResult> 
   if (result.ran) lastLiveCursor = result.liveCursor;
   console.log(summaryLine(result, Date.now() - started));
   for (const seg of removed)
-    publish(`session:${seg.sessionId}`, changeMessage('audio_segment', 'delete', seg.id));
+    publish(`scope:session:${seg.sessionId}`, changeMessage('audio_segment', 'delete', seg.id));
   return result;
 }
 

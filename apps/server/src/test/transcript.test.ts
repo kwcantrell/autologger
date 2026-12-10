@@ -1,6 +1,6 @@
 import type { OpInput, TranscriptFindLine } from '@autologger/contract';
+import type { Actor } from '@autologger/kernel';
 import { beforeAll, beforeEach, describe, expect, it } from 'vitest';
-import type { Actor } from '../core/op.ts';
 import {
   asAgent,
   call,

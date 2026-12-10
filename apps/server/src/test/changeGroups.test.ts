@@ -1,8 +1,8 @@
 import { readFileSync } from 'node:fs';
 import type { OpInput } from '@autologger/contract';
+import type { Actor } from '@autologger/kernel';
 import { eq, sql } from 'drizzle-orm';
 import { beforeAll, beforeEach, describe, expect, it } from 'vitest';
-import type { Actor } from '../core/op.ts';
 import { db, schema } from '../db/client.ts';
 import {
   asAgent,

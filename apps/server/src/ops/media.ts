@@ -14,15 +14,23 @@ import type {
   UploadsCompleted,
   YoutubeAccess,
 } from '@autologger/contract';
+import {
+  type Actor,
+  badRequest,
+  type Ctx,
+  conflict,
+  defineOp,
+  newId,
+  notFound,
+  type OpWatch,
+  PermanentError,
+  unavailable,
+} from '@autologger/kernel';
 import { and, asc, desc, eq, inArray, isNotNull, isNull, sql } from 'drizzle-orm';
 import { requireSession, requireShow, requireTeamRole } from '../core/authz.ts';
 import { type BusMessage, changeMessage, subscribeAll, type Topic } from '../core/bus.ts';
-import { badRequest, conflict, notFound, unavailable } from '../core/errors.ts';
-import { newId } from '../core/ids.ts';
-import { type Actor, type Ctx, defineOp, type OpWatch } from '../core/op.ts';
 import { db, schema } from '../db/client.ts';
 import { embeddingsConfigured, env, storageConfigured, transcriptionConfigured } from '../env.ts';
-import { PermanentError } from '../media/deepgram.ts';
 import {
   enqueueCommentsJob,
   enqueueEmbedJob,
@@ -107,7 +115,10 @@ async function loadSegment(ctx: Ctx, segmentId: string, need: 'read' | 'write') 
 }
 
 function publishSegment(ctx: Ctx, seg: AudioSegment): void {
-  ctx.publish(`session:${seg.sessionId}`, changeMessage('audio_segment', 'upsert', seg.id, seg));
+  ctx.publish(
+    `scope:session:${seg.sessionId}`,
+    changeMessage('audio_segment', 'upsert', seg.id, seg),
+  );
 }
 
 function publishJob(ctx: Ctx, job: JobRow): void {
@@ -229,7 +240,7 @@ async function dropUnfinishedYoutubeUploads(ctx: Ctx, sessionId: string): Promis
     )
     .returning();
   for (const r of stale)
-    ctx.publish(`session:${sessionId}`, changeMessage('audio_segment', 'delete', r.id));
+    ctx.publish(`scope:session:${sessionId}`, changeMessage('audio_segment', 'delete', r.id));
   if (stale.length && storageConfigured)
     ctx.afterCommit(async () => {
       for (const r of stale) {
@@ -483,7 +494,7 @@ defineOp({
       publishSegment(ctx, toAudioSegment(row!));
     }
     if (createdAny)
-      ctx.publish(`show:${show.id}`, {
+      ctx.publish(`scope:show:${show.id}`, {
         type: 'show_changed',
         showId: show.id,
         entity: 'show',
@@ -879,7 +890,11 @@ defineOp({
         item.jobId = job.id;
       }
       if (!dryRun)
-        ctx.publish(`show:${show.id}`, { type: 'show_changed', showId: show.id, entity: 'show' });
+        ctx.publish(`scope:show:${show.id}`, {
+          type: 'show_changed',
+          showId: show.id,
+          entity: 'show',
+        });
     }
     return {
       playlistTitle: playlist.title,
@@ -1086,9 +1101,9 @@ defineOp({
         }
       });
     }
-    ctx.publish(`session:${session.id}`, changeMessage('audio_segment', 'delete', segmentId));
-    ctx.publish(`session:${session.id}`, { type: 'invalidate', entity: 'transcript' });
-    ctx.publish(`session:${session.id}`, { type: 'invalidate', entity: 'job' });
+    ctx.publish(`scope:session:${session.id}`, changeMessage('audio_segment', 'delete', segmentId));
+    ctx.publish(`scope:session:${session.id}`, { type: 'invalidate', entity: 'transcript' });
+    ctx.publish(`scope:session:${session.id}`, { type: 'invalidate', entity: 'job' });
     await publishSession(ctx, session.id);
     return { deleted: true as const };
   },
@@ -1123,11 +1138,11 @@ function watchJobs(ms: number, showId: string | undefined, signal?: AbortSignal)
       );
       const topics = new Set<Topic>(
         [...pending.values()].flatMap((j): Topic[] =>
-          j.sessionId ? [`session:${j.sessionId}`] : [],
+          j.sessionId ? [`scope:session:${j.sessionId}`] : [],
         ),
       );
       // Show-level jobs (compile) publish on the show's topic.
-      if (showId && pending.size) topics.add(`show:${showId}`);
+      if (showId && pending.size) topics.add(`scope:show:${showId}`);
       if (!topics.size || signal?.aborted) return null;
       const relevant = (topic: Topic, m: BusMessage) => {
         if (!topics.has(topic)) return false;

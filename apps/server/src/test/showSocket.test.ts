@@ -68,14 +68,14 @@ describe('/ws/show/:id', () => {
 
     // As the worker publishes them: on the session topic only. Another show's job is not sent.
     const job = { id: 'job_x', status: 'running', progress: 'Downloading' };
-    publish(`session:${elsewhere.id}`, changeMessage('job', 'upsert', 'job_other', job));
-    publish(`session:${session.id}`, changeMessage('job', 'upsert', job.id, job));
+    publish(`scope:session:${elsewhere.id}`, changeMessage('job', 'upsert', 'job_other', job));
+    publish(`scope:session:${session.id}`, changeMessage('job', 'upsert', job.id, job));
     const pushed = await live.next((m) => m.type === 'change');
     expect(pushed).toEqual({ type: 'change', entity: 'job', op: 'upsert', id: 'job_x', data: job });
     // Show-level (compile) jobs: on the show topic; another show's are not sent.
     const compile = { id: 'job_c', status: 'queued', compilationId: 'cmp_x' };
-    publish(`show:${other.id}`, changeMessage('job', 'upsert', 'job_c_other', compile));
-    publish(`show:${show.id}`, changeMessage('job', 'upsert', compile.id, compile));
+    publish(`scope:show:${other.id}`, changeMessage('job', 'upsert', 'job_c_other', compile));
+    publish(`scope:show:${show.id}`, changeMessage('job', 'upsert', compile.id, compile));
     expect(await live.next((m) => m.type === 'change' && m.id !== 'job_x')).toEqual({
       type: 'change',
       entity: 'job',
@@ -106,7 +106,7 @@ describe('/ws/show/:id', () => {
     // A burst of logged events: one hint at once, one trailing hint after the window.
     const event = { id: 'evt_x' };
     for (let i = 0; i < 5; i++)
-      publish(`session:${session.id}`, changeMessage('event', 'upsert', `evt_${i}`, event));
+      publish(`scope:session:${session.id}`, changeMessage('event', 'upsert', `evt_${i}`, event));
     await live.next((m) => m.type === 'invalidate' && m.entity === 'session');
     await new Promise((r) => setTimeout(r, EVENT_HINT_MS - 500));
     expect(live.got).toEqual([]);

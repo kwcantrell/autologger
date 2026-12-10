@@ -2,9 +2,9 @@
 // (`alo_…` / `alr_…`). Only SHA-256 hashes are stored. An OAuth grant groups the access and
 // refresh tokens issued to one client for one user; revoking it revokes all of them.
 
+import type { Actor } from '@autologger/kernel';
+import { newId, newSecret, sha256 } from '@autologger/kernel';
 import { and, eq, inArray, isNull } from 'drizzle-orm';
-import { newId, newSecret, sha256 } from '../core/ids.ts';
-import type { Actor } from '../core/op.ts';
 import { type DbOrTx, db, schema } from '../db/client.ts';
 import { ACCESS_TTL_SEC, REFRESH_TTL_SEC, refreshDecision } from './oauth-core.ts';
 

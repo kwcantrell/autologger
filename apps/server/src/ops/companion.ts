@@ -4,11 +4,17 @@
 // as the user who created it, limited to its show and never above 'write' (see core/authz.ts).
 
 import type { CompanionDevice, CompanionState } from '@autologger/contract';
+import {
+  type Ctx,
+  defineOp,
+  forbidden,
+  newId,
+  newSecret,
+  notFound,
+  sha256,
+} from '@autologger/kernel';
 import { and, desc, eq, inArray, isNull } from 'drizzle-orm';
 import { requireSession, requireShow, showAccessMap } from '../core/authz.ts';
-import { forbidden, notFound } from '../core/errors.ts';
-import { newId, newSecret, sha256 } from '../core/ids.ts';
-import { type Ctx, defineOp } from '../core/op.ts';
 import { schema } from '../db/client.ts';
 import { onlineDevices } from '../ws/companion.ts';
 import { iso } from './map.ts';
@@ -99,7 +105,7 @@ defineOp({
         prefix: token.slice(0, 10),
       })
       .returning();
-    ctx.publish(`show:${showId}`, { type: 'show_changed', showId, entity: 'device' });
+    ctx.publish(`scope:show:${showId}`, { type: 'show_changed', showId, entity: 'device' });
     return { device: toDevice(row!), token };
   },
 });
@@ -116,7 +122,7 @@ defineOp({
       .update(companionDevices)
       .set({ revokedAt: new Date() })
       .where(eq(companionDevices.id, deviceId));
-    ctx.publish(`show:${row.showId}`, {
+    ctx.publish(`scope:show:${row.showId}`, {
       type: 'show_changed',
       showId: row.showId,
       entity: 'device',
@@ -142,7 +148,7 @@ defineOp({
       .set({ targetSessionId: sessionId })
       .where(eq(companionDevices.id, deviceId))
       .returning();
-    ctx.publish(`show:${row.showId}`, {
+    ctx.publish(`scope:show:${row.showId}`, {
       type: 'show_changed',
       showId: row.showId,
       entity: 'device',

@@ -7,6 +7,7 @@ import {
   MAX_KEY_TERMS_TOTAL_CHARS,
   type TranscriptWord,
 } from '@autologger/contract';
+import { PermanentError } from '@autologger/kernel';
 
 const DEEPGRAM_LISTEN = 'https://api.deepgram.com/v1/listen';
 
@@ -195,9 +196,6 @@ export interface MappedSegment {
   text: string;
   words: TranscriptWord[];
 }
-
-/** Errors that retrying won't fix (bad key, unsupported audio, …). */
-export class PermanentError extends Error {}
 
 const r3 = (n: number) => Math.round(n * 1000) / 1000;
 

@@ -3,9 +3,9 @@
 // comments, hotspots) and running bits (references that recur across a show).
 
 import type { CommentHotspot, CommentSessionCount, YoutubeComment } from '@autologger/contract';
+import { type Ctx, defineOp } from '@autologger/kernel';
 import { type SQL, sql } from 'drizzle-orm';
 import { requireSession, requireShow } from '../core/authz.ts';
-import { type Ctx, defineOp } from '../core/op.ts';
 import {
   HOTSPOT_COMMENT_WEIGHT,
   HOTSPOT_MAX_STAMPS,

@@ -26,10 +26,10 @@ vi.mock('../media/s3.ts', async (importOriginal) => ({
 
 const { db, schema } = await import('../db/client.ts');
 const { env } = await import('../env.ts');
-const { newId } = await import('../core/ids.ts');
+const { newId } = await import('@autologger/kernel');
 const { publish } = await import('../core/bus.ts');
 const { compilationMessage } = await import('../media/compilations.ts');
-const { claimJob, failJob } = await import('../worker/queue.ts');
+const { claimJob, failJob } = await import('@autologger/kernel');
 const { handlers } = await import('../worker/handlers.ts');
 const { asAgent, call, failsWith, makeUser, resetDb, setupDb, studio } = await import(
   './harness.ts'
@@ -193,10 +193,10 @@ describe('compilations ops', () => {
     const started = Date.now();
     setTimeout(async () => {
       // A progress update with the same status does not end the wait…
-      publish(`show:${show.id}`, compilationMessage(show.id, c.id, 'queued'));
+      publish(`scope:show:${show.id}`, compilationMessage(show.id, c.id, 'queued'));
       await db.update(compilations).set({ status: 'running' }).where(eq(compilations.id, c.id));
       // …a status change does.
-      publish(`show:${show.id}`, compilationMessage(show.id, c.id, 'running'));
+      publish(`scope:show:${show.id}`, compilationMessage(show.id, c.id, 'running'));
     }, 200);
     const got = await call(owner, 'compilations.get', { compilationId: c.id, waitSec: 10 });
     expect(got.status).toBe('running');

@@ -3,8 +3,8 @@
 // stall the API or the worker. Word timings are then realigned in JS.
 
 import type { TranscriptRule, TranscriptRuleCount, TranscriptWord } from '@autologger/contract';
+import { badRequest } from '@autologger/kernel';
 import { sql } from 'drizzle-orm';
-import { badRequest } from '../core/errors.ts';
 import { type DbOrTx, db } from '../db/client.ts';
 import { alignWordTimings } from './words.ts';
 

@@ -1,38 +1,49 @@
-// Job queue mechanics: claim, progress, finish, retry with backoff, recover stuck jobs.
+// Job queue mechanics: claim, progress, finish, retry with backoff, recover stuck jobs. Modules
+// enqueue rows into `jobs` and the variant's worker runs their handlers; the variant may set a
+// claim policy (extra conditions and order) and how a job's changes are announced.
 
-import { eq, sql } from 'drizzle-orm';
-import { changeMessage, publish } from '../core/bus.ts';
-import { db, schema } from '../db/client.ts';
-import { env } from '../env.ts';
-import { type JobRow, jobTopic, toJob } from '../media/jobs.ts';
+import { eq, type SQL, sql } from 'drizzle-orm';
+import { db } from './db.ts';
+import { jobs, workers } from './schema.ts';
 
-const { jobs, workers } = schema;
+export type JobRow = typeof jobs.$inferSelect;
+
+/** A job that must not be retried (bad input, missing configuration). */
+export class PermanentError extends Error {}
 
 export const MAX_ATTEMPTS = 3;
 export const STUCK_AFTER_MIN = 15;
 const BACKOFF_BASE_SEC = 30;
 
+export interface ClaimPolicy {
+  /** Extra conditions on the candidate job, aliased `q` (e.g. per-team limits). */
+  where?: SQL;
+  /** The candidates' order (alias `q`); default run_after, created_at, id. */
+  orderBy?: SQL;
+}
+
+let policy: ClaimPolicy = {};
+let announce: ((job: JobRow) => void) | null = null;
+
+/** The variant's claim policy (see claimJob). */
+export function useClaimPolicy(p: ClaimPolicy): void {
+  policy = p;
+}
+
+/** How a job's changes reach clients (e.g. a realtime message on its scope's topic). */
+export function useJobAnnouncer(fn: (job: JobRow) => void): void {
+  announce = fn;
+}
+
 function publishJob(job: JobRow): void {
-  const topic = jobTopic(job);
-  if (topic) publish(topic, changeMessage('job', 'upsert', job.id, toJob(job)));
+  announce?.(job);
 }
 
 /**
- * Atomically take the next runnable job, or null.
- *
- * Claim order: waveform jobs last (cosmetic; they never hold up imports or transcriptions), then
- * run_after, then transcriptions before other kinds, then created_at, then id.
- * A follow-up transcription is queued with run_after = its import's created_at (enqueueJob
- * `after`), so it takes its parent's place; the kind tie-break keeps it ahead of sibling imports
- * inserted in the same transaction (identical now() timestamps). id makes the order total.
- *
- * A youtube_comments job of a team with a stored YouTube sign-in (team_youtube_cookies) waits
- * while YOUTUBE_COMMENTS_PER_TEAM of that team's run, since every request uses that account (two
- * workers claiming at the same instant can still overlap once; it is politeness, not a lock).
- * Teams without one fetch signed out, so only the per-kind slots limit them.
- *
- * `skipKinds`: kinds this worker has no free slot for (per-kind concurrency); the next job of
- * another kind is claimed instead.
+ * Atomically take the next runnable job, or null: the first queued job whose run_after has
+ * passed, in the policy's order, skipping kinds in `skipKinds` (kinds this worker has no free
+ * slot for) and jobs the policy's `where` rules out. FOR UPDATE SKIP LOCKED, so workers never
+ * claim the same job.
  */
 export async function claimJob(skipKinds: readonly JobRow['kind'][] = []): Promise<JobRow | null> {
   const skip = skipKinds.length
@@ -41,22 +52,15 @@ export async function claimJob(skipKinds: readonly JobRow['kind'][] = []): Promi
         sql`, `,
       )})`
     : sql``;
+  const extra = policy.where ? sql`and (${policy.where})` : sql``;
+  const order = policy.orderBy ?? sql`q.run_after, q.created_at, q.id`;
   const rows = await db.execute<{ id: string }>(sql`
-    update jobs set status = 'running', locked_at = now(), started_at = now(), updated_at = now(),
-      attempts = attempts + 1, progress = 'Starting'
+    update ${jobs} set status = 'running', locked_at = now(), started_at = now(),
+      updated_at = now(), attempts = attempts + 1, progress = 'Starting'
     where id = (
-      select q.id from jobs q
-      where q.status = 'queued' and q.run_after <= now() ${skip}
-        -- Comment fetches of a signed-in team: a few at a time (many requests on its account).
-        and not (q.kind = 'youtube_comments' and exists (
-          select 1 from sessions qs join shows qsh on qsh.id = qs.show_id
-          join team_youtube_cookies yc on yc.team_id = qsh.team_id
-          where qs.id = q.session_id and (
-            select count(*) from jobs r
-            join sessions rs on rs.id = r.session_id join shows rsh on rsh.id = rs.show_id
-            where r.kind = 'youtube_comments' and r.status = 'running'
-              and rsh.team_id = qsh.team_id) >= ${env.youtubeCommentsPerTeam}))
-      order by (q.kind = 'waveform'), q.run_after, (q.kind = 'transcribe') desc, q.created_at, q.id
+      select q.id from ${jobs} q
+      where q.status = 'queued' and q.run_after <= now() ${skip} ${extra}
+      order by ${order}
       limit 1
       for update skip locked
     )
@@ -120,7 +124,7 @@ export async function failJob(job: JobRow, message: string, permanent: boolean):
 /** Put a job we hold back in the queue without counting the attempt (worker shutdown). */
 export async function releaseJob(jobId: string): Promise<void> {
   await db.execute(sql`
-    update jobs set status = 'queued', locked_at = null, started_at = null, updated_at = now(),
+    update ${jobs} set status = 'queued', locked_at = null, started_at = null, updated_at = now(),
       attempts = greatest(attempts - 1, 0), progress = 'Queued'
     where id = ${jobId} and status = 'running'`);
 }
@@ -131,12 +135,12 @@ export async function releaseJob(jobId: string): Promise<void> {
  */
 export async function recoverStuckJobs(): Promise<JobRow[]> {
   const requeued = await db.execute<{ id: string }>(sql`
-    update jobs set status = 'queued', locked_at = null, started_at = null, updated_at = now(), progress = 'Requeued after a worker stopped'
+    update ${jobs} set status = 'queued', locked_at = null, started_at = null, updated_at = now(), progress = 'Requeued after a worker stopped'
     where status = 'running' and locked_at < now() - make_interval(mins => ${STUCK_AFTER_MIN})
       and attempts < ${MAX_ATTEMPTS}
     returning id`);
   const failed = await db.execute<{ id: string }>(sql`
-    update jobs set status = 'failed', locked_at = null, updated_at = now(), progress = null,
+    update ${jobs} set status = 'failed', locked_at = null, updated_at = now(), progress = null,
       error = 'The worker stopped while running this job.'
     where status = 'running' and locked_at < now() - make_interval(mins => ${STUCK_AFTER_MIN})
     returning id`);

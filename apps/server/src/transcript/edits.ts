@@ -4,8 +4,8 @@
 // edits and the v2 data migration store them without.
 
 import { secondsToClock } from '@autologger/contract';
+import { newId } from '@autologger/kernel';
 import { and, eq, sql } from 'drizzle-orm';
-import { newId } from '../core/ids.ts';
 import type { DbOrTx } from '../db/client.ts';
 import { schema } from '../db/client.ts';
 import { applyEdit, type EditLike, type Lanes, type RWord, textEdits, wordsIn } from './core.ts';

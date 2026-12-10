@@ -9,6 +9,7 @@ import {
   ValueFormat,
   WidgetData,
 } from '@autologger/contract';
+import { type Actor, executeOp, hasCompactOption, listOps, toRpcError } from '@autologger/kernel';
 import { Server } from '@modelcontextprotocol/sdk/server/index.js';
 import { WebStandardStreamableHTTPServerTransport } from '@modelcontextprotocol/sdk/server/webStandardStreamableHttp.js';
 import {
@@ -22,8 +23,6 @@ import {
 import { Hono } from 'hono';
 import { cors } from 'hono/cors';
 import { z } from 'zod';
-import { toRpcError } from '../core/errors.ts';
-import { type Actor, executeOp, hasCompactOption, listOps } from '../core/op.ts';
 import { bearerFrom } from '../http/app.ts';
 import {
   coerceArguments,

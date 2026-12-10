@@ -1,11 +1,17 @@
+import {
+  beatWorker,
+  claimJob,
+  completeJob,
+  executeOp,
+  newId,
+  removeWorker,
+  setProgress,
+} from '@autologger/kernel';
 import { and, eq } from 'drizzle-orm';
 import { beforeAll, beforeEach, describe, expect, it } from 'vitest';
-import { newId } from '../core/ids.ts';
-import { executeOp } from '../core/op.ts';
 import { db, schema } from '../db/client.ts';
 import { env } from '../env.ts';
 import { enqueueJob } from '../media/jobs.ts';
-import { beatWorker, claimJob, completeJob, removeWorker, setProgress } from '../worker/queue.ts';
 import { asAgent, call, failsWith, makeUser, resetDb, setupDb, studio } from './harness.ts';
 
 beforeAll(setupDb);

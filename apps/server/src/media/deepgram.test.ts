@@ -1,4 +1,5 @@
 import { keyTermsChars, MAX_KEY_TERMS_TOTAL_CHARS, opInputs } from '@autologger/contract';
+import { PermanentError } from '@autologger/kernel';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import {
   countKeyTerms,
@@ -7,7 +8,6 @@ import {
   describeKeyTermCounts,
   describeTranscriber,
   mapDeepgram,
-  PermanentError,
   transcribeAudio,
 } from './deepgram.ts';
 import { isYoutubeUrl } from './youtube.ts';

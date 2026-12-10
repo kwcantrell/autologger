@@ -1551,17 +1551,4 @@ type _ExtraOutputs = Exclude<keyof OpOutputs, OpName>;
 const _check: [_MissingOutputs, _ExtraOutputs] extends [never, never] ? true : never = true;
 void _check;
 
-export interface RpcError {
-  code:
-    | 'bad_request'
-    | 'unauthenticated'
-    | 'forbidden'
-    | 'not_found'
-    | 'conflict'
-    | 'unavailable'
-    | 'internal';
-  message: string;
-  issues?: { path: string; message: string }[];
-}
-
-export type RpcResponse<T> = { ok: true; data: T } | { ok: false; error: RpcError };
+export type { RpcError, RpcResponse } from '@autologger/kernel/contract';

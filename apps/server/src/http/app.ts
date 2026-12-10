@@ -2,11 +2,10 @@ import { existsSync, readFileSync } from 'node:fs';
 import { readFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import type { Capabilities, OpName } from '@autologger/contract';
+import { type Actor, executeOp, HTTP_STATUS, toRpcError } from '@autologger/kernel';
 import { serveStatic } from '@hono/node-server/serve-static';
 import { Hono } from 'hono';
 import { getCookie } from 'hono/cookie';
-import { HTTP_STATUS, toRpcError } from '../core/errors.ts';
-import { type Actor, executeOp } from '../core/op.ts';
 import {
   env,
   googleConfigured,

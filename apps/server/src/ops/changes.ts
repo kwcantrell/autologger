@@ -11,8 +11,19 @@ import {
   type LiveEntity,
 } from '@autologger/contract';
 import {
+  type ChangeEntityDef,
+  type ChangeRow,
+  type Ctx,
+  cancelsNewer,
+  conflict,
+  defineOp,
+  notFound,
+  registerChangeEntity,
+  revertChange,
+  snapshot,
+} from '@autologger/kernel';
+import {
   and,
-  type Column,
   desc,
   eq,
   getTableColumns,
@@ -23,10 +34,9 @@ import {
   ne,
   not,
   or,
-  type SQL,
   sql,
 } from 'drizzle-orm';
-import { alias, type PgTable } from 'drizzle-orm/pg-core';
+import { alias } from 'drizzle-orm/pg-core';
 import {
   memberTeamCondition,
   readableShowCondition,
@@ -34,8 +44,7 @@ import {
   requireShow,
   requireTeamRole,
 } from '../core/authz.ts';
-import { conflict, notFound } from '../core/errors.ts';
-import { type Ctx, defineOp, snapshot } from '../core/op.ts';
+import { sessionTopic, showTopic } from '../core/bus.ts';
 import { schema } from '../db/client.ts';
 import { lockTranscript } from '../transcript/lock.ts';
 import { resolveTranscript } from '../transcript/resolve.ts';
@@ -46,25 +55,14 @@ import { indexWikiLinks } from './wiki.ts';
 
 const { changes } = schema;
 
-// Loosely typed on purpose: undo works on any content table through its `id` column.
-// biome-ignore lint/suspicious/noExplicitAny: generic over several tables
-type AnyTable = PgTable & { id: any };
+// AutoLogger's change-log entities, registered with the kernel (registerChangeEntities below):
+// the table each lives in, plus what the session's clients must refetch after an undo (`live`)
+// and whether the session's transcript is rebuilt (`resolve`, once per revert call).
 const TABLES: Record<
   ChangeEntity,
-  {
-    table: AnyTable;
+  Pick<ChangeEntityDef, 'table' | 'softDelete' | 'reindex' | 'fields' | 'fieldsMovedMessage'> & {
     live: LiveEntity | null;
-    softDelete?: boolean;
-    /** Keep derived rows (an index) in step with a row an undo wrote back. */
-    reindex?: (db: Ctx['db'], row: Record<string, unknown>) => Promise<void>;
-    /** Rebuild the session's transcript after undoing it (once per revert call). */
     resolve?: boolean;
-    /**
-     * Changes to this entity snapshot only these columns (updates only): undo writes back just
-     * them, and refuses when they no longer match the change's `after` (a write outside the change
-     * log, such as a worker job, moved them on).
-     */
-    fields?: string[];
   }
 > = {
   event: { table: schema.events, live: 'event' },
@@ -101,6 +99,8 @@ const TABLES: Record<
     table: schema.audioSegments,
     live: 'audio_segment',
     fields: ['status', 'error'],
+    fieldsMovedMessage:
+      'The recording’s transcription status changed since (a transcription ran or is running); this change can no longer be undone.',
   },
 };
 
@@ -110,42 +110,6 @@ const TRANSCRIPT_ENTITIES = new Set<ChangeEntity>([
   'session_speaker',
   'stt_run',
 ]);
-
-const isUniqueViolation = (e: unknown) =>
-  ((e as { cause?: { code?: string } })?.cause?.code ?? (e as { code?: string })?.code) === '23505';
-
-/** Turn a JSON snapshot back into insertable values (timestamps → Date, drop generated cols). */
-function revive(table: PgTable, snap: Record<string, unknown>): Record<string, unknown> {
-  const cols = getTableColumns(table);
-  const out: Record<string, unknown> = {};
-  for (const [key, col] of Object.entries(cols)) {
-    if (!(key in snap) || col.generated) continue;
-    const v = snap[key];
-    out[key] = col.columnType === 'PgTimestamp' && typeof v === 'string' ? new Date(v) : v;
-  }
-  return out;
-}
-
-type ChangeRow = typeof changes.$inferSelect;
-
-/**
- * True for a `changes` row that undoes a change newer than `than` and leaves the item back where
- * it was before that newer change, so it does not block undoing an older change. Follows the
- * `revert_of` chain to its root (the original, non-undo change): an odd number of undos (undo,
- * undo of a redo, …) puts the item back at the root's `before`; an even number (a redo) re-applies
- * the root, which still blocks. Every link but the live head is already undone.
- */
-function cancelsNewer(than: SQL | Column): SQL {
-  return sql`exists (
-    with recursive chain(id, revert_of, depth) as (
-      select o.id, o.revert_of, 1 from changes o where o.id = ${changes.revertOf}
-      union all
-      select p.id, p.revert_of, chain.depth + 1 from changes p join chain on p.id = chain.revert_of
-    )
-    select 1 from chain join changes root on root.id = chain.id
-    where chain.revert_of is null and chain.depth % 2 = 1 and root.at > ${than}
-  )`;
-}
 
 /** The time a snapshot field gives for session content: events in frames, the rest in seconds. */
 function snapshotTime(r: ChangeRow): { frames?: number; sec?: number } | null {
@@ -496,7 +460,7 @@ async function requireRevertAccess(ctx: Ctx, c: ChangeRow): Promise<void> {
 async function resolveSessions(ctx: Ctx, ids: Set<string>) {
   for (const id of ids) {
     await resolveTranscript(ctx.db, id);
-    ctx.publish(`session:${id}`, { type: 'invalidate', entity: 'transcript' });
+    ctx.publish(`scope:session:${id}`, { type: 'invalidate', entity: 'transcript' });
   }
 }
 
@@ -536,7 +500,7 @@ async function undoRunSwitch(ctx: Ctx, c: ChangeRow): Promise<string> {
     revertOf: c.id,
   });
   if (c.sessionId) {
-    ctx.publish(`session:${c.sessionId}`, { type: 'invalidate', entity: 'transcript' });
+    ctx.publish(`scope:session:${c.sessionId}`, { type: 'invalidate', entity: 'transcript' });
     await publishSession(ctx, c.sessionId);
   }
   return revertId;
@@ -579,110 +543,53 @@ async function refuseIfEditedSince(ctx: Ctx, c: ChangeRow): Promise<void> {
 }
 
 /** Restore the item to `c.before`, mark `c` undone and record the undo; returns its change id. */
-async function undoChange(ctx: Ctx, c: ChangeRow, resolveLater?: Set<string>): Promise<string> {
-  if (c.entity === 'session') return undoClockChange(ctx, c);
-  if (c.entity === 'stt_run') return undoRunSwitch(ctx, c);
-  if (c.entity === 'transcript_segment')
-    throw conflict(
-      'This transcript change was made before transcripts were rebuilt as edits and can no longer be undone here; correct the text with transcript_edit instead.',
-    );
-  if (c.sessionId && TRANSCRIPT_ENTITIES.has(c.entity)) await lockTranscript(ctx.db, c.sessionId);
-  if (c.entity === 'transcript_edit') await refuseIfEditedSince(ctx, c);
-  const { table, live, softDelete, reindex, fields, resolve } = TABLES[c.entity];
-  const idCol = table.id;
-  const [current] = (await ctx.db.select().from(table).where(eq(idCol, c.entityId))) as
-    | Record<string, unknown>[]
-    | [];
-  // A soft-deleted row still exists in the table but not for users.
-  const visible = Boolean(current) && !(softDelete && current?.deletedAt);
-  let restored: Record<string, unknown> | undefined;
-  try {
-    if (c.kind === 'create') {
-      if (visible && softDelete) {
-        [restored] = (await ctx.db
-          .update(table)
-          .set({ deletedAt: new Date() })
-          .where(eq(idCol, c.entityId))
-          .returning()) as Record<string, unknown>[];
-      } else if (visible) {
-        await ctx.db.delete(table).where(eq(idCol, c.entityId));
-      }
-    } else if (c.kind === 'update') {
-      if (!visible) throw conflict('That item no longer exists.');
-      const after = c.after as Record<string, unknown>;
-      if (fields?.some((f) => JSON.stringify(current?.[f]) !== JSON.stringify(after?.[f])))
-        throw conflict(
-          c.entity === 'audio_segment'
-            ? 'The recording’s transcription status changed since (a transcription ran or is running); this change can no longer be undone.'
-            : 'These settings changed again since; this change can no longer be undone.',
-        );
-      [restored] = (await ctx.db
-        .update(table)
-        .set(revive(table, c.before as Record<string, unknown>))
-        .where(eq(idCol, c.entityId))
-        .returning()) as Record<string, unknown>[];
-    } else if (softDelete && current) {
-      if (visible) throw conflict('That item already exists again.');
-      [restored] = (await ctx.db
-        .update(table)
-        .set({ ...revive(table, c.before as Record<string, unknown>), deletedAt: null })
-        .where(eq(idCol, c.entityId))
-        .returning()) as Record<string, unknown>[];
-    } else {
-      if (current) throw conflict('That item already exists again.');
-      [restored] = (await ctx.db
-        .insert(table)
-        .values(revive(table, c.before as Record<string, unknown>))
-        .returning()) as Record<string, unknown>[];
-    }
-  } catch (e) {
-    if (isUniqueViolation(e)) {
-      throw conflict(
-        'Something with the same name exists now; rename or remove it, then undo again.',
-      );
-    }
-    throw e;
-  }
-  if (restored && reindex) await reindex(ctx.db, restored);
-  if (resolve && c.sessionId) {
-    if (resolveLater) resolveLater.add(c.sessionId);
-    else await resolveSessions(ctx, new Set([c.sessionId]));
-  }
-  await ctx.db.update(changes).set({ revertedAt: new Date() }).where(eq(changes.id, c.id));
-  const revertId = await ctx.record({
-    entity: c.entity,
-    entityId: c.entityId,
-    kind: c.kind === 'create' ? 'delete' : c.kind === 'delete' ? 'create' : 'update',
-    summary: `Undid: ${c.summary}`,
-    showId: c.showId,
-    teamId: c.teamId,
-    sessionId: c.sessionId,
-    before: snapshot(pickFields(current as Record<string, unknown> | undefined, fields)),
-    after: snapshot(pickFields(restored, fields)),
-    revertOf: c.id,
-  });
-  // The undo is now the latest change for the item, so undoing it again acts as redo.
-  if (c.sessionId && live)
-    ctx.publish(`session:${c.sessionId}`, { type: 'invalidate', entity: live });
-  if (c.sessionId && c.entity === 'event')
-    ctx.publish(`session:${c.sessionId}`, { type: 'invalidate', entity: 'session' });
-  // The session's transcriptStatus is derived from its recordings' statuses.
-  if (c.sessionId && c.entity === 'audio_segment') await publishSession(ctx, c.sessionId);
-  if ((c.entity === 'category' || c.entity === 'show_transcription') && c.showId)
-    ctx.publish(`show:${c.showId}`, {
-      type: 'show_changed',
-      showId: c.showId,
-      entity: c.entity === 'category' ? 'category' : 'show',
-    });
-  return revertId;
+function undoChange(ctx: Ctx, c: ChangeRow, resolveLater?: Set<string>): Promise<string> {
+  return revertChange(ctx, c, resolveLater);
 }
 
-function pickFields(
-  row: Record<string, unknown> | undefined,
-  fields: string[] | undefined,
-): Record<string, unknown> | undefined {
-  return row && fields ? Object.fromEntries(fields.map((f) => [f, row[f]])) : row;
-}
+/** Register AutoLogger's entities: generic restore plus the special cases and live messages. */
+for (const [entity, { live, resolve, ...def }] of Object.entries(TABLES) as [
+  ChangeEntity,
+  (typeof TABLES)[ChangeEntity],
+][])
+  registerChangeEntity<Set<string> | undefined>(entity, {
+    ...def,
+    revert:
+      entity === 'session'
+        ? (ctx, c) => undoClockChange(ctx, c)
+        : entity === 'stt_run'
+          ? (ctx, c) => undoRunSwitch(ctx, c)
+          : entity === 'transcript_segment'
+            ? async () => {
+                throw conflict(
+                  'This transcript change was made before transcripts were rebuilt as edits and can no longer be undone here; correct the text with transcript_edit instead.',
+                );
+              }
+            : undefined,
+    async beforeRevert(ctx, c) {
+      if (c.sessionId && TRANSCRIPT_ENTITIES.has(entity)) await lockTranscript(ctx.db, c.sessionId);
+      if (entity === 'transcript_edit') await refuseIfEditedSince(ctx, c);
+    },
+    async afterRevert(ctx, c, _restored, resolveLater) {
+      if (resolve && c.sessionId) {
+        if (resolveLater) resolveLater.add(c.sessionId);
+        else await resolveSessions(ctx, new Set([c.sessionId]));
+      }
+      // The undo is now the latest change for the item, so undoing it again acts as redo.
+      if (c.sessionId && live)
+        ctx.publish(sessionTopic(c.sessionId), { type: 'invalidate', entity: live });
+      if (c.sessionId && entity === 'event')
+        ctx.publish(sessionTopic(c.sessionId), { type: 'invalidate', entity: 'session' });
+      // The session's transcriptStatus is derived from its recordings' statuses.
+      if (c.sessionId && entity === 'audio_segment') await publishSession(ctx, c.sessionId);
+      if ((entity === 'category' || entity === 'show_transcription') && c.showId)
+        ctx.publish(showTopic(c.showId), {
+          type: 'show_changed',
+          showId: c.showId,
+          entity: entity === 'category' ? 'category' : 'show',
+        });
+    },
+  });
 
 /**
  * Undo a session clock change (sessions.update frameRate / start timecode): restore the clock
@@ -749,7 +656,7 @@ async function undoClockChange(ctx: Ctx, c: ChangeRow): Promise<string> {
     revertOf: c.id,
   });
   // Event atSec values depend on the clock.
-  ctx.publish(`session:${current.id}`, { type: 'invalidate', entity: 'event' });
+  ctx.publish(`scope:session:${current.id}`, { type: 'invalidate', entity: 'event' });
   await publishSession(ctx, current.id);
   return revertId;
 }
@@ -800,5 +707,6 @@ async function undoRetimedEvents(ctx: Ctx, list: ChangeRow[]): Promise<void> {
     })),
   );
   for (const sessionId of new Set(list.map((c) => c.sessionId)))
-    if (sessionId) ctx.publish(`session:${sessionId}`, { type: 'invalidate', entity: 'event' });
+    if (sessionId)
+      ctx.publish(`scope:session:${sessionId}`, { type: 'invalidate', entity: 'event' });
 }

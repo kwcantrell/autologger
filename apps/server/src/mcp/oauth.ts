@@ -2,11 +2,11 @@
 // registration (public clients only), authorization code + PKCE (S256), refresh-token rotation
 // and revocation. Consent happens in the SPA (/oauth/consent) through the /api/oauth/* JSON API.
 
+import { newId, newSecret, sha256 } from '@autologger/kernel';
 import { and, eq, gt, isNull, lt } from 'drizzle-orm';
 import { type Context, Hono } from 'hono';
 import { getCookie } from 'hono/cookie';
 import { cors } from 'hono/cors';
-import { newId, newSecret, sha256 } from '../core/ids.ts';
 import { db, schema } from '../db/client.ts';
 import { env } from '../env.ts';
 import { actorFromSessionToken, SESSION_COOKIE } from '../http/auth.ts';

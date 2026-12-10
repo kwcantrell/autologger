@@ -13,12 +13,10 @@ import {
   type CompanionState,
   type OpName,
 } from '@autologger/contract';
+import { type Actor, executeOp, sha256, toRpcError } from '@autologger/kernel';
 import { and, eq, isNull } from 'drizzle-orm';
 import type { WebSocket } from 'ws';
 import { type BusMessage, publish, subscribe } from '../core/bus.ts';
-import { toRpcError } from '../core/errors.ts';
-import { sha256 } from '../core/ids.ts';
-import { type Actor, executeOp } from '../core/op.ts';
 import { db, schema } from '../db/client.ts';
 import { heartbeat, registerWs } from './upgrade.ts';
 
@@ -99,7 +97,7 @@ async function touch(deviceId: string) {
  * Companion devices) refetch the online state. */
 async function announcePresence(deviceId: string, showId: string) {
   await touch(deviceId).catch(() => {});
-  publish(`show:${showId}`, { type: 'show_changed', showId, entity: 'device' });
+  publish(`scope:show:${showId}`, { type: 'show_changed', showId, entity: 'device' });
 }
 
 // ── socket ──────────────────────────────────────────────────
@@ -158,11 +156,11 @@ registerWs(
       if (sessionSub?.id === sessionId) return;
       sessionSub?.off();
       sessionSub = sessionId
-        ? { id: sessionId, off: subscribe(`session:${sessionId}`, onSessionMessage) }
+        ? { id: sessionId, off: subscribe(`scope:session:${sessionId}`, onSessionMessage) }
         : null;
     }
 
-    const offShow = subscribe(`show:${device.showId}`, async (m) => {
+    const offShow = subscribe(`scope:show:${device.showId}`, async (m) => {
       if (m.type !== 'show_changed') return;
       if (m.entity === 'device') {
         const [row] = await db

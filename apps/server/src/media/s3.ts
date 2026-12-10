@@ -6,6 +6,7 @@ import { createReadStream } from 'node:fs';
 import { stat } from 'node:fs/promises';
 import type { Readable } from 'node:stream';
 import type { UploadPart, UploadTarget } from '@autologger/contract';
+import { unavailable } from '@autologger/kernel';
 import {
   AbortMultipartUploadCommand,
   CompleteMultipartUploadCommand,
@@ -24,7 +25,6 @@ import {
   UploadPartCommand,
 } from '@aws-sdk/client-s3';
 import { getSignedUrl } from '@aws-sdk/s3-request-presigner';
-import { unavailable } from '../core/errors.ts';
 import { env, storageConfigured } from '../env.ts';
 
 export const UPLOAD_URL_TTL_SEC = 15 * 60;
