@@ -7,9 +7,11 @@ import { mintPat } from '@autologger/host';
 import {
   apiTokens,
   badRequest,
+  cancelsNewer,
   changes,
   conflict,
   defineOp,
+  forbidden,
   jobs,
   newId,
   notFound,
@@ -20,7 +22,7 @@ import {
   teams,
   users,
 } from '@autologger/kernel';
-import { and, desc, eq, inArray, isNull } from 'drizzle-orm';
+import { and, desc, eq, inArray, isNull, not, sql } from 'drizzle-orm';
 import type { Space, TeamSummary } from '../contract.ts';
 import { personalTeams, spaces } from '../schema.ts';
 import { requireSpace, requireTeam, type SpaceRow, teamRole } from '../scopes.ts';
@@ -422,14 +424,35 @@ defineOp({
 defineOp({
   name: 'changes.revert',
   description:
-    'Undo one change of a space (changeId from changes_list): restores what it changed. The undo is itself a change and can be undone. Approvals of skill versions can only be undone in the web app.',
+    'Undo one change of a space (changeId from changes_list): restores what it changed. Only the latest change of an item can be undone (conflict otherwise). Agents can undo only changes agents made; what a person did (approvals, allowlist, document decisions, settings, exports) is forbidden here. The undo is itself a change.',
   kind: 'write',
   surfaces: ['web', 'mcp'],
   async run(ctx, input) {
     const [c] = await ctx.db.select().from(changes).where(eq(changes.id, input.changeId));
     if (!c?.showId) throw notFound('Change');
     await requireSpace(ctx, c.showId, 'write');
+    // Trust decisions are human: an agent may undo or redo only what agents did. Anything a
+    // person did (approvals, the allowlist, document decisions, space settings, exports) is
+    // undone in the web app.
+    if (ctx.actor.via === 'mcp' && c.via !== 'mcp')
+      throw forbidden('A person made this change; only a person can undo it (in the web app).');
     if (c.revertedAt) throw conflict('This change was already undone.');
+    const [latest] = await ctx.db
+      .select({ id: changes.id })
+      .from(changes)
+      .where(
+        and(
+          eq(changes.entity, c.entity),
+          eq(changes.entityId, c.entityId),
+          isNull(changes.revertedAt),
+          // Compare in SQL: `c.at` as a JS Date has lost its microseconds.
+          not(cancelsNewer(sql`(select at from kernel.changes where id = ${c.id})`)),
+        ),
+      )
+      .orderBy(desc(changes.at))
+      .limit(1);
+    if (latest?.id !== c.id)
+      throw conflict('This item changed again since; undo the newer change first.');
     return { changeId: await revertChange(ctx, c) };
   },
 });
