@@ -36,7 +36,8 @@ vi.mock('../env.ts', async (orig) => {
 });
 vi.mock('@autologger/kernel/storage', async (orig) => ({
   ...(await orig<typeof import('@autologger/kernel/storage')>()),
-  presignServerGet: async (key: string) => `http://s3.test/get/${key}`,
+  presignServerGet: async (key: string, opts?: { ttlSec?: number }) =>
+    `http://s3.test/get/${key}?ttl=${opts?.ttlSec ?? 3600}`,
   presignServerPut: async (key: string) => `http://s3.test/put/${encodeURIComponent(key)}`,
   getObjectBytes: async (key: string) => objects.get(key) ?? null,
   getObjectStream: async () => ({ body: null, size: 0 }),
@@ -267,6 +268,8 @@ describe('stt transcription', () => {
     );
     expect(req.quality).toBe('fast');
     expect(req.audio.url).toContain(`/get/sessions/${session.id}/audio/${audId}`);
+    // The service may start the job hours later: the audio URL outlives its queue (12 h).
+    expect(req.audio.url).toContain('ttl=43200');
     expect(req.result.putUrl).toContain('/put/');
     expect(req.idempotencyKey).toBeTruthy();
 

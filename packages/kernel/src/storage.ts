@@ -369,10 +369,17 @@ export async function presignPlayback(key: string, downloadName?: string): Promi
   );
 }
 
-/** A presigned GET on the server's endpoint, for tools the worker runs (ffmpeg reads by URL). */
-export async function presignServerGet(key: string): Promise<string> {
+/**
+ * A presigned GET on the server's endpoint, for tools the worker runs (ffmpeg reads by URL) and
+ * services it hands audio to. `ttlSec` defaults to the playback TTL (1 h); pass a longer one when
+ * the reader may start later (the transcription service's queue).
+ */
+export async function presignServerGet(
+  key: string,
+  opts: { ttlSec?: number } = {},
+): Promise<string> {
   return getSignedUrl(server(), new GetObjectCommand({ Bucket: bucket(), Key: key }), {
-    expiresIn: PLAYBACK_URL_TTL_SEC,
+    expiresIn: opts.ttlSec ?? PLAYBACK_URL_TTL_SEC,
   });
 }
 

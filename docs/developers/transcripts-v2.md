@@ -469,9 +469,12 @@ the TranscriptRun JSON Schema is `packages/transcripts/schema/transcript-run.v1.
   resubmitted; a result that fails `TranscriptRun` validation fails for good. A failure never
   touches the active run.
 - **Result**: the service PUTs gzip JSON to a presigned URL at `runBlobKey(session, run)`
-  (`presignServerPut`, signed Content-Type and Content-Encoding, 12 h); the worker reads it,
+  (`presignServerPut`, signed Content-Type and Content-Encoding); the worker reads it,
   validates it and feeds the same pipeline as Deepgram (activate, re-anchor edits, show rules as
-  edits, embed). The blob is the run's stored copy.
+  edits, embed). The blob is the run's stored copy. The audio GET and result PUT URLs are valid
+  for `STT_JOB_TIMEOUT_MIN` + 1 h, at least 12 h: the service downloads the audio when it starts
+  the job (after its queue wait, and again if it restarts and re-queues it), and AutoLogger
+  cancels a job `STT_JOB_TIMEOUT_MIN` after its first submit; every resubmit signs fresh URLs.
 - **Profile** (`apps/server/src/transcription/profile.ts`, one per team, id = team id), following
   `apps/stt/docs/profiles.md`: weight 3 show key terms; weight 2 wiki people and aliases, team
   speakers and named speaker labels, proper nouns in corrected text, **sponsors** (web addresses

@@ -226,8 +226,13 @@ async function savePayload(job: JobRow, patch: Partial<TranscribePayload>): Prom
 }
 
 const STT_OUTPUTS: string[] = ['words', 'alternatives', 'speakers', 'spans', 'cutPoints', 'energy'];
-/** The result URL must outlive the queue wait and an accurate run of a long episode. */
-const STT_RESULT_URL_TTL_SEC = 12 * 3600;
+/**
+ * The audio and result URLs must outlive the service's queue wait and an accurate run of a long
+ * episode. The service downloads the audio when it starts the job (and again if it restarts
+ * mid-job and re-queues it), at most STT_JOB_TIMEOUT_MIN after the first submit, when AutoLogger
+ * cancels it; every resubmit signs fresh URLs. So: the job timeout plus an hour, at least 12 h.
+ */
+const sttUrlTtlSec = () => Math.max(12 * 3600, Math.ceil(env.stt.jobTimeoutMin * 60) + 3600);
 
 /**
  * Transcribe one recording with the stt service: sync the team profile, submit (or resume) the
@@ -259,7 +264,10 @@ async function transcribeWithStt(
   const submit = async (): Promise<string> => {
     const req = SttJobRequest.parse({
       mode: 'final',
-      audio: { url: await presignServerGet(seg.objectKey), mimeType: seg.mimeType },
+      audio: {
+        url: await presignServerGet(seg.objectKey, { ttlSec: sttUrlTtlSec() }),
+        mimeType: seg.mimeType,
+      },
       profile: { id: settings.teamId, version: profile.version },
       sessionTerms,
       outputs: STT_OUTPUTS,
@@ -267,7 +275,7 @@ async function transcribeWithStt(
         putUrl: await presignServerPut(resultKey, {
           contentType: 'application/json',
           contentEncoding: 'gzip',
-          ttlSec: STT_RESULT_URL_TTL_SEC,
+          ttlSec: sttUrlTtlSec(),
         }),
       },
       idempotencyKey: `${job.id}:${runId}:${resubmits}`,
