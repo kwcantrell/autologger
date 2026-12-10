@@ -18,5 +18,10 @@ try {
 } catch (e) {
   const code =
     e instanceof ExtractRefused ? e.code : e instanceof RangeError ? 'too_deep' : 'error';
-  parentPort!.postMessage({ type: 'extract-result', ok: false, code, message: (e as Error).message ?? String(e) });
+  parentPort!.postMessage({
+    type: 'extract-result',
+    ok: false,
+    code,
+    message: (e as Error).message ?? String(e),
+  });
 }
