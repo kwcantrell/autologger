@@ -6,18 +6,30 @@
 //   companion device  → limited to its own show, never above 'write'
 //
 // Missing access answers not_found so ids of other teams' data are not confirmed.
+//
+// These are AutoLogger's scope kinds (team, show, session), registered with the kernel so modules
+// can authorize with requireScope; requireShow and requireSession are thin wrappers over it.
 
 import type { ShowAccess, TeamRole } from '@autologger/contract';
-import { type Actor, type Ctx, forbidden, notFound } from '@autologger/kernel';
+import {
+  type AccessLevel,
+  type Actor,
+  type Ctx,
+  canReadScope,
+  forbidden,
+  notFound,
+  registerScopeKind,
+  requireScope,
+  type ScopeCtx,
+} from '@autologger/kernel';
 import { and, eq, inArray, or, type SQL, sql } from 'drizzle-orm';
 import { db, schema } from '../db/client.ts';
 
-const { teamMembers, shows, showGrants, sessions } = schema;
+const { teamMembers, teams, shows, showGrants, sessions } = schema;
 
 const ROLE_RANK: Record<TeamRole, number> = { member: 1, admin: 2, owner: 3 };
-const ACCESS_RANK: Record<ShowAccess, number> = { read: 1, write: 2, manage: 3 };
 
-export async function teamRole(ctx: Ctx, teamId: string): Promise<TeamRole | null> {
+export async function teamRole(ctx: ScopeCtx, teamId: string): Promise<TeamRole | null> {
   const [row] = await ctx.db
     .select({ role: teamMembers.role })
     .from(teamMembers)
@@ -37,7 +49,7 @@ export async function requireTeamRole(ctx: Ctx, teamId: string, min: TeamRole): 
 export type ShowRow = typeof shows.$inferSelect;
 export type SessionRow = typeof sessions.$inferSelect;
 
-export async function showAccess(ctx: Ctx, show: ShowRow): Promise<ShowAccess | null> {
+export async function showAccess(ctx: ScopeCtx, show: ShowRow): Promise<ShowAccess | null> {
   let access: ShowAccess | null = null;
   if (ctx.actor.user.isSuperadmin) access = 'manage';
   else {
@@ -61,23 +73,60 @@ export async function showAccess(ctx: Ctx, show: ShowRow): Promise<ShowAccess | 
   return access;
 }
 
+const showDenied = (need: AccessLevel) =>
+  need === 'manage'
+    ? 'Only team owners and admins can do this.'
+    : 'You have read-only access to this show.';
+
+registerScopeKind<ShowRow>('show', {
+  label: 'Show',
+  async resolve(ctx, id) {
+    const [show] = await ctx.db.select().from(shows).where(eq(shows.id, id));
+    return show
+      ? { teamId: show.teamId, parent: { kind: 'team', id: show.teamId }, row: show }
+      : null;
+  },
+  access: (ctx, { row }) => showAccess(ctx, row),
+  denied: showDenied,
+});
+
+registerScopeKind<{ session: SessionRow; show: ShowRow }>('session', {
+  label: 'Session',
+  async resolve(ctx, id) {
+    const [row] = await ctx.db
+      .select({ session: sessions, show: shows })
+      .from(sessions)
+      .innerJoin(shows, eq(shows.id, sessions.showId))
+      .where(eq(sessions.id, id));
+    return row ? { teamId: row.show.teamId, parent: { kind: 'show', id: row.show.id }, row } : null;
+  },
+  access: (ctx, { row }) => showAccess(ctx, row.show),
+  denied: showDenied,
+});
+
+registerScopeKind<{ id: string }>('team', {
+  label: 'Team',
+  async resolve(ctx, id) {
+    const [team] = await ctx.db.select({ id: teams.id }).from(teams).where(eq(teams.id, id));
+    return team ? { teamId: team.id, parent: null, row: team } : null;
+  },
+  // Owners and admins manage the team's data; members read and write team-level content (the
+  // team wiki). Devices never act on a team.
+  async access(ctx, { row }) {
+    if (ctx.actor.device) return null;
+    const role = await teamRole(ctx, row.id);
+    return role === 'owner' || role === 'admin' ? 'manage' : role ? 'write' : null;
+  },
+  denied: (need) => `This needs the ${need === 'manage' ? 'admin' : 'member'} role.`,
+});
+
 export async function requireShow(
   ctx: Ctx,
   showId: string,
   need: ShowAccess,
 ): Promise<{ show: ShowRow; access: ShowAccess }> {
-  const [show] = await ctx.db.select().from(shows).where(eq(shows.id, showId));
-  if (!show) throw notFound('Show');
-  const access = await showAccess(ctx, show);
-  if (!access) throw notFound('Show');
-  if (ACCESS_RANK[access] < ACCESS_RANK[need]) {
-    throw forbidden(
-      need === 'manage'
-        ? 'Only team owners and admins can do this.'
-        : 'You have read-only access to this show.',
-    );
-  }
-  return { show, access };
+  const { info, access } = await requireScope<ShowRow>(ctx, { kind: 'show', id: showId }, need);
+  return { show: info.row, access };
 }
 
 export async function requireSession(
@@ -122,14 +171,8 @@ export async function sessionAccess(actor: Actor, sessionId: string): Promise<Sh
 }
 
 /** Like canReadSession, for a show (the show WebSocket). */
-export async function canReadShow(actor: Actor, showId: string): Promise<boolean> {
-  return db.transaction(async (tx) => {
-    const ctx = { actor, db: tx } as Pick<Ctx, 'actor' | 'db'> as Ctx;
-    return requireShow(ctx, showId, 'read').then(
-      () => true,
-      () => false,
-    );
-  });
+export function canReadShow(actor: Actor, showId: string): Promise<boolean> {
+  return canReadScope(actor, { kind: 'show', id: showId });
 }
 
 /**

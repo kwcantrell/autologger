@@ -20,7 +20,6 @@ import {
   notFound,
   registerChangeEntity,
   revertChange,
-  revive,
   snapshot,
 } from '@autologger/kernel';
 import {
@@ -35,7 +34,6 @@ import {
   ne,
   not,
   or,
-  type SQL,
   sql,
 } from 'drizzle-orm';
 import { alias } from 'drizzle-orm/pg-core';
