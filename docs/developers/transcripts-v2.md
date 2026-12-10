@@ -373,9 +373,32 @@ Built on branch `transcripts-v2-phase1`. Where it differs from the sections abov
   `text`, `speaker`, `fromText`), `transcript.review`, `transcript.runs`, `transcript.setActiveRun`,
   `transcript.promote`. `transcript.get` stays (the web app). `transcript.find` `idsOnly` became
   `refsOnly`; lines carry `ref` instead of `id`.
-- **Migration** (`src/transcript/migrateV2.ts`, run by the worker at startup, or by hand with
-  `--dry-run`): the original transcription comes from each segment's first logged `before`; the
-  **net difference** to today's transcript becomes edits (per changed stretch, plus session
-  speaker names and speaker edits) rather than one edit per historic change. Old
-  `transcript_segment` change-log entries stay as history and are no longer undoable. Sessions the
+- **Migration** (`src/transcript/migrateV2.ts`): the original transcription comes from each
+  segment's first logged `before`; the **net difference** to today's transcript becomes edits
+  (per changed stretch, plus session speaker names and speaker edits) rather than one edit per
+  historic change. Where lines break follows the original transcription (merges and splits were
+  re-segmenting, which turns now derive). Old `transcript_segment` change-log entries stay as
+  history; they cannot be undone and the web app shows them without an undo button. Sessions the
   edits can't reproduce exactly are "baked" (today's text as the run, no edits).
+  - State per session in `transcript_migrations` (`done` with its outcome, or `failed` with the
+    error and `attempts`; tried at most 3 times).
+  - **Lazy**: every transcript read or write (`get`, `text`, `find` with sessionId, `review`,
+    `runs`, `edit`, `replace`, `import`, `media.retranscribe`, `media.embed`, `media.delete`, the
+    transcribe and embed jobs) calls `ensureMigrated` first, under the session's transcript
+    lock, so nobody sees an empty transcript for a session with legacy segments. A failure rolls
+    back to a savepoint and the session is baked instead; only if that fails is it recorded as
+    failed. Show- or team-wide `transcript.find`, `search` and `moments.search` don't migrate:
+    sessions not reached yet are missing from them until the background pass gets there.
+  - **Background**: the worker starts its job loop, then moves the rest one transaction per
+    session, logging progress and stopping between sessions on SIGTERM. One failing session never
+    stops the others. `node src/transcript/migrateV2.ts --dry-run` checks a database by hand and
+    exits 1 if any session failed.
+  - An embedding that was current before the move is marked current after it, so the move alone
+    triggers no re-embed.
+- **Locking**: every transcript writer (edit, replace, import, setActiveRun, media.delete, undo
+  of transcript changes, the transcribe job, the migration) takes
+  `pg_advisory_xact_lock(hashtext('transcript:' || sessionId))` (`transcript/lock.ts`). Edit order
+  comes from a database sequence (`transcript_edits.seq`).
+- **Undo**: `transcript.promote` is recorded (entity `show_transcription`, needs show
+  management to undo). The worker's rule edits are in the change log as the worker's (one group
+  per job). The later-edit check also guards redo and is per lane.
