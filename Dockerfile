@@ -9,6 +9,7 @@ COPY packages/kernel/package.json packages/kernel/
 COPY packages/knowledge/package.json packages/knowledge/
 COPY packages/transcripts/package.json packages/transcripts/
 COPY packages/media/package.json packages/media/
+COPY packages/documents/package.json packages/documents/
 COPY apps/server/package.json apps/server/
 COPY apps/web/package.json apps/web/
 COPY apps/companion/package.json apps/companion/
@@ -44,6 +45,7 @@ COPY packages/kernel packages/kernel
 COPY packages/knowledge packages/knowledge
 COPY packages/transcripts packages/transcripts
 COPY packages/media packages/media
+COPY packages/documents packages/documents
 COPY packages/contract packages/contract
 COPY apps/server apps/server
 # The local import helper, served at /api/importer/autologger-import.mjs (docs/developers/import-helper.md).

@@ -1,0 +1,17 @@
+{
+  "detector": {
+    "ignoreRules": [],
+    "ignoreFiles": [],
+    "ignoreValues": [
+      {
+        "rule": "flat-type-hierarchy",
+        "value": "*",
+        "files": [
+          "packages/documents/test/fixtures/article.html"
+        ],
+        "createdAt": "2026-12-10T05:41:57.335Z",
+        "reason": "Claude (agent) decided: test fixture HTML for the documents module's text extractor, not UI; its typography is irrelevant"
+      }
+    ]
+  }
+}
