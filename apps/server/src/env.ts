@@ -89,6 +89,17 @@ export const env = {
     rerunHour: nonNegative('STT_RERUN_HOUR', 2),
     rerunHours: nonNegative('STT_RERUN_HOURS', 4),
     rerunMax: nonNegative('STT_RERUN_MAX', 20),
+    /**
+     * Re-runs that may run at once across all workers (STT_RERUN_CONCURRENCY), default one less
+     * than a worker's transcribe slots (at least 1): each holds its slot for the whole stt job,
+     * and the rest stay free for user transcriptions. They are also claimed after user jobs.
+     */
+    rerunConcurrency: Math.max(
+      1,
+      Math.floor(
+        nonNegative('STT_RERUN_CONCURRENCY', kindConcurrency('WORKER_CONCURRENCY_TRANSCRIBE') - 1),
+      ),
+    ),
   },
   /**
    * Embeddings (transcript windows and comments, for moments.search by meaning and comment

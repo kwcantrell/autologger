@@ -492,7 +492,10 @@ the TranscriptRun JSON Schema is `packages/transcripts/schema/transcript-run.v1.
 - **Nightly accurate re-run** (`apps/server/src/worker/rerun.ts`): every 15 min the worker checks
   the `STT_RERUN_HOUR` window and queues up to `STT_RERUN_MAX` accurate jobs for recordings of
   opted-in stt shows whose active run is not accurate, skipping ones with a queued/running
-  transcription or a failed re-run in the last week.
+  transcription or a failed re-run in the last week. The window is in the worker's local time
+  (`Date.getHours`, its `TZ`). Re-run jobs (`payload.rerun`) are claimed after every other job
+  but waveforms, and at most `STT_RERUN_CONCURRENCY` run at once across workers (default one
+  less than the transcribe slots), so a batch of re-runs never blocks a user's transcription.
 - **Web**: Settings → Show details → Transcriber / Quality / Nightly upgrade; the audio list has
   "Transcribe again with stt, accurate". `/api/capabilities` reports `stt`.
 - **Dev**: `compose.dev.yaml --profile stt` (GPU + NVIDIA Container Toolkit) or the venv; see

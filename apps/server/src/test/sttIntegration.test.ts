@@ -5,7 +5,7 @@
 import { createServer, type Server } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { gzipSync } from 'node:zlib';
-import { newId, PermanentError } from '@autologger/kernel';
+import { claimJob, newId, PermanentError } from '@autologger/kernel';
 import { eq } from 'drizzle-orm';
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { db, schema } from '../db/client.ts';
@@ -414,6 +414,27 @@ describe('nightly accurate re-run', () => {
     );
     await db.update(schema.jobs).set({ status: 'done' });
     expect(await dueReruns(db, 10)).toEqual([]);
+  });
+
+  it('claims user transcriptions before re-runs and caps running re-runs', async () => {
+    const { session } = await sttStudio();
+    const audId = await seedRecording(session.id);
+    const cap = env.stt.rerunConcurrency;
+    const hourAgo = new Date(Date.now() - 3600_000);
+    for (let i = 0; i < cap + 2; i++)
+      await db.insert(schema.jobs).values({
+        id: newId('job'),
+        kind: 'transcribe',
+        sessionId: session.id,
+        payload: { segmentId: audId, engine: 'stt', quality: 'accurate', rerun: true },
+        runAfter: hourAgo,
+        createdAt: hourAgo,
+      });
+    const user = await transcribeJob(session.id, { segmentId: audId });
+    expect((await claimJob())!.id).toBe(user.id);
+    const reruns: string[] = [];
+    for (let j = await claimJob(); j; j = await claimJob()) reruns.push(j.id);
+    expect(reruns).toHaveLength(cap); // the rest wait while `cap` re-runs run
   });
 
   it('opens a window that may cross midnight', () => {
