@@ -21,7 +21,7 @@ import {
   setupDb,
   sqlClient,
 } from '../test/db.ts';
-import type { StudyLint } from './contract/index.ts';
+import { longQuotes, type StudyLint } from './contract/index.ts';
 import { gitPushExport } from './exportGit.ts';
 import { wikiClaims, wikiDocCitations } from './schema.ts';
 import { buildExport } from './study.ts';
@@ -394,6 +394,7 @@ describe('skill pages: gates, approval, export', () => {
       'skills/claude-retries/EVALS.md',
       'skills/claude-retries/SECURITY.md',
       'SOURCES.md',
+      'README.md',
     ]);
     expect(dry.pages.find((p: { title: string }) => p.title === 'Draft agent')).toMatchObject({
       ships: false,
@@ -434,6 +435,39 @@ describe('skill pages: gates, approval, export', () => {
     } finally {
       rmSync(dir, { recursive: true, force: true });
     }
+  });
+
+  it('exports an agent page with its notes outside agents/', async () => {
+    const { owner, agent } = await skillSetup();
+    const page = await call(
+      agent,
+      'wiki.upsert',
+      {
+        showId: COURSE,
+        kind: 'agent',
+        title: 'Retry reviewer',
+        bodyMd: skillBody().replace('allowed-tools:', 'tools:'),
+      },
+      'mcp',
+    );
+    await gatesFor(agent, page.id);
+    await call(owner, 'wiki.approve', { pageId: page.id, revision: page.revision });
+    const dry = await call(owner, 'knowledge.export', {
+      showId: COURSE,
+      version: '1.0.0',
+      dryRun: true,
+    });
+    const paths = dry.files.map((f: { path: string }) => f.path);
+    // Claude Code loads every .md under agents/ as an agent: only the agent itself goes there.
+    expect(paths.filter((p: string) => p.startsWith('agents/'))).toEqual([
+      'agents/claude-retries.md',
+    ]);
+    expect(paths).toEqual(
+      expect.arrayContaining([
+        'docs/agents/claude-retries/EVALS.md',
+        'docs/agents/claude-retries/SECURITY.md',
+      ]),
+    );
   });
 });
 
@@ -588,6 +622,37 @@ describe('review fixes', () => {
     expect(all).not.toContain('doc_retry');
     expect(all).not.toContain('@doc:');
     expect(all).toContain('Handling API errors');
+    // README.md always; LICENSE and plugin.json license/author only when the space sets them
+    const file = (t: typeof tree, path: string) => t.files.find((f) => f.path === path)?.content;
+    const readme = file(tree, 'README.md')!;
+    expect(readme).toContain(
+      '- **claude-retries**: Use when a service calls the Claude API and must survive overloads.',
+    );
+    expect(readme).toContain('claude --plugin-dir');
+    expect(readme).not.toContain('/plugin marketplace add');
+    expect(readme).toContain('No license specified.');
+    expect(readme).not.toContain('e.g.');
+    expect(longQuotes(readme)).toEqual([]);
+    expect(file(tree, 'LICENSE')).toBeUndefined();
+    expect(JSON.parse(file(tree, '.claude-plugin/plugin.json')!)).not.toHaveProperty('license');
+    const licensed = await buildExport(
+      db as never,
+      { ...space, pluginLicense: 'MIT', pluginAuthor: 'Ada Lovelace', pluginRepo: 'octo/retries' },
+      '1.0.0',
+      byName,
+    );
+    expect(JSON.parse(file(licensed, '.claude-plugin/plugin.json')!)).toMatchObject({
+      license: 'MIT',
+      author: { name: 'Ada Lovelace' },
+    });
+    expect(file(licensed, 'LICENSE')).toContain(
+      `Copyright (c) ${new Date().getUTCFullYear()} Ada Lovelace`,
+    );
+    expect(file(licensed, 'LICENSE')).toContain('Permission is hereby granted, free of charge');
+    expect(file(licensed, 'README.md')).toContain('/plugin marketplace add octo/retries');
+    expect(file(licensed, 'README.md')).toContain('/plugin install ');
+    expect(file(licensed, 'README.md')).toMatch(/git clone --branch v\d+\.\d+\.\d+ /);
+    expect(file(licensed, 'README.md')).toContain('MIT. See LICENSE.');
     const retries = await call(owner, 'wiki.get', { showId: COURSE, title: 'Retries' });
     await call(
       agent,

@@ -124,6 +124,9 @@ export const studyKnowledgeHost: KnowledgeHost = {
         name: spaces.name,
         code: spaces.code,
         pluginName: spaces.exportPluginName,
+        pluginLicense: spaces.exportLicense,
+        pluginAuthor: spaces.exportAuthor,
+        pluginRepo: spaces.exportRepo,
       })
       .from(spaces)
       .where(eq(spaces.id, spaceId));

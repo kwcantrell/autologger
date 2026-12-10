@@ -13,6 +13,7 @@ import {
   frontmatter,
   GATES,
   type Gate,
+  isExportLicense,
   longQuotes,
   normTitle,
   parseClaims,
@@ -26,7 +27,8 @@ import {
   wikiCitationSpans,
   withoutFragment,
 } from './contract/index.ts';
-import type { DocAnchor } from './host.ts';
+import type { DocAnchor, SpaceInfo } from './host.ts';
+import { licenseText } from './licenses.ts';
 import {
   wikiApprovals as approvals,
   wikiCitations as citations,
@@ -563,6 +565,73 @@ export function slugOf(name: string): string {
   );
 }
 
+const unquote = (s: string) => s.trim().replace(/^(["'])(.*)\1$/, '$2');
+
+/** An export's README.md: what ships, how to install it, how it was built, its license. */
+function exportReadme(r: {
+  name: string;
+  description: string;
+  version: string;
+  repo: string | null;
+  license: string | null;
+  listed: { skill: string[]; agent: string[] };
+}): string {
+  const none = (items: string[], what: string) =>
+    items.length ? items : [`No ${what} in this release.`];
+  const repoName = r.repo?.split('/')[1];
+  return `${[
+    `# ${r.name}`,
+    '',
+    r.description,
+    '',
+    '## Skills',
+    '',
+    ...none(r.listed.skill, 'skills'),
+    '',
+    '## Agents',
+    '',
+    ...none(r.listed.agent, 'agents'),
+    '',
+    '## Install',
+    '',
+    ...(r.repo
+      ? [
+          // The marketplace name is assumed to be the repository name (a marketplace.json on the
+          // default branch lists the release); the release itself lives on tag v<version>.
+          `In Claude Code, add the repository's marketplace and install the plugin:`,
+          '',
+          '```',
+          `/plugin marketplace add ${r.repo}`,
+          `/plugin install ${r.name}@${repoName}`,
+          '```',
+          '',
+          `Or load this release from a clone of its tag:`,
+          '',
+          '```',
+          `git clone --branch v${r.version} --depth 1 https://github.com/${r.repo}.git ${r.name}`,
+          `claude --plugin-dir ./${r.name}`,
+          '```',
+        ]
+      : [
+          'Load the plugin from a local clone of this repository:',
+          '',
+          '```',
+          'claude --plugin-dir <path to the clone>',
+          '```',
+        ]),
+    '',
+    '## How it was built',
+    '',
+    'This plugin was exported from a Study research wiki. Every instruction in a skill or agent traces to a cited claim in that wiki. Each skill and agent passed the evals, trigger, security and validation gates, and a person approved it before it shipped.',
+    '',
+    'SOURCES.md lists every cited claim with the documents behind it. Each skill’s EVALS.md and SECURITY.md (`docs/agents/<name>/` for an agent) hold its evals and security review.',
+    '',
+    '## License',
+    '',
+    r.license ? `${r.license}. See LICENSE.` : 'No license specified.',
+  ].join('\n')}\n`;
+}
+
 /** A body with its `## <name>` section cut out (heading included), code kept intact. */
 function withoutSection(bodyMd: string, name: string): string {
   const lines = bodyMd.split('\n');
@@ -629,12 +698,15 @@ export interface ExportTree {
  * The plugin tree of a space's skill and agent pages, after every gate. A page ships when it has
  * an approval; one approved but edited since (or failing any gate) blocks the release (ok false)
  * unless the manager excludes it on purpose (`exclude`). Pages never approved are listed (ships
- * false) and do not block. Paths: .claude-plugin/plugin.json, skills/<name>/SKILL.md (+ EVALS.md,
- * SECURITY.md), agents/<name>.md (+ <name>.evals.md), SOURCES.md.
+ * false) and do not block. Paths: .claude-plugin/plugin.json (license and author when the space
+ * sets them), skills/<name>/SKILL.md (+ EVALS.md, SECURITY.md), agents/<name>.md (+
+ * docs/agents/<name>/EVALS.md, SECURITY.md: Claude Code loads every .md under agents/ as an agent),
+ * SOURCES.md, README.md (what ships, how to install it, how it was built) and LICENSE (the SPDX
+ * license's text, only when the space sets one).
  */
 export async function buildExport(
   db: DbOrTx,
-  space: { id: string; name: string; pluginName?: string | null },
+  space: Omit<SpaceInfo, 'code'>,
   version: string,
   byName: Map<string, string>,
   exclude: ReadonlySet<string> = new Set(),
@@ -725,8 +797,14 @@ export async function buildExport(
     [...docs].filter(([, d]) => d.title).map(([id, d]) => [id, d.title as string]),
   );
   const files: { path: string; content: string }[] = [];
+  const listed = { skill: [] as string[], agent: [] as string[] };
   for (const { page: p, name } of shipping) {
     const plain = (s: string) => unlink(plainCitations(s, titles));
+    const description = plain(unquote(frontmatter(p.bodyMd)?.get('description')?.[0] ?? ''));
+    const folded = /^[>|][+-]?$/.test(description);
+    listed[skillKindOf(ext, p.kind) === 'skill' ? 'skill' : 'agent'].push(
+      `- **${name}**${description && !folded ? `: ${description}` : ''}`,
+    );
     const evals = sectionLines(p.bodyMd, 'Evals').join('\n').trim();
     const security = sectionLines(p.bodyMd, 'Security review').join('\n').trim();
     const main = plain(withoutSection(withoutSection(p.bodyMd, 'Evals'), 'Security review')).trim();
@@ -741,8 +819,17 @@ export async function buildExport(
         });
     } else {
       files.push({ path: `agents/${name}.md`, content: `${main}\n` });
+      // Claude Code loads every .md under agents/ as an agent, so the notes live outside it.
       if (evals)
-        files.push({ path: `agents/${name}.evals.md`, content: `# Evals\n\n${plain(evals)}\n` });
+        files.push({
+          path: `docs/agents/${name}/EVALS.md`,
+          content: `# Evals\n\n${plain(evals)}\n`,
+        });
+      if (security)
+        files.push({
+          path: `docs/agents/${name}/SECURITY.md`,
+          content: `# Security review\n\n${plain(security)}\n`,
+        });
     }
   }
   const ok = report.every((p) => !p.ships || !p.issues.length) && files.length > 0;
@@ -765,14 +852,37 @@ export async function buildExport(
     }
   }
   if (files.length) {
+    const name = space.pluginName || slugOf(space.name);
+    const description = `Skills and agents from the ${space.name} research wiki, each instruction traced to a cited claim (SOURCES.md).`;
+    const license =
+      space.pluginLicense && isExportLicense(space.pluginLicense) ? space.pluginLicense : null;
+    const author = space.pluginAuthor?.trim() || null;
     files.push({ path: 'SOURCES.md', content: `${lines.join('\n')}\n` });
+    files.push({
+      path: 'README.md',
+      content: exportReadme({
+        name,
+        description,
+        version,
+        repo: space.pluginRepo ?? null,
+        license,
+        listed,
+      }),
+    });
+    if (license)
+      files.push({
+        path: 'LICENSE',
+        content: licenseText(license, new Date().getUTCFullYear(), author ?? `The ${name} authors`),
+      });
     files.unshift({
       path: '.claude-plugin/plugin.json',
       content: `${JSON.stringify(
         {
-          name: space.pluginName || slugOf(space.name),
+          name,
           version,
-          description: `Skills and agents from the ${space.name} research wiki, each instruction traced to a cited claim (SOURCES.md).`,
+          description,
+          ...(license && { license }),
+          ...(author && { author: { name: author } }),
         },
         null,
         2,
