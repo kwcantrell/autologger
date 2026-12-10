@@ -9,7 +9,7 @@ import {
   framesToAtSec,
   type SessionEvent,
   type Topic,
-  type TranscriptSegment,
+  type TranscriptTurn,
   type UserRef,
   type Via,
 } from '@autologger/contract';
@@ -89,7 +89,7 @@ export function toTopic(r: Row<typeof schema.topics>, users: Map<string, UserRef
   };
 }
 
-export function toTranscriptSegment(r: Row<typeof schema.transcriptSegments>): TranscriptSegment {
+export function toTranscriptTurn(r: Row<typeof schema.transcriptTurns>): TranscriptTurn {
   return {
     id: r.id,
     sessionId: r.sessionId,
@@ -97,9 +97,11 @@ export function toTranscriptSegment(r: Row<typeof schema.transcriptSegments>): T
     startSec: r.startSec,
     endSec: r.endSec,
     speaker: r.speaker,
+    speakerId: r.speakerId,
     text: r.text,
     words: r.words,
     edited: r.edited,
+    provisional: r.provisional,
   };
 }
 

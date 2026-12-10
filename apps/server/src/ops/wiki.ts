@@ -1150,7 +1150,7 @@ async function unheardLinks(
     from jsonb_to_recordset(${JSON.stringify(ranges)}::jsonb) as c(i int, sid text, s float8, e float8)
     join ${sessions} se on se.id = c.sid
     join ${shows} sh on sh.id = se.show_id and sh.team_id = ${layer.teamId}
-    join transcript_segments t on t.session_id = c.sid and t.start_sec < c.e and t.end_sec > c.s
+    join transcript_turns t on t.session_id = c.sid and t.start_sec < c.e and t.end_sec > c.s
     where ${readableShowCondition(ctx, sql`sh.id`)}
     group by c.i`);
       await tx.execute(sql`select set_config('statement_timeout', ${prev}, true)`);

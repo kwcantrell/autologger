@@ -62,6 +62,7 @@ import {
   SIGNED_OUT_MESSAGE,
   youtubeCookiesForShow,
 } from '../media/youtubeCookies.ts';
+import { reanchorSession } from '../transcript/resolve.ts';
 import { toAudioSegment } from './map.ts';
 import { insertSession, publishSession, reserveEpisodes } from './sessions.ts';
 
@@ -950,7 +951,7 @@ defineOp({
       await requireShow(ctx, showId!, 'write');
       const rows = await ctx.db.execute<{ id: string }>(sql`select s.id from sessions s
         where s.show_id = ${showId!}
-          and exists (select 1 from transcript_segments t where t.session_id = s.id)
+          and exists (select 1 from transcript_turns t where t.session_id = s.id)
         order by s.created_at, s.id`);
       ids = rows.map((r) => r.id);
     }
@@ -981,7 +982,7 @@ defineOp({
 defineOp({
   name: 'media.retranscribe',
   description:
-    "Transcribe one audio segment again, or every segment of the session when segmentId is omitted. Replaces the machine transcript of those segments (manual edits to them are lost). Uses the show's current transcription settings and the session's key terms; pass `keyTerms` to use that list instead of the session's for this run only (the show's terms are still added after them; same limits as sessions_update). A segment that already has a queued or running transcription keeps that job; with `keyTerms` that is a conflict error instead (retry when the job finishes). Returns the jobs; when a job is done, its `progress` (jobs_list) reports how often each key term occurs in the new transcript, listing terms that never occur first and at most 15 terms, e.g. \"key terms: Olu Dara ×0, Tom Segura ×41, +3 more\".",
+    "Transcribe one audio segment again, or every segment of the session when segmentId is omitted. Each transcription is stored as a new run (transcript_runs) and becomes the active one; corrections made with transcript_edit are kept: they are re-applied where their words are found again, skipped where the new transcription already gets them right, and listed as conflicts (transcript_review) where the words changed — never applied blindly. Uses the show's current transcription settings and the session's key terms; pass `keyTerms` to use that list instead of the session's for this run only (the show's terms are still added after them; same limits as sessions_update). A segment that already has a queued or running transcription keeps that job; with `keyTerms` that is a conflict error instead (retry when the job finishes). Returns the jobs; when a job is done, its `progress` (jobs_list) reports how often each key term occurs in the new transcript, listing terms that never occur first and at most 15 terms, e.g. \"key terms: Olu Dara ×0, Tom Segura ×41, +3 more\".",
   kind: 'write',
   surfaces: ['web', 'mcp'],
   async run(ctx, { sessionId, segmentId, keyTerms }) {
@@ -1043,8 +1044,10 @@ defineOp({
   surfaces: ['web'],
   async run(ctx, { segmentId }) {
     const { row, session } = await loadSegment(ctx, segmentId, 'write');
-    // Transcript rows cascade with the segment.
+    // Its transcription runs and turns cascade with the segment; edits stay (anchored by time)
+    // and are re-anchored onto what is left (those over its words become conflicts).
     await ctx.db.delete(audioSegments).where(eq(audioSegments.id, segmentId));
+    await reanchorSession(ctx.db, session.id);
     // The segment's jobs can't run or be retried any more: cancel the queued ones and dismiss
     // them and earlier failures, so they aren't reported as open failures (hideDismissed).
     // A running job's next attempt finds the segment gone and ends as done in the worker.
@@ -1076,7 +1079,7 @@ defineOp({
       });
     }
     ctx.publish(`session:${session.id}`, changeMessage('audio_segment', 'delete', segmentId));
-    ctx.publish(`session:${session.id}`, { type: 'invalidate', entity: 'transcript_segment' });
+    ctx.publish(`session:${session.id}`, { type: 'invalidate', entity: 'transcript' });
     ctx.publish(`session:${session.id}`, { type: 'invalidate', entity: 'job' });
     await publishSession(ctx, session.id);
     return { deleted: true as const };

@@ -231,25 +231,36 @@ export interface TranscriptWord {
   w: string;
   s: number;
   e: number;
-  /** Diarized speaker index from transcription (0-based: "Speaker 1" is 0), when known. */
-  sp?: number;
+  /** Confidence 0–1, when the transcriber gave one. */
+  c?: number;
 }
 
-export interface TranscriptSegment {
+/**
+ * A speaker turn of the resolved transcript (transcripts v2): the active STT runs with the edits
+ * on top. Turns are derived (rebuilt after every edit); address transcript text by time, not by
+ * turn id.
+ */
+export interface TranscriptTurn {
   id: string;
   sessionId: string;
   audioSegmentId: string | null;
   startSec: number;
   endSec: number;
   speaker: string;
+  /** The team speaker, when the turn's speaker is one. */
+  speakerId: string | null;
   text: string;
   words: TranscriptWord[];
+  /** Some words were written or relabelled by an edit. */
   edited: boolean;
+  /** From a near-live chunk transcription, until the final pass replaces it. */
+  provisional: boolean;
 }
 
-/** A transcript segment without word timings — the compact shape agents search and edit. */
+/** A transcript turn without word timings: the compact shape agents search and read. */
 export interface TranscriptLine {
-  id: string;
+  /** The turn's start as an edit ref, e.g. "@183.4" (transcript.edit `at`). */
+  ref: string;
   startSec: number;
   endSec: number;
   speaker: string;
@@ -257,9 +268,39 @@ export interface TranscriptLine {
   edited: boolean;
 }
 
+/** One STT run of a recording (transcript.runs). */
+export interface TranscriptRunInfo {
+  id: string;
+  audioSegmentId: string | null;
+  kind: 'final' | 'chunk' | 'imported';
+  model: string;
+  modelVersion: string | null;
+  status: 'queued' | 'running' | 'done' | 'failed';
+  active: boolean;
+  createdAt: string;
+  stats: { words: number; speakers: number; meanConf: number | null; durationSec: number };
+}
+
+/** One transcript edit (transcript.review, transcript.edit). */
+export interface TranscriptEditInfo {
+  id: string;
+  kind: 'text' | 'speaker';
+  startSec: number;
+  endSec: number;
+  /** The words the edit replaced (or relabelled) when it was made. */
+  fromText: string;
+  /** Text edits: what they read now (empty: deleted). */
+  toText: string | null;
+  /** Speaker edits: the speaker the words were given. */
+  speaker: string | null;
+  status: 'applied' | 'conflict' | 'satisfied';
+  createdAt: string;
+}
+
 /** One segment a transcript.replace call changes (or would change, in a dry run). */
 export interface TranscriptReplaceChange {
-  id: string;
+  /** The turn's start, "@183.4". */
+  ref: string;
   startSec: number;
   endSec: number;
   speaker: string;
@@ -284,7 +325,7 @@ export interface TranscriptReplaceResult {
   caseNearMisses?: {
     find: string;
     count: number;
-    samples: { id: string; startSec: number; text: string }[];
+    samples: { ref: string; startSec: number; text: string }[];
   }[];
 }
 
@@ -298,7 +339,7 @@ export interface TranscriptReplaceCompactResult {
   /** The rules that matched, in rule order. */
   rules: { find: string; count: number }[];
   /** dryRun only: the first few changes, each cut to the changed words plus a little context. */
-  samples?: { id: string; startSec: number; before: string; after: string }[];
+  samples?: { ref: string; startSec: number; before: string; after: string }[];
   /**
    * dryRun only, for caseSensitive rules (#430): matches that differ from `find` only in case,
    * which the rule leaves alone (e.g. "no CD" for `No CD`), with up to 3 sample lines.
@@ -306,7 +347,7 @@ export interface TranscriptReplaceCompactResult {
   caseNearMisses?: {
     find: string;
     count: number;
-    samples: { id: string; startSec: number; text: string }[];
+    samples: { ref: string; startSec: number; text: string }[];
   }[];
 }
 
@@ -332,9 +373,9 @@ export type SuspectTurnReason = (typeof SUSPECT_TURN_REASONS)[number];
 export const SUSPECT_QUESTION_WORDS = 20;
 export const SUSPECT_LONG_SEC = 60;
 
-/** A transcript.find line with `idsOnly: true`: enough to target an edit, no text. */
-export interface TranscriptFindId {
-  id: string;
+/** A transcript.find line with `refsOnly: true`: enough to target an edit, no text. */
+export interface TranscriptFindRef {
+  ref: string;
   startSec: number;
   speaker: string;
 }
@@ -564,7 +605,14 @@ export interface WikiRevision {
 export type ChangeEntity =
   | 'event'
   | 'topic'
+  /** A pre-v2 transcript segment edit: history only, no longer undoable. */
   | 'transcript_segment'
+  /** A transcript correction (transcript.edit, transcript.replace). */
+  | 'transcript_edit'
+  /** Who a speaker cluster of a session is (transcript.edit with speakerLabel). */
+  | 'session_speaker'
+  /** The active transcription run of a recording (transcript.import, transcript.setActiveRun). */
+  | 'stt_run'
   | 'dashboard'
   | 'wiki_page'
   | 'category'

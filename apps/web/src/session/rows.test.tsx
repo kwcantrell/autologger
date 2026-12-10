@@ -1,7 +1,7 @@
 // The presentational pieces shared by the session workspace and the landing page mocks render from
 // props alone (no query client, workspace context or socket), and the mocks stay decorative.
 
-import type { Change, SessionEvent, Topic, TranscriptSegment } from '@autologger/contract';
+import type { Change, SessionEvent, Topic, TranscriptTurn } from '@autologger/contract';
 import type { ReactNode } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { describe, expect, it } from 'vitest';
@@ -73,7 +73,7 @@ describe('shared session pieces', () => {
   });
 
   it('SegmentRow lights the word under the playhead', () => {
-    const s: TranscriptSegment = {
+    const s: TranscriptTurn = {
       id: 't1',
       sessionId: 's',
       audioSegmentId: null,
@@ -86,6 +86,8 @@ describe('shared session pieces', () => {
         { w: 'tickets', s: 11, e: 12 },
       ],
       edited: false,
+      speakerId: null,
+      provisional: false,
     };
     const out = row(
       <SegmentRow

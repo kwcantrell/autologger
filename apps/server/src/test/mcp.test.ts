@@ -6,7 +6,7 @@ import { newId } from '../core/ids.ts';
 import type { Actor } from '../core/op.ts';
 import { db, schema } from '../db/client.ts';
 import { createMcpServer, mcpTools } from '../mcp/server.ts';
-import { asAgent, resetDb, setupDb, studio } from './harness.ts';
+import { asAgent, resetDb, seedSegments, setupDb, studio } from './harness.ts';
 
 beforeAll(setupDb);
 beforeEach(resetDb);
@@ -33,8 +33,8 @@ async function connect(actor: Actor) {
 describe('MCP tolerance for stale client tool lists', () => {
   it('coerces "true" and numeric strings where the schema wants booleans and numbers', async () => {
     const { owner, session } = await studio();
-    await db.insert(schema.transcriptSegments).values(
-      [0, 10, 20].map((s) => ({
+    await seedSegments(
+      [0, 130, 260].map((s) => ({
         id: newId('seg'),
         sessionId: session.id,
         startSec: s,
@@ -179,7 +179,7 @@ describe('transcript_text with no segments', () => {
     });
 
     // An empty page of a non-empty transcript is just an empty range.
-    await db.insert(schema.transcriptSegments).values({
+    await seedSegments({
       id: newId('seg'),
       sessionId: session.id,
       startSec: 5,

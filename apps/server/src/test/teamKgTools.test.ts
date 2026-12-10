@@ -4,13 +4,22 @@ import { newId } from '../core/ids.ts';
 import { db, schema } from '../db/client.ts';
 import { createApp } from '../http/app.ts';
 import { inWebAddress } from '../media/rules.ts';
-import { asAgent, call, failsWith, makeUser, resetDb, setupDb, studio } from './harness.ts';
+import {
+  asAgent,
+  call,
+  failsWith,
+  makeUser,
+  resetDb,
+  seedSegments,
+  setupDb,
+  studio,
+} from './harness.ts';
 
 beforeAll(setupDb);
 beforeEach(resetDb);
 
 async function seed(sessionId: string, segs: [number, number, string, string][]) {
-  await db.insert(schema.transcriptSegments).values(
+  await seedSegments(
     segs.map(([startSec, endSec, speaker, text]) => ({
       id: newId('seg'),
       sessionId,
@@ -91,7 +100,7 @@ describe('transcript.text maxChars (#411)', () => {
   });
 });
 
-describe('transcript.renameSpeaker ranges (#412)', () => {
+describe('speaker ranges in one call (#412)', () => {
   it('relabels several stretches in one call and one undo group', async () => {
     const { owner, session } = await studio();
     await seed(session.id, [
@@ -100,26 +109,21 @@ describe('transcript.renameSpeaker ranges (#412)', () => {
       [10, 15, 'Speaker 1', 'c'],
       [15, 20, 'Speaker 2', 'd'],
     ]);
-    const res = await call(asAgent(owner), 'transcript.renameSpeaker', {
+    await call(asAgent(owner), 'transcript.edit', {
       sessionId: session.id,
-      ranges: [
-        { fromSec: 0, toSec: 10, to: 'Chris' },
-        { fromSec: 10, toSec: 20, from: 'Speaker 1', to: 'Yannis' },
+      edits: [
+        { fromSec: 0, toSec: 10, speaker: 'Chris' },
+        { speakerLabel: 'Speaker 1', fromSec: 10, toSec: 20, speaker: 'Yannis' },
       ],
     });
-    expect(res).toEqual({ updated: 3, perRange: [2, 1] });
     const lines = await call(owner, 'transcript.get', { sessionId: session.id });
     expect(lines.map((l) => l.speaker)).toEqual(['Chris', 'Chris', 'Yannis', 'Speaker 2']);
     const groups = await call(owner, 'changes.list', { sessionId: session.id, grouped: true });
     expect(groups).toHaveLength(1);
-    await failsWith(
-      call(owner, 'transcript.renameSpeaker', {
-        sessionId: session.id,
-        to: 'X',
-        ranges: [{ fromSec: 0, toSec: 1, to: 'Y' }],
-      }),
-      'bad_request',
-    );
+    await call(owner, 'changes.revertGroup', { groupId: groups[0]!.groupId! });
+    expect(
+      (await call(owner, 'transcript.get', { sessionId: session.id })).map((l) => l.speaker),
+    ).toEqual(['Speaker 1', 'Speaker 1', 'Speaker 1', 'Speaker 2']);
   });
 });
 

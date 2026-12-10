@@ -159,6 +159,8 @@ export interface DeepgramWord {
   punctuated_word?: string;
   start: number;
   end: number;
+  /** 0–1. */
+  confidence?: number;
   speaker?: number;
 }
 

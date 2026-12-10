@@ -1,7 +1,14 @@
 import { beforeAll, beforeEach, describe, expect, it } from 'vitest';
-import { newId } from '../core/ids.ts';
-import { db, schema } from '../db/client.ts';
-import { asAgent, call, failsWith, makeUser, resetDb, setupDb, studio } from './harness.ts';
+import {
+  asAgent,
+  call,
+  failsWith,
+  makeUser,
+  resetDb,
+  seedSegments,
+  setupDb,
+  studio,
+} from './harness.ts';
 
 beforeAll(setupDb);
 beforeEach(resetDb);
@@ -18,9 +25,7 @@ describe('show change log', () => {
       atSec: 12.5,
     });
     await call(other, 'topics.create', { sessionId: session.id, startSec: 30, title: 'Intro' });
-    const segId = newId('seg');
-    await db.insert(schema.transcriptSegments).values({
-      id: segId,
+    await seedSegments({
       sessionId: session.id,
       startSec: 42.25,
       endSec: 45,
@@ -28,7 +33,10 @@ describe('show change log', () => {
       text: 'hello',
       words: [],
     });
-    await call(owner, 'transcript.updateSegment', { segmentId: segId, text: 'Hello.' });
+    await call(owner, 'transcript.edit', {
+      sessionId: session.id,
+      edits: [{ at: 42.25, text: 'Hello.' }],
+    });
     await call(owner, 'events.delete', { eventId: ev.id });
 
     const all = await call(owner, 'changes.list', { showId: show.id, grouped: true });
@@ -37,7 +45,8 @@ describe('show change log', () => {
     expect(at('event', 'create')).toBe(12.5);
     expect(at('event', 'delete')).toBe(12.5); // from the before snapshot
     expect(at('topic', 'create')).toBe(30);
-    expect(at('transcript_segment', 'update')).toBe(42.25);
+    // A transcript edit is placed at its words (the middle of "hello", 42.25–45).
+    expect(at('transcript_edit', 'create')).toBe(43.625);
     expect(all.find((c) => c.entity === 'category')).not.toHaveProperty('atSec');
 
     // A single via (what MCP clients send), a list, and one MCP client.

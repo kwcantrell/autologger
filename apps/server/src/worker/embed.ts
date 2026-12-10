@@ -18,7 +18,7 @@ import type { JobRow } from '../media/jobs.ts';
 import { setProgress } from './queue.ts';
 
 const {
-  transcriptSegments,
+  transcriptTurns,
   transcriptWindows,
   youtubeComments,
   youtubeCommentAnchors,
@@ -47,15 +47,15 @@ export async function runEmbed(job: JobRow): Promise<string> {
   // stale again, and the sweep embeds it once more.
   const segs = await db
     .select({
-      startSec: transcriptSegments.startSec,
-      endSec: transcriptSegments.endSec,
-      speaker: transcriptSegments.speaker,
-      text: transcriptSegments.text,
-      updatedAt: transcriptSegments.updatedAt,
+      startSec: transcriptTurns.startSec,
+      endSec: transcriptTurns.endSec,
+      speaker: transcriptTurns.speaker,
+      text: transcriptTurns.text,
+      updatedAt: transcriptTurns.updatedAt,
     })
-    .from(transcriptSegments)
-    .where(eq(transcriptSegments.sessionId, sessionId))
-    .orderBy(transcriptSegments.startSec);
+    .from(transcriptTurns)
+    .where(eq(transcriptTurns.sessionId, sessionId))
+    .orderBy(transcriptTurns.startSec);
   const transcriptAt = segs.reduce<Date | null>(
     (m, s) => (!m || s.updatedAt > m ? s.updatedAt : m),
     null,
@@ -274,9 +274,9 @@ export async function staleEmbeddedSessions(limit = 20): Promise<string[]> {
               and a.source = 'timestamp')))
         or exists (select 1 from youtube_comment_fetches f where f.session_id = e.session_id
           and f.fetched_at is distinct from e.comments_at)
-        or (select max(s.updated_at) from transcript_segments s where s.session_id = e.session_id)
+        or (select max(s.updated_at) from transcript_turns s where s.session_id = e.session_id)
           is distinct from e.transcript_at)
-      and coalesce((select max(s.updated_at) from transcript_segments s
+      and coalesce((select max(s.updated_at) from transcript_turns s
           where s.session_id = e.session_id), '-infinity') < now() - make_interval(secs => ${QUIET_SEC})
     limit ${limit}`);
   return rows.map((r) => r.session_id);

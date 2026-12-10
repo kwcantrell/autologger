@@ -130,13 +130,15 @@ describe('transcript.import', () => {
       content: VTT,
       mode: 'replace',
     });
-    expect(replaced).toMatchObject({ imported: 3, removed: 5 });
+    // removed: the words of the transcript it replaced (2 + 3 lines, 23 words).
+    expect(replaced).toMatchObject({ imported: 3, removed: 23 });
     const text = await call(owner, 'transcript.text', { sessionId: session.id });
     expect(text.text).toContain('Sam Lee: Hi, Dana. Good to be here.');
 
-    // One group per call: undo the replace, then the append, and the first import is back.
+    // One group per call (a run switch): undo the replace, then the append, and the first
+    // import is back.
     const undo = await call(owner, 'changes.revertGroup', { groupId: replaced.groupId });
-    expect(undo.reverted).toBe(8);
+    expect(undo.reverted).toBe(1);
     await call(owner, 'changes.revertGroup', { groupId: appended.groupId });
     expect(await call(owner, 'transcript.get', { sessionId: session.id })).toEqual(before);
   });
@@ -211,7 +213,8 @@ describe('transcript.import', () => {
     expect(imported).toEqual({ status: 'transcribed', transcriptStatus: 'done', segments: 3 });
 
     const undo = await call(owner, 'changes.revertGroup', { groupId: out.groupId });
-    expect(undo.reverted).toBe(4);
+    // The run switch and the recording's status.
+    expect(undo.reverted).toBe(2);
     expect(await state()).toEqual(original);
 
     // Undoing the undo redoes the import.

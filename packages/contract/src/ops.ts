@@ -32,12 +32,14 @@ import type {
   Team,
   TeamDetail,
   Topic,
-  TranscriptFindId,
+  TranscriptEditInfo,
   TranscriptFindLine,
+  TranscriptFindRef,
   TranscriptLine,
   TranscriptReplaceCompactResult,
   TranscriptReplaceResult,
-  TranscriptSegment,
+  TranscriptRunInfo,
+  TranscriptTurn,
   WikiLint,
   WikiList,
   WikiPage,
@@ -45,7 +47,11 @@ import type {
   WikiSavedCitations,
   YoutubeAccess,
 } from './entities.ts';
-import { MAX_TRANSCRIPT_RULES, TranscriptRuleInput } from './transcriptRules.ts';
+import {
+  MAX_TRANSCRIPT_RULES,
+  type TranscriptRule,
+  TranscriptRuleInput,
+} from './transcriptRules.ts';
 
 /** An entity id (ses_…, evt_…). */
 export const EntityId = z.string().min(1).max(64);
@@ -118,32 +124,64 @@ const TopicFields = {
 };
 
 /**
- * A text edit of one transcript segment: the whole new `text`, or an exact `find` (must occur
- * once in the segment) and its `replace`. `force` saves a `text` that drops most of the old words,
- * which agents are otherwise refused.
+ * One transcript.edit item. Where: `at` (a moment, as transcript.text prints it: "@183.4" or
+ * seconds — the turn containing it), `fromSec`+`toSec` (a time range), or `speakerLabel` (every
+ * word of that speaker, or those in fromSec/toSec). What: `text` (replace every word there),
+ * `find`+`replace` (one exact phrase there), and/or `speaker` (who says those words; with
+ * `fromText` only from that phrase on, the split case).
  */
-const SegmentTextEdit = {
-  text: z.string().max(20000).optional(),
-  find: z.string().min(1).max(2000).optional(),
-  replace: z.string().max(2000).optional(),
-  force: z.boolean().optional(),
-};
-const segmentTextEditOk = (v: { text?: string; find?: string; replace?: string }) =>
-  (v.find === undefined) === (v.replace === undefined) &&
-  !(v.find !== undefined && v.text !== undefined);
-const segmentTextEditMessage = {
-  message: 'Pass text, or find with replace (not both)',
-};
-
-/** transcript.renameSpeaker `ranges`: one relabelling of a time range (and optionally one label). */
-const SpeakerRename = z
+const TranscriptEditItem = z
   .object({
-    fromSec: sec,
-    toSec: sec,
-    to: z.string().trim().min(1).max(80),
-    from: z.string().max(80).optional(),
+    at: z
+      .union([
+        z.string().regex(/^@?\d+(\.\d+)?$/, 'at is "@<seconds>" or seconds'),
+        z.number().min(0),
+      ])
+      .optional(),
+    fromSec: z.number().min(0).optional(),
+    toSec: z.number().min(0).optional(),
+    speakerLabel: z.string().trim().min(1).max(80).optional(),
+    text: z.string().max(20000).optional(),
+    find: z.string().min(1).max(2000).optional(),
+    replace: z.string().max(2000).optional(),
+    speaker: z.string().trim().min(1).max(80).optional(),
+    fromText: z.string().trim().min(1).max(500).optional(),
+    force: z.boolean().optional(),
   })
-  .refine((v) => v.fromSec <= v.toSec, { message: 'fromSec must not be after toSec' });
+  .refine((v) => (v.find === undefined) === (v.replace === undefined), {
+    message: 'Pass find together with replace',
+  })
+  .refine((v) => !(v.find !== undefined && v.text !== undefined), {
+    message: 'Pass text, or find with replace (not both)',
+  })
+  .refine((v) => v.text !== undefined || v.find !== undefined || v.speaker !== undefined, {
+    message: 'Pass text, find/replace or speaker',
+  })
+  .refine(
+    (v) => {
+      const at = v.at !== undefined;
+      const range = v.fromSec !== undefined || v.toSec !== undefined;
+      return v.speakerLabel !== undefined ? !at : at !== range;
+    },
+    { message: 'Say where with exactly one of at, fromSec+toSec or speakerLabel' },
+  )
+  .refine((v) => (v.fromSec === undefined) === (v.toSec === undefined), {
+    message: 'Pass fromSec together with toSec',
+  })
+  .refine((v) => v.fromSec === undefined || v.toSec === undefined || v.fromSec <= v.toSec, {
+    message: 'fromSec must not be after toSec',
+  })
+  .refine(
+    (v) =>
+      v.speakerLabel === undefined ||
+      (v.speaker !== undefined && v.text === undefined && v.find === undefined),
+    {
+      message: 'speakerLabel renames a speaker: pass speaker, without text or find',
+    },
+  )
+  .refine((v) => v.fromText === undefined || v.speaker !== undefined, {
+    message: 'fromText goes with speaker',
+  });
 
 /** events.updateMany: up to 500 `{ id, …fields to change }` items. */
 const EventChanges = z
@@ -163,15 +201,6 @@ const EventChanges = z
 
 /** `compact: true`: a small acknowledgement / listing instead of full entities (see CompactOpOutputs). */
 const compact = z.boolean().default(false);
-
-/**
- * A transcript segment: its id, or `@<seconds>` — its start as transcript.text prints it (one
- * decimal, e.g. "@183.4"), resolved within the op's session.
- */
-const segmentRef = z.union([
-  z.string().regex(/^@\d+(\.\d+)?$/, 'A segment ref is a segment id or "@<seconds>"'),
-  id,
-]);
 
 /** transcript.find over a show or team: lines returned at most (default 50). */
 export const FIND_ACROSS_LIMIT_MAX = 200;
@@ -313,7 +342,7 @@ export const opInputs = {
     .object({
       sessionId: id,
       events: EventChanges.optional(),
-      /** The same as `events`, under the name transcript.updateSegments uses (pass one of them). */
+      /** The same as `events`, under another name (pass one of them). */
       updates: EventChanges.optional(),
       compact,
     })
@@ -332,7 +361,7 @@ export const opInputs = {
       sessionId: id,
       fromSec: sec.optional(),
       toSec: sec.optional(),
-      /** Instead of fromSec/toSec: several ranges, each read as its own block (segments overlapping it). */
+      /** Instead of fromSec/toSec: several ranges, each read as its own block (turns overlapping it). */
       ranges: z
         .array(
           z
@@ -348,29 +377,21 @@ export const opInputs = {
       /** Seconds of context added before and after each of `ranges`. */
       contextSec: z.number().min(0).max(300).default(0),
       format: z.enum(['lines', 'compact']).default('lines'),
-      ids: z.boolean().default(false),
-      /** compact only: seconds between inline `[@…]` stamps; 0 stamps every segment. */
+      /** compact only: seconds between inline `[@…]` stamps; 0 stamps every sentence. */
       stampEverySec: z.number().min(0).max(3600).default(60),
-      /** Print each printed segment start with its end: `@183.4–191.2`. */
+      /** Print each printed turn start with its end: `@183.4–191.2`. */
       ends: z.boolean().default(false),
-      /** The page stops before passing this many characters of text (at a segment start). */
+      /** Mark words the transcriber was unsure of (confidence under this) as ⟨word?⟩. */
+      markBelow: z.number().min(0).max(1).optional(),
+      /** The page stops before passing this many characters of text (at a turn start). */
       maxChars: z.number().int().min(1000).max(500_000).default(40_000),
     })
     .refine((v) => !v.ranges || (v.fromSec === undefined && v.toSec === undefined), {
       message: 'Pass ranges or fromSec/toSec, not both.',
     }),
-  'transcript.updateSegment': z
-    .object({
-      segmentId: segmentRef,
-      /** Needed when segmentId is an "@<seconds>" ref. */
-      sessionId: id.optional(),
-      ...SegmentTextEdit,
-      speaker: z.string().trim().max(80).optional(),
-    })
-    .refine(segmentTextEditOk, segmentTextEditMessage),
   'transcript.find': z
     .object({
-      /** One session; or, with countOnly, every session of a show (showId) or team (teamId). */
+      /** One session; or every session of a show (showId) or team (teamId). */
       sessionId: id.optional(),
       showId: id.optional(),
       teamId: id.optional(),
@@ -385,7 +406,7 @@ export const opInputs = {
       limit: z.number().int().min(1).max(2000).optional(),
       context: z.number().int().min(0).max(3).default(0),
       countOnly: z.boolean().default(false),
-      idsOnly: z.boolean().default(false),
+      refsOnly: z.boolean().default(false),
       /** Instead of a pattern: turns likely to hold two speakers (see SUSPECT_TURN_REASONS). */
       suspect: z.boolean().default(false),
       /** Only turns with one of these speaker labels (exact); alone, every turn of them. */
@@ -403,86 +424,42 @@ export const opInputs = {
     .refine((v) => !(v.suspect && v.regex), {
       message: 'regex applies to pattern or patterns, not to suspect',
     })
-    .refine((v) => !(v.countOnly && v.idsOnly), {
-      message: 'Pass at most one of countOnly or idsOnly',
+    .refine((v) => !(v.countOnly && v.refsOnly), {
+      message: 'Pass at most one of countOnly or refsOnly',
     })
     .refine((v) => [v.sessionId, v.showId, v.teamId].filter((x) => x !== undefined).length === 1, {
       message: 'Pass exactly one of sessionId, showId or teamId',
     })
-    .refine((v) => v.sessionId !== undefined || (!v.idsOnly && !v.context), {
-      message: 'idsOnly and context need sessionId',
+    .refine((v) => v.sessionId !== undefined || (!v.refsOnly && !v.context), {
+      message: 'refsOnly and context need sessionId',
     })
     .refine((v) => v.sessionId !== undefined || (v.limit ?? 0) <= FIND_ACROSS_LIMIT_MAX, {
       message: `Over a show or team, limit is at most ${FIND_ACROSS_LIMIT_MAX} lines`,
     }),
-  'transcript.updateSegments': z.object({
+  'transcript.edit': z.object({
     sessionId: id,
-    updates: z
-      .array(
-        z
-          .object({
-            segmentId: segmentRef,
-            ...SegmentTextEdit,
-            speaker: z.string().trim().max(80).optional(),
-          })
-          .refine(segmentTextEditOk, segmentTextEditMessage),
-      )
-      .min(1)
-      .max(500),
+    edits: z.array(TranscriptEditItem).min(1).max(500),
     compact,
   }),
-  'transcript.renameSpeaker': z
+  'transcript.review': z.object({
+    sessionId: id,
+    kind: z.enum(['conflicts', 'lowConfidence', 'unknownSpeakers']),
+    /** lowConfidence: words under this confidence count as doubtful. */
+    below: z.number().min(0).max(1).default(0.6),
+    fromSec: sec.optional(),
+    toSec: sec.optional(),
+    limit: z.number().int().min(1).max(500).default(100),
+  }),
+  'transcript.runs': z.object({ sessionId: id }),
+  'transcript.setActiveRun': z.object({ runId: id }),
+  'transcript.promote': z
     .object({
       sessionId: id,
-      from: z.string().max(80).optional(),
-      to: z.string().trim().min(1).max(80).optional(),
-      fromSec: sec.optional(),
-      toSec: sec.optional(),
-      /** Instead of from/to/fromSec/toSec: several renames, applied in order in one call. */
-      ranges: z.array(SpeakerRename).min(1).max(200).optional(),
-      /** List what would be renamed, change nothing. */
-      dryRun: z.boolean().default(false),
+      rules: z.array(TranscriptRuleInput).min(1).max(50).optional(),
+      keyTerms: z.array(z.string().trim().min(1).max(100)).min(1).max(50).optional(),
     })
-    .refine((v) => (v.ranges === undefined) !== (v.to === undefined), {
-      message: 'Pass either `to` (with from and/or fromSec/toSec) or `ranges`',
-    })
-    .refine(
-      (v) =>
-        v.ranges !== undefined ||
-        v.from !== undefined ||
-        v.fromSec !== undefined ||
-        v.toSec !== undefined,
-      { message: 'Pass from, or a fromSec/toSec range to relabel every speaker in it' },
-    )
-    .refine(
-      (v) =>
-        v.ranges === undefined ||
-        (v.from === undefined && v.fromSec === undefined && v.toSec === undefined),
-      { message: 'With ranges, put from / fromSec / toSec inside each range' },
-    )
-    .refine((v) => v.fromSec === undefined || v.toSec === undefined || v.fromSec <= v.toSec, {
-      message: 'fromSec must not be after toSec',
-    }),
-  // Segment structure fixes (merge / split).
-  'transcript.mergeSegments': z.object({
-    segmentIds: z.array(segmentRef).min(2).max(50),
-    /** Needed when segmentIds holds "@<seconds>" refs. */
-    sessionId: id.optional(),
-    speaker: z.string().trim().max(80).optional(),
-  }),
-  'transcript.splitSegment': z
-    .object({
-      segmentId: segmentRef,
-      /** Needed when segmentId is an "@<seconds>" ref. */
-      sessionId: id.optional(),
-      atWord: z.number().int().min(1).max(100000).optional(),
-      atText: z.string().trim().min(1).max(500).optional(),
-      atSec: sec.optional(),
-      speaker: z.string().trim().max(80).optional(),
-      compact,
-    })
-    .refine((v) => [v.atWord, v.atText, v.atSec].filter((x) => x !== undefined).length === 1, {
-      message: 'Pass exactly one of atWord, atText or atSec',
+    .refine((v) => v.rules !== undefined || v.keyTerms !== undefined, {
+      message: 'Pass rules and/or keyTerms',
     }),
   'transcript.replace': z.object({
     sessionId: id,
@@ -1061,6 +1038,9 @@ export const opInputs = {
           'event',
           'topic',
           'transcript_segment',
+          'transcript_edit',
+          'session_speaker',
+          'stt_run',
           'dashboard',
           'wiki_page',
           'category',
@@ -1071,7 +1051,7 @@ export const opInputs = {
       groupId: id.optional(),
       /** Only changes to this item (an event, topic, segment or page id). */
       entityId: id.optional(),
-      /** Only transcript segment edits whose text before or after contains this (any case). */
+      /** Only transcript edits whose text before or after contains this (any case). */
       text: z.string().trim().min(1).max(200).optional(),
       grouped: z.boolean().default(false),
       limit: z.number().int().min(1).max(500).default(100),
@@ -1187,11 +1167,6 @@ export interface CompactSearch {
   note?: string;
 }
 
-/** A transcript segment without its word timings (transcript.splitSegment with `compact: true`). */
-export type CompactTranscriptSegment = Pick<
-  TranscriptSegment,
-  'id' | 'startSec' | 'endSec' | 'speaker' | 'text'
->;
 export type CompactEventLine = Pick<SessionEvent, 'id' | 'atSec' | 'category' | 'message'>;
 export type CompactTopicLine = Pick<
   Topic,
@@ -1347,32 +1322,32 @@ export interface OpOutputs {
   'events.delete': { deleted: true };
   'events.deleteMany': { deleted: number };
   'events.importCsv': { imported: number; skipped: { line: number; reason: string }[] };
-  'transcript.get': TranscriptSegment[];
+  'transcript.get': TranscriptTurn[];
   'transcript.text': {
     text: string;
+    /** Turns in this page. */
     segments: number;
     /** Characters in `text`. */
     chars: number;
     /**
-     * Set when the page stopped at maxChars: the start (seconds) of the first segment left out —
+     * Set when the page stopped at maxChars: the start (seconds) of the first turn left out —
      * pass it as fromSec (with the same toSec) to read on. Null when the range was read in full.
      */
     nextFromSec: number | null;
-    /** Segments in the whole session, regardless of fromSec/toSec. */
+    /** Turns in the whole session, regardless of fromSec/toSec. */
     totalSegments: number;
-    /** End of the last segment in the session, seconds from session start. */
+    /** End of the last turn in the session, seconds from session start. */
     durationSec: number;
     /** As Session.transcriptStatus: done with 0 totalSegments means no speech was found. */
     transcriptStatus: Session['transcriptStatus'];
     /**
-     * With toSec (no ranges): what is left after it — the start of the first segment at or after
-     * toSec (null when none) and how many segments start there or later.
+     * With toSec (no ranges): what is left after it — the start of the first turn at or after
+     * toSec (null when none) and how many turns start there or later.
      */
     afterToSec?: { fromSec: number | null; segments: number };
     /** With ranges: how many of them (from the first) this page holds; read the rest in another call. */
     rangesRead?: number;
   };
-  'transcript.updateSegment': TranscriptSegment;
   'transcript.find':
     | { total: number; lines: TranscriptFindLine[] }
     | {
@@ -1394,7 +1369,7 @@ export interface OpOutputs {
         /** With showId / teamId: sessions that matched (sessions lists at most 100). */
         sessionsTotal?: number;
       }
-    | { total: number; lines: TranscriptFindId[] }
+    | { total: number; lines: TranscriptFindRef[] }
     | {
         /** showId / teamId without countOnly: matching lines over every session. */
         total: number;
@@ -1410,27 +1385,50 @@ export interface OpOutputs {
         /** Lines returned over all sessions (less than total: narrow with sessionId). */
         returned: number;
       };
-  'transcript.updateSegments': { updated: number; segments: TranscriptLine[] };
-  'transcript.renameSpeaker': {
-    updated: number;
-    /** With `ranges`: segments renamed by each range, in input order. */
-    perRange?: number[];
-    /**
-     * With dryRun: the segments that would be renamed (first 200, transcript order), with their
-     * label now and the label they would end with; nothing was changed.
-     */
-    dryRun?: true;
-    segments?: { id: string; startSec: number; speaker: string; to: string; text: string }[];
+  'transcript.edit': {
+    /** The edits stored, in order (one item can store several: one per changed stretch). */
+    edits: TranscriptEditInfo[];
+    /** Speaker clusters renamed for the whole session (speakerLabel items). */
+    renamed: number;
+    /** The turns the call touched, after it. */
+    lines: TranscriptLine[];
   };
-  'transcript.mergeSegments': TranscriptSegment;
-  'transcript.splitSegment': TranscriptSegment[];
+  'transcript.review': {
+    kind: 'conflicts' | 'lowConfidence' | 'unknownSpeakers';
+    /** How many items match (items lists at most `limit`). */
+    total: number;
+    /** conflicts: edits that no longer fit the active run, with what the words there say now. */
+    conflicts?: (TranscriptEditInfo & { now: string })[];
+    /** lowConfidence: turns with doubtful words, marked ⟨word?⟩ in text. */
+    lines?: (TranscriptLine & { doubtful: number })[];
+    /** unknownSpeakers: speaker clusters not linked to a team speaker or named. */
+    speakers?: {
+      label: string;
+      turns: number;
+      talkSec: number;
+      firstRef: string;
+      sample: string;
+    }[];
+  };
+  'transcript.runs': TranscriptRunInfo[];
+  'transcript.setActiveRun': {
+    run: TranscriptRunInfo;
+    previousRunId: string | null;
+    /** Edits re-applied, conflicting and already satisfied by the run. */
+    applied: number;
+    conflict: number;
+    satisfied: number;
+  };
+  'transcript.promote': { keyTerms: string[]; transcriptRules: TranscriptRule[] };
   'transcript.replace': TranscriptReplaceResult;
   'transcript.import': {
     mode: 'replace' | 'append';
-    /** Segments created. */
+    /** Lines (cues) imported. */
     imported: number;
-    /** Segments deleted (replace mode). */
+    /** Words of the transcript the import replaced (replace mode). */
     removed: number;
+    /** The new run (now the active transcript of the recording or session). */
+    runId: string;
     /** Seconds from session start spanned by the imported segments. */
     startSec: number;
     endSec: number;
@@ -1512,8 +1510,7 @@ export interface CompactOpOutputs {
   'events.list': CompactEventLine[];
   'events.createMany': CompactEventsAck;
   'events.updateMany': CompactEventsAck;
-  'transcript.updateSegments': { updated: number; ids: string[] };
-  'transcript.splitSegment': { segments: CompactTranscriptSegment[] };
+  'transcript.edit': { edits: number; renamed: number; refs: string[]; conflicts?: number };
   'transcript.replace': TranscriptReplaceCompactResult;
   'topics.list': CompactTopicLine[];
   'topics.replace': CompactTopic[];
