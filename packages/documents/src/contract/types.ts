@@ -39,6 +39,11 @@ export interface DocumentInfo {
   trust: TrustTier | null;
   sourceId: string | null;
   note: string | null;
+  /** Triage of a proposal (documents.note): a note for the reviewer, a topic hint, who and when. */
+  triageNote: string | null;
+  triageTopic: string | null;
+  triagedBy: string | null;
+  triagedAt: string | null;
   proposedBy: string | null;
   decidedBy: string | null;
   decidedAt: string | null;

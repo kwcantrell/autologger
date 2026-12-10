@@ -102,6 +102,9 @@ export const studyOwnOpInputs = {
   'jobs.list': z.object({
     spaceId: Id,
     recordingId: Id.optional().describe('Only the jobs of this recording (from recordings_list).'),
+    documentId: Id.optional().describe(
+      'Only the fetch and extraction jobs of this document (from documents_list).',
+    ),
     status: z.array(z.enum(['queued', 'running', 'done', 'failed'])).optional(),
     kinds: z
       .array(
@@ -119,6 +122,15 @@ export const studyOwnOpInputs = {
         'Only these job kinds, e.g. ["knowledge_export"] for export history or ["youtube_import","transcribe"] to wait for recordings.',
       ),
     limit: z.number().int().min(1).max(200).default(50),
+    waitSec: z
+      .number()
+      .int()
+      .min(1)
+      .max(55)
+      .optional()
+      .describe(
+        'Long-poll: if a listed job is queued or running, hold until one of them changes status, then return the fresh list (or after waitSec seconds).',
+      ),
   }),
 };
 
@@ -180,6 +192,8 @@ export interface JobSummary {
   kind: string;
   /** The recording a youtube_import or transcribe job works on; null for other kinds. */
   recordingId: string | null;
+  /** The document a doc_fetch or doc_extract job works on; null for other kinds. */
+  documentId: string | null;
   status: string;
   progress: string | null;
   error: string | null;

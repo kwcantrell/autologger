@@ -51,7 +51,9 @@ Tools are the `study` MCP server's. Without it, use `node apps/study/scripts/rpc
    - `decision` pages: context, options, when to pick each, each option linked to claims.
    - `risk` pages: one per failure mode or threat, with claims on causes and mitigations.
    - `concept` pages only for terms several pages need.
-   - Update the topic page per `pages.md` Topic hub.
+   - Update the topic page per `pages.md` Topic hub (no `**Hub:**` line on it).
+   - A page that spans several topic-map entries keeps one `**Hub:**` (yours, if assigned to
+     you) and names the others in its first paragraph (`pages.md` Hub line).
    - Source pages: rewrite the `→ [[Page]]: <claim>` lines for your claims to the anchors you
      set (`wiki_list {find: "→ [[<Page>]]"}` finds them; one `wiki_patch` per source page).
    - Save with `baseRevision`. Rewrites go up via `wiki_upsert`, small changes via `wiki_patch`

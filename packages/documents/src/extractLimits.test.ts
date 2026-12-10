@@ -1,6 +1,8 @@
 // Hostile and oversized input: extraction must fail fast and bounded, never hang or crash.
 
+import { spawn } from 'node:child_process';
 import { readFileSync } from 'node:fs';
+import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
 import {
   DEFAULT_EXTRACT_LIMITS,
@@ -124,4 +126,36 @@ describe('extractIsolated (worker thread)', () => {
       ),
     ).toBe('timeout');
   });
+
+  it('ignores messages that are not its protocol (a stray message before the reply)', async () => {
+    const workerUrl = new URL('../test/strayWorker.ts', import.meta.url);
+    const html = await extractIsolated(fixture('article.html'), 'text/html', 'https://x.test', {
+      workerUrl,
+    });
+    expect(html?.sections.map((s) => s.heading)).toContain('Prompt chaining');
+  });
+
+  it('works under node --watch (the thread reports its dependencies to the parent)', async () => {
+    const script = fileURLToPath(new URL('../test/watchExtract.ts', import.meta.url));
+    const child = spawn(process.execPath, ['--watch', script], {
+      stdio: ['ignore', 'pipe', 'pipe'],
+    });
+    try {
+      const line = await new Promise<string>((resolve, reject) => {
+        let out = '';
+        const timer = setTimeout(() => reject(new Error(`no result: ${out}`)), 20_000);
+        child.stdout.on('data', (d: Buffer) => {
+          out += d.toString();
+          const m = /RESULT (.*)\n/.exec(out);
+          if (m) {
+            clearTimeout(timer);
+            resolve(m[1] ?? '');
+          }
+        });
+      });
+      expect(JSON.parse(line)).toEqual({ ok: true, text: 'Title\n\nBody text under watch.' });
+    } finally {
+      child.kill();
+    }
+  }, 30_000);
 });

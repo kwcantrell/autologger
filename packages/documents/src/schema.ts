@@ -92,6 +92,11 @@ export const documents = documentsSchema.table(
     proposedVia: text('proposed_via'),
     decidedBy: text('decided_by'),
     decidedAt: ts('decided_at'),
+    /** Triage of a proposal (documents.note, agents too): a note for the reviewer and a topic hint. */
+    triageNote: text('triage_note'),
+    triageTopic: text('triage_topic'),
+    triagedBy: text('triaged_by'),
+    triagedAt: ts('triaged_at'),
     latestSnapshotId: text('latest_snapshot_id'),
     lastFetchedAt: ts('last_fetched_at'),
     fetchError: text('fetch_error'),

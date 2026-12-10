@@ -7,6 +7,7 @@ import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import {
   db,
   grant,
+  host,
   makeActor,
   published,
   queued,
@@ -14,8 +15,14 @@ import {
   setupDb,
   sqlClient,
 } from '../test/db.ts';
-import { type FixtureServer, startFixtureServer } from '../test/server.ts';
+import {
+  type FixtureServer,
+  fakeResolver,
+  fixtureOnly,
+  startFixtureServer,
+} from '../test/server.ts';
 import { reanchor, resolveQuote } from './anchors.ts';
+import { configureDocuments } from './config.ts';
 import { dueFeeds, runDocFetch, runFeedPoll } from './jobs.ts';
 import { waitForHostSlot } from './rateLimit.ts';
 import { clearRobotsCache } from './robots.ts';
@@ -327,6 +334,68 @@ describe('fetching, reading, searching and diffing', () => {
     const [doc] = await db.select().from(documents).where(eq(documents.id, document.id));
     expect(doc!.fetchError).toMatch(/robots\.txt/);
     expect(srv.requests.some((r) => r.path === '/private/x')).toBe(false);
+  });
+
+  it('documents.refetch re-queues a failed document and re-extracts unchanged bytes', async () => {
+    await spaceWithAllowlist();
+    const agent = await makeActor('mcp');
+    const reader = await makeActor();
+    grant('spc_1', agent, 'write');
+    grant('spc_1', reader, 'read');
+    const html = fixture('article.html').toString('utf8');
+    srv.routes.set('docs.test/robots.txt', () => ({ body: '' }));
+    srv.routes.set('docs.test/agents', () => ({ body: html, headers: { etag: '"v1"' } }));
+    const { document } = await call(
+      agent,
+      'documents.propose',
+      { spaceId: 'spc_1', url: srv.url('docs.test', '/agents') },
+      'mcp',
+    );
+    // In flight: the propose queued a fetch.
+    expect(await codeOf(call(agent, 'documents.refetch', { documentId: document.id }, 'mcp'))).toBe(
+      'conflict',
+    );
+    queued.length = 0;
+
+    // The extraction fails (a 1 ms budget): the document has a snapshot without text.
+    const fast = { resolver: fakeResolver(), allowAddress: fixtureOnly };
+    configureDocuments(host, () => ({ ...fast, extractTimeoutMs: 1 }));
+    try {
+      expect(await codeOf(runDocFetch({ documentId: document.id }))).toMatch(/timeout/);
+    } finally {
+      configureDocuments(host, () => fast);
+    }
+    const [failed] = await db.select().from(documents).where(eq(documents.id, document.id));
+    expect(failed!.fetchError).toMatch(/Extraction refused \(timeout\)/);
+    expect(failed!.latestSnapshotId).toBeNull();
+
+    expect(await codeOf(call(reader, 'documents.refetch', { documentId: document.id }))).toBe(
+      'forbidden',
+    );
+    const info = await call(agent, 'documents.refetch', { documentId: document.id }, 'mcp');
+    expect(info.id).toBe(document.id);
+    expect(queued).toEqual([
+      expect.objectContaining({ kind: 'doc_fetch', payload: { documentId: document.id } }),
+    ]);
+    // Same bytes: no new snapshot, extracted again (the request was unconditional).
+    expect(await runDocFetch({ documentId: document.id })).toMatch(/^Unchanged; Extracted/);
+    expect(srv.requests.filter((r) => r.path === '/agents').at(-1)!.headers['if-none-match']).toBe(
+      undefined,
+    );
+    const [fixed] = await db.select().from(documents).where(eq(documents.id, document.id));
+    expect(fixed!.fetchError).toBeNull();
+    expect(fixed!.latestSnapshotId).not.toBeNull();
+
+    // Only approved documents are fetched.
+    const off = await call(
+      agent,
+      'documents.propose',
+      { spaceId: 'spc_1', url: srv.url('elsewhere.test', '/x') },
+      'mcp',
+    );
+    expect(
+      await codeOf(call(agent, 'documents.refetch', { documentId: off.document.id }, 'mcp')),
+    ).toBe('bad_request');
   });
 });
 

@@ -1,7 +1,13 @@
 // Study as a kernel variant: its types (op inputs and outputs, database, change entities, job
 // kinds) and the hooks it gives the kernel at startup. Mirrors apps/server/src/kernel.ts.
 
-import { configureEmbeddings, configureKernel, scopeTopic } from '@autologger/kernel';
+import {
+  configureEmbeddings,
+  configureKernel,
+  publish,
+  scopeTopic,
+  useJobAnnouncer,
+} from '@autologger/kernel';
 import { configureStorage } from '@autologger/kernel/storage';
 import type { Sql } from 'postgres';
 import { type StudyCompactOpOutputs, type StudyOpOutputs, studyOpInputs } from './contract.ts';
@@ -25,6 +31,7 @@ export type ChangeEntity =
   | 'space'
   | 'space_proposals'
   | 'document'
+  | 'document_triage'
   | 'doc_source'
   | 'wiki_page'
   | 'wiki_gate_result'
@@ -38,8 +45,22 @@ export type ChangeEntity =
   | 'transcript_segment'
   | 'show_transcription';
 
-/** Realtime messages: Study's web app refetches on these (no socket yet; in-process only). */
-export type StudyBusMessage = { type: 'invalidate'; entity: string; id?: string };
+/** A job's state in its realtime message (jobs.list waitSec wakes on status changes). */
+export interface JobAnnouncement {
+  status: string;
+  kind: string;
+}
+
+/**
+ * Realtime messages: Study's web app refetches on these (no socket yet). They also cross
+ * processes through Postgres NOTIFY (the worker's job updates reach the API's jobs.list waits).
+ */
+export type StudyBusMessage = {
+  type: 'invalidate';
+  entity: string;
+  id?: string;
+  job?: JobAnnouncement;
+};
 
 declare module '@autologger/kernel' {
   interface Names {
@@ -65,6 +86,16 @@ export function setupKernel(db: Db, sqlClient: Sql): void {
     // A space's changes invalidate its change list.
     changeHint: (c) =>
       c.showId ? [scopeTopic('space', c.showId), { type: 'invalidate', entity: 'change' }] : null,
+  });
+  // The queue's claims and outcomes reach the job's space topic (jobs.list waitSec).
+  useJobAnnouncer((job) => {
+    if (job.showId)
+      publish(scopeTopic('space', job.showId), {
+        type: 'invalidate',
+        entity: 'job',
+        id: job.id,
+        job: { status: job.status, kind: job.kind },
+      });
   });
   configureEmbeddings(() => null);
   // Object storage (raw document bytes, wiki uploads): off until S3 is configured.

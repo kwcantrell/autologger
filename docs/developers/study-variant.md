@@ -59,7 +59,10 @@ hosts and wires them together.
   allowlisted at `primary`/`reputable`), `documents.approve` / `reject` (human, web),
   `documents.list`, `documents.read` (by section, paged like `transcript.text`, with the snapshot
   id), `documents.find` (full text across a space), `documents.diff` (what changed between two
-  snapshots, by section), `sources.list` / `sources.save` (the allowlist; owner/admin).
+  snapshots, by section), `documents.refetch` (retry a failed fetch or extraction),
+  `documents.note` (agents triage proposals: a note for the reviewer and a topic hint; change
+  entity `document_triage`, so undoing it never touches a decision),
+  `sources.list` / `sources.save` (the allowlist; owner/admin).
 - **Anchors**: `resolveQuote(snapshotId, selector) → { sectionPath, start, end } | null` and
   `reanchor(selector, newSnapshotId)` using the same normalized-text matching as transcript
   re-anchoring (exact, then fuzzy within the section, then the whole document).
@@ -227,7 +230,14 @@ Each step is its own PR, reviewed like steps 1–3 of the platform plan.
   at 8,000); PDF ≤ 500 pages. After: ≤ 3M characters and ≤ 2,000 sections. Extraction runs in a
   worker thread with a 30 s timeout and a 512 MB heap cap; a breach, timeout, stack overflow or
   out-of-memory is a permanent extract failure (`doc_snapshots.extract_error`,
-  `documents.fetch_error`). All limits are settings.
+  `documents.fetch_error`). All limits are settings. The worker thread answers with one tagged
+  message (`{ type: 'extract-result', ok, … }`); the parent ignores anything else on the channel
+  (under `node --watch` every thread posts its dependency list to the parent).
+- **Retrying.** `documents.refetch` (agents and web, `write`) queues `doc_fetch` again for an
+  approved document; it answers `conflict` while a `doc_fetch` / `doc_extract` of that document is
+  queued or running (`DocumentsHost.hasActiveDocumentJob`; both jobs carry `documentId` in their
+  payload). When the latest snapshot has no text (its extraction failed), the fetch is
+  unconditional and unchanged bytes are extracted again instead of answering "Unchanged".
 - **Ops.** `documents.approve`, `documents.reject` and `sources.save` are **web-only** and need
   `manage`: the trust decisions stay human. `documents.read` returns the full outline every time
   and pages section texts by `fromSection` / `nextSection` with a character budget.
@@ -270,6 +280,12 @@ real shows, main vs branch).
   kinds), `layout` (as before; Study adds practice/pattern/risk `Summary, Claims` and
   skill/agent `Instructions, Evals, Security review, Versions, Notes`), and `extensions`:
   `docCitations`, `claimKinds`, `skillKinds: { skill, agent }`, `claimStaleDays` (180).
+  `descriptions` (by op name) replaces the module's `wiki.*` op descriptions in the variant's
+  words: the module's text is AutoLogger's (shows, sessions, recaps). `variantDescribed` makes
+  each registered op read its description through `opDescription` when the tool list is built;
+  `wiki.lint` appends its `study` note after the override. Study's text is in
+  `apps/study/server/src/knowledgeDescriptions.ts`. AutoLogger passes none: its `listOps` / MCP
+  tool-list hash is unchanged.
 - **Citation kinds.** Rather than a registry refactor of the source-citation code (which every
   AutoLogger page, moment and compilation stands on), document citations are a second, separate
   parser (`contract/study.ts` `docCitations`) and index. Syntax:
@@ -435,7 +451,11 @@ same as before, and its suite passes).
   (wraps `transcript.text`), `findInTranscript` (`recordingId` or `spaceId`),
   `editTranscript`, `reviewTranscript`; web only: `transcriptTurns` (word timings),
   `playbackUrl`, and the human decisions `approve`, `reject`, `delete`. `jobs.list` takes
-  `recordingId` and the `youtube_import` / `transcribe` kinds. The transcript ops are the
+  `recordingId` and the `youtube_import` / `transcribe` kinds, and `documentId` (doc_fetch /
+  doc_extract jobs carry it in their payload and summary). `waitSec` long-polls like AutoLogger's:
+  the worker announces job status on the space topic (`useJobAnnouncer`, through Postgres NOTIFY;
+  the API listens with `listenForRemote`), and a waiting call wakes when a listed unfinished job
+  changes status. The transcript ops are the
   module's definitions run with the recording as `sessionId`; their descriptions are the
   module's in Study's words, while output field names stay the module's (`sessionId`, `show`).
   `transcript.import`, `replace`, `runs`, `setActiveRun` and `promote` are not mounted.

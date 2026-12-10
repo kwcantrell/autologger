@@ -21,7 +21,7 @@ import {
 } from '@autologger/transcripts';
 
 for (const [name, def] of Object.entries(documentChangeEntities))
-  registerChangeEntity(name as 'document' | 'doc_source', def as never);
+  registerChangeEntity(name as 'document' | 'document_triage' | 'doc_source', def as never);
 registerChangeEntity('wiki_page', wikiPageChangeEntity as never);
 registerChangeEntity('wiki_gate_result', wikiGateResultChangeEntity as never);
 registerChangeEntity('wiki_approval', wikiApprovalChangeEntity as never);

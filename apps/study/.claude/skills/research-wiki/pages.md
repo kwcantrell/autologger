@@ -15,13 +15,24 @@ tools is the space id.
 | `concept`, `question`           | term worth a page / question answered           | free                                                                                | synthesizer                                   |
 | `skill`, `agent`                | shipped skill or agent                          | `Instructions`, `Evals`, `Security review`, `Versions`, `Notes`                    | skill-builder (see skills.md)                 |
 
-Every page except the `hub` and `skill`/`agent` pages (whose body is the shipped file) starts
-with a metadata line naming its topic hub: `**Hub:** [[<topic title>]]`.
+## Hub line
+
+Every page except the `hub`, the topic-hub `concept` pages themselves and `skill`/`agent` pages
+(whose body is the shipped file) starts with a metadata line naming its topic hub:
+`**Hub:** [[<topic title>]]`. A topic hub is the hub: it carries no `**Hub:**` line.
+
+A page belongs to exactly one topic hub. When it spans several topic-map entries (agent,
+orchestration and security pages often do), pick the one it serves most for `**Hub:**`, list
+it only in that topic hub's index, and say so in the page's first paragraph: "Also relevant to
+[[<other topic>]] and [[<another>]]." (The other topic hubs may link it from their intro, not
+their lists.)
+
 Link pages with `[[Title]]`, claims with `[[Title#claim-N]]`.
 
 ## Topic hub
 
-A `concept` page per topic-map entry: one paragraph of scope, then `### Practices`,
+A `concept` page per topic-map entry, with no `**Hub:**` line (see Hub line): one
+paragraph of scope, then `### Practices`,
 `### Patterns`, `### Risks`, `### Decisions`, `### Sources` — each a list of `[[links]]` with a
 one-line gloss. Use `###`, not `##`, under a short intro so it reads as an index. The main `hub`
 page lists every topic hub under `## Topics`.
@@ -132,7 +143,7 @@ machine, skills or reports.
 | ------------------------------------------------------- | ----------------------------------------------------- |
 | list a space's recordings and their transcript status   | `recordings_list {spaceId}`, `recordings_get {recordingId}` |
 | import a YouTube video or playlist as recordings        | `recordings_importYoutube`, `recordings_importPlaylist` (`dryRun: true` first) |
-| wait for download and transcription                     | `jobs_list {spaceId, recordingId?, kinds: ["youtube_import","transcribe"], status: ["queued","running"]}` until empty |
+| wait for download and transcription                     | `jobs_list {spaceId, recordingId?, kinds: ["youtube_import","transcribe"], status: ["queued","running"], waitSec: 30}` until empty |
 | read a transcript by time range                         | `recordings_transcript` with `fromSec`/`toSec`/`ranges` |
 | search transcripts                                      | `recordings_findInTranscript {recordingId \| spaceId, pattern}` |
 

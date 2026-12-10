@@ -64,6 +64,12 @@ export const host: DocumentsHost = {
   async enqueue(_db: DbOrTx, job) {
     queued.push(job);
   },
+  async hasActiveDocumentJob(_db: DbOrTx, documentId) {
+    return queued.some(
+      (j) =>
+        (j.kind === 'doc_fetch' || j.kind === 'doc_extract') && j.payload.documentId === documentId,
+    );
+  },
   storageKey: (spaceId, documentId, snapshotId, ext) =>
     `spaces/${spaceId}/documents/${documentId}/${snapshotId}.${ext}`,
 };

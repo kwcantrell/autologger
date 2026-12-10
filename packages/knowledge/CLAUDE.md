@@ -54,12 +54,16 @@ The package root (`@autologger/knowledge`) registers nothing on import; tables a
 
 ## Variant extensions (Study)
 
-`configureKnowledge(host, { kinds, layout, extensions })` turns on the research variant's
+`configureKnowledge(host, { kinds, layout, extensions, descriptions })` turns on the research variant's
 features: `@doc:` quote citations (`wiki_doc_citations`), `## Claims` (`wiki_claims`,
 `[[Page#claim-N]]`), skill/agent pages with app-side checks, agent-side gate results
 (`wiki_gate_results`), approvals (`wiki_approvals`) and `knowledge.export`. Design and as-built:
 `docs/developers/study-variant.md` ("Knowledge additions as built").
 
+- **Op descriptions per variant.** A new `wiki.*` op is registered as
+  `variantDescribed(defineOp({...}))` so a variant's `descriptions` override can replace its text;
+  write the module's description in AutoLogger's words and add Study's to
+  `apps/study/server/src/knowledgeDescriptions.ts`.
 - **AutoLogger leaves them off and must not change.** Its op catalog (`knowledgeOpInputs`),
   descriptions, `wiki.lint` output and parsing stay byte-identical: gate new behaviour on
   `knowledgeExtensions()` (null when off), add output only under `wiki.lint`'s `study` key, keep

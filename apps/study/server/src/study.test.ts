@@ -9,7 +9,7 @@ import { readFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { configureDocuments } from '@autologger/documents';
-import { createAuthSession, upsertUser } from '@autologger/host';
+import { createAuthSession, mcpTools, upsertUser } from '@autologger/host';
 import { type Actor, claimJob, executeOp, type Surface } from '@autologger/kernel';
 import { sql } from 'drizzle-orm';
 import postgres from 'postgres';
@@ -343,6 +343,28 @@ describe('GitHub App push', () => {
   });
 });
 
+describe('MCP tool list', () => {
+  it("describes the wiki tools in Study's words, not AutoLogger's", () => {
+    const wiki = mcpTools().tools.filter((t) => t.name.startsWith('wiki_'));
+    expect(wiki.length).toBeGreaterThanOrEqual(10);
+    for (const t of wiki) {
+      // Wire names (showId, sessionId, citesSession, unknown_session, goneSessions) are fine.
+      const prose = (t.description ?? '').replace(
+        /\b(showId|sessionId|citesSession|unknown_session|goneSessions)\b/g,
+        '',
+      );
+      expect(prose, t.name).not.toMatch(
+        /\bshows?\b|\bsessions?\b|shows_list|sessions_list|\/sessions\/|recaps?\b|episodes?\b|transcript_text/i,
+      );
+    }
+    const upsert = wiki.find((t) => t.name === 'wiki_upsert')!.description!;
+    for (const s of ['@doc:<documentId>#"exact quote"', '@<recordingId>:', '## Claims', '"skill"'])
+      expect(upsert).toContain(s);
+    // wiki_lint keeps the research note after Study's text.
+    expect(wiki.find((t) => t.name === 'wiki_lint')!.description).toContain(' study (this wiki');
+  });
+});
+
 describe('seed', () => {
   it('creates the first space once: hub, Anthropic domains allowlisted, the rest proposed', async () => {
     const { seed, SEED_PROPOSED } = await import('./seed.ts');
@@ -665,6 +687,132 @@ describe('ops for the web app', () => {
       end: null,
     });
     expect(await codeOf(locate({ exact }, stranger))).toBe('not_found');
+  });
+
+  it('fetches a document again on request, once nothing is queued for it', async () => {
+    const owner = await signUp('refetch@example.test');
+    const agent = { ...owner, via: 'mcp' as const, clientName: 'Agent' };
+    const space = await call(owner, 'spaces.create', { name: 'Refetch', code: 'RFT' });
+    await call(owner, 'sources.save', {
+      spaceId: space.id,
+      add: [{ kind: 'domain', value: 'docs.test', trust: 'primary' }],
+    });
+    fixtures.routes.set('docs.test/flaky', () => ({ body: ARTICLE }));
+    const { document } = await call(agent, 'documents.propose', {
+      spaceId: space.id,
+      url: fixtures.url('docs.test', '/flaky'),
+    });
+    const refetch = () => call(agent, 'documents.refetch', { documentId: document.id }, 'mcp');
+    expect(await codeOf(refetch())).toBe('conflict');
+    await db.execute(
+      sql`update kernel.jobs set status = 'failed', attempts = 99 where payload->>'documentId' = ${document.id}`,
+    );
+    expect(await codeOf(refetch())).toBe('ok');
+    expect(await codeOf(refetch())).toBe('conflict');
+    await drainJobs();
+    const { documents: docs } = await call(agent, 'documents.list', { spaceId: space.id }, 'mcp');
+    expect(docs[0]).toMatchObject({ fetchError: null, latestSnapshotId: expect.any(String) });
+  });
+
+  it('lets agents triage proposed documents with a note and a topic hint, undoably', async () => {
+    const owner = await signUp('triage@example.test');
+    const reader = await signUp('triage-reader@example.test');
+    const agent = { ...owner, via: 'mcp' as const, clientName: 'Agent' };
+    const space = await call(owner, 'spaces.create', { name: 'Triage', code: 'TRI' });
+    const { document } = await call(
+      agent,
+      'documents.propose',
+      { spaceId: space.id, url: 'https://elsewhere.test/paper', note: 'from the arXiv feed' },
+      'mcp',
+    );
+    const note = (input: Record<string, unknown>, actor: Actor = agent) =>
+      call(actor, 'documents.note', { documentId: document.id, ...input }, 'mcp');
+    expect(
+      await note({ note: 'off-topic: protein folding, not agents', topic: 'off-topic' }),
+    ).toMatchObject({
+      note: 'from the arXiv feed',
+      triageNote: 'off-topic: protein folding, not agents',
+      triageTopic: 'off-topic',
+      triagedBy: owner.user.id,
+    });
+    // topic omitted: kept.
+    expect(await note({ note: 'still off-topic' })).toMatchObject({
+      triageNote: 'still off-topic',
+      triageTopic: 'off-topic',
+    });
+    expect(await codeOf(note({ note: 'x' }, reader))).toBe('not_found');
+    // Undo restores the previous triage only.
+    const [latest] = (await call(owner, 'changes.list', { spaceId: space.id })).filter(
+      (c: { op: string }) => c.op === 'documents.note',
+    );
+    await call(agent, 'changes.revert', { changeId: latest.id }, 'mcp');
+    const { documents: docs } = await call(owner, 'documents.list', {
+      spaceId: space.id,
+      status: 'proposed',
+    });
+    expect(docs[0]).toMatchObject({
+      status: 'proposed',
+      triageNote: 'off-topic: protein folding, not agents',
+    });
+    // Rejecting stays a person's decision, and a decided document is no longer triaged.
+    expect(await codeOf(call(agent, 'documents.reject', { documentId: document.id }, 'mcp'))).toBe(
+      'not_found',
+    );
+    await call(owner, 'documents.reject', { documentId: document.id });
+    expect(await codeOf(note({ note: 'late' }))).toBe('bad_request');
+  });
+
+  it("lists a document's jobs and long-polls them with waitSec", async () => {
+    const owner = await signUp('jobwait@example.test');
+    const agent = { ...owner, via: 'mcp' as const, clientName: 'Agent' };
+    const space = await call(owner, 'spaces.create', { name: 'Waits', code: 'WTS' });
+    await call(owner, 'sources.save', {
+      spaceId: space.id,
+      add: [{ kind: 'domain', value: 'docs.test', trust: 'primary' }],
+    });
+    fixtures.routes.set('docs.test/wait', () => ({ body: ARTICLE }));
+    const { document } = await call(agent, 'documents.propose', {
+      spaceId: space.id,
+      url: fixtures.url('docs.test', '/wait'),
+    });
+    const other = await call(agent, 'documents.propose', {
+      spaceId: space.id,
+      url: fixtures.url('docs.test', '/other'),
+    });
+    const list = (input: Record<string, unknown> = {}) =>
+      call(
+        agent,
+        'jobs.list',
+        { spaceId: space.id, documentId: document.id, status: ['queued', 'running'], ...input },
+        'mcp',
+      );
+    const queued = await list();
+    expect(queued).toEqual([
+      expect.objectContaining({ kind: 'doc_fetch', documentId: document.id, status: 'queued' }),
+    ]);
+    expect(other.document.id).not.toBe(document.id);
+
+    const t0 = Date.now();
+    // The agent's loop: wait until nothing of this document is pending. Each call is woken by a
+    // status change (the claim, then the finish), long before waitSec.
+    const waitLoop = (async () => {
+      for (let i = 0; i < 5; i++) {
+        const pending = await list({ waitSec: 30 });
+        if (!pending.length) return i;
+      }
+      return -1;
+    })();
+    await new Promise((r) => setTimeout(r, 50));
+    await drainJobs();
+    expect(await waitLoop).toBeGreaterThanOrEqual(0);
+    expect(Date.now() - t0).toBeLessThan(10_000);
+    // Nothing pending: answers at once.
+    const t1 = Date.now();
+    expect(await list({ waitSec: 30 })).toEqual([]);
+    expect(Date.now() - t1).toBeLessThan(2_000);
+    const all = await list({ status: undefined });
+    expect(all.map((j: { kind: string }) => j.kind)).toEqual(['doc_fetch']);
+    expect(all[0]).toMatchObject({ documentId: document.id, status: 'done' });
   });
 
   it('adds, updates and removes single allowlist entries (people only)', async () => {

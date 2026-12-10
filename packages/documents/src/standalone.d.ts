@@ -10,7 +10,7 @@ declare module '@autologger/kernel' {
     outputs: DocumentOpOutputs;
   }
   interface Names {
-    changeEntity: 'document' | 'doc_source';
+    changeEntity: 'document' | 'document_triage' | 'doc_source';
     jobKind: 'doc_fetch' | 'doc_extract' | 'feed_poll';
   }
 }
