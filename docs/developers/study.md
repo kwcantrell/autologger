@@ -6,6 +6,9 @@ It is its own deployment (own database, users and storage) and shares only code 
 
 ## Locally, beside the AutoLogger dev stack
 
+Contributors with the `autologger-dev` plugin can let Claude do these steps: the
+`autologger-dev:dev-stack` skill covers Study (its `study.md`).
+
 Create `.env.study` at the repo root (never commit it):
 
 ```sh
@@ -93,8 +96,15 @@ agent** → create a token (shown once), then:
 claude mcp add --transport http study http://localhost:5183/mcp --header "Authorization: Bearer <token>"
 ```
 
-Name the server `study`: the research-wiki agents in `apps/study/.claude/agents` list their
-tools as `mcp__study__*`. Revoke a token under **Connect an agent** when it is no longer used.
+Name the server `study`: the research-wiki agents of the `study` Claude Code plugin list their
+tools as `mcp__study__*`. Install the plugin from this repository's marketplace:
+
+```sh
+claude plugin marketplace add kwcantrell/autologger
+claude plugin install study@autologger
+```
+
+Revoke a token under **Connect an agent** when it is no longer used.
 
 **MCP with OAuth** (claude.ai connectors, or Claude Code without a stored token). Use the
 authorization server at the same origin: add `<STUDY_PUBLIC_URL>/mcp` as a connector, sign in,
@@ -117,8 +127,9 @@ node apps/study/scripts/rpc.mjs wiki_upsert @page.json --file bodyMd=draft.md
 The script prints the result as JSON, or the error on stderr with exit code 1. It retries 429
 and 5xx responses with backoff, and refuses plain `http` except to localhost. The token is read
 only from the environment and is never printed or written. The research-wiki pipeline
-(`apps/study/.claude/skills/research-wiki`) uses the script whenever the `study` MCP server is
-not connected; start Claude Code in `apps/study` so its agents load.
+(the `study:research-wiki` skill, `plugins/study`) uses the script whenever the `study` MCP
+server is not connected. The script lives only in this repository, so a headless run needs a
+checkout and runs from its root, with the `study` plugin installed so its agents load.
 
 ## The GitHub App (export)
 

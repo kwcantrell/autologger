@@ -1,7 +1,7 @@
 # packages/ui — working notes for agents
 
-`@autologger/ui` is the browser code every variant web app shares (AutoLogger's `apps/web`, later
-`apps/study`). It is source-only TypeScript/TSX consumed by Vite; there is no build step.
+`@autologger/ui` is the browser code every variant web app shares (AutoLogger's `apps/web`, Study's
+`apps/study/web`). It is source-only TypeScript/TSX consumed by Vite; there is no build step.
 
 ## What's here
 
@@ -66,4 +66,4 @@ npm run build -w @autologger/web      # the real check that the package works in
 node_modules/.bin/biome check packages/ui
 ```
 
-Skills: `.claude/skills/add-primitive`, `.claude/skills/expose-view`.
+Skills: `autologger-dev:ui-package` (recipes for adding a primitive and exposing a view to variants), from the `autologger-dev` plugin in `plugins/`.

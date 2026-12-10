@@ -4,7 +4,7 @@
     "autologger": {
       "source": {
         "source": "github",
-        "repo": "kwcantrell/autologger-marketplace"
+        "repo": "kwcantrell/autologger"
       }
     },
     "impeccable": {
@@ -16,13 +16,54 @@
   },
   "enabledPlugins": {
     "autologger@autologger": true,
-    "autologger-ask@autologger": true,
-    "autologger-contribute@autologger": true,
     "autologger-dev@autologger": true,
     "impeccable@impeccable": true,
     "react-best-practices@autologger": true,
     "composition-patterns@autologger": true,
     "react-view-transitions@autologger": true,
-    "react-expert@autologger": true
+    "react-expert@autologger": true,
+    "study@autologger": true
+  },
+  "permissions": {
+    "allow": [
+      "Bash(cd apps/stt && .tools/bin/uv sync:*)",
+      "Bash(cd apps/stt && .venv/bin/python -m pytest:*)",
+      "Bash(cd apps/stt && .venv/bin/python -m stt.cli:*)",
+      "Bash(cd apps/stt && .venv/bin/python scripts/evaluate.py:*)",
+      "Bash(cd apps/stt && .venv/bin/python scripts/fetch_eval.py:*)",
+      "Bash(cd apps/stt && .venv/bin/python scripts/run_eval.py:*)",
+      "Bash(cd apps/stt && .venv/bin/ruff check:*)",
+      "Bash(cd packages/documents && ../../node_modules/.bin/drizzle-kit generate:*)",
+      "Bash(cd packages/documents && ../../node_modules/.bin/vitest run:*)",
+      "Bash(docker compose -f compose.study.yaml:*)",
+      "Bash(node_modules/.bin/biome check packages/kernel:*)",
+      "Bash(node_modules/.bin/biome check packages/knowledge:*)",
+      "Bash(node_modules/.bin/biome check packages/media:*)",
+      "Bash(node_modules/.bin/biome check packages/transcripts:*)",
+      "Bash(node_modules/.bin/biome check packages/ui:*)",
+      "Bash(npm run build -w @autologger/study-web:*)",
+      "Bash(npm run build -w @autologger/web:*)",
+      "Bash(npm run db:generate -w @autologger/study-server:*)",
+      "Bash(npm run schema -w @autologger/transcripts:*)",
+      "Bash(npm run typecheck -w @autologger/documents:*)",
+      "Bash(npm run typecheck -w @autologger/kernel:*)",
+      "Bash(npm run typecheck -w @autologger/media:*)",
+      "Bash(npm run typecheck -w @autologger/study-server:*)",
+      "Bash(npm run typecheck -w @autologger/study-web:*)",
+      "Bash(npm run typecheck -w @autologger/transcripts:*)",
+      "Bash(npm run typecheck -w @autologger/ui:*)",
+      "Bash(npm test -w @autologger/documents:*)",
+      "Bash(npm test -w @autologger/kernel:*)",
+      "Bash(npm test -w @autologger/knowledge:*)",
+      "Bash(npm test -w @autologger/media:*)",
+      "Bash(npm test -w @autologger/study-server:*)",
+      "Bash(npm test -w @autologger/transcripts:*)",
+      "Bash(npm test -w @autologger/ui:*)",
+      "Bash(npm test -w @autologger/web:*)",
+      "Bash(npx tsc -p packages/knowledge:*)",
+      "Bash(nvidia-smi:*)",
+      "Bash(uv run --directory apps/stt pytest:*)",
+      "Bash(uv run --directory apps/stt ruff check:*)"
+    ]
   }
 }

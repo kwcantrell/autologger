@@ -65,7 +65,7 @@ then, from that read:
 
 Create a page only for a person, bit or topic that comes up in **two or more** sessions; fix all
 titles before writing so writers can link each other's pages. Split writers so no two edit the
-same page. Each page (the `show-wiki` skill's Shared page layout): what it is, its story told
+same page. Each page (the Shared page layout in the `autologger` plugin's `references/wiki-conventions.md`): what it is, its story told
 with the real lines (a bit's first time and best instances, a topic's story so far, a person's
 best stories), a best-of list, then a complete index — one full sentence per appearance with a
 visible clock label — and every alias. The hub opens with a few sentences for a newcomer, then

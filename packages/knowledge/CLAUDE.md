@@ -5,6 +5,9 @@ revisions, `[[links]]`, body uploads, citations of source time ranges, lint, and
 graph built from them. Design: `docs/developers/platform-modules.md` (step 2). It is the template
 for the transcripts and media modules, so keep its shape.
 
+Step-by-step recipes (page kinds, citation syntax, export gates): the
+`autologger-dev:knowledge-module` skill in `plugins/autologger-dev`.
+
 ## Vocabulary
 
 - **Space**: what a wiki belongs to (AutoLogger: a show). **Source**: a recording pages cite by

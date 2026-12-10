@@ -78,9 +78,9 @@ Agents write most of the wiki:
 - The [show-wiki skill](/docs/agents/plugins#autologger) writes a session recap and updates the
   people, bit and topic pages it mentions.
 - The [knowledge-graph skill](/docs/agents/plugins#autologger) builds a detailed, cited wiki for a
-  whole show (`detailed-wiki` runs it without transcript cleanup, topics and events).
-- The [ask skill](/docs/agents/plugins#autologger-ask) saves each answered question as a Question
-  page; see [Ask and compilations](/docs/guide/ask-and-compilations).
+  whole show (its `recaps` level skips transcript cleanup, topics and events).
+- The [ask skill](/docs/agents/plugins#autologger) saves an answered question as a Question
+  page when it spans two or more sessions (or when you ask); see [Ask and compilations](/docs/guide/ask-and-compilations).
 
 Without the plugins, any MCP client can use the server's `update_show_wiki` prompt.
 

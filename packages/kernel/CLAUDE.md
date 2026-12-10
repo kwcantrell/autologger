@@ -3,6 +3,9 @@
 What every module (media, transcripts, knowledge) and every variant app (AutoLogger today, a
 Student variant later) builds on. Design: `docs/developers/platform-modules.md`.
 
+Step-by-step recipes (registering a scope kind, change entity or job kind): the
+`autologger-dev:kernel` skill in `plugins/autologger-dev`.
+
 ## What the kernel is (and isn't)
 
 - **Is:** the ops registry (`defineOp`, `executeOp`, Ctx, Actor), errors, ids, the change-log

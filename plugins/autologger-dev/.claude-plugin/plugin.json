@@ -1,0 +1,46 @@
+{
+  "name": "autologger-dev",
+  "version": "2.0.0",
+  "description": "Build AutoLogger: onboarding and the idea-to-PR workflow, one guide per area of the code (ops, schema, kernel, knowledge, transcripts, media, documents, stt, UI, web, Companion, plugins), the dev stack, architecture-review, browser smoke, visual-review, bug-hunt, UI-design, React and stt-eval agents, hooks that protect generated migrations and secrets and keep follow-ups tracked, and MCP connections to your dev server and shadcn/ui. Depends on the impeccable design plugin and four pinned React skill plugins.",
+  "author": {
+    "name": "AutoLogger"
+  },
+  "homepage": "https://github.com/kwcantrell/autologger/tree/main/plugins/autologger-dev",
+  "repository": "https://github.com/kwcantrell/autologger",
+  "keywords": [
+    "autologger",
+    "development",
+    "contributing",
+    "typescript",
+    "drizzle",
+    "react",
+    "stt"
+  ],
+  "userConfig": {
+    "dev_url": {
+      "type": "string",
+      "title": "Dev server URL",
+      "description": "Origin of your local AutoLogger dev server (the Vite URL that proxies the API), used for the autologger-local MCP server and the seed script.",
+      "required": true,
+      "default": "http://localhost:5173"
+    }
+  },
+  "dependencies": [
+    {
+      "name": "impeccable",
+      "marketplace": "impeccable"
+    },
+    {
+      "name": "react-best-practices"
+    },
+    {
+      "name": "composition-patterns"
+    },
+    {
+      "name": "react-view-transitions"
+    },
+    {
+      "name": "react-expert"
+    }
+  ]
+}

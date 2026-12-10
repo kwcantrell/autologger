@@ -8,6 +8,9 @@ re-fetches. Designs: `docs/developers/study-variant.md` (why, and "Documents as 
 
 AutoLogger does not use this module; the Study variant (`apps/study`, later) will.
 
+Step-by-step recipes (extractors, source kinds): the `autologger-dev:documents-module` skill in
+`plugins/autologger-dev`.
+
 ## Vocabulary
 
 - **Space**: where documents are collected (a Study course or research topic); belongs to a

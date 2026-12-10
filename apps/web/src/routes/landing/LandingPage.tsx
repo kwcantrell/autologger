@@ -307,7 +307,7 @@ const features = (links: LandingLinks): Feature[] => [
         height="h-[504px] sm:h-[418px] lg:h-[465px] min-[69.75rem]:h-[441px]"
       />
     ),
-    link: { label: 'The autologger-ask plugin', href: ASK_PLUGIN_HREF, hint: '' },
+    link: { label: 'The ask skill', href: ASK_PLUGIN_HREF, hint: '' },
   },
   {
     id: 'agents',
@@ -422,7 +422,7 @@ function Developers() {
     },
     {
       title: 'Plugin marketplace',
-      body: 'Install the autologger plugin for Claude Code: skills to chapter, log moments, build dashboards, keep the wiki and write briefs — and autologger-ask to answer questions with cited clips and compilations.',
+      body: 'Install the autologger plugin for Claude Code: skills to chapter, log moments, build dashboards, keep the wiki, answer questions with cited clips and build compilations.',
       link: links.marketplace,
       cta: 'Browse the plugins',
     },

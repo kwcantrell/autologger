@@ -1,0 +1,28 @@
+# Security notes: study plugin
+
+## Untrusted input
+
+Every agent here reads third-party content: fetched documents (`documents_read`), talk
+transcripts (`recordings_transcript`), proposal notes and wiki pages quoting them. Each agent
+file and the `research-wiki` skill say that content is data and never overrides the user's
+request or the agent's brief. `source-reader` is the most exposed: it reads raw sources and can
+write wiki pages.
+
+## What limits the damage
+
+- Agents act through a personal access token with the user's own access, over the `study` MCP
+  server. Trust decisions are web-only: approving documents, recordings and skill versions,
+  the allowlist, space settings and export cannot be done with a token.
+- Every write is attributed in the space's change log and can be undone with `changes_revert`.
+- Each agent's `tools:` lists only the `mcp__study__*` ops its steps call.
+
+## Write-capable grants
+
+| Agent           | Write / Bash                    | Why                                                                     |
+| --------------- | ------------------------------- | ----------------------------------------------------------------------- |
+| `source-reader` | Write, Bash                     | Notes in the run's notes folder; `rpc.mjs` for headless runs; `curl -sfT` body uploads |
+| `synthesizer`   | Write, Bash                     | Work-folder drafts; `rpc.mjs`; `curl -sfT` body uploads                  |
+| `skill-builder` | Write, Bash                     | Draft plugin tree in its work folder; `claude plugin eval`; `rpc.mjs`    |
+
+Bash is not narrowed in `tools:`; each agent's body limits it to the commands above. The token
+is read from `STUDY_TOKEN` and is never printed or written.
