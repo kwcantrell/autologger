@@ -16,6 +16,7 @@
   },
   "dependencies": {
     "@autologger/contract": "*",
+    "@autologger/host": "*",
     "@autologger/kernel": "*",
     "@autologger/knowledge": "*",
     "@autologger/media": "*",
