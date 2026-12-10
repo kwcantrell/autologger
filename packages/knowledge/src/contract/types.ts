@@ -129,6 +129,47 @@ export interface WikiLint {
     goneSessions: number;
     layout: number;
   };
+  /** Study extensions (only when the variant turns them on; absent for AutoLogger). */
+  study?: StudyLint;
+}
+
+/** What a document citation's quote did since the page was saved (wiki.lint `study`). */
+export type DocCitationStatus =
+  | 'moved'
+  | 'changed'
+  | 'gone'
+  | 'stale_snapshot'
+  | 'unknown_document'
+  | 'no_text';
+
+/** wiki.lint's Study part: document citations, claims, skill and agent pages, long quotes. */
+export interface StudyLint {
+  /** Document citations needing a look (quotes that are fine are left out). */
+  docCitations: {
+    pageId: string;
+    title: string;
+    kind: string;
+    items: { docId: string; exact: string; status: DocCitationStatus }[];
+  }[];
+  /** Claims items that are malformed, under-sourced or stale. */
+  claims: { pageId: string; title: string; kind: string; issues: string[] }[];
+  /** Skill and agent pages: app-side gate issues and the state of the agent-side gates. */
+  skills: {
+    pageId: string;
+    title: string;
+    kind: string;
+    issues: { gate: string; message: string }[];
+  }[];
+  /** Quotes over 50 words or 2 sentences (export refuses them). */
+  longQuotes: { pageId: string; title: string; kind: string; excerpts: string[] }[];
+  counts: {
+    docCitations: number;
+    docCitationIssues: number;
+    claims: number;
+    claimIssues: number;
+    skillIssues: number;
+    longQuotes: number;
+  };
 }
 
 /**

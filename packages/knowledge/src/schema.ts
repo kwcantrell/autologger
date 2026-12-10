@@ -166,3 +166,109 @@ export const wikiUploads = knowledge.table(
   },
   (t) => [index('wiki_uploads_expires').on(t.expiresAt)],
 );
+
+// ── Study extensions (configureKnowledge `extensions`): empty for a variant that leaves them off.
+
+/**
+ * Document citation index: the `[label](@doc:<docId>#"quote")` citations of each page's current
+ * body, kept in step with every body write and undo like wiki_citations (a separate table because
+ * wiki_citations' source columns are NOT NULL and every source query reads it). `snapshotId` and
+ * `sectionPath` are where the quote was found when the body was saved (null when the document had
+ * no text yet or the quote was not found): wiki.lint re-anchors from there onto the newest
+ * snapshot.
+ */
+export const wikiDocCitations = knowledge.table(
+  'wiki_doc_citations',
+  {
+    fromPageId: text('from_page_id')
+      .notNull()
+      .references(() => wikiPages.id, { onDelete: 'cascade' }),
+    ord: integer('ord').notNull(),
+    docId: text('doc_id').notNull(),
+    /** The TextQuoteSelector as written: exact, plus prefix/suffix when given. */
+    selector: jsonb('selector')
+      .$type<{ exact: string; prefix?: string; suffix?: string }>()
+      .notNull(),
+    label: text('label').notNull(),
+    snapshotId: text('snapshot_id'),
+    sectionPath: text('section_path'),
+  },
+  (t) => [
+    primaryKey({ columns: [t.fromPageId, t.ord] }),
+    index('wiki_doc_citations_doc').on(t.docId),
+  ],
+);
+
+/**
+ * Claim index: the `## Claims` items of pages whose kind has claims, kept in step with every body
+ * write and undo. `changedAt` moves only when a claim's text, status or applies-to changes, so
+ * skills citing it know when to be re-checked.
+ */
+export const wikiClaims = knowledge.table(
+  'wiki_claims',
+  {
+    pageId: text('page_id')
+      .notNull()
+      .references(() => wikiPages.id, { onDelete: 'cascade' }),
+    /** `claim-N`, as `[[Page#claim-N]]` links it. */
+    anchor: text('anchor').notNull(),
+    ord: integer('ord').notNull(),
+    text: text('text').notNull(),
+    /** md5 of text, status and applies: what makes a claim "changed". */
+    hash: text('hash').notNull(),
+    status: text('status').notNull(),
+    applies: text('applies').notNull().default(''),
+    /** As written (YYYY-MM-DD expected; wiki.lint flags anything else). */
+    checked: text('checked').notNull().default(''),
+    tags: jsonb('tags').$type<string[]>().notNull().default([]),
+    docIds: jsonb('doc_ids').$type<string[]>().notNull().default([]),
+    /** Source (recording) citations on the claim line. */
+    sourceCites: integer('source_cites').notNull().default(0),
+    changedAt: ts('changed_at').notNull().defaultNow(),
+  },
+  (t) => [primaryKey({ columns: [t.pageId, t.anchor] })],
+);
+
+/**
+ * Agent-side gate results of skill and agent pages (evals, trigger check, security review,
+ * plugin validation), written by wiki.recordGate. A result is current while it is newer than the
+ * page's last body change and every claim the page cites.
+ */
+export const wikiGateResults = knowledge.table(
+  'wiki_gate_results',
+  {
+    id: text('id').primaryKey(),
+    pageId: text('page_id')
+      .notNull()
+      .references(() => wikiPages.id, { onDelete: 'cascade' }),
+    gate: text('gate', { enum: ['evals', 'trigger', 'security', 'validation'] }).notNull(),
+    result: text('result', { enum: ['pass', 'pass_with_notes', 'fail'] }).notNull(),
+    /** The page revision the run checked. */
+    revision: integer('revision').notNull(),
+    runId: text('run_id').notNull(),
+    details: text('details').notNull().default(''),
+    createdBy: text('created_by').references(() => users.id, { onDelete: 'set null' }),
+    via: text('via', { enum: viaEnum }).notNull(),
+    createdAt: created(),
+  },
+  (t) => [index('wiki_gate_results_page').on(t.pageId, t.gate, t.createdAt)],
+);
+
+/**
+ * Human approvals of a skill or agent page revision (wiki.approve, web only). Export ships the
+ * approved revision only while it is still the page's current one.
+ */
+export const wikiApprovals = knowledge.table(
+  'wiki_approvals',
+  {
+    id: text('id').primaryKey(),
+    pageId: text('page_id')
+      .notNull()
+      .references(() => wikiPages.id, { onDelete: 'cascade' }),
+    revision: integer('revision').notNull(),
+    approvedBy: text('approved_by').references(() => users.id, { onDelete: 'set null' }),
+    note: text('note').notNull().default(''),
+    createdAt: created(),
+  },
+  (t) => [uniqueIndex('wiki_approvals_page_revision').on(t.pageId, t.revision)],
+);

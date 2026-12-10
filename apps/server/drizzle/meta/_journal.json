@@ -309,6 +309,13 @@
       "when": 1796879335376,
       "tag": "0043_orphan_scan_indexes",
       "breakpoints": true
+    },
+    {
+      "idx": 44,
+      "version": "7",
+      "when": 1796883770782,
+      "tag": "0044_knowledge_study",
+      "breakpoints": true
     }
   ]
 }

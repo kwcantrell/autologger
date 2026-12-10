@@ -103,4 +103,72 @@ export interface KnowledgeHost {
   storage: KnowledgeStorage;
   /** The variant's public base URL, without a trailing slash (JSON-LD `@base`). */
   publicUrl(): string;
+
+  // ── Study extensions (configureKnowledge `extensions`); a variant leaving them off omits these.
+
+  /**
+   * Find document quotes (extensions.docCitations): for each ref, the document in this space
+   * (another space's or a missing id → `unknown_document`) and where its quote is in the newest
+   * snapshot. With `snapshotId` (where the quote was found when the page was saved) the quote is
+   * re-anchored from there (documents' reanchor: same, moved, changed or gone); without it, it is
+   * looked up in the newest snapshot. No access check (the caller checked the space).
+   */
+  docAnchors?(db: DbOrTx, spaceId: string, refs: DocAnchorRef[]): Promise<DocAnchor[]>;
+  /**
+   * Push an exported plugin tree as a release (knowledge.export's job): a new branch
+   * `release/<version>` with one commit holding exactly `files`, and the tag `v<version>`, to the
+   * space's configured repository. Never force-pushes and never touches the default branch; an
+   * existing tag or branch fails (conflict). AutoLogger-free reference: exportGit.ts.
+   */
+  pushExport?(spaceId: string, release: ExportRelease): Promise<ExportPushResult>;
+  /** Queue knowledge.export's job (the variant's job queue); returns its id. */
+  enqueueExport?(db: DbOrTx, job: ExportJob): Promise<string>;
+}
+
+/** One document quote to find (see KnowledgeHost.docAnchors). */
+export interface DocAnchorRef {
+  docId: string;
+  exact: string;
+  prefix?: string;
+  suffix?: string;
+  snapshotId?: string | null;
+  sectionPath?: string | null;
+}
+
+export interface DocAnchor {
+  /** unknown_document: not a document of this space; no_text: nothing fetched or extracted yet. */
+  status: 'same' | 'moved' | 'changed' | 'gone' | 'unknown_document' | 'no_text';
+  /** The newest snapshot the quote was looked for in (null without one). */
+  snapshotId: string | null;
+  sectionPath: string | null;
+  title: string | null;
+  url: string | null;
+  /** The trust tier of the allowlist entry the document came through. */
+  trust: 'primary' | 'reputable' | 'community' | null;
+  /** When the document's text last changed (its newest snapshot with new content). */
+  changedAt: Date | null;
+}
+
+/** A plugin release to push. */
+export interface ExportRelease {
+  version: string;
+  /** Plugin-relative paths → UTF-8 contents. */
+  files: { path: string; content: string }[];
+  message: string;
+}
+
+export interface ExportPushResult {
+  branch: string;
+  tag: string;
+  commit: string;
+}
+
+/** knowledge.export's job payload. */
+export interface ExportJob {
+  spaceId: string;
+  teamId: string;
+  version: string;
+  actorId: string;
+  /** The tree the op checked (every gate passed), pushed as is. */
+  files: { path: string; content: string }[];
 }

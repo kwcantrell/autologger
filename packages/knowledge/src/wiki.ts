@@ -14,7 +14,7 @@ import {
 } from '@autologger/kernel';
 import type { UserRef } from '@autologger/kernel/contract';
 import { and, asc, desc, eq, inArray, isNull, ne, or, type SQL, sql } from 'drizzle-orm';
-import { knowledgeConfig, knowledgeHost } from './config.ts';
+import { knowledgeConfig, knowledgeExtensions, knowledgeHost } from './config.ts';
 import {
   normTitle,
   unresolvedShortCitations,
@@ -31,6 +31,7 @@ import {
   wikiPages as pages,
   wikiRevisions as revisions,
 } from './schema.ts';
+import { indexStudy, linkNorm } from './study.ts';
 
 /** Users as records show them: name, else email. */
 export async function userRefs(
@@ -86,7 +87,7 @@ export async function layerOf(
 export async function requireSpace(
   ctx: Ctx,
   spaceId: string,
-  need: 'read' | 'write',
+  need: 'read' | 'write' | 'manage',
 ): Promise<{ teamId: string }> {
   const { info } = await requireScope(
     ctx,
@@ -95,7 +96,7 @@ export async function requireSpace(
   );
   // A write holds the space until commit, so it cannot leave a page in a space deleted
   // meanwhile; a delete that committed first answers not_found.
-  if (need === 'write' && !(await knowledgeHost().lockSpace(ctx.db, spaceId)))
+  if (need !== 'read' && !(await knowledgeHost().lockSpace(ctx.db, spaceId)))
     throw notFound('Show');
   return { teamId: info.teamId };
 }
@@ -254,12 +255,18 @@ export async function indexWikiLinks(
   sessionId?: string | null,
 ) {
   await db.delete(links).where(eq(links.fromPageId, pageId));
-  const targets = wikiLinkTargets(bodyMd);
+  const ext = knowledgeExtensions();
+  let targets = wikiLinkTargets(bodyMd);
+  // Study: `[[Page#claim-3]]` links the page; one row per page however many claims it links.
+  if (ext) {
+    const seen = new Set<string>();
+    targets = targets.filter((t) => !seen.has(linkNorm(t)) && seen.add(linkNorm(t)));
+  }
   if (targets.length)
     await db.insert(links).values(
       targets.map((target, i) => ({
         fromPageId: pageId,
-        targetNorm: normTitle(target),
+        targetNorm: ext ? linkNorm(target) : normTitle(target),
         target,
         ord: i + 1,
       })),
@@ -277,6 +284,7 @@ export async function indexWikiLinks(
         label: c.label,
       })),
     );
+  if (ext) await indexStudy(db, pageId);
 }
 
 /** Reject short citations without a session (`[label](@1664-1760)`) on a page that has none. */
@@ -387,7 +395,7 @@ export async function unresolvedTargets(
   const targets = wikiLinkTargets(bodyMd);
   if (!targets.length) return [];
   const byName = await wikiNames(db, layer, false, reader);
-  return targets.filter((t) => !byName.has(normTitle(t)));
+  return targets.filter((t) => !byName.has(linkNorm(t)));
 }
 
 /** First paragraph of a body, skipping headings, capped at 400 characters. */

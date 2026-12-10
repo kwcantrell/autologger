@@ -3,5 +3,6 @@
 
 export * from './knowledge.ts';
 export * from './ops.ts';
+export * from './study.ts';
 export * from './types.ts';
 export * from './wikiLinks.ts';
