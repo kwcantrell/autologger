@@ -24,7 +24,7 @@ CHUNK_SEC = float(os.environ.get("STT_ASR_CHUNK_SEC", "60"))
 BATCH = 4
 # Boost strength for key phrases (NeMo boosting tree, greedy TDT). Higher pushes terms harder and
 # raises the risk of forcing a term onto audio that doesn't say it ("key-term bleed").
-BOOST_ALPHA = 0.5
+BOOST_ALPHA = float(os.environ.get("STT_BOOST_ALPHA", "0.5"))
 
 
 @dataclass
@@ -57,7 +57,7 @@ class NemoAsr:
         self.device = device
         self._model = None
         self._lock = threading.Lock()
-        self._boost_key: tuple[str, ...] | None = None
+        self._boost_key: tuple[tuple[str, ...], bool] | None = None
 
     @property
     def version(self) -> str:
@@ -73,18 +73,18 @@ class NemoAsr:
             self._configure(())
         return self._model
 
-    def _configure(self, phrases: tuple[str, ...]) -> None:
+    def _configure(self, phrases: tuple[str, ...], confidence: bool = True) -> None:
         """Greedy batched TDT decoding with word confidence, and phrase boosting when `phrases`."""
         from omegaconf import open_dict
 
-        if phrases == self._boost_key:
+        if (phrases, confidence) == self._boost_key:
             return
         m = self._model
         cfg = m.cfg.decoding
         with open_dict(cfg):
             cfg.strategy = "greedy_batch"
             cfg.confidence_cfg = {
-                "preserve_word_confidence": True, "preserve_token_confidence": False,
+                "preserve_word_confidence": confidence, "preserve_token_confidence": False,
                 "aggregation": "mean", "exclude_blank": True, "tdt_include_duration": False,
                 "method_cfg": {"name": "entropy", "entropy_type": "tsallis", "alpha": 0.5, "entropy_norm": "exp"},
             }
@@ -96,7 +96,7 @@ class NemoAsr:
                 cfg.greedy.boosting_tree = None
                 cfg.greedy.boosting_tree_alpha = 0.0
         m.change_decoding_strategy(cfg, verbose=False)
-        self._boost_key = phrases
+        self._boost_key = (phrases, confidence)
 
     def transcribe(self, audio: Audio, phrases: list[str], progress=lambda f: None,
                    check=lambda: None) -> list[AsrWord]:
@@ -133,22 +133,40 @@ class NemoAsr:
             check()
             batch = pieces[b:b + BATCH]
             arrays = [audio.samples[int(s * audio.sr): int(e * audio.sr)] for s, e in batch]
-            with torch.inference_mode(), torch.autocast("cuda", dtype=torch.bfloat16,
-                                                        enabled=self.device.startswith("cuda")):
-                hyps = m.transcribe(arrays, batch_size=len(arrays), timestamps=True, verbose=False)
+
+            def run(arrays=arrays):
+                with torch.inference_mode(), torch.autocast("cuda", dtype=torch.bfloat16,
+                                                            enabled=self.device.startswith("cuda")):
+                    return m.transcribe(arrays, batch_size=len(arrays), timestamps=True, verbose=False)
+
+            try:
+                hyps = run()
+            except RuntimeError as e:
+                # NeMo's word-confidence aggregation can fail on boosted hypotheses (token/word
+                # mismatch). Decode this batch again without word confidence rather than failing.
+                if "confidence" not in str(e):
+                    raise
+                log.warning("word confidence failed (%s); decoding %d piece(s) without it", e, len(batch))
+                phrases = self._boost_key[0] if self._boost_key else ()
+                self._configure(phrases, confidence=False)
+                try:
+                    hyps = run()
+                finally:
+                    self._configure(phrases, confidence=True)
             for (s, _e), h in zip(batch, hyps):
                 ts = (h.timestamp or {}).get("word") or []
                 confs = h.word_confidence or []
                 if confs and len(confs) != len(ts):
                     log.warning("word confidence count %d != word count %d", len(confs), len(ts))
                 for k, w in enumerate(ts):
-                    raw = confs[k] if k < len(confs) else 1.0
+                    raw = confs[k] if k < len(confs) else NO_CONF
                     raw = float(raw.item() if hasattr(raw, "item") else raw)
                     words.append(AsrWord(w["word"], s + float(w["start"]), s + float(w["end"]), raw))
             progress(min(1.0, (b + len(batch)) / len(pieces)))
         return words
 
 
+NO_CONF = 0.6  # raw confidence for words decoded without it (≈ 0.93 after calibration)
 GAP_MIN_SEC = 4.0  # a stretch without words this long…
 GAP_SPEECH_FRAC = 0.5  # …that is mostly loud (speech level) gets decoded again
 GAP_CONTEXT_SEC = 3.0
