@@ -31,7 +31,9 @@ export const TEST_DATABASE_URL =
   'postgres://autologger:autologger@localhost:54329/autologger_test';
 
 /** The kernel tables come from the reference variant's migrations folder (SQL files only). */
-const VARIANT_MIGRATIONS = fileURLToPath(new URL('../../../apps/server/drizzle', import.meta.url));
+const VARIANT_MIGRATIONS = fileURLToPath(
+  new URL('../../../apps/autologger/server/drizzle', import.meta.url),
+);
 
 export const sqlClient = postgres(TEST_DATABASE_URL, { max: 4, onnotice: () => {} });
 export const db = drizzle(sqlClient, {

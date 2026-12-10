@@ -7,7 +7,7 @@ import { defineConfig, type Plugin } from 'vite';
 import { docMetaFromFile, sortDocs } from './src/routes/docs/docsIndex';
 
 const API = process.env.API_URL ?? 'http://localhost:18081';
-const DOCS_DIR = fileURLToPath(new URL('../../docs', import.meta.url));
+const DOCS_DIR = fileURLToPath(new URL('../../../docs', import.meta.url));
 
 /**
  * `virtual:docs`: the published pages of the repo's docs/ folder (files with front matter, see

@@ -1,7 +1,7 @@
 // Check or run the one-time move of pre-v2 transcripts to transcripts v2 by hand (the worker does
 // it in the background at startup; packages/transcripts/src/migrateV2.ts):
 //
-//   node --env-file-if-exists=../../.env src/transcript/migrate.ts [--dry-run] [--session <id>…]
+//   node --env-file-if-exists=../../../.env src/transcript/migrate.ts [--dry-run] [--session <id>…]
 //
 // It prints one line per session and a summary; --dry-run rolls every session back.
 

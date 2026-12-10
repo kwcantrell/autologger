@@ -319,6 +319,30 @@
       }
     },
     {
+      "includes": ["apps/autologger/**"],
+      "linter": {
+        "rules": {
+          "style": {
+            "noRestrictedImports": {
+              "level": "error",
+              "options": {
+                "paths": {
+                  "@autologger/study-server": "Variants never import each other; move shared code into a package (packages/host, the kernel or a module).",
+                  "@autologger/study-web": "Variants never import each other; shared browser code lives in @autologger/ui."
+                },
+                "patterns": [
+                  {
+                    "group": ["**/apps/study/**"],
+                    "message": "Variants never import each other; move shared code into a package."
+                  }
+                ]
+              }
+            }
+          }
+        }
+      }
+    },
+    {
       "includes": ["apps/study/**"],
       "linter": {
         "rules": {
@@ -333,7 +357,7 @@
                 },
                 "patterns": [
                   {
-                    "group": ["**/apps/server/**", "**/apps/web/**"],
+                    "group": ["**/apps/autologger/**"],
                     "message": "Variants never import each other; move shared code into a package."
                   }
                 ]

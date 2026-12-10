@@ -23,8 +23,8 @@ vi.mock('@autologger/kernel/storage', async (orig) => ({
   ...(await orig<typeof import('@autologger/kernel/storage')>()),
   putObjectFromFile: async () => 1234,
 }));
-vi.mock('../../../../packages/media/src/youtube.ts', async (orig) => ({
-  ...(await orig<typeof import('../../../../packages/media/src/youtube.ts')>()),
+vi.mock('../../../../../packages/media/src/youtube.ts', async (orig) => ({
+  ...(await orig<typeof import('../../../../../packages/media/src/youtube.ts')>()),
   downloadAudio: async () => ({
     dir: '/nonexistent',
     path: '/nonexistent/audio.m4a',

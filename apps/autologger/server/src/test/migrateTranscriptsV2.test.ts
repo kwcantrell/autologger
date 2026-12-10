@@ -9,8 +9,8 @@ import { call, resetDb, setupDb, studio, turnsOf } from './harness.ts';
 
 /** Sessions whose runs cannot be stored: their migration (and its fallback) fails. */
 const failFor = new Set<string>();
-vi.mock('../../../../packages/transcripts/src/runs.ts', async (orig) => {
-  const mod = await orig<typeof import('../../../../packages/transcripts/src/runs.ts')>();
+vi.mock('../../../../../packages/transcripts/src/runs.ts', async (orig) => {
+  const mod = await orig<typeof import('../../../../../packages/transcripts/src/runs.ts')>();
   return {
     ...mod,
     insertRun: async (...args: Parameters<typeof mod.insertRun>) => {
