@@ -33,6 +33,7 @@ REGION_GAP = 0.6
 MIN_WIN = 0.5
 MAX_SPEAKERS = 10
 MIN_CLUSTER_SEC = 8.0
+MERGE_COS = float(os.environ.get("STT_DIAR_MERGE_COS", "0.7"))
 EMBED_BATCH = 256
 PHRASE_VOTE = os.environ.get("STT_DIAR_PHRASE_VOTE", "1") == "1"
 
@@ -210,6 +211,18 @@ class Diarizer:
     @staticmethod
     def _fold_small(labels: np.ndarray, wins: np.ndarray, embs: np.ndarray) -> np.ndarray:
         labels = labels.copy()
+        # Merge clusters whose centroids are as close as one voice usually is to itself (the
+        # spectral clustering over-splits a speaker whose sound changes: mic distance, a laugh).
+        while True:
+            ks = sorted(set(labels.tolist()))
+            if len(ks) <= 1:
+                break
+            cents = np.stack([_norm(embs[labels == c].mean(0)) for c in ks])
+            sim = cents @ cents.T - 2 * np.eye(len(ks))
+            i, j = divmod(int(np.argmax(sim)), len(ks))
+            if sim[i, j] < MERGE_COS:
+                break
+            labels[labels == ks[j]] = ks[i]
         while True:
             ks = sorted(set(labels.tolist()))
             if len(ks) <= 1:

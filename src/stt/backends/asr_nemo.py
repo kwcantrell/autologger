@@ -44,9 +44,11 @@ def calibrate(raw: float) -> float:
     return float(np.interp(raw, xs, ys))
 
 
-# Identity until calibrated (overwritten below by the fitted table).
-CAL_X = [0.0, 1.0]
-CAL_Y = [0.0, 1.0]
+# Fitted 2026-12-10 with scripts/calibrate_conf.py on 55k words: a 30 min LibriSpeech mix (exact
+# reference) and four podcast episodes scored against Deepgram nova-3 (so Deepgram's own errors
+# and style differences count as ours: these values are, if anything, pessimistic).
+CAL_X = [0.0, 0.069, 0.43, 0.589, 0.69, 0.762, 0.818, 0.862, 0.896, 0.922, 0.942, 0.958, 0.97, 0.981, 0.993, 1.0]
+CAL_Y = [0.198, 0.571, 0.873, 0.929, 0.948, 0.959, 0.969, 0.976, 0.985, 0.987, 0.987, 0.991, 0.993, 0.994, 0.995, 0.995]
 
 
 class NemoAsr:
@@ -186,7 +188,7 @@ def to_words(asr_words: list[AsrWord], calibrated: bool = not RAW_CONF) -> list[
 # batched beam search (malsd, beam 4, N-best), align every hypothesis to the main transcript and
 # collect what the other hypotheses say at that word, weighted by hypothesis probability.
 
-ALT_MAX_CONF = 0.6  # words under this (calibrated) confidence get alternatives
+ALT_MAX_CONF = 0.85  # words under this (calibrated) confidence get alternatives (~8% of podcast words)
 ALT_MAX_WORDS = 3000
 ALT_PAD_SEC = 1.5
 ALT_BEAM = 4

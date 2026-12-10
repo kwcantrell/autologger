@@ -55,7 +55,7 @@ def test_final_job_on_fixture(tmp_path, fake_s3):
         print(f"\nfixture {truth['durationSec']}s: WER {wer:.3f}, speakers {len(run['speakers'])}, "
               f"job stats {st['stats']}, wall {time.time() - t0:.1f}s")
         assert wer < 0.08
-        assert 2 <= len(run["speakers"]) <= 4
+        assert len(run["speakers"]) == 3
         assert all(len(decode_f16(sp["embedding"])) == 192 for sp in run["speakers"])
         assert abs(run["durationSec"] - truth["durationSec"]) < 0.1
         assert run["words"]["start"][0] < 1.0
