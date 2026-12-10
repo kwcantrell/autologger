@@ -1,9 +1,8 @@
-// Shared audio-segment helpers for ops and the worker.
+// Recording (audio segment) helpers for the variant's ops and jobs.
 
+import { type DbOrTx, jobs } from '@autologger/kernel';
 import { and, eq, sql } from 'drizzle-orm';
-import { type DbOrTx, schema } from '../db/client.ts';
-
-const { audioSegments } = schema;
+import { audioSegments } from './schema.ts';
 
 /** Next ordinal and the session time where the existing (non-failed) segments end. */
 export async function nextSegmentSlot(
@@ -20,11 +19,6 @@ export async function nextSegmentSlot(
   return { ordinal: r?.ordinal ?? 1, endSec: r?.endSec ?? 0 };
 }
 
-/** Lock the session row so concurrent uploads get distinct ordinals. */
-export async function lockSession(tx: DbOrTx, sessionId: string): Promise<void> {
-  await tx.execute(sql`select 1 from sessions where id = ${sessionId} for update`);
-}
-
 /**
  * Segment states whose audio is in storage (waveform jobs, the backfill, media.rewaveform). A
  * failed segment is one whose transcription failed; its audio is stored.
@@ -39,12 +33,12 @@ export async function activeTranscribeJob(
 ) {
   const [row] = await tx
     .select()
-    .from(schema.jobs)
+    .from(jobs)
     .where(
       and(
-        eq(schema.jobs.kind, kind),
-        sql`${schema.jobs.status} in ('queued','running')`,
-        sql`${schema.jobs.payload}->>'segmentId' = ${segmentId}`,
+        eq(jobs.kind, kind),
+        sql`${jobs.status} in ('queued','running')`,
+        sql`${jobs.payload}->>'segmentId' = ${segmentId}`,
       ),
     )
     .limit(1);

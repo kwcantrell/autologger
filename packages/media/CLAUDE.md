@@ -1,0 +1,66 @@
+# @autologger/media — working notes for agents
+
+The media module: **recordings** (audio and video files placed on a source's timeline, with
+their waveform peaks), YouTube download and the team's YouTube sign-in (yt-dlp), YouTube
+**comments** (parsing, anchors, hotspots), and video **compilations** (the ffmpeg builder). The
+design is `docs/developers/platform-modules.md` (step 4 and "Step 4 as built"); same shape as
+`packages/transcripts` and `packages/knowledge`.
+
+## Vocabulary
+
+- **Recording** is media's own concept (table `audio_segments`, ids `aud_…`). Do not call it a
+  "source": a **source** is what a variant places recordings on and what citations point at
+  (AutoLogger: a session), and a document-sources module (papers, posts) is planned beside
+  media. **Space**: where a source lives (a show).
+- Columns and wire fields keep AutoLogger's names (`sessionId`, `showId`, `audio_segment`):
+  renaming needs a data migration and would break MCP clients. Write new code in recording /
+  source / space terms.
+
+## Layout
+
+```
+src/contract/      web-safe types (CompilationStatus); @autologger/contract re-exports them
+src/schema.ts      the seven tables, pgSchema('media'); FKs point down (kernel) or within
+src/host.ts        MediaHost: spaceTeam, sourceVideos, recordingsDeleted
+src/config.ts      configureMedia(host, settings) — yt-dlp/ffmpeg settings, read on each use
+src/keys.ts        object key layout (recordings, peaks, compilations) — never change a key shape
+src/recordings.ts  slots, stored states, a recording's active job
+src/cleanup.ts     deleteRecordings (→ host.recordingsDeleted), deleteSourceMedia,
+                   deleteSpaceMedia, recordingStarts
+src/youtube.ts     yt-dlp runs;  src/youtubeCookies.ts  the team sign-in, rotation
+src/waveform.ts    ffmpeg peaks;  src/comments.ts  comment parsing and hotspots
+src/compilations.ts  clip resolution (via host.sourceVideos) and the ffmpeg builder
+```
+
+Storage itself is kernel infrastructure (`@autologger/kernel/storage`, configured by the
+variant): media decides only where its objects go (`keys.ts`). The package registers no ops: the
+media, comments and compilations ops and the worker jobs live in AutoLogger
+(`apps/server/src/ops/{media,comments,compilations}.ts`, `worker/handlers.ts`) because each one
+also creates sessions, events or jobs, or ranks across sessions and shows. See "Step 4 as built".
+
+## Rules
+
+- **Import only `@autologger/kernel` (and `/storage`), your own files and libraries.** Never
+  `apps/*`, `@autologger/contract`, `@autologger/transcripts` or `@autologger/knowledge` (Biome
+  enforces it). Other modules hear about media through the variant (`recordingsDeleted`).
+- **Delete recordings with `deleteRecordings`** so the variant can clean up what other modules
+  keep of them. Never delete `audio_segments` rows directly.
+- **Anything outside the seven tables goes through `mediaHost()`.** Need more? Add a host
+  function, implement it in `apps/server/src/media.ts`, add it to the fake host
+  (`src/media.test.ts`).
+- **Keys are forever**: objects already stored under `keys.ts` shapes; the variant deletes whole
+  prefixes (`apps/server/src/storageKeys.ts`) — keep the two in step.
+- Erasable TypeScript only; relative imports end in `.ts`. Raw SQL names tables unqualified
+  (the variant's search_path includes `media`) or schema-qualified.
+- Schema changes: edit `src/schema.ts`, then `npx drizzle-kit generate` in `apps/server`; never
+  edit generated migrations. Moving tables between schemas prompts interactively ("rename").
+
+## Testing
+
+- `npm test -w @autologger/media`: key layout, comment parsing, configuration with a fake host.
+  No database, no yt-dlp, no ffmpeg.
+- Against real Postgres: `apps/server/src/test` (mediaCleanup, mediaSweep, sessionMedia,
+  completeUpload, importFiles, playlist, compilations, waveform, youtubeAccess) with your own
+  `TEST_DATABASE_URL`. Tests mock storage with `vi.mock('@autologger/kernel/storage')` and yt-dlp
+  with `vi.mock('../../../../packages/media/src/youtube.ts')`. Never download from YouTube in
+  tests.

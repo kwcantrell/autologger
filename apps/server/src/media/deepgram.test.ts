@@ -1,5 +1,6 @@
 import { keyTermsChars, MAX_KEY_TERMS_TOTAL_CHARS, opInputs } from '@autologger/contract';
 import { PermanentError } from '@autologger/kernel';
+import { isYoutubeUrl } from '@autologger/media';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import {
   countKeyTerms,
@@ -10,7 +11,6 @@ import {
   mapDeepgram,
   transcribeAudio,
 } from './deepgram.ts';
-import { isYoutubeUrl } from './youtube.ts';
 
 const fixture: DeepgramResponse = {
   metadata: { duration: 12.5 },

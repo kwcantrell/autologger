@@ -16,6 +16,7 @@ export type ShowAccess = 'manage' | 'write' | 'read';
 export type { UserRef } from '@autologger/kernel/contract';
 
 import type { UserRef } from '@autologger/kernel/contract';
+import type { CompilationStatus } from '@autologger/media/contract';
 
 export interface Me {
   id: string;
@@ -371,7 +372,7 @@ export interface Job {
   updatedAt: string;
 }
 
-export type CompilationStatus = 'queued' | 'running' | 'ready' | 'failed';
+export type { CompilationStatus } from '@autologger/media/contract';
 
 export interface CompilationClip {
   sessionId: string;

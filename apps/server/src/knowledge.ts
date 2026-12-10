@@ -5,6 +5,12 @@
 
 import { framesToAtSec, type Moment } from '@autologger/contract';
 import type { Ctx, DbOrTx, ScopeCtx } from '@autologger/kernel';
+import {
+  deleteObject,
+  getObjectBytes,
+  headObject,
+  requireStorage,
+} from '@autologger/kernel/storage';
 import { configureKnowledge, type KnowledgeHost, type SourceInfo } from '@autologger/knowledge';
 import { rangeTexts } from '@autologger/transcripts';
 import { and, eq, inArray, sql } from 'drizzle-orm';
@@ -12,15 +18,11 @@ import { readableShowCondition } from './core/authz.ts';
 import { schema } from './db/client.ts';
 import { env } from './env.ts';
 import {
-  deleteObject,
-  getObjectBytes,
-  headObject,
-  requireStorage,
   WIKI_UPLOAD_MAX_BYTES,
   WIKI_UPLOAD_ROUTE,
   WIKI_UPLOAD_URL_TTL_SEC,
   wikiUploadKeyFor,
-} from './media/s3.ts';
+} from './storageKeys.ts';
 
 const { sessions, shows, topics, events } = schema;
 
@@ -122,6 +124,11 @@ export const autologgerKnowledgeHost: KnowledgeHost = {
         .from(shows)
         .where(and(eq(shows.teamId, teamId), readableShowCondition(asCtx(ctx), shows.id)))
     ).map((r) => r.id);
+  },
+
+  async lockSpace(db: DbOrTx, showId) {
+    const rows = await db.execute(sql`select 1 from shows where id = ${showId} for key share`);
+    return rows.length > 0;
   },
 
   async spaceTeam(db: DbOrTx, spaceId) {

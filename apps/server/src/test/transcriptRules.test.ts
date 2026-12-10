@@ -20,8 +20,8 @@ vi.mock('../env.ts', async (orig) => {
   const mod = await orig<typeof import('../env.ts')>();
   return { ...mod, transcriptionConfigured: true, env: { ...mod.env, deepgramApiKey: 'test' } };
 });
-vi.mock('../media/s3.ts', async (orig) => ({
-  ...(await orig<typeof import('../media/s3.ts')>()),
+vi.mock('@autologger/kernel/storage', async (orig) => ({
+  ...(await orig<typeof import('@autologger/kernel/storage')>()),
   getObjectStream: async () => ({ body: null, size: 0 }),
 }));
 vi.mock('../media/deepgram.ts', async (orig) => ({

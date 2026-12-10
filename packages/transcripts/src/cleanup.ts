@@ -4,6 +4,7 @@
 
 import type { DbOrTx } from '@autologger/kernel';
 import { inArray } from 'drizzle-orm';
+import { lockTranscript } from './lock.ts';
 import {
   sessionSpeakers,
   sttRuns,
@@ -21,6 +22,9 @@ import {
  */
 export async function deleteSourceTranscripts(db: DbOrTx, sourceIds: string[]): Promise<void> {
   if (!sourceIds.length) return;
+  // Wait for any writer of these transcripts (transcribe, import, edit) to commit first, so none
+  // stores rows for a source after they are deleted (#452). Sorted: no lock-order deadlocks.
+  for (const id of [...new Set(sourceIds)].sort()) await lockTranscript(db, id);
   for (const t of [
     transcriptSpans,
     sessionSpeakers,

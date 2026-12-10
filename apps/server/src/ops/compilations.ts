@@ -15,23 +15,27 @@ import {
   type OpWatch,
   unavailable,
 } from '@autologger/kernel';
-import { and, desc, eq, inArray, isNull, sql } from 'drizzle-orm';
-import { requireSession, requireShow, type SessionRow } from '../core/authz.ts';
-import { type BusMessage, changeMessage, subscribeAll, type Topic } from '../core/bus.ts';
-import { schema } from '../db/client.ts';
-import type { CompilationClipRow } from '../db/schema.ts';
-import { env, storageConfigured } from '../env.ts';
-import { type ClipSource, compilationMessage, resolveClipSources } from '../media/compilations.ts';
-import { enqueueJob, toJob, withJobEstimates } from '../media/jobs.ts';
 import {
-  compilationKeyFor,
   deleteObject,
   finishUpload,
   PLAYBACK_URL_TTL_SEC,
   presignPlayback,
   presignUploadTarget,
   requireStorage,
-} from '../media/s3.ts';
+} from '@autologger/kernel/storage';
+import {
+  type ClipSource,
+  compilationKeyFor,
+  compilationMessage,
+  resolveClipSources,
+} from '@autologger/media';
+import { and, desc, eq, inArray, isNull, sql } from 'drizzle-orm';
+import { requireSession, requireShow, type SessionRow } from '../core/authz.ts';
+import { type BusMessage, changeMessage, subscribeAll, type Topic } from '../core/bus.ts';
+import { schema } from '../db/client.ts';
+import type { CompilationClipRow } from '../db/schema.ts';
+import { env, storageConfigured } from '../env.ts';
+import { enqueueJob, toJob, withJobEstimates } from '../media/jobs.ts';
 import { deleteEvent, insertEvent, publishEvents } from './events.ts';
 import { toCompilation, userRefs } from './map.ts';
 import { publishSession } from './sessions.ts';

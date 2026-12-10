@@ -8,6 +8,7 @@ import {
   transportElapsed,
 } from '@autologger/contract';
 import { badRequest, type Ctx, conflict, defineOp, newId, snapshot } from '@autologger/kernel';
+import { deletePrefix } from '@autologger/kernel/storage';
 import { and, asc, desc, eq, inArray, isNotNull, isNull, type SQL, sql } from 'drizzle-orm';
 import {
   readableShowCondition,
@@ -20,7 +21,7 @@ import { schema } from '../db/client.ts';
 import { deleteScopeRows } from '../db/scopeRows.ts';
 import { storageConfigured } from '../env.ts';
 import { toJob, withJobEstimates } from '../media/jobs.ts';
-import { deletePrefix, sessionPrefix, showPrefix } from '../media/s3.ts';
+import { sessionPrefix, showPrefix } from '../storageKeys.ts';
 import { iso, userRefs } from './map.ts';
 
 const { categories, events, jobs, sessions, shows } = schema;

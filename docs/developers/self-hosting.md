@@ -191,7 +191,8 @@ In production: `node src/worker/main.ts` with the same environment as the app (c
   row (`uploading`; `startSec` defaults to the end of the previous segments) and returns a 15-minute
   presigned PUT plus the headers to send. A file over 32 MiB (`sizeBytes`) gets an S3 multipart
   upload instead: one presigned PUT per 32 MiB part, valid 12 hours, so no request comes near the
-  100 MB body limit of a proxy such as Cloudflare in front of storage (`src/media/s3.ts`). Wiki
+  100 MB body limit of a proxy such as Cloudflare in front of storage
+  (`packages/kernel/src/storage.ts`). Wiki
   body uploads (`wiki.createUpload`) are not presigned: agents PUT the file to a short AutoLogger
   URL, `<PUBLIC_URL>/api/wiki-uploads/<uploadId>` (valid 2 hours, at most 400 KB; the random
   upload id is the credential), and the API stores it — so `PUBLIC_URL` must reach the API. A presigned URL never outlives the key that
@@ -264,6 +265,10 @@ In production: `node src/worker/main.ts` with the same environment as the app (c
   are removed only when their newest object is older than `MEDIA_SWEEP_ORPHAN_GRACE_HOURS`, so in-flight imports and compiles are left alone. A
   transaction-level advisory lock lets one worker sweep at a time (others skip that round). Every
   removal is logged (`media sweep: removed …`); `MEDIA_SWEEP_DRY_RUN=1` logs `would remove` instead.
+  Each run also removes **orphan rows** (`src/worker/orphans.ts`): rows of the kernel, wiki,
+  transcript and media tables that still name a deleted session, show or recording, because a
+  write raced the delete (those tables hold the ids without foreign keys). Jobs and change-log
+  rows count only once they are an hour old.
   Under a live session, objects that match no `audio_segments.object_key` / `peaks_key` of that
   session (an import that crashed between upload and insert, a failed best-effort delete in
   `media.deleteSegment`, peaks stored for a segment deleted meanwhile) are removed once the object

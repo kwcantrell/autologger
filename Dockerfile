@@ -8,6 +8,7 @@ COPY packages/contract/package.json packages/contract/
 COPY packages/kernel/package.json packages/kernel/
 COPY packages/knowledge/package.json packages/knowledge/
 COPY packages/transcripts/package.json packages/transcripts/
+COPY packages/media/package.json packages/media/
 COPY apps/server/package.json apps/server/
 COPY apps/web/package.json apps/web/
 COPY apps/companion/package.json apps/companion/
@@ -18,6 +19,7 @@ FROM deps AS web
 COPY packages/kernel packages/kernel
 COPY packages/knowledge packages/knowledge
 COPY packages/transcripts packages/transcripts
+COPY packages/media packages/media
 COPY packages/contract packages/contract
 COPY apps/web apps/web
 # The documentation pages at /docs are built into the web app from docs/.
@@ -41,6 +43,7 @@ COPY package.json tsconfig.base.json ./
 COPY packages/kernel packages/kernel
 COPY packages/knowledge packages/knowledge
 COPY packages/transcripts packages/transcripts
+COPY packages/media packages/media
 COPY packages/contract packages/contract
 COPY apps/server apps/server
 # The local import helper, served at /api/importer/autologger-import.mjs (docs/developers/import-helper.md).

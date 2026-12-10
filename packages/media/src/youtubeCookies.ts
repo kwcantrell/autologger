@@ -3,11 +3,11 @@
 // yt-dlp's rotated copy after each run. yt-dlp has no working YouTube account login (YouTube blocks
 // username/password and OAuth sign-ins), so cookies from a signed-in browser are the only way.
 
+import { db } from '@autologger/kernel';
 import { and, eq, inArray } from 'drizzle-orm';
-import { db, schema } from '../db/client.ts';
+import { mediaHost } from './config.ts';
+import { teamYoutubeCookies } from './schema.ts';
 import type { YtCookies } from './youtube.ts';
-
-const { teamYoutubeCookies, shows } = schema;
 
 /**
  * Domains whose cookies yt-dlp needs for YouTube; every other line is dropped before storing. The
@@ -186,11 +186,12 @@ export const dbErrorText = (e: unknown) => {
  * and yt-dlp's rotated cookies replace the stored ones, unless someone set new cookies meanwhile.
  */
 export async function youtubeCookiesForShow(showId: string): Promise<YtCookies | null> {
+  const owner = await mediaHost().spaceTeam(db, showId);
+  if (!owner) return null;
   const [row] = await db
     .select({ teamId: teamYoutubeCookies.teamId, cookies: teamYoutubeCookies.cookies })
-    .from(shows)
-    .innerJoin(teamYoutubeCookies, eq(teamYoutubeCookies.teamId, shows.teamId))
-    .where(eq(shows.id, showId));
+    .from(teamYoutubeCookies)
+    .where(eq(teamYoutubeCookies.teamId, owner));
   if (!row) return null;
   const { teamId, cookies: text } = row;
   return {
