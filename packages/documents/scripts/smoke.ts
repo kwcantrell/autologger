@@ -29,6 +29,7 @@ configureDocuments({
   publish: () => {},
   notify: () => {},
   enqueue: async (_db, job) => console.log('  (would queue)', job.kind, job.payload),
+  hasActiveDocumentJob: async () => false,
   storageKey: (s, d, n, e) => `smoke/${s}/${d}/${n}.${e}`,
 });
 

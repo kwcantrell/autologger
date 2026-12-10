@@ -20,15 +20,29 @@ import {
 type Doc = OpOutput<'documents.list'>['documents'][number];
 const notFetchedYet = (d: Doc) => !d.lastFetchedAt && !d.fetchError;
 
-function useDocs(spaceId: string, status: 'proposed' | 'approved' | 'rejected', limit: number) {
+/** Documents sent for another fetch → their lastFetchedAt then (null: never fetched). */
+type Refetching = ReadonlyMap<string, string | null>;
+const isRefetching = (d: Doc, refetching: Refetching) =>
+  refetching.has(d.id) && refetching.get(d.id) === d.lastFetchedAt;
+
+function useDocs(
+  spaceId: string,
+  status: 'proposed' | 'approved' | 'rejected',
+  limit: number,
+  refetching: Refetching = new Map(),
+) {
   return useOp(
     qk.documents(spaceId, status),
     'documents.list',
     { spaceId, status, limit },
-    // Approved documents are fetched by the worker: poll until every one has been.
+    // Approved documents are fetched by the worker: poll until every one has been (and until
+    // every "Fetch again" has come back).
     status === 'approved'
       ? {
-          refetchInterval: (q) => (q.state.data?.documents.some(notFetchedYet) ? 4000 : false),
+          refetchInterval: (q) =>
+            q.state.data?.documents.some((d) => notFetchedYet(d) || isRefetching(d, refetching))
+              ? 4000
+              : false,
         }
       : {},
   );
@@ -37,13 +51,21 @@ function useDocs(spaceId: string, status: 'proposed' | 'approved' | 'rejected', 
 export function DocumentsScreen({ space }: { space: Space }) {
   const spaceId = space.id;
   const manage = space.access === 'manage';
+  const canWrite = space.access !== 'read';
+  const [refetching, setRefetching] = useState<Refetching>(new Map());
   const proposed = useDocs(spaceId, 'proposed', 100);
-  const approved = useDocs(spaceId, 'approved', 200);
+  const approved = useDocs(spaceId, 'approved', 200, refetching);
   const rejected = useDocs(spaceId, 'rejected', 100);
   const invalidate = () => [qk.documentsAll(spaceId), qk.changes(spaceId)];
   const approve = useWrite('documents.approve', invalidate);
   const reject = useWrite('documents.reject', invalidate);
   const propose = useWrite('documents.propose', invalidate);
+  const refetch = useWrite('documents.refetch', invalidate);
+  const fetchAgain = (d: Doc) =>
+    refetch.mutate(
+      { documentId: d.id },
+      { onSuccess: () => setRefetching((m) => new Map(m).set(d.id, d.lastFetchedAt)) },
+    );
   const [url, setUrl] = useState('');
   const submit = (e: FormEvent) => {
     e.preventDefault();
@@ -153,8 +175,30 @@ export function DocumentsScreen({ space }: { space: Space }) {
                     {d.trust}
                   </Badge>
                 )}
-                {notFetchedYet(d) && <span className="text-si-muted">fetching…</span>}
-                {d.fetchError && <span className="text-destructive">{d.fetchError}</span>}
+                {(notFetchedYet(d) || isRefetching(d, refetching)) && (
+                  <span className="text-si-muted">fetching…</span>
+                )}
+                {d.fetchError && !isRefetching(d, refetching) && (
+                  <>
+                    <span className="text-destructive">{d.fetchError}</span>
+                    {canWrite && (
+                      <Button
+                        size="sm"
+                        variant="outline"
+                        disabled={refetch.isPending}
+                        aria-label={`Fetch ${d.title ?? d.url} again`}
+                        onClick={() => fetchAgain(d)}
+                      >
+                        {refetch.isPending && refetch.variables?.documentId === d.id
+                          ? 'Queuing…'
+                          : 'Fetch again'}
+                      </Button>
+                    )}
+                  </>
+                )}
+                {refetch.error && refetch.variables?.documentId === d.id && (
+                  <ErrorText error={refetch.error} />
+                )}
               </li>
             ))}
           </ul>

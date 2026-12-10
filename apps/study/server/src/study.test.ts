@@ -667,6 +667,31 @@ describe('ops for the web app', () => {
     expect(await codeOf(locate({ exact }, stranger))).toBe('not_found');
   });
 
+  it('fetches a document again on request, once nothing is queued for it', async () => {
+    const owner = await signUp('refetch@example.test');
+    const agent = { ...owner, via: 'mcp' as const, clientName: 'Agent' };
+    const space = await call(owner, 'spaces.create', { name: 'Refetch', code: 'RFT' });
+    await call(owner, 'sources.save', {
+      spaceId: space.id,
+      add: [{ kind: 'domain', value: 'docs.test', trust: 'primary' }],
+    });
+    fixtures.routes.set('docs.test/flaky', () => ({ body: ARTICLE }));
+    const { document } = await call(agent, 'documents.propose', {
+      spaceId: space.id,
+      url: fixtures.url('docs.test', '/flaky'),
+    });
+    const refetch = () => call(agent, 'documents.refetch', { documentId: document.id }, 'mcp');
+    expect(await codeOf(refetch())).toBe('conflict');
+    await db.execute(
+      sql`update kernel.jobs set status = 'failed', attempts = 99 where payload->>'documentId' = ${document.id}`,
+    );
+    expect(await codeOf(refetch())).toBe('ok');
+    expect(await codeOf(refetch())).toBe('conflict');
+    await drainJobs();
+    const { documents: docs } = await call(agent, 'documents.list', { spaceId: space.id }, 'mcp');
+    expect(docs[0]).toMatchObject({ fetchError: null, latestSnapshotId: expect.any(String) });
+  });
+
   it('adds, updates and removes single allowlist entries (people only)', async () => {
     const owner = await signUp('addremove@example.test');
     const stranger = await signUp('addremove2@example.test');

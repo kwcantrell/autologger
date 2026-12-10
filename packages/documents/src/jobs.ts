@@ -7,7 +7,9 @@
 //   version, then the PDF. Unchanged
 //   bytes (304, or the same sha256) add no snapshot. New bytes go to object storage and a
 //   doc_extract job is queued (without storage the text is extracted at once and no bytes kept).
-// - doc_extract {snapshotId}: bytes → text + sections, in a worker thread with a timeout and a
+//   When the latest snapshot has no text (its extraction failed), the fetch is unconditional and
+//   unchanged bytes are extracted again (documents.refetch retries a failed extraction this way).
+// - doc_extract {snapshotId, documentId}: bytes → text + sections, in a worker thread with a timeout and a
 //   memory cap (extractRun.ts); the newest extracted snapshot becomes the document's latest.
 // - feed_poll {sourceId}: a feed's new items become documents — approved when the feed is
 //   primary/reputable AND the item's host is one of the space's `domain` entries, else proposed —
@@ -215,7 +217,8 @@ export async function runDocFetch(payload: { documentId?: string }): Promise<str
   let lastError: FetchRefused | Error | null = null;
   for (const [i, url] of candidates.entries()) {
     try {
-      const sameUrl = latest && latest.finalUrl === url;
+      // A latest snapshot without text gets no conditional request: its bytes are re-extracted.
+      const sameUrl = latest && latest.finalUrl === url && latest.text !== null;
       const res = await guardedFetch(url, {
         ...policy,
         contentTypes: DOCUMENT_CONTENT_TYPES,
@@ -228,6 +231,7 @@ export async function runDocFetch(payload: { documentId?: string }): Promise<str
       }
       const hash = sha256(res.body);
       if (latest && latest.contentHash === hash) {
+        if (latest.text === null) return reextract(doc, latest, res.body);
         await setFetchError(doc.id, null);
         return 'Unchanged';
       }
@@ -257,7 +261,7 @@ export async function runDocFetch(payload: { documentId?: string }): Promise<str
       if (objectKey) {
         await documentsHost().enqueue(db, {
           kind: 'doc_extract',
-          payload: { snapshotId },
+          payload: { snapshotId, documentId: doc.id },
           spaceId: doc.spaceId,
           teamId: doc.teamId,
           actorId: null,
@@ -278,6 +282,27 @@ export async function runDocFetch(payload: { documentId?: string }): Promise<str
   if (lastError instanceof FetchRefused && permanentCodes.has(lastError.code))
     throw new PermanentError(message);
   throw lastError ?? new Error(message);
+}
+
+/** Unchanged bytes whose earlier extraction failed: extract them again. */
+async function reextract(
+  doc: { id: string; spaceId: string; teamId: string },
+  snap: { id: string; objectKey: string | null },
+  body: Uint8Array,
+): Promise<string> {
+  await db.update(docSnapshots).set({ extractError: null }).where(eq(docSnapshots.id, snap.id));
+  if (snap.objectKey) {
+    await setFetchError(doc.id, null);
+    await documentsHost().enqueue(db, {
+      kind: 'doc_extract',
+      payload: { snapshotId: snap.id, documentId: doc.id },
+      spaceId: doc.spaceId,
+      teamId: doc.teamId,
+      actorId: null,
+    });
+    return 'Unchanged; extraction queued again';
+  }
+  return `Unchanged; ${await saveExtraction(snap.id, body)}`;
 }
 
 /** doc_extract: extract a stored snapshot's text and sections. */

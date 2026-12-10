@@ -52,6 +52,7 @@ export const documentOpInputs = {
   }),
   'documents.approve': z.object({ documentId: id, note }),
   'documents.reject': z.object({ documentId: id, note }),
+  'documents.refetch': z.object({ documentId: id }),
   'documents.list': z.object({
     spaceId: id,
     status: z.enum(['proposed', 'approved', 'rejected']).optional(),
@@ -126,6 +127,7 @@ export interface DocumentOpOutputs {
   'documents.propose': ProposeResult;
   'documents.approve': DocumentInfo;
   'documents.reject': DocumentInfo;
+  'documents.refetch': DocumentInfo;
   'documents.list': { documents: DocumentInfo[]; total: number };
   'documents.read': DocumentReadResult;
   'documents.find': { hits: DocumentFindHit[] };

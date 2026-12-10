@@ -23,7 +23,8 @@ AutoLogger does not use this module; the Study variant (`apps/study`, later) wil
 src/contract/   op schemas (documentOpInputs) and wire types — zod only, web-safe
 src/schema.ts   six tables, pgSchema('documents'); no FKs leave the schema
 drizzle/        the module's OWN migrations (drizzle.config.ts here); src/migrate.ts applies them
-src/host.ts     DocumentsHost: spaces/access, realtime, job queue, storage keys, approval policy
+src/host.ts     DocumentsHost: spaces/access, realtime, job queue (and its active jobs), storage keys,
+                approval policy
 src/config.ts   configureDocuments(host, settings)
 src/net.ts      guardedFetch: SSRF guard, redirects, limits, conditional requests
 src/robots.ts   robots.txt (RFC 9309), cached per origin

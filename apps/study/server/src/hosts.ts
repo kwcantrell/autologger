@@ -61,6 +61,20 @@ export const studyDocumentsHost: DocumentsHost = {
       actorId: job.actorId,
     });
   },
+  async hasActiveDocumentJob(db, documentId) {
+    const [row] = await db
+      .select({ id: jobs.id })
+      .from(jobs)
+      .where(
+        and(
+          inArray(jobs.kind, ['doc_fetch', 'doc_extract']),
+          inArray(jobs.status, ['queued', 'running']),
+          sql`${jobs.payload}->>'documentId' = ${documentId}`,
+        ),
+      )
+      .limit(1);
+    return !!row;
+  },
   storageKey: (spaceId, documentId, snapshotId, ext) =>
     `spaces/${spaceId}/documents/${documentId}/${snapshotId}.${ext}`,
 };

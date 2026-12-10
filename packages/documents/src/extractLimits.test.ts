@@ -149,7 +149,7 @@ describe('extractIsolated (worker thread)', () => {
           const m = /RESULT (.*)\n/.exec(out);
           if (m) {
             clearTimeout(timer);
-            resolve(m[1]);
+            resolve(m[1] ?? '');
           }
         });
       });

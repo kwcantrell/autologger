@@ -13,7 +13,7 @@ export type DocumentJobKind = 'doc_fetch' | 'doc_extract' | 'feed_poll';
 
 export interface DocumentJob {
   kind: DocumentJobKind;
-  /** doc_fetch: { documentId }; doc_extract: { snapshotId }; feed_poll: { sourceId }. */
+  /** doc_fetch: { documentId }; doc_extract: { snapshotId, documentId }; feed_poll: { sourceId }. */
   payload: Record<string, string>;
   spaceId: string;
   teamId: string;
@@ -52,6 +52,11 @@ export interface DocumentsHost {
   notify(spaceId: string, documentId: string): void;
   /** Queue a background job (the variant's queue; its worker calls the module's handlers). */
   enqueue(db: DbOrTx, job: DocumentJob): Promise<void>;
+  /**
+   * Whether a doc_fetch or doc_extract job for this document (payload `documentId`) is queued or
+   * running. documents.refetch refuses while one is.
+   */
+  hasActiveDocumentJob(db: DbOrTx, documentId: string): Promise<boolean>;
   /** Object key for a snapshot's raw bytes. */
   storageKey(spaceId: string, documentId: string, snapshotId: string, ext: string): string;
   /**

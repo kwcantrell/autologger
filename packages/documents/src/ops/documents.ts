@@ -5,6 +5,7 @@
 import {
   badRequest,
   type Ctx,
+  conflict,
   defineOp,
   diffTokens,
   newId,
@@ -171,6 +172,33 @@ defineOp({
   kind: 'write',
   surfaces: HUMAN_ONLY,
   run: (ctx, input) => decide(ctx, input.documentId, 'approved', input.note),
+});
+
+defineOp({
+  name: 'documents.refetch',
+  description:
+    'Fetch an approved document again (documentId from documents.list): queues a background fetch — the way to retry a document whose fetch or extraction failed (documents.list shows `fetchError`), or to pick up a newer version now instead of waiting. ' +
+    'New bytes add a dated snapshot; unchanged bytes add none, but if the latest snapshot has no text (its extraction failed) they are extracted again. ' +
+    'Refused (bad_request) unless the document is approved, and (conflict) while a fetch or extraction of it is already queued or running — wait for it with jobs_list `documentId` and `waitSec` instead. ' +
+    'Same access as documents.propose. Not in the change log (nothing to undo: fetch results are source data). Returns the document; check `fetchError` / `latestSnapshotId` again once the job is done.',
+  kind: 'write',
+  surfaces: WRITE_SURFACES,
+  async run(ctx, input) {
+    const doc = await loadDocument(ctx, input.documentId, 'write');
+    if (doc.status !== 'approved')
+      throw badRequest(`Only approved documents are fetched; this one is ${doc.status}.`);
+    if (await host().hasActiveDocumentJob(ctx.db, doc.id))
+      throw conflict('A fetch or extraction of this document is already queued or running.');
+    await host().enqueue(ctx.db, {
+      kind: 'doc_fetch',
+      payload: { documentId: doc.id },
+      spaceId: doc.spaceId,
+      teamId: doc.teamId,
+      actorId: ctx.actor.user.id,
+    });
+    host().publish(ctx, doc.spaceId, { entity: 'document', id: doc.id });
+    return toDocumentInfo(doc);
+  },
 });
 
 defineOp({

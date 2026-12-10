@@ -59,7 +59,8 @@ hosts and wires them together.
   allowlisted at `primary`/`reputable`), `documents.approve` / `reject` (human, web),
   `documents.list`, `documents.read` (by section, paged like `transcript.text`, with the snapshot
   id), `documents.find` (full text across a space), `documents.diff` (what changed between two
-  snapshots, by section), `sources.list` / `sources.save` (the allowlist; owner/admin).
+  snapshots, by section), `documents.refetch` (retry a failed fetch or extraction),
+  `sources.list` / `sources.save` (the allowlist; owner/admin).
 - **Anchors**: `resolveQuote(snapshotId, selector) → { sectionPath, start, end } | null` and
   `reanchor(selector, newSnapshotId)` using the same normalized-text matching as transcript
   re-anchoring (exact, then fuzzy within the section, then the whole document).
@@ -227,7 +228,14 @@ Each step is its own PR, reviewed like steps 1–3 of the platform plan.
   at 8,000); PDF ≤ 500 pages. After: ≤ 3M characters and ≤ 2,000 sections. Extraction runs in a
   worker thread with a 30 s timeout and a 512 MB heap cap; a breach, timeout, stack overflow or
   out-of-memory is a permanent extract failure (`doc_snapshots.extract_error`,
-  `documents.fetch_error`). All limits are settings.
+  `documents.fetch_error`). All limits are settings. The worker thread answers with one tagged
+  message (`{ type: 'extract-result', ok, … }`); the parent ignores anything else on the channel
+  (under `node --watch` every thread posts its dependency list to the parent).
+- **Retrying.** `documents.refetch` (agents and web, `write`) queues `doc_fetch` again for an
+  approved document; it answers `conflict` while a `doc_fetch` / `doc_extract` of that document is
+  queued or running (`DocumentsHost.hasActiveDocumentJob`; both jobs carry `documentId` in their
+  payload). When the latest snapshot has no text (its extraction failed), the fetch is
+  unconditional and unchanged bytes are extracted again instead of answering "Unchanged".
 - **Ops.** `documents.approve`, `documents.reject` and `sources.save` are **web-only** and need
   `manage`: the trust decisions stay human. `documents.read` returns the full outline every time
   and pages section texts by `fromSection` / `nextSection` with a character budget.
