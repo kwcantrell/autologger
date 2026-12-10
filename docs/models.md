@@ -118,7 +118,7 @@ How to read these:
 - **Against Deepgram, most differences are style, not errors.** Parakeet writes clean
   (non-verbatim) text: it drops repetitions ("I I", "she doesn't she doesn't"), many
   backchannels said under the other speaker ("yeah", "mhmm"), and the false starts Deepgram
-  keeps with "...". On 2 Bears 30, 70% of the "deletions" are single words, led by i, yes, like,
+  keeps with "...". On 2 Bears 30, two thirds of the deletion runs are single words, led by i, yes, like,
   it, mhmm. The corrected segments were edited from Deepgram's output, so they keep Deepgram's
   verbatim style, which is why Deepgram scores 3-6% there and we score 8-14%.
 - **Real errors we saw**: names without a profile entry (LeeAnn → "Leanne", "Bert-ism" →
