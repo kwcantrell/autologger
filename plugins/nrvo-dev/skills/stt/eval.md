@@ -112,6 +112,19 @@ turn-taking"). Re-run only diarization on cached words, then score:
 Report `turnAcc`, `interRecall` and `interRecallAligned` (interjections the ASR wrote at all)
 next to the 18-episode agreement and diarization RTF that `diar_runs.py` prints.
 
+## 7b. Voiceprint match thresholds
+
+After a speaker-model or diarization change, check the `STT_MATCH_AUTO` / `STT_MATCH_SUGGEST`
+defaults still hold (`apps/stt/docs/models.md`, "Voiceprint match thresholds"):
+
+```sh
+.venv/bin/python scripts/diar_runs.py --tag vp --from-tag base --from-runs ~/stt/data/runs
+.venv/bin/python scripts/voice_match_eval.py --tag vp [--verbose]
+```
+
+Report the closest other voice and the share of right people kept at the auto threshold, with
+one print and with the mean print. Wrong auto-names must stay at zero.
+
 ## 8. Report
 
 A table per episode (minutes, RTF, WER vs Deepgram, WER on corrected segments for both,
