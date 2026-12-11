@@ -164,7 +164,8 @@ while stopped), `take`, `frame_rate`, `start_offset_frames`. Current timecode =
    `compile` job downloads just those sections with yt-dlp, re-encodes and joins them with ffmpeg
    into one MP4 under `shows/<showId>/compilations/` (see apps/autologger/docs/developers/self-hosting.md).
 7. Queue order (AutoLogger's `useClaimPolicy` over `claimJob`): waveform jobs last, nightly stt
-   re-runs just before them, then `run_after`, transcriptions first, `created_at`, `id`. An import's
+   re-runs just before them, sweep re-embeds (the worker's re-index of sessions whose transcript,
+   chapters or other window context changed) before those, then `run_after`, transcriptions first, `created_at`, `id`. An import's
    transcription gets `run_after` = the import's `created_at`, so it runs before later imports.
 
 Without a transcription engine (`DEEPGRAM_API_KEY` or `STT_URL`) and S3 config the ops return

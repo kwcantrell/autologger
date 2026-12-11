@@ -6,9 +6,12 @@
   one value). Find the exact line for a patch with `wiki_list {find}` (first 10 lines per page)
   instead of reading pages.
 - `documents_read` returns the whole outline every time. Read sections in pages of up to
-  `maxChars: 60000` (default 40000, max 100000), following `nextSection`. Don't re-read; use
+  `maxChars: 60000` (default 40000, max 100000), following `nextSection`; a long section may
+  come in parts (`2.1`, `2.1~2`, …): use those paths as they are. Don't re-read; use
   `documents_find` for targeted lookups (`trust: ["primary", "reputable"]` for evidence that
-  carries a claim alone; `relaxedQuery: true` means some hits match only half the words).
+  carries a claim alone). A result with `relaxedQuery: true` lists, after the hits holding every
+  word, hits holding only some (at least half); each hit's `fetchedAt` is when its snapshot was
+  fetched.
 - Before writing a page, `wiki_search {showId, query}` finds the pages (and the section) that
   already cover the subject, with each page's hub: extend those instead of adding a near-duplicate.
 - `recordings_transcript` pages stop at `maxChars` (default 40000): follow `nextFromSec`.

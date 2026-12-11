@@ -13,7 +13,9 @@ included. Export strips `## Evals` and `## Security review` into side files and 
   the five.
 - **Versions.** `## Versions` names the models, SDKs and APIs targeted (e.g. `Claude Sonnet 4.x,
   Anthropic TypeScript SDK 0.6x, Messages API 2023-06-01`), taken from the cited claims' `applies`.
-  A cited claim that cites a withdrawn document is a versions issue until the claim is re-sourced.
+  A cited claim that cites a withdrawn document is a versions issue until the claim is re-sourced
+  (approving does not clear it); so is a cited claim or source that changed since the page's
+  approval (re-check it and approve again).
 - **Least privilege.** `allowed-tools` (skill) or `tools` (agent) listed explicitly and minimal.
   `Write`, `Edit`, `MultiEdit`, `NotebookEdit`, unrestricted `Bash`, `Bash(*)` or any wildcard
   needs a justification line under `## Security review` ending in a claim link; prefer narrow

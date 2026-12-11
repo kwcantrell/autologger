@@ -19,11 +19,12 @@ and host rules, and the Study extensions that AutoLogger must not see.
 
 ## Anything else in the module
 
-1. Need data the five tables don't hold? Add a host function to `src/host.ts`, implement it in
+1. Need data the module's tables don't hold? Add a host function to `src/host.ts`, implement it in
    each variant (`apps/autologger/server/src/knowledge.ts`, and Study's in `apps/study/server/src/hosts.ts`),
    and add it to the fake host in `src/host.test.ts`.
 2. A new `wiki.*` op: follow `nrvo-dev:add-op` for the op itself, defined in
-   `src/ops/wiki.ts` (or `src/ops/study.ts` for Study-only ops) and wrapped in
+   `src/ops/wiki.ts` (or `src/ops/study.ts` for Study-only ops; an op only some variants register,
+   like `wiki.search`, gets its own file and inputs, as `src/ops/search.ts`) and wrapped in
    `variantDescribed(...)`; Study's description goes in
    `apps/study/server/src/knowledgeDescriptions.ts`.
 3. Columns or tables: `nrvo-dev:schema-change` (knowledge tables generate in both

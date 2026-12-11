@@ -27,7 +27,8 @@ importer/   @autologger/importer — autologger-import.mjs, the local import hel
             serves at /api/importer/autologger-import.mjs
 docs/       the docs site at /docs: index.md, guide/ (users), agents/ (MCP and plugins),
             developers/ (architecture, self-hosting, MCP server, Companion, import helper,
-            knowledge graph); ui-inventory.md (unpublished: every screen and its states)
+            knowledge graph, retrieval eval); ui-inventory.md (unpublished: every screen and
+            its states)
 compose.yaml, Dockerfile, deploy/Caddyfile   production deploy on one host (README.md)
 ```
 

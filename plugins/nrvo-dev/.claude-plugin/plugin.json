@@ -1,6 +1,6 @@
 {
   "name": "nrvo-dev",
-  "version": "3.0.2",
+  "version": "3.0.3",
   "description": "Build Nrvo and its apps (the kernel, modules, AutoLogger and Study): onboarding and the idea-to-PR workflow, one guide per area of the code (ops, schema, kernel, knowledge, transcripts, media, documents, stt, UI, web, Companion, plugins), the dev stack, architecture-review, browser smoke, visual-review, bug-hunt, UI-design, React and stt-eval agents, hooks that protect generated migrations and secrets and keep follow-ups tracked, and MCP connections to your dev server and shadcn/ui. Depends on the impeccable design plugin and four pinned React skill plugins.",
   "author": {
     "name": "Nrvo"

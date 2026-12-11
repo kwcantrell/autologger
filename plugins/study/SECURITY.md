@@ -11,10 +11,11 @@ write wiki pages.
 ## What limits the damage
 
 - Agents act through a personal access token with the user's own access, over the `study` MCP
-  server. Trust decisions are web-only: approving documents, recordings and skill versions,
-  the allowlist, space settings and export cannot be done with a token.
+  server. Trust decisions are web-only: approving or withdrawing documents, approving recordings
+  and skill versions, the allowlist, space settings and export cannot be done with a token.
 - Every write is attributed in the space's change log and can be undone with `changes_revert`.
-- Each agent's `tools:` lists only the `mcp__study__*` ops its steps call.
+- Each agent's `tools:` lists only the `mcp__study__*` ops its steps call, plus `Read` and the
+  write-capable `Write` and `Bash` grants below.
 
 ## Write-capable grants
 

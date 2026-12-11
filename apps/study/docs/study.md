@@ -221,4 +221,4 @@ No migration. What changes for an existing space:
   pushed are not touched.
 - **Stricter skill checks.** An approved skill or agent page that cites a weak claim, or a
   contested claim not named under `## Notes`, now blocks its space's export until fixed. Run
-  `wiki_lint` (or open **Skills**) before the next release.
+  `wiki_lint` (or open **Skill approvals**) before the next release.
