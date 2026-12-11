@@ -26,9 +26,9 @@ export interface ChangeEntityDef<State = unknown> {
   /** Deleted rows stay with `deletedAt` set; undo hides and reveals them. */
   softDelete?: boolean;
   /**
-   * Changes to this entity snapshot only these columns (updates only): undo writes back just
-   * them, and refuses when they no longer match the change's `after` (a write outside the change
-   * log moved them on), with `fieldsMovedMessage`.
+   * Changes to this entity snapshot only these columns (updates only), or some of them: undo
+   * writes back the ones the change's snapshot holds, and refuses when they no longer match its
+   * `after` (a write outside the change log moved them on), with `fieldsMovedMessage`.
    */
   fields?: string[];
   fieldsMovedMessage?: string;
@@ -118,7 +118,11 @@ export async function revertChange<State = unknown>(
   const def = changeEntity(c.entity) as ChangeEntityDef<State | undefined>;
   if (def.revert) return def.revert(ctx, c, state);
   await def.beforeRevert?.(ctx, c, state);
-  const { table, softDelete, reindex, fields } = def;
+  const { table, softDelete, reindex } = def;
+  // A change may snapshot some of the entity's fields (one setting of several): only those count.
+  const snap = (c.after ?? c.before ?? {}) as object;
+  const some = def.fields?.filter((f) => f in snap);
+  const fields = some?.length ? some : def.fields;
   const idCol = table.id;
   const [current] = (await ctx.db.select().from(table).where(eq(idCol, c.entityId))) as
     | Record<string, unknown>[]

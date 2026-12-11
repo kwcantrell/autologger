@@ -284,8 +284,13 @@ export type ChangeEntity =
   | 'speaker_voiceprint'
   /** The active transcription run of a recording (transcript.import, transcript.setActiveRun). */
   | 'stt_run'
-  /** A show's key terms and transcript rules changed by transcript.promote. */
+  /**
+   * A show's transcription settings (keyTerms, transcriptRules, smartFormat, engine, quality,
+   * style, accurateRerun), changed by shows.update or transcript.promote.
+   */
   | 'show_transcription'
+  /** A show's other settings (name, code, defaultFrameRate, titleSuffix, nextEpisode), by shows.update. */
+  | 'show_settings'
   | 'dashboard'
   | 'wiki_page'
   | 'category'
