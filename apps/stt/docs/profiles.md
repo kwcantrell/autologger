@@ -15,23 +15,32 @@ source:
 
 | Source (AutoLogger data) | Weight | Notes |
 | --- | --- | --- |
-| Session key terms, then show key terms | 3 | Already typed for transcription. Also sent per job as `sessionTerms`. |
-| Episode title: capitalized spans, minus the show's own name ("Tom Schaar", "Paris Olympics") | 3 | Free and specific to the episode. |
+| Show key terms | 3 | Already typed for transcription. Session key terms go per job (below). |
+| Per job, as `sessionTerms` (not in the profile): session key terms, show key terms, the episode title's capitalized spans minus the show's own name ("Tom Schaar", "Paris Olympics"), proper nouns this episode's YouTube comments name ≥ 3 times | — | Free and specific to the episode; boosted ×2. |
 | Wiki pages of kind `person` (title without "(producer)" notes) and their aliases | 2 | Team and show layers. Aliases that are joke names are harmless. |
-| Proper nouns that agents wrote into corrected transcripts of the show's other episodes | 2 | Sponsors and recurring people (BlueChew, Saatva, LeeAnn). A capitalized, non-sentence-initial word seen ≥ 2 times whose lower-case form is rare in the show's transcripts. |
+| Proper nouns that agents wrote into the team's corrected transcripts | 2 | Sponsors and recurring people (BlueChew, Saatva, LeeAnn). A capitalized, non-sentence-initial run seen ≥ 2 times; checked like every guessed name (below). |
+| Sponsors: web addresses said ≥ 2 times in the team's transcripts or corrections, and URLs and names in ad-read events | 2 | Each URL with a spoken `soundsLike` ("hims dot com slash yannis") and its brand ("Hims"). |
 | Speaker names from corrected transcripts ("Guest: Sam Tripoli" → "Sam Tripoli") | 2 | Skip role labels (Crew, Clip, Music, Producer, Speaker N). |
 | Wiki `bit` / `topic` titles and aliases of ≤ 3 words | 1 | Long descriptive titles are never said verbatim. |
-| Proper nouns in chapter (topic) titles of the show's other episodes | 1 | |
-| Proper nouns in this episode's YouTube comments, ≥ 3 times | 1 | Available at import time when comments are fetched. |
+| Proper nouns in the team's chapter (topic) titles | 1 | Title-cased throughout, so the weakest source: a single plain word goes in only when the transcripts write it as a name. |
 
 Keep terms ≤ 50 characters; de-duplicate case-insensitively, keeping the highest weight.
 
+Guessed names (corrections, ad reads, chapter titles, bits/topics) are checked against the team's
+own transcripts: a term whose every word the team says in lower case (in ≥ 2 turns), or a single
+plain word from chapter titles or bits/topics, goes in only when it is mixed case ("YouTube") or
+the transcripts write it capitalized mid-sentence (after a word or comma, not a full stop) at
+least as often as in lower case, and in lower case in fewer than 20 turns. "Comedy Store" and
+"Zurich" stay; "Holidays", "Padding" and "News" go. One limit: stt's own runs count, so a term
+already boosted and snapped to a capital keeps itself in; corrected transcripts undo that.
+
 ## Corrections (`corrections[]`)
 
-`{heard, meant}` from promoted edits (`transcript.promote`): when an agent fixes the same
-misrecognition of a vocabulary term twice, promote it. Do not promote a `heard` that is an
-ordinary word or another vocabulary term (it would rewrite correct text: "skull" in "Laughing
-Skull", "rogan" → "Rogaine"). `~/stt` applies corrections word by word after decoding.
+`{heard, meant}` from the team's repeated transcript edits: the same short fix (≤ 3 words each
+side, `meant` a name, number or address) made at least twice; at most 500. Leave out a `heard`
+that is an ordinary word or phrase for the team (said in ≥ 30 turns) or another vocabulary term
+(it would rewrite correct text: "skull" in "Laughing Skull", "rogan" → "Rogaine"). `~/stt`
+applies corrections word by word after decoding.
 
 `soundsLike` is the same mechanism attached to a term; use it for spellings known in advance.
 
