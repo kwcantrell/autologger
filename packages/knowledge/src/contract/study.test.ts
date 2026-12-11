@@ -17,7 +17,7 @@ describe('AutoLogger identity', () => {
     expect(knowledgeOpInputsFor(WIKI_KINDS)).toBe(knowledgeOpInputs);
     expect(knowledgeOpInputsFor([...WIKI_KINDS])).toBe(knowledgeOpInputs);
   });
-  it('other kinds change only the kind enums and keep the refinements', () => {
+  it('other kinds change only the kind enums and variant fields, and keep the refinements', () => {
     const s = knowledgeOpInputsFor(['practice', 'skill']);
     const upsert = s['wiki.upsert'];
     expect(upsert.safeParse({ showId: 'c', kind: 'skill', title: 'T', bodyMd: 'x' }).success).toBe(
@@ -31,8 +31,11 @@ describe('AutoLogger identity', () => {
       upsert.safeParse({ showId: 'c', teamId: 't', kind: 'skill', title: 'T', bodyMd: 'x' })
         .success,
     ).toBe(false);
-    const before = JSON.stringify(z.toJSONSchema(knowledgeOpInputs['wiki.get']));
-    expect(JSON.stringify(z.toJSONSchema(s['wiki.get']))).toBe(before);
+    const before = JSON.stringify(z.toJSONSchema(knowledgeOpInputs['wiki.delete']));
+    expect(JSON.stringify(z.toJSONSchema(s['wiki.delete']))).toBe(before);
+    // wiki.get gains only `claims` (Study's claim lines).
+    const keys = (o: unknown) => Object.keys((o as z.ZodObject<z.ZodRawShape>).shape).sort();
+    expect(keys(s['wiki.get'])).toEqual([...keys(knowledgeOpInputs['wiki.get']), 'claims'].sort());
   });
   it('doc citations and claim fragments are not AutoLogger citations', () => {
     const body = 'See [the docs](@doc:doc_1#"retry with backoff") and [[Retries#claim-2]].';

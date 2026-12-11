@@ -283,7 +283,11 @@ Each step is its own PR, reviewed like steps 1–3 of the platform plan.
   hit with its snapshot's `fetchedAt`; when fewer than `limit` sections match every word, sections
   matching at least half of them follow and `relaxedQuery: true` says so.
   `wiki.search` (knowledge module, `ops/search.ts`, registered by Study only) ranks wiki pages
-  and names the best-matching section, a snippet and the page's `**Hub:**`. Rejected and withdrawn documents are readable (`documents.read` / `diff`) only by space managers;
+  and names the best-matching section, a snippet and the page's `**Hub:**`. `wiki.claims`
+  (`ops/study.ts`) searches the claim index (`wiki_claims`) one claim at a time, by words, status
+  (superseded left out unless asked), tag, cited document or page, each hit with its
+  `[[Page#claim-N]]` link; `wiki.get` returns one heading's part of a page (`section`, both apps)
+  or chosen claim lines (`claims`, Study's catalog only), marked `partial`. Rejected and withdrawn documents are readable (`documents.read` / `diff`) only by space managers;
   others get `not_found`, as `find` never returns them. `documents.list`'s `query` is a literal
   substring (`%` and `_` escaped). `documents.diff` matches sections by path (parts joined), then heading, and returns word counts and
   up to three excerpts per changed section.

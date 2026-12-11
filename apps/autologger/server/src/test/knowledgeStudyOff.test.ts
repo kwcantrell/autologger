@@ -21,8 +21,10 @@ describe('knowledge Study extensions are off in AutoLogger', () => {
     expect(knowledgeExtensions()).toBeNull();
     expect(knowledgeOpInputsFor(WIKI_KINDS)).toBe(knowledgeOpInputs);
     const names = listOps().map((o) => o.name);
-    for (const n of ['wiki.recordGate', 'wiki.approve', 'knowledge.export'])
+    for (const n of ['wiki.recordGate', 'wiki.approve', 'knowledge.export', 'wiki.claims'])
       expect(names).not.toContain(n);
+    // wiki.get's `claims` is in a variant's catalog only.
+    expect(Object.keys(knowledgeOpInputs['wiki.get'].shape)).not.toContain('claims');
     const lint = listOps().find((o) => o.name === 'wiki.lint')!;
     expect(lint.description).not.toContain('study');
   });

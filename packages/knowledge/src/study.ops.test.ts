@@ -939,6 +939,85 @@ describe('evidence integrity', () => {
   });
 });
 
+describe('smaller reads', () => {
+  it('wiki.get returns one section, chosen claims, or no backlinks list', async () => {
+    const { agent, page } = await setup();
+    await call(agent, 'wiki.upsert', {
+      showId: COURSE,
+      kind: 'concept',
+      title: 'Reliability',
+      bodyMd: 'See [[Retries]].',
+    });
+    const full = await call(agent, 'wiki.get', { pageId: page.id }, 'mcp');
+    expect(full.backlinks).toHaveLength(1);
+    expect(full.partial).toBeUndefined();
+
+    const sec = await call(agent, 'wiki.get', { pageId: page.id, section: 'claims' }, 'mcp');
+    expect(sec.bodyMd.startsWith('## Claims\n- Retry 529s')).toBe(true);
+    expect(sec.bodyMd).not.toContain('## Summary');
+    expect(sec.partial).toEqual({ section: 'Claims', bodyChars: full.bodyMd.length });
+    const err = await call(agent, 'wiki.get', { pageId: page.id, section: 'Setup' }, 'mcp').catch(
+      (e: Error) => e,
+    );
+    expect(err).toMatchObject({ code: 'bad_request' });
+    expect((err as Error).message).toContain('Its headings: Summary; Claims');
+
+    const one = await call(
+      agent,
+      'wiki.get',
+      { showId: COURSE, title: 'Retries', claims: ['claim-2', 'claim-9'], backlinks: false },
+      'mcp',
+    );
+    expect(one.bodyMd).toMatch(/^- Cap retries at five — status: contested/);
+    expect(one.bodyMd.split('\n')).toHaveLength(1);
+    expect(one.partial).toMatchObject({ claims: ['claim-2'], missingClaims: ['claim-9'] });
+    expect(one.backlinks).toEqual([]);
+    expect(one.backlinkCount).toBe(1);
+    expect(
+      await codeOf(call(agent, 'wiki.get', { pageId: page.id, claims: ['claim-7'] }, 'mcp')),
+    ).toBe('bad_request');
+  });
+
+  it('wiki.claims finds claims by words, status, tag, document and page', async () => {
+    const { agent, page } = await setup();
+    await call(agent, 'wiki.patch', {
+      pageId: page.id,
+      append: `- Old advice: retry at once — status: superseded; applies: any; checked: ${today}; [errors](@doc:doc_retry#"retry with exponential backoff")`,
+    });
+    const anchors = (r: { claims: { anchor: string }[] }) => r.claims.map((c) => c.anchor);
+    const all = await call(agent, 'wiki.claims', { showId: COURSE }, 'mcp');
+    expect(anchors(all)).toEqual(['claim-1', 'claim-2']);
+    expect(all.claims[0]).toMatchObject({
+      pageId: page.id,
+      title: 'Retries',
+      link: '[[Retries#claim-1]]',
+      status: 'consensus',
+      tags: ['latency'],
+      docIds: ['doc_retry'],
+      sources: 1,
+      rank: null,
+    });
+    expect(
+      anchors(await call(agent, 'wiki.claims', { showId: COURSE, query: 'cap five' }, 'mcp')),
+    ).toEqual(['claim-2']);
+    expect(
+      anchors(await call(agent, 'wiki.claims', { showId: COURSE, status: ['superseded'] }, 'mcp')),
+    ).toEqual(['claim-3']);
+    expect(
+      anchors(await call(agent, 'wiki.claims', { showId: COURSE, tags: ['latency'] }, 'mcp')),
+    ).toEqual(['claim-1']);
+    expect(
+      anchors(await call(agent, 'wiki.claims', { showId: COURSE, documentId: 'doc_blog' }, 'mcp')),
+    ).toEqual(['claim-2']);
+    const paged = await call(agent, 'wiki.claims', { showId: COURSE, limit: 1 }, 'mcp');
+    expect(paged.nextOffset).toBe(1);
+    const outsider = await makeActor('mcp');
+    expect(await codeOf(call(outsider, 'wiki.claims', { showId: COURSE }, 'mcp'))).toBe(
+      'not_found',
+    );
+  });
+});
+
 describe('wiki.search', () => {
   it('ranks pages, names the matching section and the hub, and stays inside readable wikis', async () => {
     const { agent, page } = await setup();
