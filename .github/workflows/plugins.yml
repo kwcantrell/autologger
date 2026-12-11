@@ -121,5 +121,5 @@ jobs:
           expect 0 "$repo" $'## Follow-ups\n- #12 tidy the dialog\n'
           expect 0 "$repo" $'## Follow-ups\nNone\n'
           expect 0 "$repo" $'## What\nno follow-ups section\n'
-          expect 0 "$other" $'## Follow-ups\n- untracked but not an AutoLogger repo\n'
+          expect 0 "$other" $'## Follow-ups\n- untracked but not the Nrvo repo\n'
           echo "follow-ups hook ok"

@@ -1,9 +1,10 @@
 #!/usr/bin/env node
-// PreToolUse guard (Bash): in AutoLogger repos, `gh pr create` / `gh pr edit` bodies must list
+// PreToolUse guard (Bash): in the Nrvo repo, `gh pr create` / `gh pr edit` bodies must list
 // follow-ups as issue links, so deferred work is tracked instead of buried in PR prose.
 // A "## Follow-ups" section passes when it is empty, says "None", or every bullet references an
 // issue (#123, owner/repo#123 or an issues URL). Exit 2 blocks the call; stderr is the reason.
-// Only acts when the working directory's origin remote is an AutoLogger repo (nrvo-ai/nrvo).
+// Only acts when the working directory's origin remote is this repo (nrvo-ai/nrvo, or an old
+// kwcantrell/autologger clone).
 
 import { execFileSync } from 'node:child_process';
 import { existsSync, readFileSync } from 'node:fs';
@@ -23,7 +24,7 @@ try {
 }
 if (!/\bgh\s+pr\s+(create|edit)\b/.test(command)) process.exit(0);
 
-// Scope: only AutoLogger repos.
+// Scope: only this repo.
 let remote = '';
 try {
   remote = execFileSync('git', ['-C', cwd, 'remote', 'get-url', 'origin'], {
@@ -33,7 +34,7 @@ try {
 } catch {
   process.exit(0);
 }
-if (!/autologger/i.test(remote)) process.exit(0);
+if (!/nrvo-ai\/nrvo|autologger/i.test(remote)) process.exit(0);
 
 // Find the body: --body/-b "<text>" or --body-file/-F <path>.
 function argAfter(flags) {
