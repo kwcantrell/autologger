@@ -454,8 +454,9 @@ real shows, main vs branch).
   without a fresh theme; `orphanThemes` lists themes matching no community. Matching is
   computed on read, like the communities themselves: nothing is stored. `wiki.search` hits on a
   theme carry `hubs` (the hubs its pages name), which the retrieval eval's hub@k counts, and a
-  theme with 3 or more of its pages in the top 20 ranks right after the third of them
-  (`matchedBy: "community"`) unless it ranks higher on its own: on the pilot space's thematic
+  theme with 3 or more of its pages in the top 20 ranks right after the third of them unless
+  it already ranks above that page on its own (`matchedBy: "community"` when it had no rank of
+  its own): on the pilot space's thematic
   queries hub@10 rose from 0.75 to 0.90, while a narrow query's page ranks barely moved
   (mrr 0.801 → 0.794 and 0.787 → 0.787 on two samples of 30 claim queries); after the first of
   its pages, hub@10 reached 0.95 but mrr fell to 0.750. The
