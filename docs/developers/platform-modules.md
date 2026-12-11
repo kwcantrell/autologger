@@ -393,8 +393,9 @@ its host. What differs from the plan above, and why:
   The sketch's `speakerPage` and `profileTerms` are not there: nothing reads a speaker's wiki
   page yet (phase 3), and the transcriber's key terms are still read by the variant's worker
   (`transcriptionOptionsFor`). Voiceprints came in phase 3 without them (transcripts-v2.md,
-  "Phase 3 as built"), and there are no `speakers.*` ops: names and voices go through
-  `transcript.edit`.
+  "Phase 3 as built"), and there are no `speakers.*` ops: names and voices are set with
+  `transcript.edit` (`enrollVoice`), listed with `transcript.voices` and deleted with
+  `transcript.forgetVoice`.
 - **Access** goes through the host (it wraps `requireSession`/`requireShow`/`requireTeamRole`,
   including the session row lock `transcript.edit` takes), not kernel scopes directly: the
   module needs the source's space and team back, and the 'share' lock is a variant concern.

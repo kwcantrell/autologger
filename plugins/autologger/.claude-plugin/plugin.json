@@ -1,6 +1,6 @@
 {
   "name": "autologger",
-  "version": "3.0.9",
+  "version": "3.0.10",
   "description": "Connect Claude to AutoLogger over MCP and work with your sessions: YouTube/playlist import, transcript cleanup, topics, logged moments, dashboards, show and team wikis, a whole-show knowledge graph, questions answered with timecodes (saved as cited wiki pages on request), clip compilations, session briefs and issue reports. Every change is attributed to you and undoable from the session's Agents tab (wiki and event-button changes from the show's Changes page).",
   "author": {
     "name": "AutoLogger"

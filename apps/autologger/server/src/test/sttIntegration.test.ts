@@ -658,6 +658,22 @@ describe('voiceprints', () => {
       .where(eq(schema.changes.entity, 'speaker_voiceprint'));
     expect(logged).toHaveLength(1);
     expect(JSON.stringify(logged[0])).not.toContain(voice);
+    expect(await call(owner, 'transcript.voices', { sessionId: session.id })).toEqual({
+      voices: [
+        {
+          speaker: 'Dana Kim',
+          prints: 1,
+          sessions: 1,
+          lastEnrolledAt: prints[0]!.consentedAt.toISOString(),
+          consents: [
+            {
+              by: expect.any(String),
+              at: prints[0]!.consentedAt.toISOString(),
+            },
+          ],
+        },
+      ],
+    });
 
     // The next profile carries the voice.
     const dana = prints[0]!.speakerId;
@@ -718,6 +734,9 @@ describe('voiceprints', () => {
       await call(owner, 'transcript.forgetVoice', { sessionId: session.id, speaker: 'dana kim' }),
     ).toEqual({ speaker: 'Dana Kim', forgotten: 1, erased: 2 });
     expect(await db.select().from(schema.speakerVoiceprints)).toHaveLength(0);
+    expect(await call(owner, 'transcript.voices', { sessionId: session.id })).toEqual({
+      voices: [],
+    });
     // The voice is gone from the stored runs too (the enrolled cluster and the one named Dana);
     // the other team's speaker keeps its vector.
     const runs = await db.select({ speakers: schema.sttRuns.speakers }).from(schema.sttRuns);
@@ -779,6 +798,12 @@ describe('voiceprints', () => {
       'not_found',
     );
     await call(owner, 'transcript.edit', { sessionId: session.id, edits: [enroll] });
+    // Voices are listed to the team's members only, and only the team's own.
+    await failsWith(call(stranger, 'transcript.voices', { sessionId: session.id }), 'not_found');
+    const other = await sttStudio();
+    expect(await call(other.owner, 'transcript.voices', { sessionId: other.session.id })).toEqual({
+      voices: [],
+    });
     await failsWith(
       call(stranger, 'transcript.forgetVoice', { sessionId: session.id, speaker: 'Dana Kim' }),
       'not_found',

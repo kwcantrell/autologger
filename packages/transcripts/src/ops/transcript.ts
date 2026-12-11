@@ -14,6 +14,7 @@ import {
   transcriptRunsOp,
   transcriptSetActiveRunOp,
   transcriptTextOp,
+  transcriptVoicesOp,
 } from '../transcriptOps.ts';
 
 defineOp(transcriptGetOp);
@@ -22,6 +23,7 @@ defineOp(transcriptFindOp);
 defineOp(transcriptReplaceOp);
 defineOp(transcriptEditOp);
 defineOp(transcriptReviewOp);
+defineOp(transcriptVoicesOp);
 defineOp(transcriptForgetVoiceOp);
 defineOp(transcriptRunsOp);
 defineOp(transcriptSetActiveRunOp);

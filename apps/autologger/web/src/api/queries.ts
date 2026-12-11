@@ -43,6 +43,12 @@ export const qk = {
   session: (sessionId: string) => ['session', sessionId] as const,
   events: (sessionId: string) => ['events', sessionId] as const,
   transcript: (sessionId: string) => ['transcript', sessionId] as const,
+  /** Unnamed speakers whose voice sounds like an enrolled one (transcript.review). */
+  suggestedSpeakersAll: ['suggested-speakers'] as const,
+  suggestedSpeakers: (sessionId: string) => ['suggested-speakers', sessionId] as const,
+  /** The team's enrolled voices, asked through one of its sessions. */
+  voicesAll: ['voices'] as const,
+  voices: (sessionId: string) => ['voices', sessionId] as const,
   topics: (sessionId: string) => ['topics', sessionId] as const,
   dashboards: (sessionId: string) => ['dashboards', sessionId] as const,
   dashboardQueryAll: (sessionId: string) => ['dashboard-query', sessionId] as const,
@@ -205,6 +211,15 @@ export const useEvents = (sessionId: string) =>
   useSessionList(qk.events(sessionId), 'events.list', { sessionId });
 export const useTranscript = (sessionId: string) =>
   useSessionList(qk.transcript(sessionId), 'transcript.get', { sessionId });
+export const useSuggestedSpeakers = (sessionId: string, enabled: boolean) =>
+  useOpQuery(
+    qk.suggestedSpeakers(sessionId),
+    'transcript.review',
+    { sessionId, kind: 'suggestedSpeakers' },
+    { enabled },
+  );
+export const useVoices = (sessionId: string) =>
+  useOpQuery(qk.voices(sessionId), 'transcript.voices', { sessionId });
 export const useTopics = (sessionId: string) =>
   useSessionList(qk.topics(sessionId), 'topics.list', { sessionId });
 export const useDashboards = (sessionId: string) =>

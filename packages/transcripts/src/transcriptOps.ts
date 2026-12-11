@@ -11,6 +11,7 @@ import {
   notFound,
   type Surface,
   snapshot,
+  users,
 } from '@nrvo/kernel';
 import { and, asc, eq, gt, gte, ilike, inArray, lt, lte, or, type SQL, sql } from 'drizzle-orm';
 import type { z } from 'zod';
@@ -1264,6 +1265,68 @@ export const transcriptEditOp = transcriptOp({
         refs: lines.map((l) => l.ref),
       };
     return { edits: writer.rows.map(toEditInfo), renamed, enrolled, lines };
+  },
+});
+
+export const transcriptVoicesOp = transcriptOp({
+  name: 'transcript.voices',
+  description:
+    "The team's enrolled voices: each team speaker with voiceprints, how many prints and from how many sessions, and who consented to each enrollment and when (newest first). `sessionId`: any session of the team (it names the team). Read-only. Enroll with transcript_edit { speakerLabel, speaker, enrollVoice: true }; delete with transcript_forgetVoice. Returns `{ voices: [{ speaker, prints, sessions, lastEnrolledAt, consents: [{ by, at }] }] }` (`by`: the consenting user's name, null when the account is gone or has no name); empty when nobody is enrolled. Team members only.",
+  kind: 'read',
+  surfaces: ['web', 'mcp'],
+  async run(ctx, { sessionId }) {
+    const session = await requireSource(ctx, sessionId, 'read');
+    // The team's voices, not just this source's: members only (a show guest sees none).
+    await host().requireTeamMember(ctx, session.teamId);
+    const rows = await ctx.db
+      .select({
+        speaker: speakers.name,
+        sessionId: speakerVoiceprints.sourceSessionId,
+        at: speakerVoiceprints.consentedAt,
+        byId: speakerVoiceprints.consentedBy,
+        by: users.name,
+      })
+      .from(speakerVoiceprints)
+      .innerJoin(speakers, eq(speakers.id, speakerVoiceprints.speakerId))
+      .leftJoin(users, eq(users.id, speakerVoiceprints.consentedBy))
+      .where(eq(speakers.teamId, session.teamId))
+      .orderBy(asc(speakers.name), sql`${speakerVoiceprints.consentedAt} desc`);
+    const bySpeaker = new Map<
+      string,
+      {
+        prints: number;
+        sessions: Set<string>;
+        consents: Map<string, { by: string | null; at: Date }>;
+      }
+    >();
+    for (const r of rows) {
+      let v = bySpeaker.get(r.speaker);
+      if (!v) {
+        v = { prints: 0, sessions: new Set(), consents: new Map() };
+        bySpeaker.set(r.speaker, v);
+      }
+      v.prints++;
+      v.sessions.add(r.sessionId);
+      // Rows come newest first: the first row of each consenting user is their latest.
+      const who = r.byId ?? '';
+      if (!v.consents.has(who)) v.consents.set(who, { by: r.by || null, at: r.at });
+    }
+    return {
+      voices: [...bySpeaker].map(([speaker, v]) => {
+        const consents = [...v.consents.values()].map((c) => ({
+          by: c.by,
+          at: c.at.toISOString(),
+        }));
+        return {
+          speaker,
+          prints: v.prints,
+          sessions: v.sessions.size,
+          // Every speaker here has a print, so a consent.
+          lastEnrolledAt: consents[0]!.at,
+          consents,
+        };
+      }),
+    };
   },
 });
 
