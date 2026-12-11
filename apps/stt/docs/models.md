@@ -76,6 +76,24 @@ Accurate mode loads the model on demand and unloads it after the job unless
 `STT_ACCURATE_KEEP_LOADED=1` (the GPU is shared with Ollama); with it kept loaded a 3 h episode
 takes ~25-35 min. Diarization, spans and voiceprints run the same shared path.
 
+- **Own lane.** Accurate jobs run in their own worker lane, one at a time, so a model load or a
+  long accurate job never holds up fast jobs (which use ~6 GB beside it).
+- **Weights.** `STT_ACCURATE_MODEL` unset means `<STT_DATA_DIR>/models/nemotron-3.5-transcribe`
+  (where `scripts/fetch_model.py` puts them) when it exists, else the Hugging Face id, which
+  downloads 67 GB.
+- **Load.** The load runs in a thread: a cancel ends the job at once and the finished load is
+  unloaded again. Before loading, the job fails with a clear `internal` error when
+  `MemAvailable` is under `STT_ACCURATE_MIN_FREE_GB` (72). Generation checks for a cancel every
+  16 tokens. `python -m stt` enables `faulthandler`, so a native crash prints a stack.
+- **Known problem: the load can take the machine down.** Twice in the Study pilot the service
+  died silently ~4 min into loading, and a later load from the local weights froze the whole
+  machine into a reboot with ~107 GB reported available beforehand. The likely cause is unified
+  memory: `from_pretrained` reads the 63 GB of safetensors through the page cache while copying
+  them to GPU memory, and both come out of the same 121 GB (`MemAvailable` counts page cache as
+  free, so the guard above cannot see it). Earlier accurate runs (the `accv` tags) loaded fine
+  on a quieter machine. Until the load is reworked (e.g. shard by shard with the page cache
+  dropped behind it) and verified, treat accurate mode on this machine as unsafe.
+
 Canary-Qwen-2.5B was also tried (text only: no word times, ≤ 40 s per request): 4.3% / 8.8% WER
 against Deepgram on Tom Talks 18 / 2 Bears 30 vs Parakeet's 4.4% / 9.3%, at 10× Parakeet's time
 and 7 GB. Not worth a tier: no timestamps and no verbatim control.
@@ -87,9 +105,22 @@ uses it at three levels, cheapest first:
 
 1. **Decode-time biasing (now).** Session terms and profile vocabulary (by weight) go into the
    phrase-boosting tree (`BOOST_ALPHA` 0.5). Then deterministic word-level fixes: corrections
-   (`heard` → `meant`), vocabulary `soundsLike`, literal rules; key-term casing; flag 16 on
-   key-term words. Watch for "key-term bleed" (a term forced onto audio that doesn't say it):
-   compare term counts across runs, as AutoLogger already does for Deepgram.
+   (`heard` → `meant`), vocabulary `soundsLike`, literal rules; phrase and name snapping;
+   key-term casing; flag 16 on key-term words. Watch for "key-term bleed" (a term forced onto
+   audio that doesn't say it): compare term counts across runs, as AutoLogger already does for
+   Deepgram.
+   - **Boost strength.** On the 18 podcast episodes α 1.0 raised name recall on corrected
+     segments (0.82 → 0.85 from α 0.25) but dropped term precision from 0.84 to 0.76, so the
+     default stays 0.5. NeMo's tree has one α for every phrase (no per-phrase weight), so the
+     few session terms cannot be pushed harder than a long profile. On two Study talks α 0.5 wrote
+     3 "Claude" to 11 "cloud" and 59 to 12; α 2.0 wrote 10 to 4 (one a real "cloud") and 72
+     to 0 (Parakeet, the talks' key terms only). Phrase snapping (`snap_phrases`) fixes the multi-word cases ("cloud code",
+     "Cloud Desktop" → "Claude Code", "Claude Desktop") without touching α; a lone "cloud" stays.
+   - **Casing is guarded.** A one-word term in plain capitals ("Because", "Data") recases
+     nothing when the ASR writes the word in lower case more often than capitalized
+     mid-sentence; a lower-case term never lowers a word; a sentence-case phrase ("Cost and
+     latency") keeps the first word's casing. A profile that took sentence starts for names
+     (#465, #478) no longer title-cases ordinary words.
 2. **Voiceprints (now).** Cluster embeddings are matched to profile voiceprints (cosine, one
    cluster per person). AutoLogger enrolls prints from confirmed clusters (the run's
    `speakers[].embedding`), so prints are always in the model's own space.

@@ -1,5 +1,6 @@
-"""Job execution: one worker thread runs jobs from the SQLite queue one at a time (the GPU is the
-bottleneck; models stay loaded between jobs).
+"""Job execution: one worker thread per lane runs jobs from the SQLite queue one at a time (the GPU
+is the bottleneck; models stay loaded between jobs). Accurate jobs have their own lane, so a long
+accurate job (or its minutes-long model load) never holds up fast jobs.
 
 Per job: download the audio from the presigned URL → decode → resolve the profile → run the
 backend → serialize the TranscriptRun → gzip and PUT it to `result.putUrl` → mark done → send
@@ -27,7 +28,7 @@ from .backends.base import JobContext
 from .config import Settings
 from .registry import NoBackend, get_backend
 from .run_format import ALL_OUTPUTS, mean_conf, validate_run
-from .store import Store
+from .store import LANES, Store, lane_of
 
 log = logging.getLogger(__name__)
 
@@ -71,39 +72,50 @@ class Worker:
     def __init__(self, settings: Settings, store: Store):
         self.s = settings
         self.store = store
-        self._wake = threading.Event()
+        self._wake = {lane: threading.Event() for lane in LANES}
         self._stop = threading.Event()
-        self._thread: threading.Thread | None = None
+        self._threads: list[threading.Thread] = []
         self._avg_rtf = 0.03
 
     def start(self) -> None:
-        n = self.store.requeue_interrupted()
+        n, cancelled = self.store.requeue_interrupted()
         if n:
             log.warning("re-queued %d interrupted job(s)", n)
-        self._thread = threading.Thread(target=self._loop, name="stt-worker", daemon=True)
-        self._thread.start()
+        for jid in cancelled:  # cancel requested before the restart: never run again
+            log.info("job %s cancelled (interrupted by a restart)", jid)
+            job = self.store.get_job(jid)
+            if job:
+                self._callback(job["request"], jid, "cancelled")
+        for lane in LANES:
+            t = threading.Thread(target=self._loop, args=(lane,), name=f"stt-worker-{lane}", daemon=True)
+            t.start()
+            self._threads.append(t)
 
     def stop(self) -> None:
         self._stop.set()
-        self._wake.set()
+        self.notify()
 
     def notify(self) -> None:
-        self._wake.set()
+        for ev in self._wake.values():
+            ev.set()
 
     def eta_for_new(self, jid: str) -> float:
         ahead = self.store.queued_ahead(jid)
+        job = self.store.get_job(jid)
+        if job and lane_of(job["request"]) == "accurate":
+            return 600.0 + ahead * 1800.0  # model load, then ~0.15-0.2× real time per job
         return 30.0 + ahead * 180.0
 
-    def _loop(self) -> None:
+    def _loop(self, lane: str) -> None:
         last_purge = 0.0
         while not self._stop.is_set():
-            if time.time() - last_purge > 3600:
+            if lane == LANES[0] and time.time() - last_purge > 3600:
                 self.store.purge_finished(7 * 86400)
                 last_purge = time.time()
-            jid = self.store.next_queued()
+            jid = self.store.next_queued(lane)
             if not jid:
-                self._wake.wait(2.0)
-                self._wake.clear()
+                self._wake[lane].wait(2.0)
+                self._wake[lane].clear()
                 continue
             try:
                 self.run_job(jid)

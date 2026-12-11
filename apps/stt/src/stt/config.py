@@ -12,6 +12,10 @@ def _bool(name: str, default: bool) -> bool:
     return default if v is None else v.strip().lower() in ("1", "true", "yes", "on")
 
 
+ACCURATE_HF_ID = "nvidia/NVIDIA-Nemotron-3.5-Transcribe-30B-A4B"
+ACCURATE_LOCAL_DIR = "nemotron-3.5-transcribe"
+
+
 @dataclass
 class Settings:
     # Bearer token AutoLogger sends. Empty disables auth (development only; logged loudly).
@@ -26,8 +30,9 @@ class Settings:
     asr_model: str = field(default_factory=lambda: os.environ.get("STT_ASR_MODEL", "nvidia/parakeet-tdt-0.6b-v2"))
     # quality "accurate": a speech LLM, loaded on demand (~60 GB in bf16) and unloaded after the job
     # unless STT_ACCURATE_KEEP_LOADED=1, since the GPU memory is shared with other services.
-    accurate_model: str = field(default_factory=lambda: os.environ.get(
-        "STT_ACCURATE_MODEL", "nvidia/NVIDIA-Nemotron-3.5-Transcribe-30B-A4B"))
+    # Unset: the local copy scripts/fetch_model.py writes (<data_dir>/models/nemotron-3.5-transcribe)
+    # when it is there, else the Hugging Face id (a 67 GB download).
+    accurate_model: str = field(default_factory=lambda: os.environ.get("STT_ACCURATE_MODEL", ""))
     accurate_keep_loaded: bool = field(default_factory=lambda: _bool("STT_ACCURATE_KEEP_LOADED", False))
     speaker_model: str = field(default_factory=lambda: os.environ.get(
         "STT_SPEAKER_MODEL", "nvidia/speakerverification_en_titanet_large"))
@@ -43,6 +48,11 @@ class Settings:
     max_audio_bytes: int = field(default_factory=lambda: int(os.environ.get("STT_MAX_AUDIO_BYTES", str(4 << 30))))
     callback_timeout: float = 15.0
     callback_retries: int = 5
+
+    def __post_init__(self) -> None:
+        if not self.accurate_model:
+            local = self.data_dir / "models" / ACCURATE_LOCAL_DIR
+            self.accurate_model = str(local) if (local / "config.json").is_file() else ACCURATE_HF_ID
 
     @property
     def db_path(self) -> Path:

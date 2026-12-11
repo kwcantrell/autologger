@@ -43,6 +43,15 @@ create index if not exists jobs_status on jobs(status, created_at);
 
 TERMINAL = ("done", "failed", "cancelled")
 
+# Jobs run in lanes, one job at a time per lane: accurate jobs (a ~66 GB model that loads for
+# minutes) have their own lane so they never hold up fast ones.
+LANES = ("fast", "accurate")
+_LANE_SQL = "(case when json_extract(request, '$.quality') = 'accurate' then 'accurate' else 'fast' end)"
+
+
+def lane_of(request: dict[str, Any]) -> str:
+    return "accurate" if request.get("quality") == "accurate" else "fast"
+
 
 class Store:
     def __init__(self, path: Path):
@@ -111,10 +120,12 @@ class Store:
                 "stats": json.loads(r[9]) if r[9] else None, "createdAt": r[10], "startedAt": r[11],
                 "finishedAt": r[12], "cancelRequested": bool(r[13])}
 
-    def next_queued(self) -> str | None:
-        """Claim the oldest queued job (marks it running)."""
+    def next_queued(self, lane: str | None = None) -> str | None:
+        """Claim the oldest queued job, of `lane` when given (marks it running)."""
+        where = f" and {_LANE_SQL} = ?" if lane else ""
         with self._lock:
-            row = self._db.execute("select id from jobs where status='queued' order by created_at limit 1").fetchone()
+            row = self._db.execute(f"select id from jobs where status='queued'{where} order by created_at limit 1",
+                                   (lane,) if lane else ()).fetchone()
             if not row:
                 return None
             self._db.execute("update jobs set status='running', started_at=?, stage='starting' where id=?",
@@ -122,8 +133,10 @@ class Store:
             return row[0]
 
     def queued_ahead(self, jid: str) -> int:
-        rows = self._q("select count(*) from jobs where status in ('queued','running') and created_at < "
-                       "(select created_at from jobs where id=?)", (jid,))
+        """Jobs before `jid` in its lane, queued or running."""
+        rows = self._q(f"select count(*) from jobs j, jobs me where me.id=? and j.status in ('queued','running') "
+                       f"and j.created_at < me.created_at and {_LANE_SQL.replace('request', 'j.request')} = "
+                       f"{_LANE_SQL.replace('request', 'me.request')}", (jid,))
         return int(rows[0][0])
 
     def update_job(self, jid: str, **fields: Any) -> None:
@@ -162,11 +175,18 @@ class Store:
         rows = self._q("select cancel_requested from jobs where id=?", (jid,))
         return bool(rows and rows[0][0])
 
-    def requeue_interrupted(self) -> int:
-        """Jobs left `running` by a crash or restart go back to the queue."""
+    def requeue_interrupted(self) -> tuple[int, list[str]]:
+        """Jobs left `running` by a crash or restart go back to the queue, except those whose
+        cancel was requested: they end `cancelled`. Returns (requeued, cancelled job ids)."""
         with self._lock:
-            return self._db.execute("update jobs set status='queued', progress=0, stage=null "
-                                    "where status='running'").rowcount
+            now = time.time()
+            ids = [r[0] for r in self._db.execute(
+                "select id from jobs where status='running' and cancel_requested=1").fetchall()]
+            self._db.execute("update jobs set status='cancelled', stage=null, finished_at=? "
+                             "where status='running' and cancel_requested=1", (now,))
+            n = self._db.execute("update jobs set status='queued', progress=0, stage=null "
+                                 "where status='running'").rowcount
+            return n, ids
 
     def purge_finished(self, older_than_sec: float) -> int:
         """Forget finished jobs (their requests hold presigned URLs and callback secrets)."""

@@ -78,6 +78,8 @@ class LocalBackend:
 
             if self.accurate is None:
                 self.accurate = NemotronAsr(self.settings.accurate_model, self.settings.device)
+            if not self.accurate.loaded:
+                ctx.report("loading model", 0.05)
             try:
                 aw = self.accurate.transcribe(audio, phrases, style=ctx.style or "verbatim", progress=prog,
                                               check=ctx.check)

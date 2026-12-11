@@ -42,7 +42,8 @@ The first job downloads the models from Hugging Face (~3 GB, cached in
 | `STT_ENABLE_TAGGER` | `1` | |
 | `STT_BOOST_ALPHA` | `0.5` | key-term boosting strength (fast mode) |
 | `STT_SNAP_NAMES` | `1` | respell capitalized look-alikes of vocabulary names |
-| `STT_ACCURATE_MODEL` | `nvidia/NVIDIA-Nemotron-3.5-Transcribe-30B-A4B` | model for `quality: "accurate"` (a local directory works) |
+| `STT_ACCURATE_MODEL` | `<STT_DATA_DIR>/models/nemotron-3.5-transcribe` if present, else `nvidia/NVIDIA-Nemotron-3.5-Transcribe-30B-A4B` | model for `quality: "accurate"` (a local directory or a Hugging Face id) |
+| `STT_ACCURATE_MIN_FREE_GB` | `72` | an accurate job fails instead of loading the model when less memory is available |
 | `STT_ACCURATE_KEEP_LOADED` | `0` | keep the ~66 GB accurate model loaded between jobs |
 | `STT_ACCURATE_BATCH` / `STT_ACCURATE_PIECE_SEC` | `4` / `600` | accurate-mode batching |
 | `STT_MATCH_SUGGEST` | `0.50` | voiceprint `match` is emitted at or above this cosine score |
@@ -93,7 +94,8 @@ Offline, without the server: `.venv/bin/python -m stt.cli FILE --out run.json [-
 
 The accurate model's 67 GB weights download slowly through `hf_xet` on this machine; use
 `scripts/fetch_model.py nvidia/NVIDIA-Nemotron-3.5-Transcribe-30B-A4B data/models/nemotron-3.5-transcribe`
-and point `STT_ACCURATE_MODEL` at that directory.
+(the default `STT_ACCURATE_MODEL` when `STT_DATA_DIR` is `./data`), or point
+`STT_ACCURATE_MODEL` at another directory.
 
 ## Test
 

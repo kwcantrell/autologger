@@ -46,7 +46,19 @@ biasing phrases. Sending them is optional.
 
 Independently of the profile contents, `~/stt` respells words the ASR capitalized that look and
 sound like a vocabulary name but are spelled differently ("Leanne" → "LeeAnn", "Burt" →
-"Bert", "Lee Ann" → "LeeAnn"); see `snap_names` in `src/stt/text.py`.
+"Bert", "Lee Ann" → "LeeAnn"); see `snap_names` in `src/stt/text.py`. Multi-word terms also
+fix a sound-alike name next to an exact word, in any case ("cloud code" → "Claude Code";
+`snap_phrases`).
+
+## Names, not sentence starts
+
+Take capitalized words that are not at a sentence start and that the source text does not also
+write in lower case. A profile that lists "Because", "Build" or "Data" (sentence starts of
+claims or chapter titles) used to title-case those words everywhere; `~/stt` now leaves a
+one-word plain-capitalized term alone where the transcript treats the word as ordinary, but the
+term still takes a boosting slot. Study's builder (`apps/study/server/src/sttProfile.ts`) follows
+this: names from claims, page titles and document titles, weighted by how often the space
+mentions them.
 
 ## Measurements
 
