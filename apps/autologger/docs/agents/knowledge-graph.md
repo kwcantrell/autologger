@@ -150,7 +150,9 @@ about a moose [VAH_0006 00:20:00](/sessions/…?t=1200&to=1260)`. An unlinked na
    `strayBrackets`) and work through its review lists: `proseSeconds` (raw seconds in prose —
    cite the moment instead), `wideCitations` (citations over 180 s outside tables, headings
    included: a stretch, not a moment), `toolWords` ("transcript", "labelled as", "heard as" on a
-   page — say the uncertainty in a reader's words), `untaggableNames`, `layout` (a kind's fixed
+   page — say the uncertainty in a reader's words), `untaggableNames`, `nameClashes` (a title or
+   alias several pages carry: same kind, merge them with `wiki_merge` after reading both;
+   different kinds, give one a more specific alias), `layout` (a kind's fixed
    sections, Iconic moments lines, uncited episode guide rows), `tagWarnings` (links that tag
    citations they are not about) and `unheardLinks` (a person linked to a citation whose range
    neither names them nor has them speaking; at most 40 listed, `counts.unheardLinks` has the

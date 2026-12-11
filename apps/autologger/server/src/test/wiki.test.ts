@@ -931,6 +931,66 @@ describe('entity identity', () => {
       aliases: [],
       bodyMd: 'Host.',
     });
+    // Refused: a stale base revision, a hub merged away, another wiki, a name a third page has,
+    // and anyone who can't write.
+    const other = await call(fx.owner, 'wiki.upsert', {
+      showId: fx.show.id,
+      kind: 'person',
+      title: 'Sam Roe',
+      bodyMd: 'Guest.',
+      aliases: ['Sammy'],
+    });
+    await failsWith(
+      call(fx.owner, 'wiki.merge', {
+        pageId: keep.id,
+        mergePageId: other.id,
+        bodyMd: 'x',
+        baseRevision: 99,
+      }),
+      'conflict',
+    );
+    const hub = await call(fx.owner, 'wiki.upsert', {
+      showId: fx.show.id,
+      kind: 'hub',
+      title: 'The Show',
+      bodyMd: 'Hub.',
+    });
+    await failsWith(
+      call(fx.owner, 'wiki.merge', { pageId: keep.id, mergePageId: hub.id, bodyMd: 'x' }),
+      'bad_request',
+    );
+    const team = await call(fx.owner, 'wiki.upsert', {
+      teamId: fx.team.id,
+      kind: 'person',
+      title: 'Team person',
+      bodyMd: 'x',
+    });
+    await failsWith(
+      call(fx.owner, 'wiki.merge', { pageId: keep.id, mergePageId: team.id, bodyMd: 'x' }),
+      'bad_request',
+    );
+    const third = await call(fx.owner, 'wiki.upsert', {
+      showId: fx.show.id,
+      kind: 'topic',
+      title: 'Third',
+      bodyMd: 'x',
+    });
+    await db
+      .update(schema.wikiPages)
+      .set({ aliases: ['Sammy'] })
+      .where(eq(schema.wikiPages.id, third.id));
+    await failsWith(
+      call(fx.owner, 'wiki.merge', { pageId: keep.id, mergePageId: other.id, bodyMd: 'x' }),
+      'conflict',
+    );
+    expect(await call(fx.owner, 'wiki.get', { pageId: other.id })).toMatchObject({
+      title: 'Sam Roe',
+    });
+    const outsider = await makeUser(`out-${newId('x')}@example.com`);
+    await failsWith(
+      call(outsider, 'wiki.merge', { pageId: keep.id, mergePageId: other.id, bodyMd: 'x' }),
+      'not_found',
+    );
   });
 });
 

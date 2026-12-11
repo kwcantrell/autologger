@@ -1052,12 +1052,14 @@ async function readUpload(
   return { text, key };
 }
 
-/** Remove a body upload once its save went through; a leftover is swept later. */
 /**
  * Refuse aliases a page is given that another live page of its wiki already carries as a title or
  * alias: a [[link]] can reach only one page per name, so the second would silently lose it.
  * Aliases the page already had are left alone (an older clash is wiki.lint's nameClashes).
  */
+/** Aliases a page may have (as the wiki.upsert / wiki.patch input allows). */
+const MAX_ALIASES = 50;
+
 async function refuseAliasClashes(
   ctx: Ctx,
   layer: Layer,
@@ -1084,6 +1086,7 @@ async function refuseAliasClashes(
     );
 }
 
+/** Remove a body upload once its save went through; a leftover is swept later. */
 async function dropUpload(ctx: Ctx, key: string | undefined) {
   if (!key) return;
   // The slot goes too, so the short URL no longer accepts a PUT for a used upload.
@@ -1545,13 +1548,25 @@ variantDescribed(
   defineOp({
     name: 'wiki.merge',
     description:
-      "Merge two pages of the same wiki that are about the same person, bit or topic (a duplicate made under another name): mergePageId is deleted, and its title and aliases become aliases of pageId, so every [[link]] to either name now reaches the kept page and no link needs rewriting. bodyMd is the kept page's new body: write it from both pages (wiki_get both first) — nothing of the merged page's body is kept otherwise. baseRevision (optional): the kept page's revision you read; conflict if it moved on. Both pages must be in the same wiki (wiki_move one first) and neither may be a hub or a different session's recap. Merge only when you are sure: a wrong merge loses a distinction (two people with one name); when two pages merely share a name, give one a more specific title or alias instead. Undo it by reverting both entries it adds to the change log (the deletion and the edit). Returns the kept page like wiki_upsert (compact for agents) plus merged { pageId, title } and aliasesAdded.",
+      "Merge two pages of the same wiki that are about the same person, bit or topic (a duplicate made under another name): mergePageId is deleted, and its title and aliases become aliases of pageId, so every [[link]] to either name now reaches the kept page and no link needs rewriting. bodyMd is the kept page's new body: write it from both pages (wiki_get both first) — nothing of the merged page's body is kept otherwise. baseRevision (optional): the kept page's revision you read; conflict if it moved on. Both pages must be in the same wiki (wiki_move one first); mergePageId may not be a hub (merge into the hub instead) or the recap of another session, and the kept page may hold at most 50 aliases. Names of the duplicate that a third page already carries fail with conflict, as in wiki_upsert. Merge only when you are sure: a wrong merge loses a distinction (two people with one name); when two pages merely share a name, give one a more specific title or alias instead. Undo it by reverting both entries it adds to the change log (the deletion and the edit). Returns the kept page like wiki_upsert (compact for agents) plus merged { pageId, title } and aliasesAdded.",
     kind: 'write',
     surfaces: ['web', 'mcp'],
     async run(ctx, { pageId, mergePageId, bodyMd, baseRevision, compact }) {
       if (pageId === mergePageId) throw badRequest('pageId and mergePageId are the same page.');
-      const keep = await lockAtRevision(ctx, await loadPage(ctx, pageId, 'write'), baseRevision);
-      const gone = await loadPage(ctx, mergePageId, 'write');
+      await loadPage(ctx, pageId, 'write');
+      await loadPage(ctx, mergePageId, 'write');
+      // Lock both pages in id order and read them again: a concurrent edit of either, or a merge
+      // the other way round, waits for this one instead of losing names or deleting both.
+      const locked = await ctx.db
+        .select()
+        .from(pages)
+        .where(and(live, inArray(pages.id, [pageId, mergePageId])))
+        .orderBy(asc(pages.id))
+        .for('update');
+      const keep0 = locked.find((r) => r.id === pageId);
+      const gone = locked.find((r) => r.id === mergePageId);
+      if (!keep0 || !gone) throw notFound('Wiki page');
+      const keep = await lockAtRevision(ctx, keep0, baseRevision);
       const layer = await layerOf(ctx.db, keep);
       if (!sameLayer(layer, await layerOf(ctx.db, gone)))
         throw badRequest(
@@ -1568,11 +1583,17 @@ variantDescribed(
         (n, i) =>
           !had.has(normTitle(n)) && names.findIndex((m) => normTitle(m) === normTitle(n)) === i,
       );
+      if (keep.aliases.length + aliasesAdded.length > MAX_ALIASES)
+        throw badRequest(
+          `The kept page would have ${keep.aliases.length + aliasesAdded.length} aliases (at most ${MAX_ALIASES}): remove some with wiki_patch { pageId, aliases } first. Nothing was merged.`,
+        );
       const [goneAfter] = (await ctx.db
         .update(pages)
         .set({ deletedAt: new Date() })
         .where(eq(pages.id, gone.id))
         .returning()) as [PageRow];
+      // The duplicate's names must not clash with a third page (checked once it is deleted).
+      await refuseAliasClashes(ctx, layer, keep, [...keep.aliases, ...aliasesAdded]);
       await ctx.record({
         entity: 'wiki_page',
         entityId: gone.id,
