@@ -29,7 +29,7 @@ its `sessionId` (`sessions_list`).
   citations after two checks. Search only sessions newer than its `updatedAt`. Then
   `wiki_get {pageId}`: its `sourceChanges` lists the cited sessions whose transcript changed
   after the page was saved (`transcript_edited` with the edited `ranges`, or `retranscribed`:
-  every range of that session); re-read those ranges with `transcript_text {ranges}` and fix or
+  the whole transcript was replaced or switched to another run, so every range of that session); re-read those ranges with `transcript_text {ranges}` and fix or
   drop the citations.
 - **People, bits, topics** (when the server has the graph tools and the show has a wiki):
   `graph_entity {showId, entity}` gives aliases, the sessions it appears in and related pages;

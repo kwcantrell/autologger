@@ -46,8 +46,10 @@ A module never registers itself: it exports its definitions (`transcriptChangeEn
    undo). Elsewhere: `registerChangeEntity('note', { table: schema.notes, ...options })`.
    Options (`ChangeEntityDef` in `packages/kernel/src/changes.ts`):
    - `softDelete`, `reindex` (rebuild derived rows after restore);
-   - `fields` (+ `fieldsMovedMessage`): an update snapshots only these columns, and undo refuses
-     when they moved on;
+   - `fields` (+ `fieldsMovedMessage`): an update snapshots only these columns, or some of them
+     (shows.update snapshots just the settings it changed); undo writes back the ones in the
+     change's snapshot and refuses when they moved on. Two entities may share a table
+     (`show_transcription` and `show_settings` on `shows`) to tell kinds of change apart;
    - `beforeRevert` (locks, refusals), `afterRevert` (realtime messages, rebuilds), or a full
      `revert` when a row snapshot can't express the undo (e.g. a clock change).
 3. Write with `ctx.record({ entity: 'note', entityId, kind, summary, before, after, … })` inside

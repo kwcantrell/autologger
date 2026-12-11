@@ -48,8 +48,10 @@ import {
 } from '../core/authz.ts';
 import { sessionTopic, showTopic } from '../core/bus.ts';
 import { schema } from '../db/client.ts';
+import { requireStt } from '../media/stt.ts';
 import { iso, userRefs } from './map.ts';
 import { type Clock, clockOf, publishSession, rescaleElapsed } from './sessions.ts';
+import { SHOW_SETTINGS_FIELDS, SHOW_TRANSCRIPTION_FIELDS } from './shows.ts';
 
 const { changes } = schema;
 
@@ -76,12 +78,19 @@ const TABLES: Record<
   session_speaker: { ...transcriptChangeEntities.session_speaker, live: 'transcript' },
   speaker_voiceprint: { ...transcriptChangeEntities.speaker_voiceprint, live: null },
   stt_run: { ...transcriptChangeEntities.stt_run, live: 'transcript' },
-  // transcript.promote: the show's transcription settings (undo writes back just these).
+  // shows.update and transcript.promote: show settings (undo writes back just the ones the change
+  // snapshot). Two entities, so the Agents tab can tell what changes future transcriptions.
   show_transcription: {
     table: schema.shows,
     live: null,
-    fields: ['keyTerms', 'transcriptRules'],
+    fields: [...SHOW_TRANSCRIPTION_FIELDS],
+    // Undo must not put the engine back to stt on a server without the stt service.
+    async beforeRevert(_ctx, c) {
+      if ((c.before as { transcriptionEngine?: string } | null)?.transcriptionEngine === 'stt')
+        requireStt();
+    },
   },
+  show_settings: { table: schema.shows, live: null, fields: [...SHOW_SETTINGS_FIELDS] },
   dashboard: { table: schema.dashboards, live: 'dashboard' },
   // The knowledge module says how a wiki page is restored (soft delete, link reindex).
   wiki_page: { ...wikiPageChangeEntity, live: null },
@@ -218,7 +227,7 @@ function editDiff(r: ChangeRow): Pick<Change, 'text' | 'speaker'> {
 defineOp({
   name: 'changes.list',
   description:
-    'The change log: who changed what, from where (web, mcp agent, companion), newest first. Filter by session, show, surface (via: one value or a list, e.g. ["web", "companion"] for operators), MCP client or Companion device (clientName, as shown on each change: the MCP client name or the device name; shows_get lists a show\'s mcpClients and companionDevices), item kind (entity), one item (entityId: an event, topic, transcript edit or wiki page id) or groupId. Transcript edits (entity transcript_edit) carry `text` (the words before → after) or `speaker` (before → after) as { before, after } (cut to 500 characters), so you can read the original words without undoing; entity session_speaker is a speaker named for a whole session, stt_run a switch of the transcription a recording uses (transcript_import, transcript_setActiveRun); transcript_segment entries are edits from before transcripts were stored as edits (history only, not undoable). `text` keeps only transcript changes whose text before or after contains that string (any case; pass sessionId, showId or groupId with it to keep it fast) — e.g. { sessionId, text: "Krisher" } answers where a transcript_replace changed a word, and how, in one call. Changes to session content carry atSec — seconds from the session start (as in transcript_text) of the event, topic or transcript edit they touched, read from the change\'s after snapshot (before for a delete); absent for other kinds and untimed events. entity audio_segment is a recording\'s transcription status (transcript_import with audioSegmentId marks it transcribed; undoing the import puts it back). sessionId: null lists only show-level changes — show wiki pages and event buttons (category), which belong to no session; with showId, that show\'s. teamId lists the team wiki\'s changes (team pages, and pages moved between a show and the team wiki). Every change one op call wrote shares a groupId (a bulk call such as transcript_edit or transcript_replace writes one change per stored edit). grouped: true (needs sessionId, showId or teamId) folds each group into one row — its newest change, with groupSize (how many changes match the filter, set when the group has more than one), groupUndone (how many of those are already undone) and, when the group also reaches other sessions, groupTotal (its size everywhere); revertedAt is then set only when the whole group is undone, and limit counts rows. Undo one change with changes_revert(changeId) or a whole op call with changes_revertGroup(groupId).',
+    'The change log: who changed what, from where (web, mcp agent, companion), newest first. Filter by session, show, surface (via: one value or a list, e.g. ["web", "companion"] for operators), MCP client or Companion device (clientName, as shown on each change: the MCP client name or the device name; shows_get lists a show\'s mcpClients and companionDevices), item kind (entity), one item (entityId: an event, topic, transcript edit or wiki page id) or groupId. Transcript edits (entity transcript_edit) carry `text` (the words before → after) or `speaker` (before → after) as { before, after } (cut to 500 characters), so you can read the original words without undoing; entity session_speaker is a speaker named for a whole session, stt_run a switch of the transcription a recording uses (transcript_import, transcript_setActiveRun); transcript_segment entries are edits from before transcripts were stored as edits (history only, not undoable). `text` keeps only transcript changes whose text before or after contains that string (any case; pass sessionId, showId or groupId with it to keep it fast) — e.g. { sessionId, text: "Krisher" } answers where a transcript_replace changed a word, and how, in one call. Changes to session content carry atSec — seconds from the session start (as in transcript_text) of the event, topic or transcript edit they touched, read from the change\'s after snapshot (before for a delete); absent for other kinds and untimed events. entity audio_segment is a recording\'s transcription status (transcript_import with audioSegmentId marks it transcribed; undoing the import puts it back). sessionId: null lists only show-level changes — show wiki pages, event buttons (category) and show settings (show_transcription: key terms, transcript rules and the other transcription settings, from shows_update or transcript_promote; show_settings: name, code, frame rate, title suffix, next episode), which belong to no session; with showId, that show\'s. teamId lists the team wiki\'s changes (team pages, and pages moved between a show and the team wiki). Every change one op call wrote shares a groupId (a bulk call such as transcript_edit or transcript_replace writes one change per stored edit). grouped: true (needs sessionId, showId or teamId) folds each group into one row — its newest change, with groupSize (how many changes match the filter, set when the group has more than one), groupUndone (how many of those are already undone) and, when the group also reaches other sessions, groupTotal (its size everywhere); revertedAt is then set only when the whole group is undone, and limit counts rows. Undo one change with changes_revert(changeId) or a whole op call with changes_revertGroup(groupId).',
   kind: 'read',
   surfaces: ['web', 'mcp'],
   async run(
@@ -438,7 +447,9 @@ async function requireRevertAccess(ctx: Ctx, c: ChangeRow): Promise<void> {
     await requireShow(
       ctx,
       c.showId,
-      c.entity === 'category' || c.entity === 'show_transcription' ? 'manage' : 'write',
+      c.entity === 'category' || c.entity === 'show_transcription' || c.entity === 'show_settings'
+        ? 'manage'
+        : 'write',
     );
   // Team wiki changes (and moves between a show and the team wiki) also need team membership.
   if (c.teamId) await requireTeamRole(ctx, c.teamId, 'member');
@@ -490,7 +501,10 @@ for (const [entity, { live, rebuilds, ...def }] of Object.entries(TABLES) as [
         ctx.publish(sessionTopic(c.sessionId), { type: 'invalidate', entity: 'session' });
       // The session's transcriptStatus is derived from its recordings' statuses.
       if (c.sessionId && entity === 'audio_segment') await publishSession(ctx, c.sessionId);
-      if ((entity === 'category' || entity === 'show_transcription') && c.showId)
+      if (
+        (entity === 'category' || entity === 'show_transcription' || entity === 'show_settings') &&
+        c.showId
+      )
         ctx.publish(showTopic(c.showId), {
           type: 'show_changed',
           showId: c.showId,

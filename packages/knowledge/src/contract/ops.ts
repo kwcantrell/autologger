@@ -288,6 +288,32 @@ export const studyKnowledgeOpInputs = {
     limit: z.number().int().min(1).max(100).default(20),
     offset: z.number().int().min(0).max(10_000).default(0),
   }),
+  'wiki.communities': z.object({
+    /** The space whose wiki to cluster. */
+    showId: id,
+    /** Above 1: more, smaller communities; below 1: fewer, larger ones. */
+    resolution: z.number().min(0.1).max(5).default(1),
+    /** Smaller communities are left out (counted in `small`). */
+    minSize: z.number().int().min(1).max(100).default(3),
+    /** Only communities no single topic hub covers (its main hub holds under half its pages). */
+    uncovered: z.boolean().default(false),
+    /** Pages listed per community, most connected first. */
+    pagesPerCommunity: z.number().int().min(1).max(100).default(10),
+    /** Where each community's page list starts (its nextPageOffset), to read a big one in parts. */
+    pageOffset: z.number().int().min(0).max(100_000).default(0),
+    /** Only this community (c3), as a call with the same resolution numbered it. */
+    community: z
+      .string()
+      .regex(/^c[1-9][0-9]{0,4}$/, 'a community id from wiki_communities, e.g. c3')
+      .optional(),
+    /** With community: its fingerprint from that call; a community that changed since answers conflict. */
+    fingerprint: z
+      .string()
+      .regex(/^[0-9a-f]{12}$/, 'a community fingerprint from wiki_communities')
+      .optional(),
+    limit: z.number().int().min(1).max(50).default(20),
+    offset: z.number().int().min(0).max(10_000).default(0),
+  }),
   'wiki.approve': z.object({
     pageId: id,
     /** The revision you reviewed; it must still be the page's current one. */
@@ -367,8 +393,65 @@ export interface ClaimHit {
   rank: number | null;
 }
 
+/** A page of a wiki.communities community. */
+export interface CommunityPage {
+  pageId: string;
+  title: string;
+  kind: string;
+  /** The topic hub its `**Hub:**` line names; null without one. */
+  hub: string | null;
+  /** Its edge weight to the rest of its community (links plus shared sources). */
+  weight: number;
+}
+
+export interface WikiCommunity {
+  /**
+   * c1, c2… largest first, numbered before the uncovered filter and paging: the same id names the
+   * same community across calls with the same resolution while the wiki is unchanged (minSize
+   * only drops the smallest, last ones).
+   */
+  id: string;
+  /**
+   * A short hash of its sorted page ids: passed back with `community`, a community whose pages
+   * changed since answers conflict instead of naming different pages under the same id.
+   */
+  fingerprint: string;
+  size: number;
+  /** From pageOffset, pagesPerCommunity at most. */
+  pages: CommunityPage[];
+  /** pageOffset of the rest of its pages; null when the list reaches its last page. */
+  nextPageOffset: number | null;
+  /** Topic hubs its pages name, most pages first (pageId null: no page has that title). */
+  hubs: { title: string; pageId: string | null; pages: number }[];
+  /** The hub most of its pages name, with the share of its pages that do (0..1). */
+  mainHub: { title: string; pageId: string | null; share: number } | null;
+  /** The main hub holds at least half the pages. */
+  covered: boolean;
+  /** Pages with no `**Hub:**` line. */
+  hubless: number;
+  /** Documents most cited by its pages (title null when unknown), at most 5; recordings not counted. */
+  documents: { documentId: string; title: string | null; pages: number }[];
+}
+
+export interface WikiCommunities {
+  /** Pages in the graph (the space's pages less the main hub and the topic hubs: pages its `## Topics` lists or a `**Hub:**` line names). */
+  pages: number;
+  /** Distinct page pairs joined by a link or a shared source. */
+  edges: number;
+  /** Pages with no link or shared source to another page (left out of communities). */
+  isolated: number;
+  /** Communities under minSize (isolated pages not counted). */
+  small: number;
+  modularity: number;
+  /** Communities matching the filters, before paging. */
+  total: number;
+  communities: WikiCommunity[];
+  nextOffset: number | null;
+}
+
 export interface StudyKnowledgeOpOutputs {
   'wiki.claims': { claims: ClaimHit[]; nextOffset: number | null };
+  'wiki.communities': WikiCommunities;
   'wiki.recordGate': GateRecord;
   'wiki.approve': { pageId: string; revision: number; approvedAt: string };
   'knowledge.export': ExportResult;

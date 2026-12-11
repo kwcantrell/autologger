@@ -1,9 +1,10 @@
-// What changed in sources' transcripts after a time: applied edits (with their range) and runs
-// that became the transcript (re-transcription: the whole transcript). The knowledge module asks
-// for it, through its host, to tell a page whose citations a later edit touched.
+// What changed in sources' transcripts after a time: applied edits (with their range) and run
+// switches (a re-transcription, a switch back to an older run, a run deactivated: the whole
+// transcript). The knowledge module asks for it, through its host, to tell a page whose
+// citations a later edit touched.
 
 import type { DbOrTx } from '@nrvo/kernel';
-import { and, eq, gt, inArray } from 'drizzle-orm';
+import { and, eq, gt, inArray, isNull, or, sql } from 'drizzle-orm';
 import { sttRuns, transcriptEdits } from './schema.ts';
 
 export interface TranscriptChange {
@@ -16,9 +17,10 @@ export interface TranscriptChange {
 }
 
 /**
- * Applied edits and active runs of these sources made after `since`, oldest first. A run counts
- * by when it was made (stt_runs keep no activation time), so switching back to an older run is
- * not reported.
+ * Applied edits and run switches of these sources after `since`, oldest first. A run counts by
+ * when it became or stopped being the transcript (`switched_at`), so switching back to an older
+ * run is reported too; an active run never switched since that column was added counts by when
+ * it was made.
  */
 export async function transcriptChangesSince(
   db: DbOrTx,
@@ -43,14 +45,22 @@ export async function transcriptChangesSince(
       ),
     );
   const runs = await db
-    .select({ sourceId: sttRuns.sessionId, at: sttRuns.createdAt })
+    .select({
+      sourceId: sttRuns.sessionId,
+      // Decoded like created_at (a timestamptz → Date).
+      at: sql<Date>`coalesce(${sttRuns.switchedAt}, ${sttRuns.createdAt})`.mapWith(
+        sttRuns.createdAt,
+      ),
+    })
     .from(sttRuns)
     .where(
       and(
         inArray(sttRuns.sessionId, sourceIds),
-        gt(sttRuns.createdAt, since),
-        eq(sttRuns.active, true),
         eq(sttRuns.status, 'done'),
+        or(
+          gt(sttRuns.switchedAt, since),
+          and(isNull(sttRuns.switchedAt), eq(sttRuns.active, true), gt(sttRuns.createdAt, since)),
+        ),
       ),
     );
   return [

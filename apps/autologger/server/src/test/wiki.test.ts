@@ -919,6 +919,45 @@ describe('source changes since a page was saved', () => {
       expect.objectContaining({ kind: 'retranscribed', sourceId: fx.session.id, citations: 2 }),
     ]);
   });
+
+  it('flags a switch back to an older run made before the page was saved', async () => {
+    const fx = await studio();
+    await seedTranscript(fx.session.id, [{ startSec: 10, endSec: 20, text: 'first take' }]);
+    await seedTranscript(fx.session.id, [{ startSec: 30, endSec: 40, text: 'second take' }]);
+    const page = await call(fx.owner, 'wiki.upsert', {
+      showId: fx.show.id,
+      kind: 'topic',
+      title: 'Takes',
+      bodyMd: `The [take](@${fx.session.id}:10-20).`,
+    });
+    expect((await call(fx.owner, 'wiki.get', { pageId: page.id })).sourceChanges).toBeUndefined();
+    const runs = await call(fx.owner, 'transcript.runs', { sessionId: fx.session.id });
+    const older = runs.find((r) => !r.active)!;
+    await call(fx.owner, 'transcript.setActiveRun', { runId: older.id });
+    const flagged = [
+      expect.objectContaining({ kind: 'retranscribed', sourceId: fx.session.id, citations: 1 }),
+    ];
+    expect((await call(fx.owner, 'wiki.get', { pageId: page.id })).sourceChanges).toEqual(flagged);
+
+    // Saved again, then the switch is undone: flagged again.
+    await call(fx.owner, 'wiki.patch', { pageId: page.id, append: 'Checked.' });
+    expect((await call(fx.owner, 'wiki.get', { pageId: page.id })).sourceChanges).toBeUndefined();
+    const [sw] = await call(fx.owner, 'changes.list', {
+      sessionId: fx.session.id,
+      entity: 'stt_run',
+    });
+    await call(fx.owner, 'changes.revert', { changeId: sw!.id });
+    expect((await call(fx.owner, 'wiki.get', { pageId: page.id })).sourceChanges).toEqual(flagged);
+
+    // A run never switched since switched_at was added counts by when it was made.
+    await db.update(schema.sttRuns).set({ switchedAt: null });
+    expect((await call(fx.owner, 'wiki.get', { pageId: page.id })).sourceChanges).toBeUndefined();
+    await db
+      .update(schema.wikiPages)
+      .set({ updatedAt: new Date('2020-01-01T00:00:00Z') })
+      .where(eq(schema.wikiPages.id, page.id));
+    expect((await call(fx.owner, 'wiki.get', { pageId: page.id })).sourceChanges).toEqual(flagged);
+  });
 });
 
 describe('entity identity', () => {

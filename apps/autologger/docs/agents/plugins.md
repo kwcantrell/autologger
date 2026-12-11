@@ -40,8 +40,8 @@ already added the server by hand, see [Connecting agents](/docs/agents/connectin
 
 Ask in plain words, such as "chapter yesterday's episode", and Claude picks the matching skill. Or
 run one by name, such as `/autologger:session-topics`. Everything a skill writes is attributed to
-you plus the client name, and can be undone from the session's Agents tab. Wiki pages and event
-buttons belong to the show, not a session: undo those from the show's **Changes** page.
+you plus the client name, and can be undone from the session's Agents tab. Wiki pages, event
+buttons and show settings belong to the show, not a session: undo those from the show's **Changes** page.
 
 ## autologger
 
@@ -69,7 +69,8 @@ unresolved.
 ## study
 
 For people running a [Study](https://github.com/nrvo-ai/nrvo/blob/main/apps/study/docs/study.md) research wiki: the `research-wiki` pipeline
-skill and its source-reader, synthesizer and skill-builder agents. Add the Study MCP server under
+skill and its source-reader, synthesizer and skill-builder agents, and `survey`, which answers questions
+about a whole space community by community (with its community-reader agent). Add the Study MCP server under
 the name `study` first.
 
 ## Plugins for contributors
