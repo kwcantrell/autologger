@@ -434,8 +434,12 @@ real shows, main vs branch).
   its pages name, its main hub's share (`covered` at half or more) and its most cited
   documents; nothing is stored. Ids (c1… largest first) are numbered before the `uncovered`
   filter and paging, so `community: "c3"` with `pageOffset` reads one community's pages in
-  parts (`nextPageOffset`). A topic hub is a page named on a `**Hub:**` line that carries none
-  itself. Hub counts are computed for every community (the
+  parts (`nextPageOffset`); each community also carries a `fingerprint` (12 hex characters of a
+  SHA-256 of its sorted page ids), and `community` with that `fingerprint` answers `conflict`
+  once the community's pages changed, so a reader never reads a different community under the
+  same id. A topic hub is a page the `hub` page's `## Topics` links to (the topic map defines
+  hubs before any page is filed under them) or a page named on a `**Hub:**` line that carries
+  none itself. Hub counts are computed for every community (the
   `uncovered` filter needs them); page lists and top documents only for the communities
   returned.
 - **Registration.** `ops/study.ts` is imported only by a variant with the extensions on; it also

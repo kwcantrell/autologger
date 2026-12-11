@@ -54,8 +54,11 @@ is one statement, the claim links it rests on (`[[Page#claim-N]]`, from `wiki_cl
 `link`), the claims' status (consensus or contested), and a score 0–100 for how much it matters
 to the question (0: nothing to say).
 
-Fetch a community's pages with `wiki_communities {spaceId, community: <id>, pagesPerCommunity:
-100, pageOffset}`, paging by `nextPageOffset`. Read its claims per page with `wiki_claims {spaceId,
+Fetch a community's pages with `wiki_communities {spaceId, community: <id>, fingerprint,
+pagesPerCommunity: 100, pageOffset}`, paging by `nextPageOffset`. A `conflict` (or `not_found`)
+means the wiki changed since step 2 and the id now names other pages: list the communities again
+(step 2) and pick the unit again from the new list; never read it without its fingerprint. A
+reader that replies `stale: list again` hit the same: list again and brief a new reader. Read its claims per page with `wiki_claims {spaceId,
 pageId, limit: 100}` (paged by `nextOffset`); a `wiki_claims {spaceId, query}` search ranks the
 whole space, so it only finds pages to read, never replaces reading them. Read page summaries (`wiki_get {pageId, section: "Summary"}`: practice,
 pattern, risk and source pages; decision and concept pages have no Summary heading) only to place
@@ -63,7 +66,7 @@ claims in context; a point cites claims, never a summary alone. A unit with noth
 
 **Effort.** 1–2 units: do the map yourself. 3 or more: one `study:community-reader` agent per
 unit, **at most 6 at a time**, started in one message (about 30k tokens each). Brief: spaceId,
-the question, the unit's id, size and hubs, the `resolution` you called with (default 1),
+the question, the unit's id, fingerprint, size and hubs, the `resolution` you called with (default 1),
 today's date. For hub units, its page ids and titles instead of the id. If the agent is not
 listed, spawn a `general-purpose` agent with the body of
 `${CLAUDE_PLUGIN_ROOT}/agents/community-reader.md` as its brief.
@@ -92,7 +95,7 @@ From the same `wiki_communities` result, list communities with `covered: false` 
 used (all of them for "gaps only" or "what's missing"): for each, a proposed hub name (from its
 most connected page titles and top documents), its size, the hubs its pages are filed under now,
 and three of its pages. These are **proposals**: a space manager adds them to the topic map
-(`spaces.update`, web only; agents cannot). Never create a hub or topic page, and never move pages.
+(Edit topics on the space's overview in the web app; agents cannot). Never create a hub or topic page, and never move pages.
 
 ## 6. Check before sending
 

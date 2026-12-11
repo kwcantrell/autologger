@@ -4,6 +4,7 @@
 // also registers wikiGateResultChangeEntity and wikiApprovalChangeEntity for undo, and runs
 // runKnowledgeExport for the export job.
 
+import { createHash } from 'node:crypto';
 import {
   badRequest,
   type Ctx,
@@ -23,7 +24,9 @@ import {
   type ExportResult,
   type GateRecord,
   normTitle,
+  sectionLines,
   type WikiCommunities,
+  wikiLinkTargets,
 } from '../contract/index.ts';
 import type { ExportJob, ExportPushResult } from '../host.ts';
 import {
@@ -35,7 +38,14 @@ import {
   wikiLinks as links,
   wikiPages as pages,
 } from '../schema.ts';
-import { buildExport, gateStates, isCurrent, skillKindOf, skillReport } from '../study.ts';
+import {
+  buildExport,
+  gateStates,
+  isCurrent,
+  linkNorm,
+  skillKindOf,
+  skillReport,
+} from '../study.ts';
 import { hubLineSql, layerOf, loadPage, requireSpace, wikiNames } from '../wiki.ts';
 
 /** Gate results a page takes per hour (wiki.recordGate refuses more with conflict). */
@@ -121,25 +131,44 @@ defineOp({
 const COVERED_SHARE = 0.5;
 /** A source cited by more pages than this adds no co-citation edges (it ties everything). */
 const COCITE_MAX_PAGES = 100;
+/** A community's fingerprint: a short hash of its sorted page ids. */
+const fingerprintOf = (members: string[]) =>
+  createHash('sha256')
+    .update([...members].sort().join('\n'))
+    .digest('hex')
+    .slice(0, 12);
 
 defineOp({
   name: 'wiki.communities',
   description:
-    'Find the communities of a space wiki (spaceId = the space id; showId also works): groups of pages more tied to each other than to the rest, by [[links]] (a [[Page#claim-N]] link counts for the page) and by citing the same document or recording (a source cited by n pages ties each pair with weight 1/(n-1)). Computed live (Louvain, each community then split into its connected parts); the main hub page and topic hub pages (pages named on a **Hub:** line that carry none themselves) are left out, and **Hub:** lines are not edges, so communities follow how the content itself groups, whatever the topic map says. Use it to answer or plan questions about the whole space (one community at a time), and to find themes the topic map misses: uncovered: true keeps only communities no single hub covers (their main hub holds under half their pages) — candidates for a new hub, which a person approves; propose them, never create hub pages for them. resolution (default 1; higher gives smaller communities). minSize (default 3) leaves out smaller ones (counted in small). Each community: id (c1, c2… largest first, numbered before the uncovered filter and paging, so the same id names the same community in calls with the same resolution while the wiki is unchanged), size, pages (most connected first, pagesPerCommunity at a time, default 10: pageId, title, kind, hub, weight; nextPageOffset is where the rest starts, null when all are listed), hubs (the topic hubs its pages name, with page counts), mainHub with its share, covered, hubless (pages with no **Hub:** line) and documents (up to 5 most cited documents, with titles; recordings not counted). To read every page of a big community: community (its id) with pageOffset, paging by nextPageOffset (with community, offset above 0 returns no communities). A source cited by more than 100 pages adds no edges. Also pages, edges, isolated (pages with no tie, never in a community), small, modularity (0.3 and above: a clear structure; near 0: none) and total. Paged: limit (default 20, max 50), offset; nextOffset null when there are no more. Choose communities with a small pagesPerCommunity first: a big space has many. Read-only.',
+    'Find the communities of a space wiki (spaceId = the space id; showId also works): groups of pages more tied to each other than to the rest, by [[links]] (a [[Page#claim-N]] link counts for the page) and by citing the same document or recording (a source cited by n pages ties each pair with weight 1/(n-1)). Computed live (Louvain, each community then split into its connected parts); the main hub page and topic hub pages (pages its ## Topics links to, and pages named on a **Hub:** line that carry none themselves) are left out, and **Hub:** lines are not edges, so communities follow how the content itself groups, whatever the topic map says. Use it to answer or plan questions about the whole space (one community at a time), and to find themes the topic map misses: uncovered: true keeps only communities no single hub covers (their main hub holds under half their pages) — candidates for a new hub, which a person approves; propose them, never create hub pages for them. resolution (default 1; higher gives smaller communities). minSize (default 3) leaves out smaller ones (counted in small). Each community: id (c1, c2… largest first, numbered before the uncovered filter and paging, so the same id names the same community in calls with the same resolution while the wiki is unchanged), fingerprint (a short hash of its page ids: pass it back with community, and a community that changed since answers conflict — list the communities again), size, pages (most connected first, pagesPerCommunity at a time, default 10: pageId, title, kind, hub, weight; nextPageOffset is where the rest starts, null when all are listed), hubs (the topic hubs its pages name, with page counts), mainHub with its share, covered, hubless (pages with no **Hub:** line) and documents (up to 5 most cited documents, with titles; recordings not counted). To read every page of a big community: community (its id) and fingerprint with pageOffset, paging by nextPageOffset (with community, offset above 0 returns no communities). A source cited by more than 100 pages adds no edges. Also pages, edges, isolated (pages with no tie, never in a community), small, modularity (0.3 and above: a clear structure; near 0: none) and total. Paged: limit (default 20, max 50), offset; nextOffset null when there are no more. Choose communities with a small pagesPerCommunity first: a big space has many. Read-only.',
   kind: 'read',
   surfaces: ['web', 'mcp'],
   async run(ctx, input): Promise<WikiCommunities> {
     const { teamId } = await requireSpace(ctx, input.showId, 'read');
+    if (input.fingerprint && !input.community)
+      throw badRequest('fingerprint goes with community: the id it was listed with.');
+    const live = and(eq(pages.showId, input.showId), isNull(pages.deletedAt));
     const rows = await ctx.db
       .select({ id: pages.id, title: pages.title, kind: pages.kind, hub: hubLineSql })
       .from(pages)
-      .where(and(eq(pages.showId, input.showId), isNull(pages.deletedAt)));
+      .where(live);
+    const mainHubs = await ctx.db
+      .select({ bodyMd: pages.bodyMd })
+      .from(pages)
+      .where(and(live, eq(pages.kind, 'hub')));
     const names = await wikiNames(ctx.db, { showId: input.showId, teamId }, true);
     const hubTitle = new Map(rows.map((r) => [r.id, r.hub || null] as const));
-    // Topic hubs: pages some page names on its hub line and that name none themselves (a page
-    // under a hub is content, even when another page names it by mistake). With the main hub,
-    // not graph nodes.
+    // Topic hubs, with the main hub not graph nodes: the pages the main hub lists under
+    // `## Topics` (the topic map, even before any page is filed under them), and pages some page
+    // names on its hub line that name none themselves (a page under a hub is content, even when
+    // another page names it by mistake).
     const hubIds = new Set<string>();
+    for (const { bodyMd } of mainHubs)
+      for (const t of wikiLinkTargets(sectionLines(bodyMd, 'Topics').join('\n'))) {
+        const id = names.get(linkNorm(t));
+        if (id) hubIds.add(id);
+      }
     for (const t of hubTitle.values()) {
       const id = t ? names.get(normTitle(t)) : undefined;
       if (id && !hubTitle.get(id)) hubIds.add(id);
@@ -234,7 +263,12 @@ defineOp({
     };
     const kept = communities
       .filter((c) => c.length >= input.minSize)
-      .map((members, i) => ({ id: `c${i + 1}`, members, ...hubsOf(members) }));
+      .map((members, i) => ({
+        id: `c${i + 1}`,
+        fingerprint: fingerprintOf(members),
+        members,
+        ...hubsOf(members),
+      }));
     const listed = kept.filter(
       (c) =>
         (!input.uncovered || c.share < COVERED_SHARE) &&
@@ -243,6 +277,10 @@ defineOp({
     if (input.community && !listed.length)
       throw notFound(
         `No community ${input.community} with these settings: ids come from a call with the same resolution, and change when the wiki does.`,
+      );
+    if (input.fingerprint && listed[0]!.fingerprint !== input.fingerprint)
+      throw conflict(
+        `Community ${input.community} is no longer the one fingerprint ${input.fingerprint} named: the wiki changed since. List the communities again and pick from the new list.`,
       );
     const shown = listed.slice(input.offset, input.offset + input.limit);
 
@@ -292,6 +330,7 @@ defineOp({
       total: listed.length,
       communities: detailed.map(({ c, top, pages: list, nextPageOffset }) => ({
         id: c.id,
+        fingerprint: c.fingerprint,
         size: c.members.length,
         pages: list,
         nextPageOffset,

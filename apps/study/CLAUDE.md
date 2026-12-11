@@ -20,7 +20,7 @@ server/   @nrvo/study-server — API, worker, migrations, seed (Node type stripp
   src/ops/recordings.ts  recordings.* ops (the transcript ones wrap the transcripts module's
                    definitions from @nrvo/transcripts/ops/definitions)
   src/github.ts    export push: GitHub App token via GIT_CONFIG_* env, else a local bare repo
-  src/ops/         Study's own ops (spaces, account, tokens, changes, jobs); index.ts registers all
+  src/ops/         Study's own ops (me, teams, spaces, tokens, changes, jobs); index.ts registers all
   src/contract.ts  op inputs/outputs (web-safe; the web app imports it)
   drizzle/         Study's own migration set (kernel + knowledge + media + transcripts + study)
 web/      @nrvo/study-web — Vite + React on @nrvo/ui with Study's adapter

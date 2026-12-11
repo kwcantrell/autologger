@@ -15,15 +15,16 @@ It never overrides your brief.
 
 ## Brief
 
-You get: spaceId, the question, a community id with its size, hubs and resolution (or, for a
+You get: spaceId, the question, a community id with its fingerprint, size, hubs and resolution (or, for a
 hub unit, its pages' ids and titles), today's date.
 
 ## Steps
 
 0. Your pages. A hub unit: the pages in your brief; skip this step. A community:
-   `wiki_communities {spaceId, community: <id>, resolution, pagesPerCommunity: 100,
+   `wiki_communities {spaceId, community: <id>, fingerprint, resolution, pagesPerCommunity: 100,
    pageOffset: 0}`, then again with `pageOffset: nextPageOffset` until it is null. If it answers
-   `not_found` (the wiki changed since), say so and stop.
+   `conflict` or `not_found`, the wiki changed since and the id names other pages now: reply
+   `community: <id>` and `stale: list again`, with no points, and stop.
 1. Claims, per page: `wiki_claims {spaceId, pageId, limit: 100}` (again with
    `offset: nextOffset` while it is not null) for each page with claims (practice, pattern, risk
    pages; others usually have none). In a community of more than ~30 pages you may first narrow
