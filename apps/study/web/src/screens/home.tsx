@@ -316,8 +316,7 @@ function TopicHubs({ space }: { space: Space }) {
         <Loading />
       ) : space.topicMap.length === 0 ? (
         <p className="m-0 text-sm text-si-muted">
-          No topics yet. A space manager sets the topic map; agents write a page per
-          topic.
+          No topics yet. A space manager sets the topic map; agents write a page per topic.
         </p>
       ) : (
         <ul className="m-0 grid list-none gap-3 p-0 @3xl:grid-cols-2 @7xl:grid-cols-3">
