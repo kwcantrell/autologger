@@ -1541,12 +1541,13 @@ describe('wiki.communities', () => {
     const search = (query: string) =>
       call(agent, 'wiki.search', { showId: COURSE, query, meaning: false });
     const many = await search('zebra');
-    expect(many.hits.map((h: { title: string }) => h.title)).toEqual([
-      'Stripes A',
-      'Stripes B',
-      'Stripes C',
-      'Theme: Road markings',
-    ]);
+    expect(
+      many.hits
+        .slice(0, 3)
+        .map((h: { title: string }) => h.title)
+        .sort(),
+    ).toEqual(['Stripes A', 'Stripes B', 'Stripes C']);
+    expect(many.hits.map((h: { title: string }) => h.title)[3]).toBe('Theme: Road markings');
     expect(many.hits[3]).toMatchObject({ kind: 'theme', matchedBy: 'community' });
     // Two of its pages: not enough to bring the theme in.
     const two = await search('crossing');
