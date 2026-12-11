@@ -646,6 +646,8 @@ describe('MCP tool list', () => {
     const upsert = wiki.find((t) => t.name === 'wiki_upsert')!.description!;
     for (const s of ['@doc:<documentId>#"exact quote"', '@<recordingId>:', '## Claims', '"skill"'])
       expect(upsert).toContain(s);
+    // Ranked wiki search is Study's (AutoLogger's own `search` covers its wiki).
+    expect(wiki.find((t) => t.name === 'wiki_search')!.description).toContain('space wiki');
     // wiki_lint keeps the research note after Study's text.
     expect(wiki.find((t) => t.name === 'wiki_lint')!.description).toContain(' study (this wiki');
   });

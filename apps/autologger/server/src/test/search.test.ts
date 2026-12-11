@@ -237,4 +237,69 @@ describe('search', () => {
     ).toBeLessThanOrEqual(24_000);
     expect(page.nextOffset).toBe(page.hits.length);
   });
+
+  it('interleaves kinds by reciprocal rank fusion and pages without overlap', async () => {
+    const { owner, session } = await studio();
+    // Many events that say "llama" often: their ts_rank beats a transcript line saying it once.
+    for (let i = 0; i < 6; i++)
+      await call(owner, 'events.create', {
+        sessionId: session.id,
+        category: 'Note',
+        message: `llama llama llama ${i}`,
+      });
+    await seedSegments({
+      id: newId('seg'),
+      sessionId: session.id,
+      startSec: 5,
+      endSec: 9,
+      text: 'then a llama walked into the studio and everyone lost it over the whole thing',
+      words: [],
+    });
+    const hits = await call(owner, 'search', { query: 'llama', kinds: ['event', 'transcript'] });
+    // The line is its kind's best hit, so it comes with the best event, not after all six.
+    expect(hits.findIndex((h) => h.kind === 'transcript')).toBeLessThan(2);
+    expect(hits[0]!.rank).toBeGreaterThan(hits.at(-1)!.rank);
+    const ids = hits.map((h) => h.id);
+    const paged = [];
+    for (let offset = 0; offset < ids.length; offset += 3)
+      paged.push(
+        ...(await call(owner, 'search', {
+          query: 'llama',
+          kinds: ['event', 'transcript'],
+          limit: 3,
+          offset,
+        })),
+      );
+    expect(paged.map((h) => h.id)).toEqual(ids);
+  });
+
+  it('keeps lines and events on the first page when many session titles match', async () => {
+    const { owner, show, session } = await studio();
+    for (let i = 0; i < 35; i++)
+      await call(owner, 'sessions.create', { showId: show.id, title: `Pelican hour ${i}` });
+    await call(owner, 'events.create', {
+      sessionId: session.id,
+      category: 'Note',
+      message: 'pelican',
+    });
+    await seedSegments({
+      id: newId('seg'),
+      sessionId: session.id,
+      startSec: 1,
+      endSec: 4,
+      text: 'a pelican flew in',
+      words: [],
+    });
+    const hits = await call(owner, 'search', {
+      query: 'pelican',
+      kinds: ['session', 'event', 'transcript'],
+    });
+    expect(hits).toHaveLength(30);
+    expect(
+      hits
+        .slice(0, 3)
+        .map((h) => h.kind)
+        .sort(),
+    ).toEqual(['event', 'session', 'transcript']);
+  });
 });

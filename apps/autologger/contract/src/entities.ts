@@ -477,6 +477,7 @@ export interface SearchHit {
   atSec: number | null;
   /** Where a transcript line or topic ends (session seconds); null for events, wiki pages, sessions and zero-length topics. */
   endSec: number | null;
+  /** Fused relevance (reciprocal rank fusion across kinds): higher is better, within one result. */
   rank: number;
 }
 

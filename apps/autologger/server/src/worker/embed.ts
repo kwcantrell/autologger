@@ -4,7 +4,7 @@
 
 import { newId, setProgress } from '@nrvo/kernel';
 import { ensureMigrated, sessionTurns } from '@nrvo/transcripts';
-import { and, eq, inArray, isNull, or, sql } from 'drizzle-orm';
+import { and, asc, eq, inArray, isNull, or, type SQL, sql } from 'drizzle-orm';
 import { db, schema } from '../db/client.ts';
 import { env } from '../env.ts';
 import {
@@ -14,6 +14,7 @@ import {
   MATCH_MIN_MARGIN,
   MATCH_MIN_SCORE,
   MATCH_SKIP_START_SEC,
+  type WindowContext,
 } from '../media/embeddings.ts';
 import type { JobRow } from '../media/jobs.ts';
 
@@ -25,6 +26,9 @@ const {
   youtubeCommentFetches,
   sessionEmbeddings,
   sessions,
+  shows,
+  speakers,
+  topics,
 } = schema;
 
 /** Comments shorter than this (letters) say too little to place ("lol", "🔥🔥"). */
@@ -33,25 +37,101 @@ const COMMENT_MIN_LETTERS = 12;
 const MATCH_CANDIDATES = 12;
 const INSERT_CHUNK = 200;
 
+/**
+ * A fingerprint of the metadata window headers come from (windowHeader): the show's name, the
+ * session's title and date, its level-1 topics, and the current names of the team speakers its
+ * transcript names (`speakerIds`, a text[] expression: the ids the job read, stored with the
+ * embedding state so the stale check never scans the transcript). Stored with the embedding
+ * state; when it changes the session is re-embedded (only the windows whose header changed are
+ * sent again). One SQL expression for both sides, so the worker's stale check and the job agree.
+ * Primary-key and index lookups only (sessions, shows, topics_session, speakers).
+ */
+export const contextKeySql = (sessionId: SQL, speakerIds: SQL) => sql`(select md5(concat_ws(chr(31),
+    sh.name, s.title,
+    coalesce(s.episode_date::text, to_char(s.created_at at time zone 'UTC', 'YYYY-MM-DD')),
+    (select string_agg(concat_ws(chr(30), t.start_sec, t.duration_sec, t.title, t.summary), chr(29)
+       order by t.start_sec, t.id) from topics t where t.session_id = s.id and t.level = 1),
+    (select string_agg(sp.id || ':' || sp.name, chr(29) order by sp.id) from speakers sp
+       where sp.id = any(${speakerIds}))))
+  from sessions s join shows sh on sh.id = s.show_id where s.id = ${sessionId})`;
+
+/** A JS list of ids as a text[] SQL expression. */
+const textArray = (ids: string[]) =>
+  sql`coalesce((select array_agg(x order by x) from jsonb_array_elements_text(${JSON.stringify(ids)}::jsonb) x), '{}')::text[]`;
+
+/**
+ * The session's window context (show, title, date, chapters), its speakers' current names and
+ * the fingerprint, read in one snapshot so the key always matches the context the windows use.
+ */
+async function windowContext(sessionId: string, speakerIds: string[]) {
+  return db.transaction(
+    async (tx) => {
+      const [row] = await tx
+        .select({
+          show: shows.name,
+          title: sessions.title,
+          date: sql<string>`coalesce(${sessions.episodeDate}::text, to_char(${sessions.createdAt} at time zone 'UTC', 'YYYY-MM-DD'))`,
+          key: sql<string | null>`${contextKeySql(sql`${sessionId}`, textArray(speakerIds))}`,
+        })
+        .from(sessions)
+        .innerJoin(shows, eq(shows.id, sessions.showId))
+        .where(eq(sessions.id, sessionId));
+      if (!row) return null;
+      const chapters = await tx
+        .select({
+          startSec: topics.startSec,
+          durationSec: topics.durationSec,
+          title: topics.title,
+          summary: topics.summary,
+        })
+        .from(topics)
+        .where(and(eq(topics.sessionId, sessionId), eq(topics.level, 1)))
+        .orderBy(asc(topics.startSec), asc(topics.id));
+      const names = speakerIds.length
+        ? await tx
+            .select({ id: speakers.id, name: speakers.name })
+            .from(speakers)
+            .where(inArray(speakers.id, speakerIds))
+        : [];
+      const context: WindowContext = {
+        show: row.show,
+        sessionTitle: row.title,
+        date: row.date,
+        topics: chapters.map((t) => ({
+          startSec: t.startSec,
+          endSec: t.durationSec > 0 ? t.startSec + t.durationSec : null,
+          title: t.title,
+          summary: t.summary,
+        })),
+      };
+      return { key: row.key, context, names: new Map(names.map((r) => [r.id, r.name])) };
+    },
+    { isolationLevel: 'repeatable read', accessMode: 'read only' },
+  );
+}
+
 export async function runEmbed(job: JobRow): Promise<string> {
   const sessionId = job.sessionId!;
   // A session still on its pre-v2 transcript is moved first (its windows come from turns).
   await db.transaction((tx) => ensureMigrated(tx, sessionId));
   const model = env.embed.model;
-  const [alive] = await db
-    .select({ id: sessions.id })
-    .from(sessions)
-    .where(eq(sessions.id, sessionId));
-  if (!alive) return 'Session was deleted';
-
   // 1. Windows. Read the newest edit first: an edit landing while this runs makes the session
-  // stale again, and the sweep embeds it once more.
+  // stale again (transcript_at, or the context key), and the sweep embeds it once more.
   const segs = await sessionTurns(db, sessionId);
   const transcriptAt = segs.reduce<Date | null>(
     (m, s) => (!m || s.updatedAt > m ? s.updatedAt : m),
     null,
   );
-  const windows = buildWindows(segs, model);
+  // Team speakers by their current name (a renamed speaker reads as the new name at once).
+  const speakerIds = [...new Set(segs.flatMap((t) => (t.speakerId ? [t.speakerId] : [])))].sort();
+  const ctx = await windowContext(sessionId, speakerIds);
+  if (!ctx) return 'Session was deleted';
+  const names = ctx.names;
+  const windows = buildWindows(
+    segs.map((t) => ({ ...t, speaker: (t.speakerId && names.get(t.speakerId)) || t.speaker })),
+    model,
+    ctx.context,
+  );
   const have = await db
     .select({ id: transcriptWindows.id, hash: transcriptWindows.hash })
     .from(transcriptWindows)
@@ -62,7 +142,7 @@ export async function runEmbed(job: JobRow): Promise<string> {
   const vectors = fresh.length
     ? await embedTexts(
         'passage',
-        fresh.map((w) => w.text),
+        fresh.map((w) => w.input),
       )
     : [];
   const wanted = new Set(windows.map((w) => w.hash));
@@ -230,6 +310,8 @@ export async function runEmbed(job: JobRow): Promise<string> {
     const state = {
       model,
       transcriptAt,
+      contextKey: ctx.key,
+      speakerIds,
       commentsAt: fetch?.fetchedAt ?? null,
       windows: windows.length,
       comments: Number(n),
@@ -248,9 +330,11 @@ export async function runEmbed(job: JobRow): Promise<string> {
 const QUIET_SEC = 120;
 
 /**
- * Sessions embedded before whose transcript or comments changed since (or whose model is not
- * the configured one, or with comments not classified yet), with no embed job queued or
- * running: the worker queues one for each.
+ * Sessions embedded before whose transcript, comments or window context (show name, session
+ * title or date, level-1 topics, speaker names: contextKeySql) changed since (or whose model is
+ * not the configured one, or with comments not classified yet), with no embed job queued or
+ * running: the worker queues one for each (at low priority, `sweep`), once transcript and topic
+ * edits have been quiet for QUIET_SEC, keeping at most `limit` such jobs queued.
  */
 export async function staleEmbeddedSessions(limit = 20): Promise<string[]> {
   const rows = await db.execute<{ session_id: string }>(sql`
@@ -266,9 +350,15 @@ export async function staleEmbeddedSessions(limit = 20): Promise<string[]> {
         or exists (select 1 from youtube_comment_fetches f where f.session_id = e.session_id
           and f.fetched_at is distinct from e.comments_at)
         or (select max(s.updated_at) from transcript_turns s where s.session_id = e.session_id)
-          is distinct from e.transcript_at)
+          is distinct from e.transcript_at
+        or e.context_key is distinct from ${contextKeySql(sql`e.session_id`, sql`coalesce(e.speaker_ids, '{}')`)})
       and coalesce((select max(s.updated_at) from transcript_turns s
           where s.session_id = e.session_id), '-infinity') < now() - make_interval(secs => ${QUIET_SEC})
-    limit ${limit}`);
+      and coalesce((select max(t.updated_at) from topics t where t.session_id = e.session_id),
+          '-infinity') < now() - make_interval(secs => ${QUIET_SEC})
+    -- At most limit sweep re-embeds wait at once: a backlog (a model change, headers added to
+    -- every session) drains at the embedder's pace instead of piling up thousands of jobs.
+    limit greatest(0, ${limit} - (select count(*) from jobs j where j.kind = 'embed'
+      and j.status = 'queued' and j.payload->>'sweep' = 'true'))`);
   return rows.map((r) => r.session_id);
 }

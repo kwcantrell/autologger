@@ -399,6 +399,122 @@ describe('fetching, reading, searching and diffing', () => {
   });
 });
 
+describe('search quality', () => {
+  async function page(owner: Actor, host: string, path: string, html: string) {
+    srv.routes.set(`${host}${path}`, () => ({ body: html }));
+    const { document } = await call(owner, 'documents.propose', {
+      spaceId: 'spc_1',
+      url: srv.url(host, path),
+    });
+    if (document.status !== 'approved')
+      await call(owner, 'documents.approve', { documentId: document.id });
+    expect(await runDocFetch({ documentId: document.id })).toMatch(/Extracted/);
+    return document.id;
+  }
+  const html = (title: string, body: string) =>
+    `<html><head><title>${title}</title></head><body><article>${body}</article></body></html>`;
+
+  it('ranks with title and heading context, filters by trust, and relaxes to half the words', async () => {
+    const owner = await spaceWithAllowlist();
+    const caching = await page(
+      owner,
+      'docs.test',
+      '/caching',
+      html(
+        'Prompt caching',
+        '<h2>Overview</h2><p>Reuse a long prefix across requests to save time.</p><h2>Pricing</h2><p>Cache writes cost a quarter more than base input tokens; reads cost a tenth.</p>',
+      ),
+    );
+    const notes = await page(
+      owner,
+      'community.test',
+      '/notes',
+      html('Notes', '<h2>Costs</h2><p>Token pricing changes often; check the pricing page.</p>'),
+    );
+
+    // "prompt caching pricing": only the title and headings hold "prompt caching".
+    const found = await call(owner, 'documents.find', {
+      spaceId: 'spc_1',
+      query: 'prompt caching pricing',
+      limit: 1,
+    });
+    expect(found.hits[0]).toMatchObject({ documentId: caching, heading: 'Pricing' });
+    // A full page of sections matching every word: no partial matches added.
+    expect(found.relaxedQuery).toBeUndefined();
+    expect(Date.parse(found.hits[0]!.fetchedAt)).not.toBeNaN();
+
+    const any = await call(owner, 'documents.find', { spaceId: 'spc_1', query: 'pricing' });
+    expect(new Set(any.hits.map((h) => h.documentId))).toEqual(new Set([caching, notes]));
+    const primary = await call(owner, 'documents.find', {
+      spaceId: 'spc_1',
+      query: 'pricing',
+      trust: ['primary', 'reputable'],
+    });
+    expect(primary.hits.map((h) => h.documentId)).toEqual([caching]);
+
+    // No section holds all three words: the ones with two of them follow, flagged.
+    const relaxed = await call(owner, 'documents.find', {
+      spaceId: 'spc_1',
+      query: 'token pricing zebra',
+    });
+    expect(relaxed.relaxedQuery).toBe(true);
+    // Two of the three words (in the text or the headings); one of three ("Overview") is not enough.
+    expect(relaxed.hits.map((h) => h.heading).sort()).toEqual(['Costs', 'Pricing']);
+    const minus = await call(owner, 'documents.find', {
+      spaceId: 'spc_1',
+      query: 'token pricing zebra -often',
+    });
+    expect(minus.hits.some((h) => h.documentId === notes)).toBe(false);
+  });
+
+  it('splits long sections into parts that anchors treat as one section', async () => {
+    const owner = await spaceWithAllowlist();
+    const para = (n: number) =>
+      Array.from({ length: 12 }, (_, i) => `Paragraph ${n} line ${i} explains a detail.`).join(' ');
+    const id = await page(
+      owner,
+      'docs.test',
+      '/long',
+      html(
+        'Long guide',
+        `<h2>Installation</h2><h3>Setup</h3>${Array.from({ length: 12 }, (_, n) => `<p>${para(n)}</p>`).join('')}`,
+      ),
+    );
+    const read = await call(owner, 'documents.read', { documentId: id });
+    expect(read.outline.map((o) => o.path)).toEqual(
+      ['1', '1.1', '1.1~2', '1.1~3'].slice(0, read.outline.length),
+    );
+    expect(read.outline.length).toBeGreaterThan(2);
+    const [row] = await db.select().from(docSections).where(eq(docSections.path, '1.1~2'));
+    expect(row).toMatchObject({
+      heading: 'Setup',
+      headingPath: 'Installation > Setup',
+      docTitle: 'Long guide',
+    });
+    // A part path that no longer exists reads from the start of its section.
+    const stale = await call(owner, 'documents.read', { documentId: id, fromSection: '1.1~9' });
+    expect(stale.sections[0]!.path).toBe('1.1');
+
+    // Sections extracted before 0005 get their context from the backfill.
+    await db.update(docSections).set({ headingPath: null, docTitle: null });
+    const backfill = readFileSync(
+      new URL('../drizzle/0005_section_context_backfill.sql', import.meta.url),
+      'utf8',
+    );
+    for (const stmt of backfill.split('--> statement-breakpoint')) await sqlClient.unsafe(stmt);
+    const [again] = await db.select().from(docSections).where(eq(docSections.path, '1.1~2'));
+    expect(again).toMatchObject({ headingPath: 'Installation > Setup', docTitle: 'Long guide' });
+
+    // A quote cited before sections were split ("1.1") is still in the same section.
+    const located = await call(owner, 'documents.locate', {
+      documentId: id,
+      exact: 'Paragraph 11 line 3 explains a detail.',
+      sectionPath: '1.1',
+    });
+    expect(located).toMatchObject({ status: 'same', sectionPath: expect.stringMatching(/^1\.1~/) });
+  });
+});
+
 describe('feeds', () => {
   it('turns new feed items into documents and skips seen ones', async () => {
     await spaceWithAllowlist();

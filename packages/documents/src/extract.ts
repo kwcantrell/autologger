@@ -17,6 +17,7 @@
 import { Readability } from '@mozilla/readability';
 import { parseHTML } from 'linkedom';
 import { extractOutline, extractText, getDocumentProxy } from 'unpdf';
+import { PART_SEPARATOR } from './sections.ts';
 
 /** Extraction refused or failed for a reason retrying cannot fix. */
 export class ExtractRefused extends Error {
@@ -100,17 +101,27 @@ function checkOutput(r: Extracted, limits: ExtractLimits): Extracted {
       'too_much_text',
       `Extracted text is ${r.text.length} characters (limit ${limits.maxChars})`,
     );
-  if (r.sections.length > limits.maxSections)
+  // Counted before long sections are split, so a page that extracted before splitting still
+  // does; parts are bounded by maxChars (every part but a section's last is at least a third of
+  // MAX_SECTION_CHARS).
+  const sections = r.sections.filter((s) => !s.path.includes(PART_SEPARATOR)).length;
+  if (sections > limits.maxSections)
     throw new ExtractRefused(
       'too_many_sections',
-      `Extracted ${r.sections.length} sections (limit ${limits.maxSections})`,
+      `Extracted ${sections} sections (limit ${limits.maxSections})`,
     );
   return r;
 }
 
 export interface Section {
+  /**
+   * Heading numbering ("2.1"), outline path or page ("p3"). A long section is split into parts:
+   * the first keeps the path, the next ones add `~2`, `~3`… ("2.1~2"); see basePath.
+   */
   path: string;
   heading: string;
+  /** The headings from the top of the document down to this section's own (the outline trail). */
+  trail: string[];
   level: number;
   /** [start, end) in the snapshot's text. */
   start: number;
@@ -126,7 +137,59 @@ export interface Extracted {
   extractor: string;
 }
 
-export const EXTRACTOR_VERSION = 'documents/1';
+export const EXTRACTOR_VERSION = 'documents/2';
+
+/**
+ * A section longer than this (characters) is split into parts at paragraph, then sentence, then
+ * word boundaries, so search ranks and reads passages, not whole heading-less pages.
+ */
+export const MAX_SECTION_CHARS = 3_000;
+
+/** Where to cut text[start, end) at most `max` characters in: a paragraph, sentence or word end. */
+function cutPoint(text: string, start: number, end: number, max: number): number {
+  const limit = start + max;
+  if (end <= limit) return end;
+  const min = start + Math.floor(max / 3);
+  const window = text.slice(min, limit);
+  // Sentence ends: Latin punctuation before a space, or CJK full stops (no space follows them).
+  for (const re of [/\n\s*\n/g, /[.!?…][)"'”’\]]*\s+|[。！？][」』）”’]*/g, /\s+/g]) {
+    let last = -1;
+    for (const m of window.matchAll(re)) last = (m.index ?? 0) + m[0].length;
+    if (last > 0) return min + last;
+  }
+  // No boundary at all: a hard cut, never between the two halves of a surrogate pair.
+  const code = text.charCodeAt(limit - 1);
+  return code >= 0xd800 && code <= 0xdbff ? limit - 1 : limit;
+}
+
+/** Split sections longer than `max` characters into parts with the same heading and trail. */
+export function splitLongSections(
+  text: string,
+  sections: Section[],
+  max = MAX_SECTION_CHARS,
+): Section[] {
+  const out: Section[] = [];
+  for (const s of sections) {
+    if (s.end - s.start <= max) {
+      out.push(s);
+      continue;
+    }
+    let at = s.start;
+    let part = 1;
+    while (at < s.end) {
+      const cut = cutPoint(text, at, s.end, max);
+      out.push({
+        ...s,
+        path: part === 1 ? s.path : `${s.path}${PART_SEPARATOR}${part}`,
+        start: at,
+        end: cut,
+      });
+      at = cut;
+      part++;
+    }
+  }
+  return out;
+}
 
 const BLOCKS = new Set(
   'p div section article main header footer aside nav ul ol li pre blockquote table thead tbody tfoot tr td th figure figcaption dl dt dd details summary h1 h2 h3 h4 h5 h6 hr form fieldset address'.split(
@@ -143,6 +206,7 @@ class SectionBuilder {
   text = '';
   sections: Section[] = [];
   private counters: number[] = [];
+  private stack: { level: number; heading: string }[] = [];
   private baseLevel: number | null = null;
   private page: number | null = null;
   private readonly title: string | null;
@@ -169,9 +233,12 @@ class SectionBuilder {
       for (let i = 0; i < depth; i++) if (!this.counters[i]) this.counters[i] = 1;
       p = this.counters.join('.');
     }
+    while (this.stack.length && this.stack.at(-1)!.level >= level) this.stack.pop();
+    this.stack.push({ level, heading });
+    const trail = this.stack.map((h) => h.heading);
     const start = this.text.length;
     this.text += `${heading}\n\n`;
-    this.sections.push({ path: p, heading, level, start, end: start, page: this.page });
+    this.sections.push({ path: p, heading, trail, level, start, end: start, page: this.page });
   }
 
   block(raw: string, preformatted = false): void {
@@ -181,6 +248,7 @@ class SectionBuilder {
       this.sections.push({
         path: '0',
         heading: this.title ?? '(start)',
+        trail: [this.title ?? '(start)'],
         level: 0,
         start: 0,
         end: 0,
@@ -201,7 +269,7 @@ class SectionBuilder {
     const sections = this.sections
       .map((s) => ({ ...s, end: Math.min(s.end, text.length) }))
       .filter((s) => s.end > s.start);
-    return { text, sections };
+    return { text, sections: splitLongSections(text, sections) };
   }
 }
 

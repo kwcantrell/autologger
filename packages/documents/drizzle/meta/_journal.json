@@ -22,6 +22,27 @@
       "when": 1796900469396,
       "tag": "0002_triage",
       "breakpoints": true
+    },
+    {
+      "idx": 3,
+      "version": "7",
+      "when": 1796966556683,
+      "tag": "0003_section_context_columns",
+      "breakpoints": true
+    },
+    {
+      "idx": 4,
+      "version": "7",
+      "when": 1796966557113,
+      "tag": "0004_section_context_search",
+      "breakpoints": true
+    },
+    {
+      "idx": 5,
+      "version": "7",
+      "when": 1796966557520,
+      "tag": "0005_section_context_backfill",
+      "breakpoints": true
     }
   ]
 }

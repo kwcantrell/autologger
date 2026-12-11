@@ -834,3 +834,78 @@ describe('evidence integrity', () => {
     );
   });
 });
+
+describe('wiki.search', () => {
+  it('ranks pages, names the matching section and the hub, and stays inside readable wikis', async () => {
+    const { agent, page } = await setup();
+    const hub = await call(agent, 'wiki.upsert', {
+      showId: COURSE,
+      kind: 'concept',
+      title: 'Reliability',
+      bodyMd: 'Keeping calls to the API working.',
+    });
+    await call(agent, 'wiki.upsert', {
+      showId: COURSE,
+      kind: 'risk',
+      title: 'Overload storms',
+      bodyMd: `**Hub:** [[Reliability]]\n\n## Summary\nClients that retry at once make an overload worse.\n\n## Claims\n- Spread retries out with jitter — status: consensus; applies: any; checked: ${today}; [errors](@doc:doc_retry#"retry with exponential backoff")`,
+    });
+
+    const r = await call(agent, 'wiki.search', { showId: COURSE, query: 'jitter backoff' }, 'mcp');
+    expect(r.hits[0]).toMatchObject({
+      pageId: page.id,
+      title: 'Retries',
+      kind: 'practice',
+      showId: COURSE,
+      section: 'Claims',
+    });
+    expect(r.hits[0].snippet).toContain('«');
+    // Citations read as their labels, not as raw Markdown.
+    expect(r.hits[0].snippet).not.toContain('@doc:');
+    const storms = await call(agent, 'wiki.search', { showId: COURSE, query: 'overload' }, 'mcp');
+    expect(storms.hits[0]).toMatchObject({
+      title: 'Overload storms',
+      section: 'Summary',
+      hub: { title: 'Reliability', pageId: hub.id },
+    });
+
+    // Aliases are searched; a hub in the team wiki resolves even when the team wiki isn't searched.
+    const teamHub = await call(agent, 'wiki.upsert', {
+      teamId: 'team_study',
+      kind: 'concept',
+      title: 'Throughput',
+      bodyMd: 'Shared notes.',
+    });
+    await call(agent, 'wiki.upsert', {
+      showId: COURSE,
+      kind: 'decision',
+      title: 'Queue first',
+      aliases: ['Backpressure'],
+      bodyMd: '**Hub:** [[Throughput]]\n\nPut a queue in front of the API.',
+    });
+    const alias = await call(agent, 'wiki.search', {
+      showId: COURSE,
+      query: 'backpressure',
+      includeTeam: false,
+    });
+    expect(alias.hits).toHaveLength(1);
+    expect(alias.hits[0]).toMatchObject({
+      title: 'Queue first',
+      hub: { title: 'Throughput', pageId: teamHub.id },
+    });
+
+    const kinds = await call(agent, 'wiki.search', {
+      showId: COURSE,
+      query: 'retry',
+      kinds: ['risk'],
+      limit: 1,
+    });
+    expect(kinds.hits.map((h: { kind: string }) => h.kind)).toEqual(['risk']);
+    expect(kinds.nextOffset).toBeNull();
+
+    const stranger = await makeActor('mcp');
+    expect(await codeOf(call(stranger, 'wiki.search', { showId: COURSE, query: 'retry' }))).toBe(
+      'not_found',
+    );
+  });
+});

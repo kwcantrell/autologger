@@ -8,6 +8,7 @@ import './recordings.ts';
 import { documentChangeEntities } from '@nrvo/documents';
 import '@nrvo/documents/ops/documents';
 import '@nrvo/knowledge/ops/wiki';
+import '@nrvo/knowledge/ops/search';
 import { type ChangeRow, type Ctx, registerChangeEntity } from '@nrvo/kernel';
 import { wikiPageChangeEntity } from '@nrvo/knowledge';
 import { wikiApprovalChangeEntity, wikiGateResultChangeEntity } from '@nrvo/knowledge/ops/study';

@@ -48,17 +48,69 @@ export interface WindowSegment {
 export interface TranscriptWindow {
   startSec: number;
   endSec: number;
+  /** The transcript lines ("Speaker: words"): what is stored and shown. */
   text: string;
+  /** Where the window sits (show, session, chapter), prepended when embedding; '' without context. */
+  header: string;
+  /** What is embedded: header and text. */
+  input: string;
+  /** Of `input` (and the model): a header change re-embeds the window. */
   hash: string;
+}
+
+/** What a session's windows are about, from its metadata (no model involved). */
+export interface WindowContext {
+  show: string;
+  sessionTitle: string;
+  /** Episode date, else the session's creation date (YYYY-MM-DD). */
+  date: string | null;
+  /** Level-1 topics (chapters), in time order; endSec null for a zero-length topic (runs to the next). */
+  topics: { startSec: number; endSec: number | null; title: string; summary: string }[];
+}
+
+/** A chapter summary up to this long goes into the header; longer ones are left out. */
+export const HEADER_SUMMARY_MAX = 200;
+
+/** The level-1 topic covering a time (a zero-length topic runs until the next one starts). */
+function topicAt(topics: WindowContext['topics'], sec: number) {
+  let hit: WindowContext['topics'][number] | undefined;
+  topics.forEach((t, i) => {
+    const end =
+      t.endSec && t.endSec > t.startSec ? t.endSec : (topics[i + 1]?.startSec ?? Infinity);
+    if (t.startSec <= sec && sec < end) hit = t;
+  });
+  return hit;
+}
+
+/**
+ * A short header placing a window: "Show — Session title (date)" and, when a chapter covers the
+ * window's middle, "Topic: title — summary" (summary only when short). Embedded with the window
+ * so a question about an episode or a chapter finds its passages.
+ */
+export function windowHeader(ctx: WindowContext, startSec: number, endSec: number): string {
+  const lines = [`${ctx.show} — ${ctx.sessionTitle}${ctx.date ? ` (${ctx.date})` : ''}`.trim()];
+  const topic = topicAt(ctx.topics, (startSec + endSec) / 2);
+  if (topic) {
+    const summary = topic.summary.trim().replace(/\s+/g, ' ');
+    lines.push(
+      `Topic: ${topic.title.trim()}${summary && summary.length <= HEADER_SUMMARY_MAX ? ` — ${summary}` : ''}`,
+    );
+  }
+  return lines.join('\n');
 }
 
 /**
  * Overlapping windows of a transcript (segments in time order): every WINDOW_STEP_SEC, the
  * segments overlapping the next WINDOW_SEC, as "Speaker: text" lines (a speaker's consecutive
  * segments joined). Starts and ends are the first and last segment's, so a window never cuts a
- * line; windows holding the same segments are kept once.
+ * line; windows holding the same segments are kept once. With `context`, each window gets a
+ * header (windowHeader) that is embedded and hashed with it, but not stored in `text`.
  */
-export function buildWindows(segments: WindowSegment[], model: string): TranscriptWindow[] {
+export function buildWindows(
+  segments: WindowSegment[],
+  model: string,
+  context?: WindowContext,
+): TranscriptWindow[] {
   const out: TranscriptWindow[] = [];
   if (!segments.length) return out;
   const end = segments.at(-1)!.endSec;
@@ -83,13 +135,13 @@ export function buildWindows(segments: WindowSegment[], model: string): Transcri
       speaker = s.speaker;
     }
     if (!lines.length) continue;
+    const startSec = inside[0]!.startSec;
+    const endSec = Math.max(...inside.map((s) => s.endSec));
+    const header = context ? windowHeader(context, startSec, endSec) : '';
+    // The stored text keeps its full length; embedInput trims what is sent to the model.
     const text = lines.join('\n').slice(0, EMBED_MAX_CHARS);
-    out.push({
-      startSec: inside[0]!.startSec,
-      endSec: Math.max(...inside.map((s) => s.endSec)),
-      text,
-      hash: textHash(model, text),
-    });
+    const input = header ? `${header}\n\n${text}` : text;
+    out.push({ startSec, endSec, text, header, input, hash: textHash(model, input) });
   }
   return out;
 }

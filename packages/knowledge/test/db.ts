@@ -26,6 +26,7 @@ import {
   knowledgeOpInputsFor,
   SKILL_SECTIONS,
   studyKnowledgeOpInputs,
+  wikiSearchOpInputs,
 } from '../src/contract/index.ts';
 import type { DocAnchor, DocAnchorRef, ExportJob, KnowledgeHost } from '../src/host.ts';
 import * as schema from '../src/schema.ts';
@@ -182,6 +183,7 @@ export function setupDb(): Promise<void> {
       opInputs: {
         ...knowledgeOpInputsFor(STUDY_KINDS),
         ...studyKnowledgeOpInputs,
+        ...wikiSearchOpInputs,
         'test.revert': z.object({ changeId: z.string() }),
       } as never,
     });
@@ -212,6 +214,7 @@ export function setupDb(): Promise<void> {
     configureKnowledge(host, STUDY_CONFIG);
     registerChangeEntity('wiki_page', wikiPageChangeEntity as never);
     await import('../src/ops/wiki.ts');
+    await import('../src/ops/search.ts');
     const study = await import('../src/ops/study.ts');
     registerChangeEntity('wiki_gate_result', study.wikiGateResultChangeEntity as never);
     registerChangeEntity('wiki_approval', study.wikiApprovalChangeEntity as never);

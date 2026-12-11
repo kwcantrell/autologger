@@ -19,7 +19,10 @@ Step-by-step recipes (extractors, source kinds): the `nrvo-dev:documents-module`
   `arxiv_query`, `changelog`) with a trust tier (`primary`, `reputable`, `community`).
 - **Snapshot**: one fetch whose bytes changed (sha256); raw bytes in object storage, extracted
   text in `doc_snapshots.text`, sections are character ranges of it (`doc_sections`, with their
-  text copied for search). **Selector**: W3C TextQuoteSelector + section path + snapshot id.
+  text copied for search, with the heading trail and document title as search context). A
+  section over 3000 characters is split into **parts** ("2.1", "2.1~2"…; `src/sections.ts`):
+  anchors and diffs treat parts as one section. **Selector**: W3C TextQuoteSelector + section
+  path + snapshot id.
 
 ## Layout
 
@@ -40,6 +43,7 @@ src/extractRun.ts extractIsolated: extraction in a worker thread (extractWorker.
                 timeout and a heap cap
 src/rateLimit.ts waitForHostSlot: per-host request spacing across processes (the arXiv API)
 src/feeds.ts    RSS / Atom / arXiv API parsing (fast-xml-parser)
+src/sections.ts basePath / PART_SEPARATOR: a long section's parts (pure, no deps)
 src/anchors.ts  findQuote / makeSelector (pure), resolveQuote / reanchor (db)
 src/jobs.ts     runDocFetch / runDocExtract / runFeedPoll / dueFeeds — the variant's worker calls them
 src/documents.ts helpers (no side effects);  src/ops/documents.ts  documents.* and sources.* ops
@@ -74,7 +78,11 @@ The package root registers nothing; ops register when the variant imports
   transcripts' runs).
 - Erasable TypeScript only; relative imports end in `.ts`.
 - Schema changes: edit `src/schema.ts`, then `npx drizzle-kit generate` **in packages/documents**
-  (not apps/autologger/server); never edit generated migrations.
+  (not apps/autologger/server); never edit generated migrations. Changing a generated column's
+  expression drops and re-adds the column (and its GIN index): add any new columns it reads in an
+  earlier migration, and re-create the index in a custom one (see 0003–0005).
+- Section paths are part of citations: never renumber existing snapshots' sections. A change to
+  how sections are cut bumps `EXTRACTOR_VERSION` and applies to new extractions only.
 
 ## Testing
 

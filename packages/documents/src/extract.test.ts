@@ -1,6 +1,12 @@
 import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
-import { extractDocument, extractHtml, extractPdf, extractPlain } from './extract.ts';
+import {
+  DEFAULT_EXTRACT_LIMITS,
+  extractDocument,
+  extractHtml,
+  extractPdf,
+  extractPlain,
+} from './extract.ts';
 import { parseFeed } from './feeds.ts';
 
 const fixture = (name: string) =>
@@ -108,5 +114,64 @@ describe('parseFeed', () => {
         'https://x.test',
       ),
     ).toEqual([]);
+  });
+});
+
+describe('long sections', () => {
+  it('keep the heading trail', () => {
+    const r = extractHtml(
+      fixture('article.html').toString('utf8'),
+      'https://docs.test/engineering/agents',
+    );
+    expect(r.sections.find((s) => s.path === '2.1')!.trail).toEqual([
+      'Building blocks',
+      'Prompt chaining',
+    ]);
+  });
+
+  it('split at paragraph, then sentence boundaries, keeping heading and trail', () => {
+    const para = (n: number) =>
+      Array.from({ length: 12 }, (_, i) => `Paragraph ${n} sentence ${i} says something.`).join(
+        ' ',
+      );
+    const html = `<html><head><title>Big page</title></head><body><article><h2>Guide</h2><h3>Long part</h3>${Array.from(
+      { length: 12 },
+      (_, n) => `<p>${para(n)}</p>`,
+    ).join('')}<h3>Short</h3><p>Tiny.</p></article></body></html>`;
+    const r = extractHtml(html, 'https://docs.test/big');
+    const parts = r.sections.filter((s) => s.path.startsWith('1.1'));
+    expect(parts.length).toBeGreaterThan(1);
+    expect(parts.map((s) => s.path)).toEqual(parts.map((_, i) => (i ? `1.1~${i + 1}` : '1.1')));
+    for (const [i, s] of parts.entries()) {
+      expect(s.end - s.start).toBeLessThanOrEqual(3000);
+      expect(s.heading).toBe('Long part');
+      expect(s.trail).toEqual(['Guide', 'Long part']);
+      // Contiguous ranges; each later part starts at a paragraph.
+      if (i) expect(s.start).toBe(parts[i - 1]!.end);
+      if (i) expect(r.text.slice(s.start, s.start + 9)).toBe('Paragraph');
+    }
+    expect(r.sections.at(-1)).toMatchObject({ path: '1.2', heading: 'Short' });
+
+    // A wall of text with no paragraphs is cut at a sentence end.
+    const wall = extractPlain(para(1).repeat(10));
+    expect(wall.sections.length).toBeGreaterThan(1);
+    expect(wall.text.slice(wall.sections[0]!.end - 2, wall.sections[0]!.end)).toBe('. ');
+  });
+
+  it('cut CJK text at full stops, never inside a surrogate pair, and count sections before splitting', () => {
+    const cjk = extractPlain('これは文です。'.repeat(1000));
+    expect(cjk.sections.length).toBeGreaterThan(1);
+    expect(cjk.text.slice(cjk.sections[0]!.end - 1, cjk.sections[0]!.end)).toBe('。');
+    const emoji = extractPlain(`x${'😀'.repeat(4000)}`);
+    for (const sec of emoji.sections) {
+      const first = emoji.text.charCodeAt(sec.start);
+      expect(first >= 0xdc00 && first <= 0xdfff).toBe(false);
+    }
+    // One long section split into many parts is still one section for maxSections.
+    const one = extractPlain(`# Only\n\n${'Words here. '.repeat(2000)}`, {
+      ...DEFAULT_EXTRACT_LIMITS,
+      maxSections: 1,
+    });
+    expect(one.sections.length).toBeGreaterThan(1);
   });
 });

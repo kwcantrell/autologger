@@ -1,0 +1,2 @@
+ALTER TABLE "documents"."doc_sections" drop column "search";--> statement-breakpoint
+ALTER TABLE "documents"."doc_sections" ADD COLUMN "search" "tsvector" GENERATED ALWAYS AS (setweight(to_tsvector('english', coalesce(heading,'') || ' ' || coalesce(doc_title,'')), 'A') || setweight(to_tsvector('english', coalesce(heading_path,'')), 'B') || to_tsvector('english', coalesce(text,''))) STORED;

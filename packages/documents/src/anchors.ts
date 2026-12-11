@@ -17,13 +17,14 @@
 import { type DbOrTx, distance, normTokens } from '@nrvo/kernel';
 import { asc, eq } from 'drizzle-orm';
 import { docSections, docSnapshots } from './schema.ts';
+import { basePath } from './sections.ts';
 
 export interface QuoteSelector {
   type?: 'TextQuoteSelector';
   exact: string;
   prefix?: string;
   suffix?: string;
-  /** The section the quote was in when made ("2.1", "p3"). */
+  /** The section the quote was in when made ("2.1", "p3", a part of a long section "2.1~2"). */
   sectionPath?: string | null;
   /** The snapshot it was made on. */
   snapshotId?: string;
@@ -271,10 +272,13 @@ export async function resolveQuote(
 ): Promise<ResolvedQuote | null> {
   const snap = await loadSnapshot(db, snapshotId);
   if (!snap) return null;
-  const sec = selector.sectionPath
-    ? snap.sections.find((s) => s.path === selector.sectionPath)
-    : undefined;
-  const match = findQuote(snap.text, selector, sec ? [sec.start, sec.end] : null);
+  // The cited section with all its parts (a long section is split into "2.1", "2.1~2"…).
+  const base = selector.sectionPath ? basePath(selector.sectionPath) : null;
+  const parts = base ? snap.sections.filter((s) => basePath(s.path) === base) : [];
+  const range: [number, number] | null = parts.length
+    ? [Math.min(...parts.map((s) => s.start)), Math.max(...parts.map((s) => s.end))]
+    : null;
+  const match = findQuote(snap.text, selector, range);
   if (!match) return null;
   const fresh = makeSelector(snap.text, match.start, match.end, snap.sections, snapshotId);
   return { ...match, snapshotId, sectionPath: fresh.sectionPath ?? null, selector: fresh };
@@ -297,7 +301,9 @@ export async function reanchor(
   const status: ReanchorStatus =
     match.method === 'fuzzy'
       ? 'changed'
-      : match.sectionPath === (selector.sectionPath ?? match.sectionPath)
+      : // Parts of one section ("2.1", "2.1~2") count as the same section.
+        basePath(match.sectionPath ?? '') ===
+          basePath(selector.sectionPath ?? match.sectionPath ?? '')
         ? 'same'
         : 'moved';
   return { status, selector: match.selector, match };

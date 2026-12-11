@@ -5,7 +5,7 @@ import { z } from 'zod';
 import type {
   DocSourceInfo,
   DocumentDiffResult,
-  DocumentFindHit,
+  DocumentFindResult,
   DocumentInfo,
   DocumentLocateResult,
   DocumentReadResult,
@@ -90,6 +90,8 @@ export const documentOpInputs = {
     spaceId: id,
     query: z.string().trim().min(1).max(500),
     documentId: id.optional(),
+    /** Only documents of these trust tiers (default: all). */
+    trust: z.array(z.enum(TRUST_TIER_VALUES)).min(1).max(3).optional(),
     limit: z.number().int().min(1).max(100).default(20),
   }),
   'documents.diff': z.object({
@@ -152,7 +154,7 @@ export interface DocumentOpOutputs {
   'documents.note': DocumentInfo;
   'documents.list': { documents: DocumentInfo[]; total: number };
   'documents.read': DocumentReadResult;
-  'documents.find': { hits: DocumentFindHit[] };
+  'documents.find': DocumentFindResult;
   'documents.diff': DocumentDiffResult;
   'documents.locate': DocumentLocateResult;
   'sources.list': { sources: DocSourceInfo[] };

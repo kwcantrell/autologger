@@ -211,7 +211,8 @@ if (storageConfigured && env.mediaSweep.intervalMin > 0) {
 // Embedded sessions whose transcript or comments changed since: re-embed (worker/embed.ts).
 if (embeddingsConfigured) {
   const restale = async () => {
-    for (const id of await staleEmbeddedSessions()) await enqueueEmbedJob(db, id, null);
+    for (const id of await staleEmbeddedSessions())
+      await enqueueEmbedJob(db, id, null, { sweep: true });
   };
   setInterval(
     () => !stopping && void restale().catch((e) => console.error('embed check failed', e)),

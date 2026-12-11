@@ -233,6 +233,15 @@ docker compose -f compose.dev.yaml --profile worker up -d --build
 In production: `node src/worker/main.ts` with the same environment as the app (compose service
 `worker`). Several workers may run at once.
 
+**Re-embedding after an upgrade (search by meaning).** Transcript windows are embedded with a
+short header (show, session title and date, chapter). After the upgrade that added headers — and
+whenever `EMBED_MODEL` changes — every embedded session is stale, and the worker re-embeds them
+in the background: its stale check keeps at most 20 such `embed` jobs queued and they are claimed
+after every other job but waveforms and nightly re-runs, so new imports, transcriptions and
+`media.embed` requests are not held up. Expect the backlog to take about as long as embedding the
+archive did the first time (the `embed` jobs in `jobs.list` show the progress); search by
+meaning keeps working meanwhile, with the old vectors until each session is redone.
+
 ### How it works
 
 - **Upload** (recording chunks and local files): `media.createUpload` creates an `audio_segments`

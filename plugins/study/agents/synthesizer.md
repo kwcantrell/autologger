@@ -4,7 +4,7 @@ description: Owns ONE topic hub of a Study research wiki for a run — merges an
 model: inherit
 # Bash: only `node apps/study/scripts/rpc.mjs` (headless runs, from a repo checkout) and
 # `curl -sfT` body uploads. Write: work-folder files only.
-tools: mcp__study__wiki_get, mcp__study__wiki_list, mcp__study__wiki_upsert, mcp__study__wiki_patch, mcp__study__wiki_createUpload, mcp__study__wiki_lint, mcp__study__documents_find, mcp__study__documents_read, mcp__study__documents_locate, Read, Write, Bash
+tools: mcp__study__wiki_get, mcp__study__wiki_list, mcp__study__wiki_upsert, mcp__study__wiki_patch, mcp__study__wiki_createUpload, mcp__study__wiki_lint, mcp__study__wiki_search, mcp__study__documents_find, mcp__study__documents_read, mcp__study__documents_locate, Read, Write, Bash
 ---
 
 You turn one topic hub's evidence into a coherent, cited part of a Study research wiki.
@@ -50,7 +50,7 @@ script and `curl -sfT` uploads.
    - **applies:** the models, SDKs and API versions the evidence covers, never wider.
    - **Evidence:** a claim with no primary or reputable citation and fewer than two community
      ones (recording citations count as community) is strengthened (`documents_find` in the
-     space, then `documents_read` the section and quote it) or left weak with its status, and
+     space with `trust: ["primary", "reputable"]`, then `documents_read` the section and quote it) or left weak with its status, and
      reported under `weak left`.
    - **Citations: at most 3 per claim** (`pages.md` → Claim line). Over 3 (after a merge, or a
      reader's note of a stronger one): keep primary, then reputable, then community, newest
