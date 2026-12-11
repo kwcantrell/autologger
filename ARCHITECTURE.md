@@ -167,9 +167,10 @@ its own service later without a redesign.
 1. **Types:** augment the kernel's `Register` (op inputs and outputs, db, bus messages) and
    `Names` (change entities, job kinds) with `declare module '@nrvo/kernel'`
    (`apps/<app>/server/src/kernel.ts`).
-2. **Runtime:** `configureKernel({ db, sqlClient, opInputs, … })` once the db client exists, then
-   `registerScopeKind`, `registerChangeEntity`, `useClaimPolicy`, `configureEmbeddings` and the
-   module hosts.
+2. **Runtime:** `configureKernel({ db, sqlClient, opInputs, … })` once the db client exists
+   (`inputAliases` lets callers use the app's own name for a module's input field: Study's
+   `spaceId` for `showId`), then `registerScopeKind`, `registerChangeEntity`, `useClaimPolicy`,
+   `configureEmbeddings` and the module hosts.
 3. **Ops:** define them with `defineOp` and register them in a fixed order (the MCP tool order).
 4. **Host:** `configureHost` (app name, public URL, sign-in), `configureMcp` (server name,
    instructions, prompts), then mount the auth, OAuth, MCP and RPC routes, the app's sockets with
