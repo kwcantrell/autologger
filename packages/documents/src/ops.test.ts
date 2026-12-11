@@ -492,7 +492,8 @@ describe('search quality', () => {
       expect(words.hits.every((h) => h.matchedBy === 'words')).toBe(true);
 
       // More meaning-only hits than the words ranking's depth (50): the best one, extracted last,
-      // still comes first.
+      // still comes first. (Unordered reads return rows in insertion order here, so the old cut at
+      // 50 dropped it.)
       const notes = Array.from(
         { length: 60 },
         (_, i) => `<h2>Note ${i}</h2><p>Some money went to item ${i}.</p>`,

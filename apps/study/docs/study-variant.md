@@ -59,7 +59,7 @@ hosts and wires them together.
 - **Ops** (MCP): `documents.propose` (agent suggests a URL; needs approval unless its domain is
   allowlisted at `primary`/`reputable`), `documents.approve` / `reject` (human, web),
   `documents.list`, `documents.read` (by section, paged like `transcript.text`, with the snapshot
-  id), `documents.find` (ranked full text across a space, optionally by trust tier),
+  id), `documents.find` (ranked full text, plus meaning when embeddings are on, across a space, optionally by trust tier),
   `documents.diff` (what changed between two
   snapshots, by section), `documents.refetch` (retry a failed fetch or extraction),
   `documents.note` (agents triage proposals: a note for the reviewer and a topic hint; change
@@ -288,8 +288,9 @@ Each step is its own PR, reviewed like steps 1–3 of the platform plan.
   `documents.find` and `wiki.search` also rank by meaning (sections and wiki chunks embedded with
   their title and heading trail into the kernel's `text_vectors`; documents at extraction and
   both in the worker's backlog pass) and fuse the two rankings by reciprocal rank, each hit
-  saying `matchedBy` (in `documents.find` a half-the-words match weighs half a full one, so it
-  does not crowd out the best meaning hits); `meaning: false` searches words only.
+  saying `matchedBy` (in `documents.find` the words ranking is then read at least 50 deep, so
+  half-the-words matches can join below that many full ones, and a half-the-words match weighs
+  half a full one, so it does not crowd out the best meaning hits, none of which is cut); `meaning: false` searches words only.
   `wiki.search` (knowledge module, `ops/search.ts`, registered by Study only) ranks wiki pages
   and names the best-matching section, a snippet and the page's `**Hub:**`. `wiki.claims`
   (`ops/study.ts`) searches the claim index (`wiki_claims`) one claim at a time, by words, status
