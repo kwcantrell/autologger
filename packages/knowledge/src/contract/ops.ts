@@ -22,8 +22,8 @@ const isoTime = z
   .string()
   .trim()
   .regex(
-    /^\d{4}-\d{2}-\d{2}(?:[T ][\d:.]+(?:Z|[+-]\d{2}:?\d{2})?)?$/,
-    'an ISO date, e.g. 2026-12-01',
+    /^\d{4}-\d{2}-\d{2}(?:[T ][\d:.]+(?:Z|[+-]\d{2}:?\d{2}))?$/,
+    'an ISO date (2026-12-01, UTC) or a date-time with its zone (2026-12-01T12:00:00Z)',
   )
   .refine((s) => !Number.isNaN(Date.parse(s)), 'an ISO date, e.g. 2026-12-01');
 /** A topic hub: its title (or an alias) or pageId. */

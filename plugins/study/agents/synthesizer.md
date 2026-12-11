@@ -37,7 +37,9 @@ script and `curl -sfT` uploads.
 
 1. **Read your pages:** `wiki_list {showId: spaceId, hub: <your topic hub>, include: "body"}`
    (the pages whose `**Hub:**` line names it; add `kind` to narrow, and `updatedSince` with the
-   run's start time to see only what readers changed), or `wiki_get` per title. Read the reader
+   run's start time to see only what readers changed), or `wiki_get` per title. The hub page and
+   its concept pages carry no Hub line, so the filter leaves them out: `wiki_get` the hub by
+   title and `wiki_list {showId, kind: "concept"}` for concept pages. Read the reader
    notes. Note each page's `revision`.
 2. **Claims, page by page:**
    - **Anchors.** Give every claim an explicit `{#claim-N}` per `pages.md` → Claim anchors.

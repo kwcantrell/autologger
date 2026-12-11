@@ -891,6 +891,40 @@ describe('hub and date filters', () => {
     expect(
       await codeOf(call(agent, 'wiki.list', { showId: COURSE, hub: 'wiki_nope0' }, 'mcp')),
     ).toBe('not_found');
+    // A time without a zone is refused (it would depend on the server's).
+    expect(
+      await codeOf(
+        call(agent, 'wiki.list', { showId: COURSE, updatedSince: '2026-06-01T12:00' }, 'mcp'),
+      ),
+    ).not.toBe('ok');
+    // Spacing and case on the hub line don't matter.
+    await call(agent, 'wiki.upsert', {
+      showId: COURSE,
+      kind: 'risk',
+      title: 'Spaced',
+      bodyMd: '**Hub:** [[  reliability\t]]\n\n## Summary\nx',
+    });
+    expect(
+      (await call(agent, 'wiki.list', { showId: COURSE, hub: 'Reliability' }, 'mcp')).pages.map(
+        (p: { title: string }) => p.title,
+      ),
+    ).toEqual(['Retries', 'Spaced']);
+    // A page of another team's wiki is not found as a hub.
+    const elsewhere = await call(agent, 'wiki.upsert', {
+      teamId: 'team_study',
+      kind: 'concept',
+      title: 'Elsewhere',
+      bodyMd: 'x',
+    });
+    await db.execute(
+      sql`insert into kernel.teams (id, name) values ('team_other', 'Other') on conflict do nothing`,
+    );
+    await db.execute(
+      sql`update knowledge.wiki_pages set team_id = 'team_other' where id = ${elsewhere.id}`,
+    );
+    expect(
+      await codeOf(call(agent, 'wiki.list', { showId: COURSE, hub: elsewhere.id }, 'mcp')),
+    ).toBe('not_found');
   });
 });
 

@@ -33,24 +33,27 @@ import {
 } from './schema.ts';
 import { indexStudy, linkNorm } from './study.ts';
 
-/**
- * The normalized title (normTitle) a page's `**Hub:** [[…]]` line names, as SQL: the hub line is a
- * convention of variants with topic hubs (Study). Evaluated per row, which a space's wiki is
- * small enough for.
- */
 /** The hub line's target, as a Postgres regular expression (newline-sensitive). */
 const HUB_LINE_RE = String.raw`(?n)^\*\*Hub:\*\*\s*\[\[([^][|#\n]+)`;
 const SPACES_RE = String.raw`\s+`;
+/**
+ * The normalized title (normTitle) a page's `**Hub:** [[…]]` line names, as SQL: the hub line is a
+ * convention of variants with topic hubs (Study). Whitespace runs collapse to one space before
+ * the ends are trimmed, as normTitle does. Evaluated per row, which a space's wiki is small
+ * enough for.
+ */
 export const hubNorm = sql<
   string | null
->`lower(regexp_replace(btrim(substring(${pages.bodyMd} from ${HUB_LINE_RE}::text)), ${SPACES_RE}::text, ' ', 'g'))`;
+>`lower(btrim(regexp_replace(substring(${pages.bodyMd} from ${HUB_LINE_RE}::text), ${SPACES_RE}::text, ' ', 'g')))`;
+
+const PAGE_ID = /^wiki_[a-z0-9]+$/;
 
 /**
  * wiki.list / wiki.search `hub`: the pages whose hub line names that hub — given as its pageId or
  * a title or alias of a page in the wiki (any of its names then matches), else as written.
  */
 export async function hubCondition(ctx: Ctx, layer: Layer, hub: string): Promise<SQL> {
-  const page = /^wiki_[a-z0-9]+$/.test(hub)
+  const page = PAGE_ID.test(hub)
     ? (
         await ctx.db
           .select()
@@ -58,13 +61,18 @@ export async function hubCondition(ctx: Ctx, layer: Layer, hub: string): Promise
           .where(and(live, eq(pages.id, hub)))
       )[0]
     : await findByTitle(ctx, layer, hub, false);
-  if (page && !sameLayer(await layerOf(ctx.db, page), layer) && page.showId)
-    await requireSpace(ctx, page.showId, 'read').catch(() => {
-      throw notFound('Hub page');
-    });
+  if (page) {
+    const at = await layerOf(ctx.db, page);
+    // A hub of another team is not found, whoever asks; another show of this team needs read.
+    if (at.teamId !== layer.teamId) throw notFound('Hub page');
+    if (!sameLayer(at, layer) && page.showId)
+      await requireSpace(ctx, page.showId, 'read').catch(() => {
+        throw notFound('Hub page');
+      });
+  }
   const names = page
     ? [page.titleNorm, ...page.aliases.map(normTitle)]
-    : /^wiki_[a-z0-9]+$/.test(hub)
+    : PAGE_ID.test(hub)
       ? []
       : [normTitle(hub)];
   if (!names.length) throw notFound('Hub page');

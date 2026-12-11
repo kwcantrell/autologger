@@ -285,8 +285,8 @@ Each step is its own PR, reviewed like steps 1–3 of the platform plan.
   `wiki.search` (knowledge module, `ops/search.ts`, registered by Study only) ranks wiki pages
   and names the best-matching section, a snippet and the page's `**Hub:**`. `wiki.search` and
   `wiki.list` (Study's catalog) filter by `hub` — the pages whose `**Hub:**` line names that hub
-  (its title, alias or pageId), matched per row in SQL (`hubNorm`), no column — and both apps'
-  `wiki.list` (and `wiki.search`) by `updatedSince`. Rejected and withdrawn documents are readable (`documents.read` / `diff`) only by space managers;
+  (its title, alias or pageId), matched per row in SQL (`hubNorm`), no column — and by
+  `updatedSince` (`wiki.list` in both apps, and Study's `wiki.search`). Rejected and withdrawn documents are readable (`documents.read` / `diff`) only by space managers;
   others get `not_found`, as `find` never returns them. `documents.list`'s `query` is a literal
   substring (`%` and `_` escaped). `documents.diff` matches sections by path (parts joined), then heading, and returns word counts and
   up to three excerpts per changed section.
