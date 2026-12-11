@@ -33,7 +33,8 @@ on from `nextFromSec`). "(transcript is empty: no speech detected)" is final: no
   talk time and a sample line. `{kind: "suggestedSpeakers"}` lists voices that sound like an
   enrolled person (with a score): confirm one with the same rename only when the text agrees.
   Pass `enrollVoice: true` only when the user asks to enroll that person's voice (a voiceprint is
-  biometric data stored with their consent); `transcript_forgetVoice` deletes a person's prints.
+  biometric data stored with their consent); `transcript_voices` lists who is enrolled and who
+  consented (team members only); `transcript_forgetVoice` deletes a person's prints.
 - **Stretches that aren't the hosts:** `{fromSec, toSec, speaker: "Promo"}` relabels every word in
   the range (add `speakerLabel` to relabel only that speaker's words there). Use "Promo", "Clip",
   "Music"; an unnamed third voice is "Producer".

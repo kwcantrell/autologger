@@ -211,6 +211,7 @@ export const transcriptOpInputs = {
     limit: z.number().int().min(1).max(500).default(100),
   }),
   'transcript.runs': z.object({ sessionId: id }),
+  'transcript.voices': z.object({ sessionId: id }),
   'transcript.forgetVoice': z.object({
     sessionId: id,
     /** A team speaker's name as transcripts show it. */
@@ -338,6 +339,20 @@ export interface TranscriptOpOutputs {
     }[];
   };
   'transcript.runs': TranscriptRunInfo[];
+  'transcript.voices': {
+    /** Team speakers with an enrolled voice, by name. */
+    voices: {
+      speaker: string;
+      /** Voiceprints stored (one per transcription speaker named with enrollVoice). */
+      prints: number;
+      /** Sessions the prints were heard in. */
+      sessions: number;
+      /** When the newest print was enrolled (ISO). */
+      lastEnrolledAt: string;
+      /** Who consented, newest first: a user's name (null: account gone or unnamed) and when (ISO). */
+      consents: { by: string | null; at: string }[];
+    }[];
+  };
   'transcript.forgetVoice': {
     speaker: string;
     /** Voiceprints deleted. */

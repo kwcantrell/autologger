@@ -125,14 +125,25 @@ lists words the transcriber was unsure of (`"lowConfidence"`) and voices nobody 
 
 ## Recognising voices
 
-When an agent names a voice the self-hosted stt transcriber labelled ("Speaker 2"), it can also keep that voice,
-with the person's consent (a host may agree for a guest): `transcript_edit` with
-`{ speakerLabel: "Speaker 2", speaker: "Dana Kim", enrollVoice: true }`. Later stt
-transcriptions of the team then name Dana by themselves when the voice matches closely (a score
-of 0.70 or more), and list weaker matches as suggestions (`transcript_review`
-`"suggestedSpeakers"`) for someone to confirm. Only stt transcriptions carry voices. A voiceprint
-is biometric data: `transcript_forgetVoice` deletes a person's voiceprints, and that cannot be
-undone (the voice is only recognised again after a new enrollment).
+Your team's transcripts can learn who someone is by their voice. When you rename a speaker the
+self-hosted stt transcriber labelled ("Speaker 2"), tick **Remember this voice** in **Rename
+speaker**. Only do that when the person agreed (a host may agree for a guest): a voiceprint is
+biometric data, and you are recorded as consenting. Later stt transcriptions of the team then
+name that person by themselves when the voice matches closely (a score of 0.70 or more).
+
+A weaker match appears above the transcript under **Sounds like**: play where that speaker first
+talks, then choose **It's <name>** to confirm, or **Someone else…** to name whoever it really is.
+
+Only people who can edit the session see these suggestions. **Voices…** in the transcript toolbar
+shows your team's members the people the team recognises by voice: how many voiceprints each
+has, from how many sessions, and who consented and when. With edit access, **Forget voice**
+deletes a person's voiceprints and erases their voice from stored transcriptions. Names already
+in transcripts stay, and it cannot be undone: the voice is recognised again only after someone
+remembers it anew. Only stt transcriptions carry voices; Deepgram and imported transcripts don't.
+
+Agents do the same over MCP: `transcript_edit` with `{ speakerLabel: "Speaker 2", speaker: "Dana
+Kim", enrollVoice: true }`, `transcript_review` `"suggestedSpeakers"`, `transcript_voices` and
+`transcript_forgetVoice`.
 
 ## Edit a line
 
@@ -143,7 +154,8 @@ correction is kept if the session is transcribed again.
 ## Rename a speaker
 
 Select a speaker's name, such as "Speaker 1", to open **Rename speaker**. The new name replaces it
-in every line of the session; a person's name also joins your team's list of speakers. An agent
+in every line of the session; a person's name also joins your team's list of speakers. **Remember
+this voice** also keeps their voice (see [Recognising voices](#recognising-voices)). An agent
 can rename just part of a session, for example only the intro.
 
 ## Fix a transcript with an agent
