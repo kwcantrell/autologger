@@ -73,6 +73,7 @@ export const qk = {
   wikiPage: (pageId: string) => ['wiki-page', pageId] as const,
   wikiRevisions: (pageId: string) => ['wiki-revisions', pageId] as const,
   lint: (spaceId: string) => ['wiki-lint', spaceId] as const,
+  uncoveredCommunities: (spaceId: string) => ['wiki-communities', spaceId, 'uncovered'] as const,
   changes: (spaceId: string) => ['changes', spaceId] as const,
   sources: (spaceId: string) => ['sources', spaceId] as const,
   documentsAll: (spaceId: string) => ['documents', spaceId] as const,
