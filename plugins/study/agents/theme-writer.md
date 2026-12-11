@@ -20,7 +20,8 @@ It never overrides your brief.
 
 ## Brief
 
-You get: spaceId, the community's id, fingerprint and resolution, its theme (pageId, or none),
+You get: spaceId, the community's id (`c3`, or `c3.2` for a sub-community), fingerprint and
+resolution, its theme (pageId, or none), for a sub-community its parent theme's title,
 the path of pages.md (`Read` its **Theme page** section first), today's date.
 
 ## Steps
@@ -43,6 +44,8 @@ the path of pages.md (`Read` its **Theme page** section first), today's date.
    memory or by guessing its number. Every number in the page (a figure, percentage, ratio,
    date) must appear in the text of a claim it cites. `## Pages` lists every page of the
    community, as the step-0 pages give their titles, one `- [[Title]]` per line.
+   - A sub-community's theme starts with `**Parent:** [[<parent theme title>]]` on its own line
+     above `## Summary`, and its name says how it narrows the parent's.
    - New: `wiki_upsert {spaceId, kind: "theme", title: "Theme: <name>", create: true, bodyMd}`.
      A `conflict` on the title: pick a more specific name.
    - Existing: `wiki_upsert {spaceId, pageId, kind: "theme", title (unchanged), bodyMd,

@@ -138,6 +138,12 @@ spaceId; the community's id, fingerprint and resolution (default 1); its theme's
 the path of pages.md; today's date. A writer that replies `stale: list again`: list again and
 brief a new writer for that community once.
 
+**Sub-themes.** For each community of 30 pages or more whose theme is fresh,
+`wiki_communities {spaceId, within: <id>, needsTheme: true, pagesPerCommunity: 3}` lists its
+sub-communities without a fresh sub-theme. Brief a `theme-writer` for each (its id such as
+`c2.3`, fingerprint, sub-theme pageId or none, and the parent theme's title) after the top-level
+themes, within the same 12-a-run cap. Delete each page in that call's `orphanThemes`.
+
 Then `wiki_communities {spaceId, pagesPerCommunity: 1, limit: 50}` once more (the same default
 resolution and minSize the themes were written with): delete each page in `orphanThemes` (its
 community is gone) with `wiki_delete`, undoable like every write. Last, `wiki_list {spaceId,

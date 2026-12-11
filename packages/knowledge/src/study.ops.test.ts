@@ -1526,6 +1526,70 @@ describe('wiki.communities', () => {
     expect(stale.communities.map((c: { id: string }) => c.id)).toEqual(['c1', 'c2']);
   });
 
+  it('splits a community within, and matches sub-themes under its theme', async () => {
+    const { agent } = await setup();
+    const up = (kind: string, title: string, bodyMd: string) =>
+      call(agent, 'wiki.upsert', { showId: COURSE, kind, title, bodyMd });
+    // Two triangles joined by one link: one community at a low resolution, two within it.
+    await up('concept', 'A1', 'See [[A2]] and [[A3]] and [[B1]].');
+    await up('concept', 'A2', 'See [[A3]].');
+    await up('concept', 'A3', 'See [[A1]].');
+    await up('concept', 'B1', 'See [[B2]] and [[B3]].');
+    await up('concept', 'B2', 'See [[B3]].');
+    await up('concept', 'B3', 'See [[B1]].');
+    // Retries (from setup) cites documents no other page cites: isolated.
+    const theme = (title: string, members: string[], parent?: string) =>
+      up(
+        'theme',
+        title,
+        `${parent ? `**Parent:** [[${parent}]]\n\n` : ''}## Summary\nS.\n\n## Key claims\n- None.\n\n## Disagreements\nNone.\n\n## Gaps\nNone.\n\n## Pages\n${members.map((m) => `- [[${m}]]`).join('\n')}`,
+      );
+    const all = await theme('Theme: All', ['A1', 'A2', 'A3', 'B1', 'B2', 'B3']);
+    const a = await theme('Theme: A', ['A1', 'A2', 'A3'], 'Theme: All');
+    await theme('Theme: Lost', ['B1', 'B2', 'B3'], 'No such theme');
+    // Merged below resolution ~0.29 (one bridge), split at 1.
+    const res = { showId: COURSE, resolution: 0.2 };
+
+    const top = await call(agent, 'wiki.communities', res);
+    expect(top.communities).toHaveLength(1);
+    expect(top.communities[0]).toMatchObject({
+      id: 'c1',
+      size: 6,
+      subThemes: 1,
+      theme: { pageId: all.id, stale: false },
+    });
+    // A sub-theme is not matched at the top level; one whose parent is gone is an orphan.
+    expect(top.orphanThemes.map((t: { title: string }) => t.title)).toEqual(['Theme: Lost']);
+
+    const within = await call(agent, 'wiki.communities', { ...res, within: 'c1' });
+    expect(within.communities.map((c: { id: string; size: number }) => [c.id, c.size])).toEqual([
+      ['c1.1', 3],
+      ['c1.2', 3],
+    ]);
+    const ofA = within.communities.find((c: { theme: unknown }) => c.theme);
+    expect(ofA.theme).toMatchObject({ pageId: a.id, overlap: 1, stale: false });
+    expect(ofA.subThemes).toBeUndefined();
+    expect(within.orphanThemes).toEqual([]);
+    const needs = await call(agent, 'wiki.communities', { ...res, within: 'c1', needsTheme: true });
+    expect(needs.communities).toHaveLength(1);
+    expect(needs.communities[0].id).not.toBe(ofA.id);
+
+    // One sub-community by id and fingerprint.
+    const one = await call(agent, 'wiki.communities', {
+      ...res,
+      community: ofA.id,
+      fingerprint: ofA.fingerprint,
+    });
+    expect(one.communities[0].pages.map((p: { title: string }) => p.title).sort()).toEqual([
+      'A1',
+      'A2',
+      'A3',
+    ]);
+    expect(await codeOf(call(agent, 'wiki.communities', { ...res, within: 'c9' }))).toBe(
+      'not_found',
+    );
+  });
+
   it('wiki.search places a theme after the third of its pages near the top', async () => {
     const { agent } = await setup();
     const up = (kind: string, title: string, bodyMd: string) =>

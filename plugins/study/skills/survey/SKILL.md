@@ -52,8 +52,11 @@ Keep a unit when:
 **Themes first.** A community whose `theme` has `stale: false` has a theme page summarising its
 claims (`## Key claims` with their links, `## Disagreements`). Read it yourself, `wiki_get
 {pageId: <theme pageId>}`, and take the points from it: its claim links count as `wiki_claims`
-links. Start a reader for that unit only when the question is narrower than the theme, its key
-claims don't answer it, and the unit holds step-1 hits. Units with a stale theme or none go
+links. When the question is narrower than the theme and its key claims don't answer it, but the
+unit holds step-1 hits: if the community has `subThemes`, list them with `wiki_communities
+{spaceId, within: <id>, pagesPerCommunity: 8}` and read the fresh sub-themes whose pages or
+titles bear on the question the same way; start a reader only for a sub-community (`community:
+"c2.3"` with its fingerprint) or a community without a fresh (sub-)theme. Units with a stale theme or none go
 through the map below. Never cite a theme page itself; cite the claims it links.
 
 For each other kept unit, collect **points**: what the unit's claims say about the question. A point

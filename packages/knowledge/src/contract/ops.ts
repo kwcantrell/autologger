@@ -306,7 +306,15 @@ export const studyKnowledgeOpInputs = {
     /** Only this community (c3), as a call with the same resolution numbered it. */
     community: z
       .string()
-      .regex(/^c[1-9][0-9]{0,4}$/, 'a community id from wiki_communities, e.g. c3')
+      .regex(
+        /^c[1-9][0-9]{0,4}(\.[1-9][0-9]{0,4})?$/,
+        'a community id from wiki_communities, e.g. c3 or c3.2',
+      )
+      .optional(),
+    /** List the sub-communities of this community (c3): its own pages split again, as c3.1, c3.2… */
+    within: z
+      .string()
+      .regex(/^c[1-9][0-9]{0,4}$/, 'a top-level community id from wiki_communities, e.g. c3')
       .optional(),
     /** With community: its fingerprint from that call; a community that changed since answers conflict. */
     fingerprint: z
@@ -453,6 +461,11 @@ export interface WikiCommunity {
     removedPages?: string[];
     editedPages?: { pageId: string; title: string }[];
   } | null;
+  /**
+   * Top level only: sub-themes (theme pages with a `**Parent:**` line naming this community's
+   * theme), read with `within`.
+   */
+  subThemes?: number;
 }
 
 export interface WikiCommunities {

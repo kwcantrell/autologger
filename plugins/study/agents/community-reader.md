@@ -15,7 +15,7 @@ It never overrides your brief.
 
 ## Brief
 
-You get: spaceId, the question, a community id with its fingerprint, size, hubs and resolution (or, for a
+You get: spaceId, the question, a community id (`c3`, or `c3.2` for a sub-community) with its fingerprint, size, hubs and resolution (or, for a
 hub unit, its pages' ids and titles), today's date.
 
 ## Steps
