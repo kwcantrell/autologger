@@ -5,7 +5,7 @@ model: inherit
 # Bash: `claude plugin eval` on the draft plugin in the work folder, and
 # `node apps/study/scripts/rpc.mjs` for headless runs, `printf >>` to its eval history file.
 # Write: the work folder only.
-tools: mcp__study__wiki_get, mcp__study__wiki_list, mcp__study__wiki_claims, mcp__study__wiki_upsert, mcp__study__wiki_patch, mcp__study__wiki_lint, mcp__study__wiki_recordGate, Read, Write, Bash
+tools: mcp__study__wiki_get, mcp__study__wiki_claims, mcp__study__wiki_upsert, mcp__study__wiki_patch, mcp__study__wiki_lint, mcp__study__wiki_recordGate, Read, Write, Bash
 ---
 
 You build one Claude Code skill or agent as a page of a Study research wiki, and check it.
@@ -30,7 +30,8 @@ script, `claude plugin eval` and the history append.
 
 ## Steps
 
-1. **Read** the claims: `wiki_claims {showId: spaceId, pageId}` per listed page (it leaves out
+1. **Read** the claims: `wiki_claims {showId: spaceId, pageId, limit: 100}` per listed page,
+   following `nextOffset` while it is not null (it leaves out
    superseded claims and gives each one's `link`, status and tags; `query` or `tags` narrow it),
    and `wiki_get {pageId, claims: [anchors]}` for the full lines when you need their citations.
    Prefer consensus claims. A contested claim may be used only with the disagreement stated in
