@@ -8,7 +8,8 @@ export interface Timecode {
   frames: number;
 }
 
-export const FRAME_RATES = [23.976, 24, 25, 29.97, 30, 50, 59.94, 60] as const;
+/** The frame rates the web app offers, for shows and sessions alike (the server accepts any rate up to 120). */
+export const FRAME_RATES = [23.976, 24, 25, 29.97, 30, 47.952, 48, 50, 59.94, 60] as const;
 
 export function fpsInt(frameRate: number): number {
   return Math.max(1, Math.round(frameRate));

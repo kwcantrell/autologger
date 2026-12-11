@@ -1,7 +1,7 @@
 // Shared pieces of the Settings sections: the page head, the labelled setting row, the section
 // save bar, the role lock notice, the loading/error/empty states and a few small controls.
 
-import type { TeamRole } from '@autologger/contract';
+import { FRAME_RATES, type TeamRole } from '@autologger/contract';
 import {
   Alert,
   AlertDescription,
@@ -276,8 +276,6 @@ export function SuffixToggle({
     </ToggleGroup>
   );
 }
-
-export const FRAME_RATES = [23.976, 24, 25, 29.97, 30, 47.952, 48, 50, 59.94, 60] as const;
 
 export function FpsSelect({
   id,

@@ -22,7 +22,7 @@ import {
   RadioGroupItem,
 } from '@autologger/ui';
 import { Dialog, DialogActions } from '@autologger/ui/patterns';
-import { FileTextIcon, TriangleAlertIcon } from 'lucide-react';
+import { FileTextIcon, InfoIcon } from 'lucide-react';
 import { useId, useRef, useState } from 'react';
 import { useTranscript } from '@/api/queries';
 import { errorMessage } from '@/api/rpc';
@@ -255,12 +255,13 @@ export function TranscriptImportDialog({
         </Field>
 
         {chosenMode === 'replace' && existing > 0 && !result && (
-          <Alert variant="destructive">
-            <TriangleAlertIcon />
+          <Alert>
+            <InfoIcon />
             <AlertDescription>
-              Replace deletes the {plural(existing, 'line')} of{' '}
-              {recording ? `${targetName}'s transcript` : 'the whole session transcript'}, including
-              manual corrections and speaker renames, before importing.
+              Replace swaps the {plural(existing, 'line')} of{' '}
+              {recording ? `${targetName}'s transcript` : 'the whole session transcript'} for the
+              file. Corrections are re-applied where the file has the same words; the rest are
+              listed for review. The current transcription is kept and can be switched back.
             </AlertDescription>
           </Alert>
         )}

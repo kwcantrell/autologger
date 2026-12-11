@@ -121,7 +121,7 @@ export function KeyTermsDialog({
     if (andRetranscribe) {
       const ok = await confirm({
         title: 'Re-transcribe session',
-        message: `Transcribe ${audio.length === 1 ? 'the audio' : `all ${audio.length} audio segments`} of “${session.title}” again with these key terms? The machine transcript is replaced and manual edits to it are lost.`,
+        message: `Transcribe ${audio.length === 1 ? 'the audio' : `all ${audio.length} audio segments`} of “${session.title}” again with these key terms? The machine transcript is replaced; your corrections are re-applied where their words are found again, and the rest are listed for review.`,
         confirmLabel: 'Re-transcribe',
         danger: true,
       });

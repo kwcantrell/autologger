@@ -58,7 +58,13 @@ def main() -> None:
                       config=boto3.session.Config(s3={"addressing_style": "path"}))
     # Read-only before the first query: every transaction on this connection is read-only
     # (server-side default via the startup options, and psycopg's own flag).
-    with psycopg.connect(DB, options="-c default_transaction_read_only=on") as conn:
+    # AutoLogger keeps its own tables in `public` and the kernel's and modules' in their own Postgres
+    # schemas (transcripts.transcript_segments, media.audio_segments); a plain connection only
+    # searches `public`, so name them all.
+    with psycopg.connect(
+        DB,
+        options="-c default_transaction_read_only=on -c search_path=public,kernel,media,transcripts",
+    ) as conn:
         conn.read_only = True
         cur = conn.cursor()
         for spec in a.episodes:

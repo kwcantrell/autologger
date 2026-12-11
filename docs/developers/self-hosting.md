@@ -57,8 +57,8 @@ Transcription runs with Deepgram (`DEEPGRAM_API_KEY`) or with the self-hosted se
   STT_TOKEN=… .venv/bin/python -m stt` (port 8090). See `apps/stt/README.md` for its settings,
   including the accurate model (`STT_ACCURATE_MODEL`, about 66 GB of memory).
 
-Set `STT_URL` (e.g. `http://localhost:8090`) and `STT_TOKEN` for the app and worker (with
-`compose.yaml`, add them to its `x-app-env` block: see Environment below). The worker
+Set `STT_URL` (e.g. `http://localhost:8090`) and `STT_TOKEN` for the app and worker (in `.env`;
+`compose.yaml` passes them through). The worker
 polls job status; the service's signed callbacks are not used yet. The nightly accurate re-run
 window (`STT_RERUN_HOUR`) is in the worker's local time (set its `TZ`).
 
@@ -81,10 +81,10 @@ the **worker** (`apps/autologger/server/src/worker/main.ts`), a second entrypoin
 
 ### Environment
 
-With `docker compose up` (`compose.yaml`), the app and worker containers get only the variables
-listed in its `x-app-env` block: S3, Deepgram, Google, YouTube cookies and the site settings. To use
-any other variable below (`STT_*`, `EMBED_*`, worker concurrency, the media sweep…), add it to
-`x-app-env` as well (#516).
+With `docker compose up` (`compose.yaml`), the app and worker containers get the variables listed
+in its `x-app-env` block from your `.env`: everything below except `PORT`, `WEB_DIST` and
+`IMPORTER_FILE` (set by the image), the tool paths (`YTDLP_PATH`, `FFMPEG_PATH`: the image has
+them) and `DEV_LOGIN` (never in production). An empty value means the default.
 
 | Variable                                                | Used by     | Purpose                                                                                                                                                                                                                                                                                                                                                                                                                                    |
 | ------------------------------------------------------- | ----------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
