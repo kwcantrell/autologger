@@ -279,6 +279,11 @@ export interface WikiPage extends WikiPageSummary {
   backlinks: { id: string; title: string; kind: WikiKind; showId: string | null }[];
   /** How many pages link to this one (backlinks lists at most 50). */
   backlinkCount: number;
+  /**
+   * Set when wiki.get returned only part of the body (section or claims): what bodyMd holds, and
+   * the whole body's length. Never save a partial body back as the page's body.
+   */
+  partial?: { section?: string; claims?: string[]; missingClaims?: string[]; bodyChars: number };
 }
 
 export interface WikiRevision {

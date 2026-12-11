@@ -15,12 +15,17 @@ import {
   snapshot,
   unavailable,
 } from '@nrvo/kernel';
-import { and, count, eq, gt, sql } from 'drizzle-orm';
+import { and, asc, count, eq, gt, inArray, isNull, type SQL, sql } from 'drizzle-orm';
 
 import { knowledgeExtensions, knowledgeHost } from '../config.ts';
-import type { ExportResult, GateRecord } from '../contract/index.ts';
+import type { ClaimHit, ExportResult, GateRecord } from '../contract/index.ts';
 import type { ExportJob, ExportPushResult } from '../host.ts';
-import { wikiApprovals as approvals, wikiGateResults as gates } from '../schema.ts';
+import {
+  wikiApprovals as approvals,
+  wikiClaims as claims,
+  wikiGateResults as gates,
+  wikiPages as pages,
+} from '../schema.ts';
 import { buildExport, gateStates, isCurrent, skillKindOf, skillReport } from '../study.ts';
 import { layerOf, loadPage, requireSpace, wikiNames } from '../wiki.ts';
 
@@ -32,6 +37,75 @@ function skillPage(kind: string): 'skill' | 'agent' {
   if (!sk) throw badRequest('Only skill and agent pages have gates and approvals.');
   return sk;
 }
+
+defineOp({
+  name: 'wiki.claims',
+  description:
+    'Search the claims of a space wiki (showId = the space id) one claim at a time, instead of reading whole practice, pattern and risk pages: query (optional; English stemming, web search syntax — words ANDed, "quoted phrases", -excluded, or) matches the claim text and its page title, best first; without it claims are listed by page title, then in page order. status (default ["consensus", "contested"]; add "superseded" to see replaced advice), tags (claims carrying any of them, e.g. ["cost"]), documentId (claims citing that document, from documents_list) and pageId narrow it. Each hit: pageId, title, kind, anchor (claim-N), link ([[Title#claim-N]], ready to cite in a skill line or another page), text (the claim without its fields and citations), status, applies, checked, tags, docIds (documents it cites), sources (distinct documents plus recording citations) and rank (null without query). Paged: limit (default 20, max 100), offset; nextOffset null when there are no more. Read a claim\'s full line, citations included, with wiki_get { pageId, claims: [anchor] }. Read-only.',
+  kind: 'read',
+  surfaces: ['web', 'mcp'],
+  async run(ctx, input): Promise<{ claims: ClaimHit[]; nextOffset: number | null }> {
+    await requireSpace(ctx, input.showId, 'read');
+    const status = input.status ?? ['consensus', 'contested'];
+    const q = input.query ? sql`websearch_to_tsquery('english', ${input.query})` : null;
+    const doc = sql`to_tsvector('english', ${pages.title} || ' ' || ${claims.text})`;
+    const rank: SQL<number> | SQL<null> = q
+      ? sql<number>`ts_rank(${doc}, ${q}, 1)`
+      : sql<null>`null`;
+    const where = and(
+      eq(pages.showId, input.showId),
+      isNull(pages.deletedAt),
+      inArray(claims.status, status),
+      q ? sql`${doc} @@ ${q}` : undefined,
+      input.tags
+        ? sql`${claims.tags} ?| array[${sql.join(
+            input.tags.map((t) => sql`${t.toLowerCase()}`),
+            sql`, `,
+          )}]::text[]`
+        : undefined,
+      input.documentId
+        ? sql`${claims.docIds} @> ${JSON.stringify([input.documentId])}::jsonb`
+        : undefined,
+      input.pageId ? eq(pages.id, input.pageId) : undefined,
+    );
+    const rows = await ctx.db
+      .select({
+        pageId: pages.id,
+        title: pages.title,
+        kind: pages.kind,
+        anchor: claims.anchor,
+        text: claims.text,
+        status: claims.status,
+        applies: claims.applies,
+        checked: claims.checked,
+        tags: claims.tags,
+        docIds: claims.docIds,
+        sourceCites: claims.sourceCites,
+        rank,
+      })
+      .from(claims)
+      .innerJoin(pages, eq(pages.id, claims.pageId))
+      .where(where)
+      .orderBy(
+        ...(q ? [sql`${rank} desc`] : []),
+        asc(pages.title),
+        asc(claims.ord),
+        asc(claims.anchor),
+      )
+      .limit(input.limit + 1)
+      .offset(input.offset);
+    const more = rows.length > input.limit;
+    return {
+      claims: rows.slice(0, input.limit).map(({ sourceCites, rank: r, ...c }) => ({
+        ...c,
+        link: `[[${c.title}#${c.anchor}]]`,
+        sources: c.docIds.length + sourceCites,
+        rank: r === null ? null : Number(r),
+      })),
+      nextOffset: more ? input.offset + input.limit : null,
+    };
+  },
+});
 
 defineOp({
   name: 'wiki.recordGate',

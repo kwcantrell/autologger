@@ -1,6 +1,6 @@
 {
   "name": "study",
-  "version": "1.0.7",
+  "version": "1.0.8",
   "description": "Run a Study research wiki: triage new sources, read each document or recording into quote-cited claims, synthesize practice, pattern, risk and decision pages per topic hub, lint, and build gated Claude Code skill and agent pages from the claims. Needs the Study MCP server added as `study`.",
   "author": {
     "name": "AutoLogger"

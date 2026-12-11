@@ -23,11 +23,13 @@ import {
   variantDescribed,
 } from '../config.ts';
 import {
+  claimItems,
   claimTargets,
   doubleBracketCitations,
   layoutIssues,
   plainText,
   proseSeconds,
+  sectionExcerpt,
   setCitationEnds,
   setCitationLabels,
   strayLinkBrackets,
@@ -39,6 +41,7 @@ import {
   type WikiLint,
   type WikiList,
   type WikiListItem,
+  type WikiPage,
   type WikiSavedCitations,
   type WikiSavedReview,
   wideCitations,
@@ -894,11 +897,19 @@ variantDescribed(
   defineOp({
     name: 'wiki.get',
     description:
-      'Read a wiki page by pageId, or by showId + title (aliases match too; case and extra spaces are ignored, as in [[links]]; a title the show has no page for finds the team wiki\'s page, just as a [[link]] on a show page does — teamId is then set on the result), or by teamId + title for the team\'s shared wiki. Includes backlinkCount and backlinks (the pages linking here, first 50 by title; when backlinkCount is larger, wiki_list with linksTo = this pageId pages through all of them). To read many pages in one call use wiki_list with include "summary" or "body".',
+      'Read a wiki page by pageId, or by showId + title (aliases match too; case and extra spaces are ignored, as in [[links]]; a title the show has no page for finds the team wiki\'s page, just as a [[link]] on a show page does — teamId is then set on the result), or by teamId + title for the team\'s shared wiki. Includes backlinkCount and backlinks (the pages linking here, first 50 by title; when backlinkCount is larger, wiki_list with linksTo = this pageId pages through all of them); backlinks: false leaves the list out (backlinkCount stays). section (optional) returns only the part of the body under one heading, its subsections included: a heading trail as wiki_search\'s `section` gives it ("Episode guide", "Bits > Running gags") or a heading\'s own text, case ignored; bodyMd then holds that part and `partial` { section, bodyChars } says so — never save a partial body back with wiki_upsert (use wiki_patch). A heading that matches nothing or several is bad_request listing the page\'s headings. To read many pages in one call use wiki_list with include "summary" or "body".',
     kind: 'read',
     surfaces: ['web', 'mcp'],
-    async run(ctx, { pageId, showId, teamId, title }) {
-      if (pageId) return fullPage(ctx, await loadPage(ctx, pageId, 'read'));
+    async run(ctx, input) {
+      const { pageId, showId, teamId, title, section, backlinks } = input;
+      // claims: in a variant's catalog only (knowledgeOpInputsFor).
+      const { claims } = input as { claims?: string[] };
+      if (section && claims) throw badRequest('Give section or claims, not both.');
+      if (claims && !knowledgeExtensions()?.claimKinds?.length)
+        throw badRequest('This wiki has no claims.');
+      const read = async (row: PageRow) =>
+        pageExcerpt(await fullPage(ctx, row, { backlinks }), { section, claims });
+      if (pageId) return read(await loadPage(ctx, pageId, 'read'));
       if ((!showId && !teamId) || !title)
         throw badRequest('Give pageId, or showId (or teamId) and title.');
       const layer = await requireLayer(ctx, { showId, teamId }, 'read');
@@ -909,10 +920,59 @@ variantDescribed(
         await requireSpace(ctx, row.showId, 'read').catch(() => {
           throw notFound('Wiki page');
         });
-      return fullPage(ctx, row);
+      return read(row);
     },
   }),
 );
+
+/**
+ * wiki.get `section` / `claims`: the page with bodyMd cut down to that part, and `partial` saying
+ * what it holds. A heading that matches nothing (or several) and claims the page doesn't have are
+ * bad_request naming what the page has, so the agent can ask again.
+ */
+function pageExcerpt(page: WikiPage, want: { section?: string; claims?: string[] }): WikiPage {
+  const body = page.bodyMd;
+  if (want.section) {
+    const ex = sectionExcerpt(body, want.section);
+    if (ex.trail === null) {
+      const list = ex.matches.slice(0, 40).join('; ');
+      throw badRequest(
+        ex.ambiguous
+          ? `“${want.section}” matches several headings on “${page.title}”: ${list}. Pass the whole trail (headings joined by " > ").`
+          : ex.matches.length
+            ? `“${page.title}” has no heading “${want.section}”. Its headings: ${list}${ex.matches.length > 40 ? '…' : ''}.`
+            : `“${page.title}” has no headings; read it without section.`,
+      );
+    }
+    return {
+      ...page,
+      bodyMd: ex.markdown,
+      partial: { section: ex.trail.join(' > '), bodyChars: body.length },
+    };
+  }
+  if (want.claims) {
+    const items = claimItems(body);
+    const byAnchor = new Map(items.map((c) => [c.anchor, c.markdown]));
+    const found = [...new Set(want.claims)].filter((a) => byAnchor.has(a));
+    const missing = want.claims.filter((a) => !byAnchor.has(a));
+    if (!found.length)
+      throw badRequest(
+        items.length
+          ? `“${page.title}” has no ${missing.join(', ')}; its claims are ${items[0]!.anchor} to ${items.at(-1)!.anchor} (${items.length}).`
+          : `“${page.title}” has no ## Claims section.`,
+      );
+    return {
+      ...page,
+      bodyMd: found.map((a) => byAnchor.get(a)!).join('\n'),
+      partial: {
+        claims: found,
+        ...(missing.length ? { missingClaims: missing } : {}),
+        bodyChars: body.length,
+      },
+    };
+  }
+  return page;
+}
 
 /** wiki.list `find`: raw lines returned per page, and the longest kept of a line. */
 const FIND_LINES_MAX = 10;

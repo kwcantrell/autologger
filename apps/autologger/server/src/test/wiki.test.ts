@@ -831,6 +831,43 @@ describe('question pages and citations', () => {
   });
 });
 
+describe('wiki.get parts of a page', () => {
+  it('returns one section with its subsections, and leaves out the backlinks list on request', async () => {
+    const fx = await studio();
+    const hub = await call(fx.owner, 'wiki.upsert', {
+      showId: fx.show.id,
+      kind: 'hub',
+      title: 'The Show',
+      bodyMd:
+        '## Summary\nA show.\n\n## Bits\n### Running gags\n- [[Dana Lee]] sings.\n\n## Episode guide\n- One.',
+    });
+    await call(fx.owner, 'wiki.upsert', {
+      showId: fx.show.id,
+      kind: 'person',
+      title: 'Dana Lee',
+      bodyMd: 'Host of [[The Show]].',
+    });
+    const bits = await call(fx.owner, 'wiki.get', { pageId: hub.id, section: 'BITS' });
+    expect(bits.bodyMd).toBe('## Bits\n### Running gags\n- [[Dana Lee]] sings.');
+    expect(bits.partial).toEqual({ section: 'Bits', bodyChars: hub.bodyMd.length });
+    const gags = await call(fx.owner, 'wiki.get', {
+      showId: fx.show.id,
+      title: 'The Show',
+      section: 'Bits > Running gags',
+      backlinks: false,
+    });
+    expect(gags).toMatchObject({
+      bodyMd: '### Running gags\n- [[Dana Lee]] sings.',
+      backlinks: [],
+      backlinkCount: 1,
+    });
+    await failsWith(
+      call(fx.owner, 'wiki.get', { pageId: hub.id, section: 'Sponsors' }),
+      'bad_request',
+    );
+  });
+});
+
 describe('wiki edits based on a stale revision', () => {
   async function pageAt2() {
     const fx = await studio();
