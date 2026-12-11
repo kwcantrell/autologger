@@ -172,11 +172,11 @@ publishes `invalidate transcript`. It must be deterministic: same inputs, same r
 - `speakers` (`id`, `team_id`, `name`, `wiki_page_id` nullable, `kind`: host | guest | other).
 - `speaker_voiceprints` (`speaker_id`, `embedding`, `model`, `source_session_id`, `run_id`,
   `cluster`, `consented_by`, `consented_at`). Stored only when someone names a cluster with
-  `transcript.edit { speakerLabel, speaker, enrollVoice: true }` (no UI yet).
+  `transcript.edit { speakerLabel, speaker, enrollVoice: true }` (the web's Remember this voice).
   `transcript.forgetVoice` deletes all prints and resends the `~/stt` profile.
 - `session_speakers` (`session_id`, `run_id`, `cluster`, `speaker_id` nullable, `source`:
-  `auto` | `suggested` | `confirmed`, `score`). Auto-apply at `score ≥ 0.70`, suggest from 0.50
-  (defaults, configurable; not tuned yet). Unmatched clusters show as "Speaker A/B".
+  `auto` | `suggested` | `confirmed`, `score`). Auto-apply at `score ≥ 0.65`, suggest from 0.45
+  (defaults, configurable; tuned in #549). Unmatched clusters show as "Speaker A/B".
 - Naming a cluster is an edit: it's recorded and undoable, and enrolls a voiceprint only with
   `enrollVoice: true` (the caller consents; undoing the enrollment deletes the print).
 
@@ -219,7 +219,7 @@ AutoLogger builds the profile from show/session key terms, episode titles, wiki 
 (people, bits), proper nouns from corrected transcripts, confirmed voiceprints and promoted edits,
 and PUTs it when any of those change (debounced). Voiceprints from another embedding model than
 `~/stt`'s (`GET /healthz` → `speakerModel`) are skipped. `GET /healthz` also reports
-`matchThresholds` (`auto` 0.70, `suggest` 0.50; configurable, not tuned yet): runs carry
+`matchThresholds` (`auto` 0.65, `suggest` 0.45; configurable): runs carry
 `match` from `suggest` up, and AutoLogger auto-applies from `auto`.
 
 ### Jobs
@@ -321,6 +321,7 @@ the chunk runs; edits made live re-anchor.
 | `transcript.spans`                           | Non-speech, quality, emotion, cut points over a range, for clips and audio-issue events                                                                                                                           |
 | `transcript.runs`, `transcript.setActiveRun` | Run history and rollback                                                                                                                                                                                          |
 | `transcript.promote`                         | Turn an edit (or a find/replace) into team vocabulary/correction → profile sync                                                                                                                                   |
+| `transcript.voices`                          | The team's enrolled voices: per speaker, prints, sessions and who consented when (AutoLogger only; the web's Voices dialog)                                                                                       |
 | `transcript.forgetVoice`                     | Deletes a team speaker's voiceprints (Study: `recordings.forgetVoice`); enrolling is `transcript.edit` `enrollVoice`                                                                                              |
 | `moments.search`                             | Adds audio windows and span kinds to the blend                                                                                                                                                                    |
 | `media.retranscribe`                         | New run, never deletes                                                                                                                                                                                            |
@@ -567,8 +568,10 @@ the TranscriptRun JSON Schema is `packages/transcripts/schema/transcript-run.v1.
 
 ## Phase 3 as built (speakers: voiceprints)
 
-Backend only (no web screen yet: names and voices are set through `transcript.edit`). Where it
-differs from "Speakers" above, this wins:
+Where it differs from "Speakers" above, this wins. AutoLogger's web transcript tab has the
+screens: **Remember this voice** in Rename speaker (`enrollVoice`), a **Sounds like** list of
+suggested speakers (`transcript.review suggestedSpeakers`; confirming is the rename) and a
+**Voices** dialog (`transcript.voices`, with Forget voice). Study has no screen for them.
 
 - **Enrolling** is part of naming: `transcript.edit { speakerLabel, speaker, enrollVoice: true }`
   (session-wide renames to a person's name) stores the voice of each stt cluster with that label
@@ -586,6 +589,10 @@ differs from "Speakers" above, this wins:
   AutoLogger reads prints fresh on every sync, so no worker's cached profile brings a voice
   back). Matches to a speaker with no prints left are ignored (a run made with an older
   profile). Deleting a speaker or the team cascades.
+- **Listing**: `transcript.voices { sessionId }` (AutoLogger only; team members: read access to the session
+  and membership of its team) lists the team's
+  speakers with prints: `prints`, `sessions`, `lastEnrolledAt` and `consents` (each consenting
+  user's name and latest time, newest first).
 - **Who**: anyone who may edit a session of the team may enroll or forget (the consent decision
   above: a host may consent for a guest; the print records who did).
 - **Change log** (`speaker_voiceprint`): an enrollment undoes by deleting the print (and
@@ -598,8 +605,13 @@ differs from "Speakers" above, this wins:
   `suggestedSpeakers`, and `unknownSpeakers` items carry `suggested { speaker, score }`).
   Confirming is the ordinary rename. Suggestions are not carried to a later run. One cluster per
   speaker per run, best score first.
-- **Thresholds**: 0.70 / 0.50 (the service's defaults), AutoLogger `STT_MATCH_AUTO` /
+- **Thresholds**: 0.65 / 0.45 (the service's defaults), AutoLogger `STT_MATCH_AUTO` /
   `STT_MATCH_SUGGEST` (keep them in step with the service's, which decides what it reports);
-  Study uses the defaults. **Not tuned yet** on the YMH import base or the listen-check set.
+  Study uses the defaults. Tuned in #549 on the 18 YMH import base episodes (6 shows, fast
+  diarization, leave-one-episode-out enrollment of every named person; `apps/stt/docs/models.md`,
+  "Voiceprint match thresholds"): no other person's voice scored over 0.44 in 1,919 pairs, and
+  the right person scored 0.59 or more against a mean print (0.49 against a single one). 0.65
+  keeps a 0.2 margin over the worst other voice and names 96% of enrolled people outright (86%
+  from one print); 0.45 suggests every right person in the data, from one print too.
 - **Study** gets the same: `recordings.editTranscript` takes `enrollVoice`, its space profiles
   send the space team's voices.

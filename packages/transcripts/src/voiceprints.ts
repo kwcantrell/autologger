@@ -18,8 +18,8 @@ export function voiceprintSnapshot(r: VoiceprintRow) {
   return { ...rest, consentedAt: rest.consentedAt.toISOString() };
 }
 
-/** Match scores (cosine, 0–1) as in the service's /healthz `matchThresholds`. */
-export const VOICE_MATCH_DEFAULTS = { auto: 0.7, suggest: 0.5 };
+/** Match scores (cosine, 0–1) as in the service's /healthz `matchThresholds` (tuned in #549). */
+export const VOICE_MATCH_DEFAULTS = { auto: 0.65, suggest: 0.45 };
 /** Prints kept per speaker (the newest); the stt contract takes at most 50. */
 export const MAX_VOICEPRINTS = 50;
 /** Prints per speaker sent in a profile (the newest). */

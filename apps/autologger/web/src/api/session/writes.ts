@@ -48,7 +48,13 @@ const WRITES = {
   'topics.create': (t) => [upsert('topic', t)],
   'topics.update': (t) => [upsert('topic', t)],
   'topics.delete': (_r, i) => [del('topic', i.topicId)],
-  'transcript.edit': () => [{ invalidate: 'transcript' }, { invalidate: 'change' }],
+  'transcript.edit': (r) => [
+    { invalidate: 'transcript' },
+    { invalidate: 'change' },
+    { invalidate: 'session_speaker' },
+    ...(r.enrolled ? [{ invalidate: 'speaker_voiceprint' } as const] : []),
+  ],
+  'transcript.forgetVoice': () => [{ invalidate: 'change' }, { invalidate: 'speaker_voiceprint' }],
   'transcript.import': () => [
     { invalidate: 'transcript' },
     { invalidate: 'audio_segment' },

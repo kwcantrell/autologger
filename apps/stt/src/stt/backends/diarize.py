@@ -499,7 +499,7 @@ def profile_prints(profile: dict | None, model: str | None = None, dim: int = 19
     return out
 
 
-def match_speakers(clusters: list[SpeakerCluster], profile: dict | None, min_score: float = 0.5,
+def match_speakers(clusters: list[SpeakerCluster], profile: dict | None, min_score: float = 0.45,
                    model: str | None = None) -> None:
     """Match cluster embeddings to profile voiceprints, one cluster per profile speaker (greedy on
     the best score). Score is the cosine similarity of the cluster embedding with the speaker's

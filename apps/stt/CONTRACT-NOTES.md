@@ -7,8 +7,8 @@ field the doc defines; additions are optional fields.
 **Status (2026-12-10):** items 1-11 and 13-16 are **accepted** by the AutoLogger owner,
 implemented, typed in `packages/transcripts` and folded into `docs/developers/transcripts-v2.md`.
 Item 12 (chunk decodability) is **open**. Voiceprint thresholds (item 6) default to
-0.70 auto / 0.50 suggest and are configuration (`STT_MATCH_AUTO`, `STT_MATCH_SUGGEST`), to be
-tuned on the YMH import base in phase 3.
+0.65 auto / 0.45 suggest, tuned on the YMH import base (#549, `docs/models.md`), and are
+configuration (`STT_MATCH_AUTO`, `STT_MATCH_SUGGEST`).
 
 ## Accepted
 
@@ -53,7 +53,7 @@ tuned on the YMH import base in phase 3.
 6. **`match.score` scale and thresholds** (accepted). The score is the cosine similarity of
    L2-normalized TitaNet embeddings, clipped to 0..1 (cluster mean vs the person's mean print).
    Same-speaker cosine on podcast audio is typically 0.6-0.85, different speakers 0.0-0.4.
-   Thresholds: auto-apply ≥ 0.70, suggest 0.50-0.70 (configurable: `STT_MATCH_AUTO`,
+   Thresholds: auto-apply ≥ 0.65, suggest 0.45-0.65 (tuned in #549; configurable: `STT_MATCH_AUTO`,
    `STT_MATCH_SUGGEST`; `GET /healthz` reports them and the speaker model). `~/stt` matches one
    cluster per person (greedy by score) and omits `match` below the suggest threshold.
 

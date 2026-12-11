@@ -132,12 +132,22 @@ export const SESSION_ENTITIES: Record<LiveEntity, EntitySpec> = {
 const isLiveEntity = (e: string): e is LiveEntity => e in SESSION_ENTITIES;
 
 /**
+ * Entities with no list of their own here but views that read them: naming a speaker changes the
+ * session's suggestions; enrolling or forgetting a voice changes the team's voices and every
+ * session's suggestions (team-wide, so by prefix).
+ */
+const VIEWS_OF: Partial<Record<ChangeEntity, (sessionId: string) => QueryKey[]>> = {
+  session_speaker: (sid) => [qk.suggestedSpeakers(sid)],
+  speaker_voiceprint: () => [qk.voicesAll, qk.suggestedSpeakersAll],
+};
+
+/**
  * Every cache entry to refresh when `entity` changed in ways we can't patch (an undo, a bulk
  * rewrite): its own entry plus what derives from it. Entities with no session cache (wiki pages,
  * categories) have none.
  */
 export function keysFor(entity: LiveEntity | ChangeEntity, sessionId: string): QueryKey[] {
-  if (!isLiveEntity(entity)) return [];
+  if (!isLiveEntity(entity)) return VIEWS_OF[entity]?.(sessionId) ?? [];
   const spec = SESSION_ENTITIES[entity];
   return [spec.key(sessionId), ...spec.derived(sessionId)];
 }

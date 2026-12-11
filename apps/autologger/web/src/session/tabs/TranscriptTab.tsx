@@ -1,16 +1,19 @@
 import type { Session, TranscriptTurn } from '@autologger/contract';
 import { Badge, Button, Spinner } from '@nrvo/ui';
 import { FeedShell, FeedTable, ToolbarCaption } from '@nrvo/ui/feed';
-import { showToast, useTextPrompt } from '@nrvo/ui/patterns';
+import { showToast } from '@nrvo/ui/patterns';
 import { SEGMENT_COLUMNS, SegmentRow } from '@nrvo/ui/transcript';
-import { FileUpIcon } from 'lucide-react';
+import { AudioLinesIcon, FileUpIcon } from 'lucide-react';
 import { memo, useCallback, useMemo, useState, useSyncExternalStore } from 'react';
-import { useJobs, useMedia, useTranscript } from '@/api/queries';
+import { useJobs, useMedia, useSuggestedSpeakers, useTranscript } from '@/api/queries';
 import { errorMessage } from '@/api/rpc';
 import { useSessionWrite } from '@/api/session/writes';
 import type { Player } from '../audio/usePlayer';
 import { indexAt, useSessionSlice, useWorkspace } from '../context';
+import { SpeakerNameDialog } from '../SpeakerNameDialog';
+import { SpeakerSuggestions, type SuggestedSpeaker } from '../SpeakerSuggestions';
 import { TranscriptImportDialog } from '../TranscriptImportDialog';
+import { VoicesDialog } from '../VoicesDialog';
 
 const STATUS: Record<Session['transcriptStatus'], string> = {
   none: 'No transcript',
@@ -73,8 +76,14 @@ export const TranscriptTab = memo(function TranscriptTab() {
   // Same gate as the workspace's: without storage there is no media list to ask for.
   const media = useMedia(session.id, caps?.storage !== false);
   const [importOpen, setImportOpen] = useState(false);
-  const { requestText, promptElement } = useTextPrompt();
+  const [voicesOpen, setVoicesOpen] = useState(false);
+  /** The speaker label being named. */
+  const [naming, setNaming] = useState<string | null>(null);
   const segs = q.data ?? [];
+  const suggestions = useSuggestedSpeakers(session.id, canWrite && segs.length > 0);
+  const suggested = (suggestions.data?.speakers ?? []).filter(
+    (s): s is SuggestedSpeaker => s.suggested != null,
+  );
   const running = (jobs.data ?? []).filter(
     (j) => j.kind.includes('transcri') && (j.status === 'queued' || j.status === 'running'),
   );
@@ -108,27 +117,28 @@ export const TranscriptTab = memo(function TranscriptTab() {
   );
 
   const renameSpeaker = useCallback(
-    async (from: string) => {
-      const to = await requestText({
-        title: 'Rename speaker',
-        label: 'Speaker name',
-        description: `Renames “${from}” everywhere in this session.`,
-        initialValue: from,
-        submitLabel: 'Rename',
-      });
-      if (!to || to.trim() === from) return;
+    async (from: string, to: string, enrollVoice = false) => {
+      if (to === from && !enrollVoice) return;
       try {
-        await write('transcript.edit', {
+        const r = await write('transcript.edit', {
           sessionId: session.id,
-          edits: [{ speakerLabel: from, speaker: to.trim() }],
+          edits: [{ speakerLabel: from, speaker: to, ...(enrollVoice ? { enrollVoice } : {}) }],
         });
-        showToast(`Renamed “${from}” to “${to.trim()}”.`);
+        const renamed = to === from ? `Named “${to}”` : `Renamed “${from}” to “${to}”`;
+        showToast(
+          !enrollVoice
+            ? `${renamed}.`
+            : r.enrolled
+              ? `${renamed} and remembered the voice.`
+              : `${renamed}. No voice to remember: only the stt transcriber's speakers carry one.`,
+        );
       } catch (e) {
         showToast(errorMessage(e), true);
       }
     },
-    [requestText, session.id, write],
+    [session.id, write],
   );
+  const openNaming = useCallback((from: string) => setNaming(from), []);
 
   const words = segs.reduce(
     (n, s) => n + (s.words.length || s.text.split(/\s+/).filter(Boolean).length),
@@ -164,20 +174,36 @@ export const TranscriptTab = memo(function TranscriptTab() {
         </span>
       }
       toolbar={
-        canWrite && (
-          <Button variant="glass" onClick={() => setImportOpen(true)}>
+        <>
+          <Button variant="glass" onClick={() => setVoicesOpen(true)}>
             <ToolbarCaption
-              label="Import transcript…"
-              icon={<FileUpIcon className="block size-[18px]" aria-hidden="true" />}
+              label="Voices…"
+              icon={<AudioLinesIcon className="block size-[18px]" aria-hidden="true" />}
             />
           </Button>
-        )
+          {canWrite && (
+            <Button variant="glass" onClick={() => setImportOpen(true)}>
+              <ToolbarCaption
+                label="Import transcript…"
+                icon={<FileUpIcon className="block size-[18px]" aria-hidden="true" />}
+              />
+            </Button>
+          )}
+        </>
       }
     >
       {failed && session.transcriptStatus === 'failed' && (
         <p className="m-0 mb-2 text-[0.85rem] text-si-danger">
           Last transcription failed: {failed.error ?? 'unknown error'}.
         </p>
+      )}
+      {canWrite && (
+        <SpeakerSuggestions
+          items={suggested}
+          onPlay={seekAndPlay}
+          onConfirm={(s) => void renameSpeaker(s.label, s.suggested.speaker)}
+          onRename={(s) => setNaming(s.label)}
+        />
       )}
       {q.isError ? (
         <p className="m-0 text-sm text-si-danger">
@@ -197,13 +223,29 @@ export const TranscriptTab = memo(function TranscriptTab() {
               position={s.id === activeId ? player.position : null}
               canWrite={canWrite}
               onSeek={seekAndPlay}
-              onRenameSpeaker={renameSpeaker}
+              onRenameSpeaker={openNaming}
               onSaveText={saveSegmentText}
             />
           ))}
         </FeedTable>
       )}
-      {promptElement}
+      {naming && (
+        <SpeakerNameDialog
+          from={naming}
+          onCancel={() => setNaming(null)}
+          onSubmit={(name, enroll) => {
+            setNaming(null);
+            void renameSpeaker(naming, name, enroll);
+          }}
+        />
+      )}
+      {voicesOpen && (
+        <VoicesDialog
+          sessionId={session.id}
+          canWrite={canWrite}
+          onClose={() => setVoicesOpen(false)}
+        />
+      )}
       {importOpen && (
         <TranscriptImportDialog
           session={session}

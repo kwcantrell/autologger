@@ -11,6 +11,7 @@ import {
   notFound,
   type Surface,
   snapshot,
+  users,
 } from '@nrvo/kernel';
 import { and, asc, eq, gt, gte, ilike, inArray, lt, lte, or, type SQL, sql } from 'drizzle-orm';
 import type { z } from 'zod';
@@ -1048,7 +1049,7 @@ export const transcriptEditOp = transcriptOp({
     'Correct a session transcript: words, and who says them. Edits are stored on top of the machine transcription, anchored by time and by the words they replace, so a later re-transcription (media_retranscribe) keeps them wherever the words still match (and flags the rest for transcript_review). Times are seconds from session start. ' +
     'Send `edits: [{ …where, …what }]` (up to 500, applied in order, one transaction). Where — exactly one of: `at`, a moment as transcript_text prints it ("@183.4", or seconds): the turn speaking then; `fromSec` + `toSec`: the words in that time range; `speakerLabel` (only to rename a speaker, below). What: `find` + `replace` — an exact, case-sensitive phrase that must occur exactly once there (best for a word or name); `text` — the new text of EVERY word there (send the whole turn, not just the fixed sentence: a text keeping under half the old words of 8+ is refused for agents unless `force: true`; with fromSec/toSec over no words it inserts the text there); `speaker` — who says those words (a person\'s name joins the team\'s speaker list; a generic "Speaker 3" stays a plain label), with `fromText` (a phrase in that turn) only from that phrase to the end of the turn: the fix for a question and its answer under one label. ' +
     '`speakerLabel` + `speaker` renames a speaker: every word now labelled speakerLabel (or only those in fromSec/toSec) is said by `speaker` — e.g. { speakerLabel: "Speaker 2", speaker: "Dana Kim" }; for the transcriber\'s own speakers this names the voice for the whole session in one stored change. ' +
-    "Add `enrollVoice: true` (session-wide renames to a person's name only) to also keep that voice, so future stt transcriptions name the person by themselves (a voice match of 0.70 or more names them; a weaker match shows in transcript_review suggestedSpeakers). A voiceprint is biometric data: enroll only when the person agreed, or a host of the show agrees for a guest — you are recorded as consenting. Only the stt transcriber's speakers carry a voice. transcript_forgetVoice deletes a person's voiceprints. " +
+    "Add `enrollVoice: true` (session-wide renames to a person's name only) to also keep that voice, so future stt transcriptions name the person by themselves (a voice match of 0.65 or more names them; a weaker match shows in transcript_review suggestedSpeakers). A voiceprint is biometric data: enroll only when the person agreed, or a host of the show agrees for a guest — you are recorded as consenting. Only the stt transcriber's speakers carry a voice. transcript_forgetVoice deletes a person's voiceprints. " +
     'Each item becomes one or more stored edits (one per changed stretch of words), each its own change-log entry; all entries of one call share a groupId, so changes_revertGroup undoes the call (the Agents tab shows it as one row with "Undo all"). An item that changes nothing stores nothing. If any item fails (bad_request naming it), nothing changes. ' +
     "Returns `{ edits, renamed, enrolled, lines }`: the edits stored, how many speakers were renamed session-wide, how many voiceprints were stored, and the turns touched as `{ ref, startSec, endSec, speaker, text, edited }` lines. Agents get `{ edits: <count>, renamed, refs }` by default (compact: refs are the touched turns' starts); pass `compact: false` for the full result.",
   kind: 'write',
@@ -1264,6 +1265,68 @@ export const transcriptEditOp = transcriptOp({
         refs: lines.map((l) => l.ref),
       };
     return { edits: writer.rows.map(toEditInfo), renamed, enrolled, lines };
+  },
+});
+
+export const transcriptVoicesOp = transcriptOp({
+  name: 'transcript.voices',
+  description:
+    "The team's enrolled voices: each team speaker with voiceprints, how many prints and from how many sessions, and who consented to each enrollment and when (newest first). `sessionId`: any session of the team (it names the team). Read-only. Enroll with transcript_edit { speakerLabel, speaker, enrollVoice: true }; delete with transcript_forgetVoice. Returns `{ voices: [{ speaker, prints, sessions, lastEnrolledAt, consents: [{ by, at }] }] }` (`by`: the consenting user's name, null when the account is gone or has no name); empty when nobody is enrolled. Team members only.",
+  kind: 'read',
+  surfaces: ['web', 'mcp'],
+  async run(ctx, { sessionId }) {
+    const session = await requireSource(ctx, sessionId, 'read');
+    // The team's voices, not just this source's: members only (a show guest sees none).
+    await host().requireTeamMember(ctx, session.teamId);
+    const rows = await ctx.db
+      .select({
+        speaker: speakers.name,
+        sessionId: speakerVoiceprints.sourceSessionId,
+        at: speakerVoiceprints.consentedAt,
+        byId: speakerVoiceprints.consentedBy,
+        by: users.name,
+      })
+      .from(speakerVoiceprints)
+      .innerJoin(speakers, eq(speakers.id, speakerVoiceprints.speakerId))
+      .leftJoin(users, eq(users.id, speakerVoiceprints.consentedBy))
+      .where(eq(speakers.teamId, session.teamId))
+      .orderBy(asc(speakers.name), sql`${speakerVoiceprints.consentedAt} desc`);
+    const bySpeaker = new Map<
+      string,
+      {
+        prints: number;
+        sessions: Set<string>;
+        consents: Map<string, { by: string | null; at: Date }>;
+      }
+    >();
+    for (const r of rows) {
+      let v = bySpeaker.get(r.speaker);
+      if (!v) {
+        v = { prints: 0, sessions: new Set(), consents: new Map() };
+        bySpeaker.set(r.speaker, v);
+      }
+      v.prints++;
+      v.sessions.add(r.sessionId);
+      // Rows come newest first: the first row of each consenting user is their latest.
+      const who = r.byId ?? '';
+      if (!v.consents.has(who)) v.consents.set(who, { by: r.by || null, at: r.at });
+    }
+    return {
+      voices: [...bySpeaker].map(([speaker, v]) => {
+        const consents = [...v.consents.values()].map((c) => ({
+          by: c.by,
+          at: c.at.toISOString(),
+        }));
+        return {
+          speaker,
+          prints: v.prints,
+          sessions: v.sessions.size,
+          // Every speaker here has a print, so a consent.
+          lastEnrolledAt: consents[0]!.at,
+          consents,
+        };
+      }),
+    };
   },
 });
 

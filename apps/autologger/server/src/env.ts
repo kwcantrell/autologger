@@ -93,8 +93,8 @@ export const env = {
      * STT_MATCH_SUGGEST up, so keep the two in step.
      */
     match: {
-      auto: Number(str('STT_MATCH_AUTO') ?? 0.7),
-      suggest: Number(str('STT_MATCH_SUGGEST') ?? 0.5),
+      auto: Number(str('STT_MATCH_AUTO') ?? 0.65),
+      suggest: Number(str('STT_MATCH_SUGGEST') ?? 0.45),
     },
     /** Give up on a job the service hasn't finished after this many minutes (default 6 h). */
     jobTimeoutMin: nonNegative('STT_JOB_TIMEOUT_MIN', 360),
