@@ -67,7 +67,7 @@ The package root (`@nrvo/knowledge`) registers nothing on import; tables are at
 
 `configureKnowledge(host, { kinds, layout, extensions, descriptions })` turns on the research variant's
 features: `@doc:` quote citations (`wiki_doc_citations`), `## Claims` (`wiki_claims`,
-`[[Page#claim-N]]`), skill/agent pages with app-side checks, agent-side gate results
+`[[Page#claim-N]]`), theme pages matched to `wiki.communities` communities (`themeKind`), skill/agent pages with app-side checks, agent-side gate results
 (`wiki_gate_results`), approvals (`wiki_approvals`) and `knowledge.export`. Design and as-built:
 `apps/study/docs/study-variant.md` ("Knowledge additions as built").
 

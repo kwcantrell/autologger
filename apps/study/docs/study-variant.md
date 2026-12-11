@@ -79,7 +79,8 @@ hosts and wires them together.
 2. **Configurable page kinds** from the variant config, with their required sections. Study:
    `hub`, `concept`, `practice`, `pattern`, `risk` (threats and failure modes), `decision`
    (trade-off records), `source` (one per important document: summary, credibility, what it
-   covers), `question`, `skill`, `agent`.
+   covers), `question`, `theme` (a summary of one community of related pages; see Themes below),
+   `skill`, `agent`.
 3. **Claims.** A `## Claims` section in practice/pattern/risk pages, written as a list the
    linter parses: `- <claim> — status: consensus|contested|superseded; applies: <versions>;
    checked: <date>; [cite](@doc:…) [cite](@doc:…)`. Indexed into a `wiki_claims` table (page,
@@ -442,6 +443,20 @@ real shows, main vs branch).
   none itself. Hub counts are computed for every community (the
   `uncovered` filter needs them); page lists and top documents only for the communities
   returned.
+- **Themes.** A `theme` page (Study's `extensions.themeKind`) is an agent-written summary of one
+  community: `## Summary`, `## Key claims` (claim links), `## Disagreements`, `## Gaps` and
+  `## Pages`, which lists every page of the community. Themes are not graph nodes.
+  `wiki.communities` matches each community to the theme whose `## Pages` overlap it most, at
+  least half (Jaccard, a listed page that is gone counting against it), each theme once, best
+  pairs first, and reports what changed since the theme was saved: pages added, removed, and
+  edited (saved after the theme); any change makes it `stale`. `needsTheme` keeps communities
+  without a fresh theme; `orphanThemes` lists themes matching no community. Matching is
+  computed on read, like the communities themselves: nothing is stored. `wiki.search` hits on a
+  theme carry `hubs` (the hubs its pages name), which the retrieval eval's hub@k counts. The
+  research-wiki skill's Themes stage writes them (one `theme-writer` agent per community, at
+  most 12 a run, re-reading only added and edited pages for a stale theme) and deletes orphans;
+  the survey answers from fresh themes before starting readers. Themes at several resolutions
+  (a hierarchy) are #563.
 - **Registration.** `ops/study.ts` is imported only by a variant with the extensions on; it also
   exports `wikiGateResultChangeEntity` and `wikiApprovalChangeEntity` for `registerChangeEntity`.
   Migration `0044_knowledge_study` (in AutoLogger's folder, like the other knowledge tables) adds

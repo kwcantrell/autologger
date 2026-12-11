@@ -62,6 +62,7 @@ export const KIND_PLURAL: Record<StudyKind, string> = {
   decision: 'Decisions',
   source: 'Source pages',
   question: 'Questions',
+  theme: 'Themes',
   skill: 'Skills',
   agent: 'Agents',
 };
@@ -75,6 +76,7 @@ export const KIND_ORDER = [
   'decision',
   'risk',
   'question',
+  'theme',
   'skill',
   'agent',
   'source',

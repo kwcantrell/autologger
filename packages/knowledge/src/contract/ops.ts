@@ -297,6 +297,8 @@ export const studyKnowledgeOpInputs = {
     minSize: z.number().int().min(1).max(100).default(3),
     /** Only communities no single topic hub covers (its main hub holds under half its pages). */
     uncovered: z.boolean().default(false),
+    /** Only communities with no theme page yet, or whose theme is stale. */
+    needsTheme: z.boolean().default(false),
     /** Pages listed per community, most connected first. */
     pagesPerCommunity: z.number().int().min(1).max(100).default(10),
     /** Where each community's page list starts (its nextPageOffset), to read a big one in parts. */
@@ -431,6 +433,26 @@ export interface WikiCommunity {
   hubless: number;
   /** Documents most cited by its pages (title null when unknown), at most 5; recordings not counted. */
   documents: { documentId: string; title: string | null; pages: number }[];
+  /**
+   * Its theme page (the variant's theme kind): the one whose `## Pages` overlap it most, at least
+   * half (Jaccard); null when none does. What changed since the theme was saved: pages the
+   * community gained (added), pages the theme lists that left it or are gone (removed), and pages
+   * in both saved after the theme (edited); stale when any is above 0. The lists only when one
+   * community is asked for (`community`).
+   */
+  theme: {
+    pageId: string;
+    title: string;
+    overlap: number;
+    added: number;
+    removed: number;
+    edited: number;
+    stale: boolean;
+    addedPages?: { pageId: string; title: string }[];
+    /** Titles as the theme's `## Pages` writes them. */
+    removedPages?: string[];
+    editedPages?: { pageId: string; title: string }[];
+  } | null;
 }
 
 export interface WikiCommunities {
@@ -447,6 +469,8 @@ export interface WikiCommunities {
   total: number;
   communities: WikiCommunity[];
   nextOffset: number | null;
+  /** Theme pages that match no community at this resolution and minSize. Only with a theme kind. */
+  orphanThemes?: { pageId: string; title: string }[];
 }
 
 export interface StudyKnowledgeOpOutputs {
@@ -532,6 +556,11 @@ export interface WikiSearchHit {
   snippet: string;
   /** The topic hub the page names on its `**Hub:** [[…]]` line (pageId null when no page has that title). */
   hub: { title: string; pageId: string | null } | null;
+  /**
+   * Theme pages only (the variant's theme kind, a summary of a group of related pages): the hubs
+   * the pages under its `## Pages` name, with page counts, most first.
+   */
+  hubs?: { title: string; pageId: string | null; pages: number }[];
   /** Relevance (higher is better), comparable within one result only. */
   rank: number;
   /** What found it: the query's words, its meaning, or both. */

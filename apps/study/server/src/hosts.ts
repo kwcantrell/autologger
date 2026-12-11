@@ -318,6 +318,7 @@ export const STUDY_KNOWLEDGE_CONFIG = {
     practice: ['Summary', 'Claims'],
     pattern: ['Summary', 'Claims'],
     risk: ['Summary', 'Claims'],
+    theme: ['Summary', 'Key claims', 'Disagreements', 'Gaps', 'Pages'],
     skill: SKILL_SECTIONS,
     agent: SKILL_SECTIONS,
   },
@@ -325,6 +326,7 @@ export const STUDY_KNOWLEDGE_CONFIG = {
     docCitations: true,
     claimKinds: ['practice', 'pattern', 'risk'],
     skillKinds: { skill: 'skill', agent: 'agent' },
+    themeKind: 'theme',
   },
   // The wiki_* tool descriptions in Study's words (AutoLogger keeps the module's).
   descriptions: STUDY_WIKI_DESCRIPTIONS,

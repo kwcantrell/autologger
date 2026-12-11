@@ -10,6 +10,7 @@ export const STUDY_KINDS = [
   'decision',
   'source',
   'question',
+  'theme',
   'skill',
   'agent',
 ] as const;
@@ -24,6 +25,7 @@ export const STUDY_KIND_LABEL: Record<StudyKind, string> = {
   decision: 'Decision',
   source: 'Source',
   question: 'Question',
+  theme: 'Theme',
   skill: 'Skill',
   agent: 'Agent',
 };

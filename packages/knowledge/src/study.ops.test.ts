@@ -1437,4 +1437,92 @@ describe('wiki.communities', () => {
     const stranger = await makeActor('mcp');
     expect(await codeOf(call(stranger, 'wiki.communities', { showId: COURSE }))).toBe('not_found');
   });
+
+  it('matches theme pages to communities, says what changed since and finds orphans', async () => {
+    const { agent } = await setup();
+    const up = (kind: string, title: string, bodyMd: string) =>
+      call(agent, 'wiki.upsert', { showId: COURSE, kind, title, bodyMd });
+    await up('hub', 'Course hub', '## Topics\n- [[Reliability]]\n- [[Cost]]');
+    await up('concept', 'Reliability', 'Retries and friends.');
+    const rel = (t: string, more: string) =>
+      up('practice', t, `**Hub:** [[Reliability]]\n\n${more}`);
+    await rel('Backoff', 'See [[Timeouts]]. [e](@doc:doc_retry#"retry with exponential backoff")');
+    await rel('Timeouts', 'See [[Retries#claim-1]].');
+    await rel('Circuit breakers', 'See [[Backoff]] and [[Timeouts]].');
+    await up('concept', 'Evals', 'See [[Graders]] and [[Budgets]].');
+    await up('concept', 'Graders', 'See [[Budgets]].');
+    await up('practice', 'Budgets', '**Hub:** [[Cost]]\n\nSee [[Evals]].');
+    const theme = (title: string, members: string[]) =>
+      up(
+        'theme',
+        title,
+        `## Summary\nResilient calls.\n\n## Key claims\n- Retry with backoff [[Retries#claim-1]]\n\n## Disagreements\nNone.\n\n## Gaps\nNone.\n\n## Pages\n${members.map((m) => `- [[${m}]]`).join('\n')}`,
+      );
+    const resilience = await theme('Resilient calls', [
+      'Backoff',
+      'Timeouts',
+      'Circuit breakers',
+      'Retries',
+    ]);
+    await up('concept', 'Only themed', 'Nothing else links here.');
+    await theme('Old theme', ['Evals', 'Deleted page', 'Only themed']);
+
+    const all = await call(agent, 'wiki.communities', { showId: COURSE });
+    expect(all.pages).toBe(8); // themes are not nodes
+    expect(all.isolated).toBe(1); // Only themed: a theme's ## Pages are no edges
+    expect(all.communities[0].theme).toMatchObject({
+      pageId: resilience.id,
+      overlap: 1,
+      added: 0,
+      removed: 0,
+      edited: 0,
+      stale: false,
+    });
+    expect(all.communities[0].theme.addedPages).toBeUndefined();
+    // Old theme shares 1 of 4 pages with the Cost group: no match, an orphan.
+    expect(all.communities[1].theme).toBeNull();
+    expect(all.orphanThemes).toEqual([{ pageId: expect.any(String), title: 'Old theme' }]);
+    const needs = await call(agent, 'wiki.communities', { showId: COURSE, needsTheme: true });
+    expect(needs.communities.map((c: { id: string }) => c.id)).toEqual(['c2']);
+
+    // Lint: themes are never orphans, and a link from a theme reaches no page.
+    const lint = await call(agent, 'wiki.lint', { showId: COURSE });
+    const orphans = lint.orphans.map((o: { title: string }) => o.title);
+    expect(orphans).toContain('Only themed');
+    expect(orphans).not.toContain('Resilient calls');
+    expect(orphans).not.toContain('Old theme');
+
+    // A theme hit in search carries the hubs of the pages it covers.
+    const found = await call(agent, 'wiki.search', {
+      showId: COURSE,
+      query: 'resilient',
+      meaning: false,
+    });
+    const hit = found.hits.find((h: { pageId: string }) => h.pageId === resilience.id);
+    expect(hit.hubs).toEqual([{ title: 'Reliability', pageId: expect.any(String), pages: 3 }]);
+    expect(found.hits.find((h: { kind: string }) => h.kind !== 'theme')?.hubs).toBeUndefined();
+
+    // An edit and a new page make the theme stale; one community lists which pages.
+    await new Promise((r) => setTimeout(r, 5));
+    await rel(
+      'Backoff',
+      'See [[Timeouts]] and [[Jitter]]. [e](@doc:doc_retry#"retry with exponential backoff")',
+    );
+    await up('practice', 'Jitter', '**Hub:** [[Reliability]]\n\nSee [[Backoff]] and [[Timeouts]].');
+    const now = await call(agent, 'wiki.communities', { showId: COURSE });
+    const c1 = now.communities[0];
+    expect(c1.theme).toMatchObject({ added: 1, removed: 0, edited: 1, stale: true, overlap: 0.8 });
+    const one = await call(agent, 'wiki.communities', {
+      showId: COURSE,
+      community: c1.id,
+      fingerprint: c1.fingerprint,
+    });
+    expect(one.communities[0].theme).toMatchObject({
+      addedPages: [{ pageId: expect.any(String), title: 'Jitter' }],
+      removedPages: [],
+      editedPages: [{ pageId: expect.any(String), title: 'Backoff' }],
+    });
+    const stale = await call(agent, 'wiki.communities', { showId: COURSE, needsTheme: true });
+    expect(stale.communities.map((c: { id: string }) => c.id)).toEqual(['c1', 'c2']);
+  });
 });

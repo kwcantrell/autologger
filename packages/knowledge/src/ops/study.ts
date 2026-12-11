@@ -25,7 +25,9 @@ import {
   type GateRecord,
   normTitle,
   sectionLines,
+  themePageTargets,
   type WikiCommunities,
+  type WikiCommunity,
   wikiLinkTargets,
 } from '../contract/index.ts';
 import type { ExportJob, ExportPushResult } from '../host.ts';
@@ -131,6 +133,38 @@ defineOp({
 const COVERED_SHARE = 0.5;
 /** A source cited by more pages than this adds no co-citation edges (it ties everything). */
 const COCITE_MAX_PAGES = 100;
+/** A theme matches a community when they share at least this share of their pages (Jaccard). */
+const THEME_MATCH = 0.5;
+
+/**
+ * Each community's theme: the theme page whose ## Pages overlap it most (Jaccard, counting pages
+ * the theme lists that are gone), at least THEME_MATCH, each theme matched once, best pairs first.
+ */
+function matchThemes(
+  communities: readonly { members: string[] }[],
+  themes: readonly { members: Map<string, string>; gone: string[] }[],
+): Map<number, { theme: number; overlap: number }> {
+  const pairs: { c: number; theme: number; overlap: number }[] = [];
+  communities.forEach((c, ci) => {
+    const inC = new Set(c.members);
+    themes.forEach((t, ti) => {
+      let both = 0;
+      for (const id of t.members.keys()) if (inC.has(id)) both++;
+      const overlap = both / (inC.size + t.members.size + t.gone.length - both);
+      if (both && overlap >= THEME_MATCH) pairs.push({ c: ci, theme: ti, overlap });
+    });
+  });
+  pairs.sort((x, y) => y.overlap - x.overlap || x.c - y.c || x.theme - y.theme);
+  const out = new Map<number, { theme: number; overlap: number }>();
+  const used = new Set<number>();
+  for (const p of pairs)
+    if (!out.has(p.c) && !used.has(p.theme)) {
+      out.set(p.c, { theme: p.theme, overlap: p.overlap });
+      used.add(p.theme);
+    }
+  return out;
+}
+
 /** A community's fingerprint: a short hash of its sorted page ids. */
 const fingerprintOf = (members: string[]) =>
   createHash('sha256')
@@ -141,7 +175,7 @@ const fingerprintOf = (members: string[]) =>
 defineOp({
   name: 'wiki.communities',
   description:
-    'Find the communities of a space wiki (spaceId = the space id; showId also works): groups of pages more tied to each other than to the rest, by [[links]] (a [[Page#claim-N]] link counts for the page) and by citing the same document or recording (a source cited by n pages ties each pair with weight 1/(n-1)). Computed live (Louvain, each community then split into its connected parts); the main hub page and topic hub pages (pages its ## Topics links to, and pages named on a **Hub:** line that carry none themselves) are left out, and **Hub:** lines are not edges, so communities follow how the content itself groups, whatever the topic map says. Use it to answer or plan questions about the whole space (one community at a time), and to find themes the topic map misses: uncovered: true keeps only communities no single hub covers (their main hub holds under half their pages) — candidates for a new hub, which a person approves; propose them, never create hub pages for them. resolution (default 1; higher gives smaller communities). minSize (default 3) leaves out smaller ones (counted in small). Each community: id (c1, c2… largest first, numbered before the uncovered filter and paging, so the same id names the same community in calls with the same resolution while the wiki is unchanged), fingerprint (a short hash of its page ids: pass it back with community, and a community that changed since answers conflict — list the communities again), size, pages (most connected first, pagesPerCommunity at a time, default 10: pageId, title, kind, hub, weight; nextPageOffset is where the rest starts, null when all are listed), hubs (the topic hubs its pages name, with page counts), mainHub with its share, covered, hubless (pages with no **Hub:** line) and documents (up to 5 most cited documents, with titles; recordings not counted). To read every page of a big community: community (its id) and fingerprint with pageOffset, paging by nextPageOffset (with community, offset above 0 returns no communities). A source cited by more than 100 pages adds no edges. Also pages, edges, isolated (pages with no tie, never in a community), small, modularity (0.3 and above: a clear structure; near 0: none) and total. Paged: limit (default 20, max 50), offset; nextOffset null when there are no more. Choose communities with a small pagesPerCommunity first: a big space has many. Read-only.',
+    "Find the communities of a space wiki (spaceId = the space id; showId also works): groups of pages more tied to each other than to the rest, by [[links]] (a [[Page#claim-N]] link counts for the page) and by citing the same document or recording (a source cited by n pages ties each pair with weight 1/(n-1)). Computed live (Louvain, each community then split into its connected parts); the main hub page and topic hub pages (pages its ## Topics links to, and pages named on a **Hub:** line that carry none themselves) are left out, and **Hub:** lines are not edges, so communities follow how the content itself groups, whatever the topic map says. Use it to answer or plan questions about the whole space (one community at a time), and to find themes the topic map misses: uncovered: true keeps only communities no single hub covers (their main hub holds under half their pages) — candidates for a new hub, which a person approves; propose them, never create hub pages for them. resolution (default 1; higher gives smaller communities). minSize (default 3) leaves out smaller ones (counted in small). Each community: id (c1, c2… largest first, numbered before the uncovered filter and paging, so the same id names the same community in calls with the same resolution while the wiki is unchanged), fingerprint (a short hash of its page ids: pass it back with community, and a community that changed since answers conflict — list the communities again), size, pages (most connected first, pagesPerCommunity at a time, default 10: pageId, title, kind, hub, weight; nextPageOffset is where the rest starts, null when all are listed), hubs (the topic hubs its pages name, with page counts), mainHub with its share, covered, hubless (pages with no **Hub:** line), documents (up to 5 most cited documents, with titles; recordings not counted) and theme. Theme pages (kind theme) summarise one community each and list its pages under ## Pages; they are not graph nodes. A community's theme is the theme page whose ## Pages overlap it most (at least half): pageId, title, overlap, and what changed since the theme was saved — added (pages the community gained), removed (pages the theme lists that left it or are gone), edited (pages in both saved after the theme, any save) — and stale when any is above 0; null when no theme matches. Themes belong to the resolution they were written with: match with the same resolution (default 1) and minSize. With community, theme also lists addedPages, removedPages (titles) and editedPages. A fresh theme (stale false) summarises its community: read it (wiki_get) before reading the pages. needsTheme: true keeps only communities with no theme or a stale one. orphanThemes: theme pages matching no community at this resolution and minSize (with the ones a theme was written with, its community is gone: the research-wiki skill deletes those; otherwise report them). To read every page of a big community: community (its id) and fingerprint with pageOffset, paging by nextPageOffset (with community, offset above 0 returns no communities). A source cited by more than 100 pages adds no edges. Also pages, edges, isolated (pages with no tie, never in a community), small, modularity (0.3 and above: a clear structure; near 0: none) and total. Paged: limit (default 20, max 50), offset; nextOffset null when there are no more. Choose communities with a small pagesPerCommunity first: a big space has many. Read-only.",
   kind: 'read',
   surfaces: ['web', 'mcp'],
   async run(ctx, input): Promise<WikiCommunities> {
@@ -149,8 +183,19 @@ defineOp({
     if (input.fingerprint && !input.community)
       throw badRequest('fingerprint goes with community: the id it was listed with.');
     const live = and(eq(pages.showId, input.showId), isNull(pages.deletedAt));
+    const themeKind = knowledgeExtensions()?.themeKind;
     const rows = await ctx.db
-      .select({ id: pages.id, title: pages.title, kind: pages.kind, hub: hubLineSql })
+      .select({
+        id: pages.id,
+        title: pages.title,
+        kind: pages.kind,
+        hub: hubLineSql,
+        updatedAt: pages.updatedAt,
+        // Only a theme's body is needed: its ## Pages.
+        bodyMd: themeKind
+          ? sql<string>`case when ${pages.kind} = ${themeKind} then ${pages.bodyMd} else '' end`
+          : sql<string>`''`,
+      })
       .from(pages)
       .where(live);
     const mainHubs = await ctx.db
@@ -173,9 +218,23 @@ defineOp({
       const id = t ? names.get(normTitle(t)) : undefined;
       if (id && !hubTitle.get(id)) hubIds.add(id);
     }
-    const nodes = rows.filter((r) => r.kind !== 'hub' && !hubIds.has(r.id));
+    // Theme pages summarise communities: not graph nodes either (their ## Pages would tie
+    // everything they cover).
+    const nodes = rows.filter((r) => r.kind !== 'hub' && r.kind !== themeKind && !hubIds.has(r.id));
     const byId = new Map(nodes.map((r) => [r.id, r]));
     const ids = [...byId.keys()];
+    const themes = rows
+      .filter((r) => r.kind === themeKind)
+      .map((t) => {
+        const members = new Map<string, string>();
+        const gone: string[] = [];
+        for (const target of themePageTargets(t.bodyMd)) {
+          const id = names.get(normTitle(target));
+          if (id && byId.has(id)) members.set(id, target);
+          else gone.push(target);
+        }
+        return { id: t.id, title: t.title, updatedAt: t.updatedAt, members, gone };
+      });
 
     const weights = new Map<string, number>();
     const tie = (a: string, b: string, w: number) => {
@@ -269,9 +328,32 @@ defineOp({
         members,
         ...hubsOf(members),
       }));
+    const themeOf = matchThemes(kept, themes);
+    const themeState = (i: number) => {
+      const m = themeOf.get(i);
+      if (!m) return null;
+      const c = kept[i]!;
+      const t = themes[m.theme]!;
+      const inC = new Set(c.members);
+      const added = c.members.filter((id) => !t.members.has(id));
+      const removed = [
+        ...[...t.members].filter(([id]) => !inC.has(id)).map(([, title]) => title),
+        ...t.gone,
+      ];
+      const edited = c.members.filter(
+        (id) => t.members.has(id) && byId.get(id)!.updatedAt > t.updatedAt,
+      );
+      return { t, overlap: m.overlap, added, removed, edited };
+    };
+    const states = kept.map((_, i) => themeState(i));
+    const stale = (i: number) => {
+      const st = states[i];
+      return !st || st.added.length + st.removed.length + st.edited.length > 0;
+    };
     const listed = kept.filter(
-      (c) =>
+      (c, i) =>
         (!input.uncovered || c.share < COVERED_SHARE) &&
+        (!input.needsTheme || stale(i)) &&
         (!input.community || c.id === input.community),
     );
     if (input.community && !listed.length)
@@ -283,6 +365,8 @@ defineOp({
         `Community ${input.community} is no longer the one fingerprint ${input.fingerprint} named: the wiki changed since. List the communities again and pick from the new list.`,
       );
     const shown = listed.slice(input.offset, input.offset + input.limit);
+    const indexOf = new Map(kept.map((c, i) => [c, i]));
+    const pageRef = (id: string) => ({ pageId: id, title: byId.get(id)!.title });
 
     // Page lists and documents only for the communities returned.
     const docIds = new Set<string>();
@@ -317,10 +401,32 @@ defineOp({
       };
     });
     const host = knowledgeHost();
-    const states =
+    const docStates =
       docIds.size && host.documentStates
         ? await host.documentStates(ctx.db, input.showId, [...docIds])
         : new Map<string, { title: string | null }>();
+    const themeOut = (i: number): WikiCommunity['theme'] => {
+      const st = states[i];
+      if (!st) return null;
+      const changes = st.added.length + st.removed.length + st.edited.length;
+      return {
+        pageId: st.t.id,
+        title: st.t.title,
+        overlap: Math.round(st.overlap * 1000) / 1000,
+        added: st.added.length,
+        removed: st.removed.length,
+        edited: st.edited.length,
+        stale: changes > 0,
+        // Which pages, for the one community asked for: what a theme writer re-reads.
+        ...(input.community
+          ? {
+              addedPages: st.added.map(pageRef),
+              removedPages: st.removed,
+              editedPages: st.edited.map(pageRef),
+            }
+          : {}),
+      };
+    };
     return {
       pages: ids.length,
       edges: edges.length,
@@ -340,10 +446,18 @@ defineOp({
         hubless: c.hubless,
         documents: top.map(([documentId, n]) => ({
           documentId,
-          title: states.get(documentId)?.title ?? null,
+          title: docStates.get(documentId)?.title ?? null,
           pages: n,
         })),
+        theme: themeOut(indexOf.get(c)!),
       })),
+      ...(themeKind
+        ? {
+            orphanThemes: themes
+              .filter((_, i) => ![...themeOf.values()].some((m) => m.theme === i))
+              .map((t) => ({ pageId: t.id, title: t.title })),
+          }
+        : {}),
       nextOffset: listed.length > input.offset + input.limit ? input.offset + input.limit : null,
     };
   },

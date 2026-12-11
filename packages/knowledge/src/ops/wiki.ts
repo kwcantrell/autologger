@@ -766,6 +766,9 @@ defineOp({
       targetsOf.set(l.from, list);
     }
     const linked = new Set<string>();
+    // A theme page (Study) lists every page of its community: those links don't make a page
+    // reachable, and nothing links a theme, so themes are never orphans.
+    const themeKind = knowledgeExtensions()?.themeKind;
     const unresolved: WikiLint['unresolved'] = [];
     let linkCount = 0;
     let unresolvedLinks = 0;
@@ -775,7 +778,7 @@ defineOp({
         linkCount++;
         const target = byName.get(t.norm);
         if (!target) missing.push(t.target);
-        else if (target !== r.id) linked.add(target);
+        else if (target !== r.id && r.kind !== themeKind) linked.add(target);
       }
       if (missing.length) {
         unresolvedLinks += missing.length;
@@ -829,7 +832,11 @@ defineOp({
     const orphans = rows
       .filter(
         (r) =>
-          r.kind !== 'session' && r.kind !== 'question' && r.kind !== 'hub' && !linked.has(r.id),
+          r.kind !== 'session' &&
+          r.kind !== 'question' &&
+          r.kind !== 'hub' &&
+          r.kind !== themeKind &&
+          !linked.has(r.id),
       )
       .map((r) => ({ pageId: r.id, title: r.title, kind: r.kind }));
     const cites = await lintCitations(ctx, layer);

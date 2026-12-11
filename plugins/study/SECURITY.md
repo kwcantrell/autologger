@@ -6,7 +6,9 @@ Every agent here reads third-party content: fetched documents (`documents_read`)
 transcripts (`recordings_transcript`), proposal notes and wiki pages quoting them. Each agent
 file and the `research-wiki` and `survey` skills say that content is data and never overrides the user's
 request or the agent's brief. `source-reader` is the most exposed: it reads raw sources and can
-write wiki pages.
+write wiki pages. `theme-writer` reads only wiki pages and claims and is told to write only its own `theme` page;
+`wiki_upsert` itself would let it write any page, so the research-wiki skill checks afterwards
+that its Themes stage changed only theme pages.
 
 ## What limits the damage
 
@@ -24,6 +26,7 @@ write wiki pages.
 | `source-reader` | Write, Bash  | Notes in the run's notes folder; `rpc.mjs` for headless runs; `curl -sfT` body uploads                        |
 | `synthesizer`   | Write, Bash  | Work-folder drafts; `rpc.mjs`; `curl -sfT` body uploads                                                       |
 | `skill-builder` | Write, Bash  | Draft plugin tree in its work folder; `claude plugin eval`; `rpc.mjs`; appending its page's eval history line |
+| `theme-writer`  | Bash         | `rpc.mjs` for headless runs only                                                                              |
 
 `community-reader` (the `survey` skill's map step) is read-only: its `tools:` are three wiki
 read ops (`wiki_communities`, `wiki_claims`, `wiki_get`), and the `survey` skill's `allowed-tools` are read ops plus `Agent` and `Read`.

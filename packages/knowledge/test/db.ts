@@ -54,6 +54,7 @@ export const STUDY_KINDS = [
   'decision',
   'source',
   'question',
+  'theme',
   'skill',
   'agent',
 ] as const;
@@ -73,6 +74,7 @@ export const STUDY_CONFIG: Partial<KnowledgeConfig> = {
     docCitations: true,
     claimKinds: ['practice', 'pattern', 'risk'],
     skillKinds: { skill: 'skill', agent: 'agent' },
+    themeKind: 'theme',
   },
 };
 

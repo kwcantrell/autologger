@@ -45,6 +45,12 @@ export interface KnowledgeExtensions {
   skillKinds?: { skill: string; agent: string };
   /** Claims checked longer ago than this many days are flagged stale (default 180). */
   claimStaleDays?: number;
+  /**
+   * The page kind of a theme: an agent's summary of one wiki.communities community, its pages
+   * listed under `## Pages`. Themes stay out of the community graph; wiki.communities matches
+   * each community to its theme and says what changed since the theme was written.
+   */
+  themeKind?: string;
 }
 
 export const DEFAULT_KNOWLEDGE_CONFIG: KnowledgeConfig = {

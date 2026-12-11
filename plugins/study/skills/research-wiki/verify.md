@@ -1,4 +1,4 @@
-# Citation check (step 6)
+# Citation check (step 7)
 
 `wiki_lint` proves a quote still exists; it does not prove the quote says what the claim says.
 This check samples claims and judges that, so the report can give a citation recall and

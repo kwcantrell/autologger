@@ -285,6 +285,19 @@ export function claimRefs(text: string): ClaimRef[] {
 /** A link target without its `#fragment` (`Page#claim-3` → `Page`). */
 export const withoutFragment = (target: string) => target.replace(/#[^#]*$/, '').trim() || target;
 
+/**
+ * The pages a theme page covers: the distinct link targets under its `## Pages` section, as
+ * written (a `#fragment` dropped), in order.
+ */
+export function themePageTargets(bodyMd: string): string[] {
+  const seen = new Map<string, string>();
+  for (const m of sectionLines(bodyMd, 'Pages').join('\n').matchAll(WIKI_LINK)) {
+    const t = withoutFragment((m[1] ?? '').trim());
+    if (t && !seen.has(normTitle(t))) seen.set(normTitle(t), t);
+  }
+  return [...seen.values()];
+}
+
 // ── Skill and agent pages ───────────────────────────────────────────────
 
 /** The fixed sections of skill and agent pages (the only `##` sections allowed). */

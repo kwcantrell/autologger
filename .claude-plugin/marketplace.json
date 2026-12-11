@@ -18,8 +18,8 @@
     {
       "name": "study",
       "source": "./plugins/study",
-      "description": "Run a Study research wiki: triage new sources, read each document or recording into quote-cited claims, synthesize practice, pattern, risk and decision pages per topic hub, lint, build gated Claude Code skill and agent pages from the claims, and answer questions about a whole space community by community. Needs the Study MCP server added as `study`.",
-      "version": "1.1.1",
+      "description": "Run a Study research wiki: triage new sources, read each document or recording into quote-cited claims, synthesize practice, pattern, risk and decision pages per topic hub, lint, summarise each community of related pages as a theme page, build gated Claude Code skill and agent pages from the claims, and answer questions about a whole space community by community. Needs the Study MCP server added as `study`.",
+      "version": "1.2.0",
       "category": "productivity",
       "tags": ["study", "research", "wiki", "skills"]
     },
