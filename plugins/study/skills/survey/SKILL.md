@@ -31,8 +31,8 @@ in step 4 without communities. Otherwise go on. Keep the search hits: step 2 use
 
 `wiki_communities {spaceId, pagesPerCommunity: 8, limit: 50}` (keep the result small: a big
 space has many communities); while `nextOffset` is not null, call again with `offset`. Each
-community's 8 most connected pages, hubs and documents are enough to choose units; the reader
-fetches all of a unit's pages itself. Note `modularity`: under ~0.3 the wiki has no clear
+community's 8 most connected pages, hubs, documents and `theme` are enough to choose units; the
+reader fetches all of a unit's pages itself. Note `modularity`: under ~0.3 the wiki has no clear
 structure; then use the topic hubs as units instead (one per hub, its pages from `wiki_list {spaceId, hub: <title>, include: "summary", limit: 200}`,
 again with `offset` while `nextOffset` is not null) and say so. **"Hubs only"**: hub units
 whatever the modularity.
@@ -49,7 +49,14 @@ Keep a unit when:
 
 ## 3. Map: one unit each
 
-For each kept unit, collect **points**: what the unit's claims say about the question. A point
+**Themes first.** A community whose `theme` has `stale: false` has a theme page summarising its
+claims (`## Key claims` with their links, `## Disagreements`). Read it yourself, `wiki_get
+{pageId: <theme pageId>}`, and take the points from it: its claim links count as `wiki_claims`
+links. Start a reader for that unit only when the question is narrower than the theme, its key
+claims don't answer it, and the unit holds step-1 hits. Units with a stale theme or none go
+through the map below. Never cite a theme page itself; cite the claims it links.
+
+For each other kept unit, collect **points**: what the unit's claims say about the question. A point
 is one statement, the claim links it rests on (`[[Page#claim-N]]`, from `wiki_claims` hits'
 `link`), the claims' status (consensus or contested), and a score 0–100 for how much it matters
 to the question (0: nothing to say).
@@ -64,7 +71,7 @@ whole space, so it only finds pages to read, never replaces reading them. Read p
 pattern, risk and source pages; decision and concept pages have no Summary heading) only to place
 claims in context; a point cites claims, never a summary alone. A unit with nothing on the question returns no points.
 
-**Effort.** 1–2 units: do the map yourself. 3 or more: one `study:community-reader` agent per
+**Effort.** 1–2 units without a fresh theme: do the map yourself. 3 or more: one `study:community-reader` agent per
 unit, **at most 6 at a time**, started in one message (about 30k tokens each). Brief: spaceId,
 the question, the unit's id, fingerprint, size and hubs, the `resolution` you called with (default 1),
 today's date. For hub units, its page ids and titles instead of the id. If the agent is not
@@ -76,8 +83,8 @@ listed, spawn a `general-purpose` agent with the body of
 Pool the points, drop those scoring under 20, merge points that say the same thing (keep every
 claim link), and order by score. Then answer in chat:
 
-- One opening line: the space, how many units were read and skipped, and that the answer comes
-  from the wiki's claims.
+- One opening line: the space, how many units were read (how many from their theme pages) and
+  skipped, and that the answer comes from the wiki's claims.
 - Themes as short sections (`###`), most important first. Every sentence that states a finding
   ends with the claim links it rests on, at most ~3 (`[[Page#claim-N]]`). Say "contested" where
   a claim is, and give both sides with their links.
@@ -93,7 +100,8 @@ claim link), and order by score. Then answer in chat:
 
 From the same `wiki_communities` result, list communities with `covered: false` that the answer
 used (all of them for "gaps only" or "what's missing"): for each, a proposed hub name (from its
-most connected page titles and top documents), its size, the hubs its pages are filed under now,
+theme's title and Summary when it has one, else its most connected page titles and top
+documents), its size, the hubs its pages are filed under now,
 and three of its pages. These are **proposals**: a space manager adds them to the topic map
 (Edit topics on the space's overview in the web app; agents cannot). Never create a hub or topic page, and never move pages.
 

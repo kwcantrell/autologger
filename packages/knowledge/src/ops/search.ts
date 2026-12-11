@@ -4,11 +4,11 @@
 
 import { defineOp } from '@nrvo/kernel';
 import { and, desc, eq, gte, inArray, isNull, or, type SQL, sql } from 'drizzle-orm';
-import { variantDescribed } from '../config.ts';
-import { normTitle, plainText, type WikiSearchHit } from '../contract/index.ts';
+import { knowledgeExtensions, variantDescribed } from '../config.ts';
+import { normTitle, plainText, themePageTargets, type WikiSearchHit } from '../contract/index.ts';
 import { type MeaningHit, meaningRank, pageSections } from '../meaning.ts';
 import { wikiPages as pages } from '../schema.ts';
-import { hubCondition, hubLineTitle, live, requireLayer } from '../wiki.ts';
+import { hubCondition, hubLineSql, hubLineTitle, live, requireLayer } from '../wiki.ts';
 
 /** Characters of a section's text ranked and highlighted at most. */
 const SECTION_MAX_CHARS = 20_000;
@@ -27,7 +27,7 @@ variantDescribed(
   defineOp({
     name: 'wiki.search',
     description:
-      'Ranked full-text search over a wiki: a show\'s (showId; its team\'s shared wiki is searched too unless includeTeam is false) or the team\'s shared wiki (teamId). English stemming, web search syntax (words ANDed, "quoted phrases", -excluded, or). Pages are ranked by relevance (a title or alias match weighs most; long pages don\'t win just by repeating words), best first. When the server has embeddings, pages are also ranked by meaning — each page cut into its sections and chunks, so a question worded differently from the page (no words in common) still finds it — and the two rankings are fused (paging reaches the top ~400 of the fused list); meaning: false searches words only, and byMeaning in the result says whether meaning was used. Each hit: pageId, title, kind, showId / teamId (the wiki it is in), section (the headings down to the part of the page that matches best, e.g. "Claims"; null before the first heading), snippet (that part as read, links and citations shown as their labels, matches marked «…»), hub (the topic page named on the page\'s **Hub:** [[…]] line: title and pageId, pageId null when no page has that title; hub null when the page has no such line), rank and matchedBy ("words", "meaning" or "both"; a meaning-only hit\'s section and snippet are the chunk it matched). kinds keeps pages of those kinds; hub (a topic hub\'s title, alias or pageId) keeps the pages whose **Hub:** line names it; updatedSince (ISO date or date-time) keeps pages changed at or after it. Paged: limit (default 10, max 50) and offset; nextOffset is null when there are no more. Read a page with wiki_get; for an exact line to patch use wiki_list find.',
+      'Ranked full-text search over a wiki: a show\'s (showId; its team\'s shared wiki is searched too unless includeTeam is false) or the team\'s shared wiki (teamId). English stemming, web search syntax (words ANDed, "quoted phrases", -excluded, or). Pages are ranked by relevance (a title or alias match weighs most; long pages don\'t win just by repeating words), best first. When the server has embeddings, pages are also ranked by meaning — each page cut into its sections and chunks, so a question worded differently from the page (no words in common) still finds it — and the two rankings are fused (paging reaches the top ~400 of the fused list); meaning: false searches words only, and byMeaning in the result says whether meaning was used. Each hit: pageId, title, kind, showId / teamId (the wiki it is in), section (the headings down to the part of the page that matches best, e.g. "Claims"; null before the first heading), snippet (that part as read, links and citations shown as their labels, matches marked «…»), hub (the topic page named on the page\'s **Hub:** [[…]] line: title and pageId, pageId null when no page has that title; hub null when the page has no such line), hubs (theme pages only, which summarise a group of related pages: the hubs the pages under its ## Pages name, with page counts, most first), rank and matchedBy ("words", "meaning" or "both"; a meaning-only hit\'s section and snippet are the chunk it matched). kinds keeps pages of those kinds; hub (a topic hub\'s title, alias or pageId) keeps the pages whose **Hub:** line names it; updatedSince (ISO date or date-time) keeps pages changed at or after it. Paged: limit (default 10, max 50) and offset; nextOffset is null when there are no more. Read a page with wiki_get; for an exact line to patch use wiki_list find.',
     kind: 'read',
     surfaces: ['web', 'mcp'],
     async run(
@@ -180,8 +180,42 @@ variantDescribed(
       // Hubs named on the pages' **Hub:** lines, resolved in the hit's own wiki, then the team's
       // (whatever includeTeam says: it is only a link).
       const hubTitles = page.map((p) => hubLineTitle(p.bodyMd));
-      const norms = [...new Set(hubTitles.flatMap((t) => (t ? [normTitle(t)] : [])))];
       const hubScope = layer.showId ? or(eq(pages.showId, layer.showId), teamPages) : teamPages;
+      // A theme page has no hub line: it spans the hubs the pages under its ## Pages name.
+      const themeKind = knowledgeExtensions()?.themeKind;
+      const covered = page.map((p) =>
+        themeKind && p.kind === themeKind ? themePageTargets(p.bodyMd) : null,
+      );
+      const memberNorms = [...new Set(covered.flatMap((t) => (t ? t.map(normTitle) : [])))];
+      const memberRows = memberNorms.length
+        ? await ctx.db
+            .select({ titleNorm: pages.titleNorm, showId: pages.showId, hub: hubLineSql })
+            .from(pages)
+            .where(and(live, hubScope, inArray(pages.titleNorm, memberNorms)))
+        : [];
+      const themeHubs = covered.map((targets, i) => {
+        if (!targets) return null;
+        const count = new Map<string, { title: string; pages: number }>();
+        for (const target of targets) {
+          const n = normTitle(target);
+          const row =
+            memberRows.find((m) => m.titleNorm === n && m.showId === page[i]!.showId) ??
+            memberRows.find((m) => m.titleNorm === n && m.showId === null);
+          const hub = row?.hub?.trim();
+          if (!hub) continue;
+          const cur = count.get(normTitle(hub));
+          count.set(normTitle(hub), { title: cur?.title ?? hub, pages: (cur?.pages ?? 0) + 1 });
+        }
+        return [...count.values()].sort(
+          (x, y) => y.pages - x.pages || x.title.localeCompare(y.title),
+        );
+      });
+      const norms = [
+        ...new Set([
+          ...hubTitles.flatMap((t) => (t ? [normTitle(t)] : [])),
+          ...themeHubs.flatMap((list) => (list ?? []).map((h) => normTitle(h.title))),
+        ]),
+      ];
       const hubRows = norms.length
         ? await ctx.db
             .select({ id: pages.id, titleNorm: pages.titleNorm, showId: pages.showId })
@@ -213,6 +247,11 @@ variantDescribed(
           section: trail.length ? trail.join(' > ') : null,
           snippet: b?.snippet ?? (m ? excerpt(m.text) : excerpt(plainText(p.bodyMd))),
           hub: hub ? hubOf(hub, p.showId) : null,
+          ...(themeHubs[i]
+            ? {
+                hubs: themeHubs[i]!.map((h) => ({ ...hubOf(h.title, p.showId), pages: h.pages })),
+              }
+            : {}),
           rank: listed[i]!.rank,
           matchedBy: listed[i]!.matchedBy,
         };

@@ -55,6 +55,8 @@ interface Hit {
   path?: string;
   /** wiki-search: the pageId of the topic hub the page names (null: none, or no such page). */
   hub?: string | null;
+  /** wiki-search, theme pages: the pageIds of the hubs the pages it covers name. */
+  hubs?: string[];
 }
 type Scores = Record<string, number>;
 
@@ -200,16 +202,23 @@ async function run(system: System, q: Query): Promise<Hit[]> {
     q.spaceId,
     q.query,
     DEPTH,
-    ...(system === 'wiki-search' ? ['hub'] : []),
+    ...(system === 'wiki-search' ? ['hub', 'themes'] : []),
   );
   if (!args.refresh && cache.runs[k]) return cache.runs[k];
   let hits: Hit[];
   if (system === 'wiki-search') {
-    const res = await rpc<{ hits: { pageId: string; hub: { pageId: string | null } | null }[] }>(
-      'wiki.search',
-      { showId: q.spaceId, query: q.query, limit: DEPTH },
-    );
-    hits = res.hits.map((h) => ({ id: h.pageId, hub: h.hub?.pageId ?? null }));
+    const res = await rpc<{
+      hits: {
+        pageId: string;
+        hub: { pageId: string | null } | null;
+        hubs?: { pageId: string | null }[];
+      }[];
+    }>('wiki.search', { showId: q.spaceId, query: q.query, limit: DEPTH });
+    hits = res.hits.map((h) => ({
+      id: h.pageId,
+      hub: h.hub?.pageId ?? null,
+      ...(h.hubs ? { hubs: h.hubs.flatMap((x) => (x.pageId ? [x.pageId] : [])) } : {}),
+    }));
   } else {
     const res = await rpc<{ hits: { documentId: string; sectionPath: string }[] }>(
       'documents.find',
@@ -263,13 +272,15 @@ function score(
       }
       out.mrr = rr(hits, (h) => gold.pages.includes(h.id));
     }
-    // A hub is reached by its own page or by a page filed under it.
+    // A hub is reached by its own page, by a page filed under it, or by a theme page covering
+    // pages filed under it.
     if (gold.hubs.length)
       for (const k of KS) {
         const top = hits.slice(0, k);
         out[`hub@${k}`] =
-          gold.hubs.filter((hub) => top.some((h) => h.id === hub || h.hub === hub)).length /
-          gold.hubs.length;
+          gold.hubs.filter((hub) =>
+            top.some((h) => h.id === hub || h.hub === hub || h.hubs?.includes(hub)),
+          ).length / gold.hubs.length;
       }
     return out;
   }

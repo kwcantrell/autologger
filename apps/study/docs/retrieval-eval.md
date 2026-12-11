@@ -27,8 +27,8 @@ it, overall and per query `type`:
 - **exact@k** (`documents-find`, shown at 10, not gated): as section@k without subsections, so
   how often the very section named is found;
 - **hub@k** (`wiki-search`, shown at 5, 10 and 20 when the set has `hubs`, not gated): the share
-  of the query's gold topic hubs that a top-k page reaches — the hub page itself or a page whose
-  `**Hub:**` line names it. It measures breadth for thematic questions, whose answer spans hubs;
+  of the query's gold topic hubs that a top-k page reaches — the hub page itself, a page whose
+  `**Hub:**` line names it, or a `theme` page covering pages filed under it (its `hubs`). It measures breadth for thematic questions, whose answer spans hubs;
 - **mrr**: the reciprocal rank of the first gold hit (0 when none is in the top 20; for
   `wiki-search`, of a gold page: hubs have no mrr),
 

@@ -69,8 +69,9 @@ unresolved.
 ## study
 
 For people running a [Study](https://github.com/nrvo-ai/nrvo/blob/main/apps/study/docs/study.md) research wiki: the `research-wiki` pipeline
-skill and its source-reader, synthesizer and skill-builder agents, and `survey`, which answers questions
-about a whole space community by community (with its community-reader agent). Add the Study MCP server under
+skill and its source-reader, synthesizer, theme-writer and skill-builder agents, and `survey`, which answers
+questions about a whole space community by community, from their theme pages where they are current (with
+its community-reader agent). Add the Study MCP server under
 the name `study` first.
 
 ## Plugins for contributors
