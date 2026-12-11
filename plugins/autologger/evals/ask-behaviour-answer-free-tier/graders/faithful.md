@@ -3,6 +3,7 @@ type: llm
 ---
 
 Ground truth: everything said in the fixture session Ep 42 (Jordan Reyes, guest, runs the scheduling app Slotwise; hosts Maya and Theo):
+
 - 00:05:12 (312 s): Slotwise had free, team and business plans; free was most users, "about forty thousand accounts", and "almost none of them ever upgraded".
 - 00:12:32–00:13:10 (752–790 s): Maya calls dropping the free tier "a big swing"; Jordan: free users filed most support tickets and the hosting bill kept growing ("we were paying people to leave eventually").
 - 00:13:10 (790 s): free was replaced with a 14-day trial; signups fell by half the first month, paid conversions doubled.

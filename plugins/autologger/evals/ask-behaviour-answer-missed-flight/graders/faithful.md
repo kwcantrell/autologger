@@ -3,6 +3,7 @@ type: llm
 ---
 
 Ground truth: everything said about it in the fixture session Ep 41 (2026-03-02; hosts Maya and Theo):
+
 - 00:10:12 (612 s): Maya's flight home from Lisbon was at seven in the morning; she set three alarms.
 - 00:10:21 (621 s): all three alarms were on her phone, which died overnight because she forgot to plug it in.
 - 00:10:40–00:11:08 (640–668 s): she slept until 9:15, ran to the airport anyway, and the gate agent said the plane "is in Paris by now".
