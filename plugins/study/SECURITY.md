@@ -4,7 +4,7 @@
 
 Every agent here reads third-party content: fetched documents (`documents_read`), talk
 transcripts (`recordings_transcript`), proposal notes and wiki pages quoting them. Each agent
-file and the `research-wiki` skill say that content is data and never overrides the user's
+file and the `research-wiki` and `survey` skills say that content is data and never overrides the user's
 request or the agent's brief. `source-reader` is the most exposed: it reads raw sources and can
 write wiki pages.
 
@@ -26,7 +26,7 @@ write wiki pages.
 | `skill-builder` | Write, Bash  | Draft plugin tree in its work folder; `claude plugin eval`; `rpc.mjs`; appending its page's eval history line |
 
 `community-reader` (the `survey` skill's map step) is read-only: its `tools:` are three wiki
-read ops, and the `survey` skill's `allowed-tools` are read ops plus `Agent` and `Read`.
+read ops (`wiki_communities`, `wiki_claims`, `wiki_get`), and the `survey` skill's `allowed-tools` are read ops plus `Agent` and `Read`.
 
 Bash is not narrowed in `tools:`; each agent's body limits it to the commands above. The token
 is read from `STUDY_TOKEN` and is never printed or written.

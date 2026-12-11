@@ -1382,8 +1382,38 @@ describe('wiki.communities', () => {
 
     const open = await call(agent, 'wiki.communities', { showId: COURSE, uncovered: true });
     expect(open.communities.map((c: { size: number }) => c.size)).toEqual([3]);
+    expect(open.communities[0].id).toBe('c2'); // numbered before the filter
     const big = await call(agent, 'wiki.communities', { showId: COURSE, minSize: 4 });
     expect(big).toMatchObject({ total: 1, small: 1 });
+
+    // One community read in parts.
+    const first = await call(agent, 'wiki.communities', {
+      showId: COURSE,
+      community: 'c1',
+      pagesPerCommunity: 3,
+    });
+    expect(first.communities).toHaveLength(1);
+    expect(first.communities[0]).toMatchObject({ id: 'c1', nextPageOffset: 3 });
+    const rest = await call(agent, 'wiki.communities', {
+      showId: COURSE,
+      community: 'c1',
+      pagesPerCommunity: 3,
+      pageOffset: 3,
+    });
+    expect(rest.communities[0].nextPageOffset).toBeNull();
+    expect(
+      [...first.communities[0].pages, ...rest.communities[0].pages]
+        .map((p: { title: string }) => p.title)
+        .sort(),
+    ).toEqual(titles[0]);
+    expect(await codeOf(call(agent, 'wiki.communities', { showId: COURSE, community: 'c9' }))).toBe(
+      'not_found',
+    );
+
+    // A page under a hub stays content even when another page names it on its hub line.
+    await up('practice', 'Stray', '**Hub:** [[Backoff]]\n\nSee [[Timeouts]].');
+    const stray = await call(agent, 'wiki.communities', { showId: COURSE, pagesPerCommunity: 20 });
+    expect(stray.pages).toBe(9);
 
     const stranger = await makeActor('mcp');
     expect(await codeOf(call(stranger, 'wiki.communities', { showId: COURSE }))).toBe('not_found');

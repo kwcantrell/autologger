@@ -36,7 +36,7 @@ import {
   wikiPages as pages,
 } from '../schema.ts';
 import { buildExport, gateStates, isCurrent, skillKindOf, skillReport } from '../study.ts';
-import { layerOf, loadPage, requireSpace, wikiNames } from '../wiki.ts';
+import { hubLineTitle, layerOf, loadPage, requireSpace, wikiNames } from '../wiki.ts';
 
 /** Gate results a page takes per hour (wiki.recordGate refuses more with conflict). */
 export const GATE_RECORDS_PER_HOUR = 30;
@@ -121,12 +121,11 @@ defineOp({
 const COVERED_SHARE = 0.5;
 /** A source cited by more pages than this adds no co-citation edges (it ties everything). */
 const COCITE_MAX_PAGES = 100;
-const HUB_LINE = /^\*\*Hub:\*\*\s*\[\[([^[\]|#\n]+)/m;
 
 defineOp({
   name: 'wiki.communities',
   description:
-    'Find the communities of a space wiki (spaceId = the space id; showId also works): groups of pages more tied to each other than to the rest, by [[links]] (a [[Page#claim-N]] link counts for the page) and by citing the same document or recording (a source cited by n pages ties each pair with weight 1/(n-1)). Computed live (Louvain, each community then split into its connected parts); the main hub page and topic hub pages are left out, and **Hub:** lines are not edges, so communities follow how the content itself groups, whatever the topic map says. Use it to answer or plan questions about the whole space (one community at a time), and to find themes the topic map misses: uncovered: true keeps only communities no single hub covers (their main hub holds under half their pages) — candidates for a new hub, which a person approves; propose them, never create hub pages for them. resolution (default 1; higher gives smaller communities). minSize (default 3) leaves out smaller ones (counted in small). Each community: id (c1, c2… largest first, valid in this result only), size, pages (most connected first, up to pagesPerCommunity, default 10: pageId, title, kind, hub, weight), hubs (the topic hubs its pages name, with page counts), mainHub with its share, covered, hubless (pages with no **Hub:** line) and documents (up to 5 most cited, with titles). Also pages, edges, isolated (pages with no tie, never in a community), small, modularity (0.3 and above: a clear structure; near 0: none) and total. Paged: limit (default 20, max 50), offset; nextOffset null when there are no more. Read-only.',
+    'Find the communities of a space wiki (spaceId = the space id; showId also works): groups of pages more tied to each other than to the rest, by [[links]] (a [[Page#claim-N]] link counts for the page) and by citing the same document or recording (a source cited by n pages ties each pair with weight 1/(n-1)). Computed live (Louvain, each community then split into its connected parts); the main hub page and topic hub pages (pages named on a **Hub:** line that carry none themselves) are left out, and **Hub:** lines are not edges, so communities follow how the content itself groups, whatever the topic map says. Use it to answer or plan questions about the whole space (one community at a time), and to find themes the topic map misses: uncovered: true keeps only communities no single hub covers (their main hub holds under half their pages) — candidates for a new hub, which a person approves; propose them, never create hub pages for them. resolution (default 1; higher gives smaller communities). minSize (default 3) leaves out smaller ones (counted in small). Each community: id (c1, c2… largest first, numbered before the uncovered filter and paging, so the same id names the same community in calls with the same resolution while the wiki is unchanged), size, pages (most connected first, pagesPerCommunity at a time, default 10: pageId, title, kind, hub, weight; nextPageOffset is where the rest starts, null when all are listed), hubs (the topic hubs its pages name, with page counts), mainHub with its share, covered, hubless (pages with no **Hub:** line) and documents (up to 5 most cited documents, with titles; recordings not counted). To read every page of a big community: community (its id) with pageOffset, paging by nextPageOffset. Also pages, edges, isolated (pages with no tie, never in a community), small, modularity (0.3 and above: a clear structure; near 0: none) and total. Paged: limit (default 20, max 50), offset; nextOffset null when there are no more. Choose communities with a small pagesPerCommunity first: a big space has many. Read-only.',
   kind: 'read',
   surfaces: ['web', 'mcp'],
   async run(ctx, input): Promise<WikiCommunities> {
@@ -136,14 +135,14 @@ defineOp({
       .from(pages)
       .where(and(eq(pages.showId, input.showId), isNull(pages.deletedAt)));
     const names = await wikiNames(ctx.db, { showId: input.showId, teamId }, true);
-    const hubTitle = new Map(
-      rows.map((r) => [r.id, HUB_LINE.exec(r.bodyMd)?.[1]?.trim() ?? null] as const),
-    );
-    // Topic hubs: pages some page names on its hub line; with the main hub, not graph nodes.
+    const hubTitle = new Map(rows.map((r) => [r.id, hubLineTitle(r.bodyMd)] as const));
+    // Topic hubs: pages some page names on its hub line and that name none themselves (a page
+    // under a hub is content, even when another page names it by mistake). With the main hub,
+    // not graph nodes.
     const hubIds = new Set<string>();
     for (const t of hubTitle.values()) {
       const id = t ? names.get(normTitle(t)) : undefined;
-      if (id) hubIds.add(id);
+      if (id && !hubTitle.get(id)) hubIds.add(id);
     }
     const nodes = rows.filter((r) => r.kind !== 'hub' && !hubIds.has(r.id));
     const byId = new Map(nodes.map((r) => [r.id, r]));
@@ -185,98 +184,122 @@ defineOp({
         if (list.length > 1 && list.length <= COCITE_MAX_PAGES)
           for (const [i, a] of list.entries())
             for (const b of list.slice(i + 1)) tie(a, b, 1 / (list.length - 1));
-      for (const d of docRows) docsOf.set(d.page, [...(docsOf.get(d.page) ?? []), d.source]);
+      for (const d of docRows) {
+        const list = docsOf.get(d.page);
+        if (list) list.push(d.source);
+        else docsOf.set(d.page, [d.source]);
+      }
     }
 
     const edges = [...weights].map(([k, w]) => {
       const [a, b] = k.split('\n') as [string, string];
       return { a, b, w };
     });
-    const degree = new Map<string, number>();
-    for (const e of edges) {
-      degree.set(e.a, (degree.get(e.a) ?? 0) + 1);
-      degree.set(e.b, (degree.get(e.b) ?? 0) + 1);
-    }
-    const connected = ids.filter((id) => degree.has(id));
-    const { communities, modularity } = detectCommunities(connected, edges, input.resolution);
+    const connected = new Set<string>();
+    for (const e of edges) connected.add(e.a).add(e.b);
+    const { communities, modularity } = detectCommunities([...connected], edges, input.resolution);
+    // Each page's tie to the rest of its own community, in one pass over the edges.
+    const memberOf = new Map<string, number>();
+    communities.forEach((c, i) => {
+      for (const id of c) memberOf.set(id, i);
+    });
+    const inside = new Map<string, number>();
+    for (const e of edges)
+      if (memberOf.get(e.a) === memberOf.get(e.b)) {
+        inside.set(e.a, (inside.get(e.a) ?? 0) + e.w);
+        inside.set(e.b, (inside.get(e.b) ?? 0) + e.w);
+      }
 
     const hubRef = (title: string) => ({ title, pageId: names.get(normTitle(title)) ?? null });
-    const built = communities
-      .filter((c) => c.length >= input.minSize)
-      .map((members) => {
-        const set = new Set(members);
-        const inside = new Map<string, number>();
-        for (const e of edges)
-          if (set.has(e.a) && set.has(e.b)) {
-            inside.set(e.a, (inside.get(e.a) ?? 0) + e.w);
-            inside.set(e.b, (inside.get(e.b) ?? 0) + e.w);
-          }
-        const hubCount = new Map<string, { title: string; pages: number }>();
-        let hubless = 0;
-        const docCount = new Map<string, number>();
-        for (const id of members) {
-          const t = hubTitle.get(id);
-          if (t) {
-            const k = names.get(normTitle(t)) ?? normTitle(t);
-            hubCount.set(k, {
-              title: hubCount.get(k)?.title ?? t,
-              pages: (hubCount.get(k)?.pages ?? 0) + 1,
-            });
-          } else hubless++;
-          for (const d of docsOf.get(id) ?? []) docCount.set(d, (docCount.get(d) ?? 0) + 1);
+    /** Hub counts of a community: what `covered` and the filters need, for every community. */
+    const hubsOf = (members: string[]) => {
+      const count = new Map<string, { title: string; pages: number }>();
+      let hubless = 0;
+      for (const id of members) {
+        const t = hubTitle.get(id);
+        if (!t) {
+          hubless++;
+          continue;
         }
-        const hubs = [...hubCount.values()]
-          .sort((x, y) => y.pages - x.pages || x.title.localeCompare(y.title))
-          .map((h) => ({ ...hubRef(h.title), pages: h.pages }));
-        const main = hubs[0];
-        const share = main ? Math.round((main.pages / members.length) * 1000) / 1000 : 0;
-        return {
-          size: members.length,
-          pages: members
-            .map((id) => {
-              const r = byId.get(id)!;
-              return {
-                pageId: id,
-                title: r.title,
-                kind: r.kind,
-                hub: hubTitle.get(id) ?? null,
-                weight: Math.round((inside.get(id) ?? 0) * 100) / 100,
-              };
-            })
-            .sort((x, y) => y.weight - x.weight || x.title.localeCompare(y.title))
-            .slice(0, input.pagesPerCommunity),
-          hubs,
-          mainHub: main ? { title: main.title, pageId: main.pageId, share } : null,
-          covered: share >= COVERED_SHARE,
-          hubless,
-          topDocs: [...docCount].sort(([a, x], [b, y]) => y - x || a.localeCompare(b)).slice(0, 5),
-        };
-      });
-    const listed = built
-      .map((c, i) => ({ ...c, id: `c${i + 1}` }))
-      .filter((c) => !input.uncovered || !c.covered);
-    const page = listed.slice(input.offset, input.offset + input.limit);
-    const docIds = [...new Set(page.flatMap((c) => c.topDocs.map(([d]) => d)))];
+        const k = names.get(normTitle(t)) ?? normTitle(t);
+        const cur = count.get(k);
+        count.set(k, { title: cur?.title ?? t, pages: (cur?.pages ?? 0) + 1 });
+      }
+      const hubs = [...count.values()]
+        .sort((x, y) => y.pages - x.pages || x.title.localeCompare(y.title))
+        .map((h) => ({ ...hubRef(h.title), pages: h.pages }));
+      const main = hubs[0];
+      const share = main ? Math.round((main.pages / members.length) * 1000) / 1000 : 0;
+      return { hubs, hubless, main, share };
+    };
+    const kept = communities
+      .filter((c) => c.length >= input.minSize)
+      .map((members, i) => ({ id: `c${i + 1}`, members, ...hubsOf(members) }));
+    const listed = kept.filter(
+      (c) =>
+        (!input.uncovered || c.share < COVERED_SHARE) &&
+        (!input.community || c.id === input.community),
+    );
+    if (input.community && !listed.length)
+      throw notFound(
+        `No community ${input.community} with these settings: ids come from a call with the same resolution, minSize and uncovered, and change when the wiki does.`,
+      );
+    const shown = listed.slice(input.offset, input.offset + input.limit);
+
+    // Page lists and documents only for the communities returned.
+    const docIds = new Set<string>();
+    const detailed = shown.map((c) => {
+      const ordered = c.members
+        .map((id) => ({ id, weight: Math.round((inside.get(id) ?? 0) * 100) / 100 }))
+        .sort(
+          (x, y) =>
+            y.weight - x.weight || byId.get(x.id)!.title.localeCompare(byId.get(y.id)!.title),
+        );
+      const from = input.pageOffset;
+      const to = from + input.pagesPerCommunity;
+      const docCount = new Map<string, number>();
+      for (const id of c.members)
+        for (const d of docsOf.get(id) ?? []) docCount.set(d, (docCount.get(d) ?? 0) + 1);
+      const top = [...docCount].sort(([a, x], [b, y]) => y - x || a.localeCompare(b)).slice(0, 5);
+      for (const [d] of top) docIds.add(d);
+      return {
+        c,
+        top,
+        pages: ordered.slice(from, to).map(({ id, weight }) => {
+          const r = byId.get(id)!;
+          return {
+            pageId: id,
+            title: r.title,
+            kind: r.kind,
+            hub: hubTitle.get(id) ?? null,
+            weight,
+          };
+        }),
+        nextPageOffset: ordered.length > to ? to : null,
+      };
+    });
+    const host = knowledgeHost();
     const states =
-      docIds.length && knowledgeHost().documentStates
-        ? await knowledgeHost().documentStates!(ctx.db, input.showId, docIds)
+      docIds.size && host.documentStates
+        ? await host.documentStates(ctx.db, input.showId, [...docIds])
         : new Map<string, { title: string | null }>();
     return {
       pages: ids.length,
       edges: edges.length,
-      isolated: ids.length - connected.length,
-      small: communities.length - built.length,
+      isolated: ids.length - connected.size,
+      small: communities.length - kept.length,
       modularity: Math.round(modularity * 1000) / 1000,
       total: listed.length,
-      communities: page.map(({ topDocs, ...c }) => ({
+      communities: detailed.map(({ c, top, pages: list, nextPageOffset }) => ({
         id: c.id,
-        size: c.size,
-        pages: c.pages,
+        size: c.members.length,
+        pages: list,
+        nextPageOffset,
         hubs: c.hubs,
-        mainHub: c.mainHub,
-        covered: c.covered,
+        mainHub: c.main ? { title: c.main.title, pageId: c.main.pageId, share: c.share } : null,
+        covered: c.share >= COVERED_SHARE,
         hubless: c.hubless,
-        documents: topDocs.map(([documentId, n]) => ({
+        documents: top.map(([documentId, n]) => ({
           documentId,
           title: states.get(documentId)?.title ?? null,
           pages: n,

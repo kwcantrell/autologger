@@ -299,6 +299,13 @@ export const studyKnowledgeOpInputs = {
     uncovered: z.boolean().default(false),
     /** Pages listed per community, most connected first. */
     pagesPerCommunity: z.number().int().min(1).max(100).default(10),
+    /** Where each community's page list starts (its nextPageOffset), to read a big one in parts. */
+    pageOffset: z.number().int().min(0).max(100_000).default(0),
+    /** Only this community (c3), as a call with the same resolution, minSize and uncovered numbered it. */
+    community: z
+      .string()
+      .regex(/^c[1-9][0-9]{0,4}$/, 'a community id from wiki_communities, e.g. c3')
+      .optional(),
     limit: z.number().int().min(1).max(50).default(20),
     offset: z.number().int().min(0).max(10_000).default(0),
   }),
@@ -393,10 +400,16 @@ export interface CommunityPage {
 }
 
 export interface WikiCommunity {
-  /** c1, c2… in this result's order (largest first): not stable across calls. */
+  /**
+   * c1, c2… largest first, numbered before the uncovered filter and paging: the same id names the
+   * same community across calls with the same resolution and minSize while the wiki is unchanged.
+   */
   id: string;
   size: number;
+  /** From pageOffset, pagesPerCommunity at most. */
   pages: CommunityPage[];
+  /** pageOffset of the rest of its pages; null when the list reaches its last page. */
+  nextPageOffset: number | null;
   /** Topic hubs its pages name, most pages first (pageId null: no page has that title). */
   hubs: { title: string; pageId: string | null; pages: number }[];
   /** The hub most of its pages name, with the share of its pages that do (0..1). */
@@ -405,7 +418,7 @@ export interface WikiCommunity {
   covered: boolean;
   /** Pages with no `**Hub:**` line. */
   hubless: number;
-  /** Documents most cited by its pages (title null when unknown), at most 5. */
+  /** Documents most cited by its pages (title null when unknown), at most 5; recordings not counted. */
   documents: { documentId: string; title: string | null; pages: number }[];
 }
 

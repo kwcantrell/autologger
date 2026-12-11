@@ -12,7 +12,7 @@ surface):
 
 | System           | Call                                   | Gold       |
 | ---------------- | -------------------------------------- | ---------- |
-| `wiki-search`    | `wiki.search {showId: spaceId, query}` | `pages`    |
+| `wiki-search`    | `wiki.search {showId: spaceId, query}` | `pages`, `hubs` |
 | `documents-find` | `documents.find {spaceId, query}`      | `sections` |
 
 For each it reads the top 20 results and reports, averaged over the queries that have gold for
@@ -29,7 +29,8 @@ it, overall and per query `type`:
 - **hub@k** (`wiki-search`, shown at 5, 10 and 20 when the set has `hubs`, not gated): the share
   of the query's gold topic hubs that a top-k page reaches — the hub page itself or a page whose
   `**Hub:**` line names it. It measures breadth for thematic questions, whose answer spans hubs;
-- **mrr**: the reciprocal rank of the first gold hit (0 when none is in the top 20),
+- **mrr**: the reciprocal rank of the first gold hit (0 when none is in the top 20; for
+  `wiki-search`, of a gold page: hubs have no mrr),
 
 for k = 1, 3, 5, 10 and 20.
 
@@ -63,7 +64,8 @@ One JSON object per line ([example](../server/scripts/retrieval-eval/example.jso
   every hub a complete answer needs; `pages` may name a few key pages besides.
 - Lines starting with `//` are skipped (comments).
 - At least one of `pages`, `hubs` and `sections`. A query without `sections` is left out of `documents-find`'s means,
-  and one without `pages` out of `wiki-search`'s.
+  and one with neither `pages` nor `hubs` out of `wiki-search`'s (a query with only `hubs` counts
+  toward hub@k, not page@k or mrr).
 - `type`: mix **paraphrases** (no words in common with the answer: what search by meaning is
   for), **keyword** questions (names, identifiers, rare words), **vague** ones and **thematic**
   ones (with `hubs`). A low hub@10 on thematic queries says one ranked search can't answer them:

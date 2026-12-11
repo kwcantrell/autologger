@@ -29,15 +29,17 @@ in step 4 without communities. Otherwise go on. Keep the search hits: step 2 use
 
 ## 2. Units
 
-`wiki_communities {spaceId, pagesPerCommunity: 40, limit: 50}`. Note `modularity`: under ~0.3
-the wiki has no clear structure; then use the topic hubs as units instead (one per hub, its pages
-from `wiki_list {spaceId, hub: <title>, include: "summary"}`) and say so.
+`wiki_communities {spaceId, pagesPerCommunity: 8, limit: 50}` (keep the result small: a big
+space has many communities); while `nextOffset` is not null, call again with `offset`. Each
+community's 8 most connected pages, hubs and documents are enough to choose units; the reader
+fetches all of a unit's pages itself. Note `modularity`: under ~0.3 the wiki has no clear
+structure; then use the topic hubs as units instead (one per hub, its pages from `wiki_list {spaceId, hub: <title>, include: "summary"}`) and say so.
 
 Keep a unit when:
 - the question is about the whole space ("main themes", "summarize", "what's missing"): every
   unit; or
-- one of its pages is among the step-1 hits, or its title, hubs or top documents plainly bear on
-  the question. A unit with none of these is skipped: name skipped units in the answer.
+- one of its pages is among the step-1 hits, or its page titles, hubs or top documents plainly
+  bear on the question. A unit with none of these is skipped: name skipped units in the answer.
 
 **"Gaps only"** (what the topic map misses): skip the map; go to step 5.
 
@@ -48,14 +50,17 @@ is one statement, the claim links it rests on (`[[Page#claim-N]]`, from `wiki_cl
 `link`), the claims' status (consensus or contested), and a score 0–100 for how much it matters
 to the question (0: nothing to say).
 
-Read a unit's claims with `wiki_claims {spaceId, pageId}` per page, or `wiki_claims {spaceId,
-query}` with the question's key words, filtering to the unit's pages. Read page summaries (`wiki_get
-{pageId, section: "Summary"}`) only to place claims in context; a point cites claims, never a
-summary alone. A unit with nothing on the question returns no points.
+Fetch a community's pages with `wiki_communities {spaceId, community: <id>, pagesPerCommunity:
+100, pageOffset}`, paging by `nextPageOffset`. Read its claims with `wiki_claims {spaceId,
+pageId}` per page, or `wiki_claims {spaceId, query}` with the question's key words, keeping hits on
+the unit's pages. Read page summaries (`wiki_get {pageId, section: "Summary"}`: practice,
+pattern, risk and source pages; decision and concept pages have no Summary heading) only to place
+claims in context; a point cites claims, never a summary alone. A unit with nothing on the question returns no points.
 
 **Effort.** 1–2 units: do the map yourself. 3 or more: one `study:community-reader` agent per
 unit, **at most 6 at a time**, started in one message (about 30k tokens each). Brief: spaceId,
-the question, the unit's id, hubs and page ids and titles, today's date. If the agent is not
+the question, the unit's id, size and hubs, the `resolution` you called with (default 1),
+today's date. For hub units, its page ids and titles instead of the id. If the agent is not
 listed, spawn a `general-purpose` agent with the body of `agents/community-reader.md` (in this
 plugin) as its brief.
 
@@ -69,11 +74,13 @@ claim link), and order by score. Then answer in chat:
 - Themes as short sections (`###`), most important first. Every sentence that states a finding
   ends with the claim links it rests on, at most ~3 (`[[Page#claim-N]]`). Say "contested" where
   a claim is, and give both sides with their links.
+- Keep each claim's scope: a figure or result that `applies` to one model, year or system says so
+  ("in Anthropic's 2025 research system").
 - Only what the cited claims say: no conclusions of your own, no "most" or "main" a claim doesn't
   say, nothing from world knowledge. A part of the question no unit answered: say so and name the
   units read.
-- **Coverage** last: units skipped and why; pages with no tie to any other (`isolated`) are not
-  read.
+- **Coverage** last: units skipped and why; pages with no tie to any other (`isolated`) and communities under 3 pages
+  (`small`) are not read.
 
 ## 5. Gaps in the topic map
 
