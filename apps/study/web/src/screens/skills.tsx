@@ -9,6 +9,7 @@ import { useQueryClient } from '@tanstack/react-query';
 import { useEffect, useId } from 'react';
 import { Link } from 'wouter';
 import { type OpOutput, qk, useOp, useWrite } from '../api.ts';
+import { approvalState } from '../approval.ts';
 import { ErrorText, LoadError, Loading, Muted, QueryState, when } from '../parts.tsx';
 
 type Skill = NonNullable<OpOutput<'wiki.lint'>['study']>['skills'][number];
@@ -66,7 +67,9 @@ function SkillApproval({ space, skill }: { space: Space; skill: Skill }) {
   }, [stale, qc, space.id]);
 
   const manage = space.access === 'manage';
-  const approved = !!p && skill.approvedRevision === p.revision;
+  const status = p ? approvalState(skill, p.revision) : null;
+  // Approved and nothing it cites changed since: no diff to review, no button.
+  const approved = status?.state === 'current';
   const canApprove = manage && !!p && !stale && skill.approvable && !approved;
   const onApprove = () => {
     if (!p) return;
@@ -97,7 +100,9 @@ function SkillApproval({ space, skill }: { space: Space; skill: Skill }) {
             ? `Approved r${skill.approvedRevision}`
             : skill.approvedRevision === null
               ? 'Never approved'
-              : `Approved r${skill.approvedRevision}, edited since`}
+              : status?.state === 'recheck'
+                ? `Approved r${skill.approvedRevision}, sources changed since`
+                : `Approved r${skill.approvedRevision}, edited since`}
         </Badge>
       </header>
 
@@ -133,7 +138,24 @@ function SkillApproval({ space, skill }: { space: Space; skill: Skill }) {
         !approved && <Muted>Nothing but approval stands between this revision and an export.</Muted>
       )}
 
-      {p && !approved && (
+      {p && status?.state === 'recheck' && (
+        <div className="flex flex-col gap-1 text-sm">
+          <h4 className="font-medium">
+            Changed since you approved revision {status.approvedRevision}
+          </h4>
+          <ul className="flex flex-col gap-1">
+            {status.reasons.map((r) => (
+              <li key={r}>{r}</li>
+            ))}
+          </ul>
+          <Muted>
+            The page itself is unchanged. Check the cited claims or sources, then approve this
+            revision again.
+          </Muted>
+        </div>
+      )}
+
+      {p && !approved && status?.state !== 'recheck' && (
         <details open className="flex flex-col gap-2">
           <summary className="cursor-pointer text-sm font-medium">
             {skill.approvedRevision === null
