@@ -31,3 +31,13 @@ describe('GET /api/capabilities', () => {
     expect((await capabilities({ DOCS_URL: 'javascript:alert(1)' })).docsUrl).toBeNull();
   });
 });
+
+describe('GET /.well-known/oauth-protected-resource', () => {
+  it('names AutoLogger', async () => {
+    vi.resetModules();
+    await import('../http/auth.ts'); // AutoLogger's configureHost
+    const { oauthRoutes } = await import('../mcp/oauth.ts');
+    const res = await oauthRoutes.request('/.well-known/oauth-protected-resource');
+    expect(((await res.json()) as { resource_name: string }).resource_name).toBe('AutoLogger');
+  });
+});

@@ -102,8 +102,8 @@ export function toolListVersion(
   return createHash('sha256').update(canonicalJson(canonical)).digest('hex').slice(0, 8);
 }
 
-export function staleToolListHint(version: string): string {
-  return `Hint: this option may be newer than your client's tool list. The server's tool list is now version ${version} (serverInfo.version ends in +tools.${version}); if the version your client got at connect time differs, or the tool's input schema you were given doesn't list this option (or gives it another type), reconnect the AutoLogger MCP server (/mcp in Claude Code) to refresh the tools, then retry.`;
+export function staleToolListHint(version: string, serverTitle: string): string {
+  return `Hint: this option may be newer than your client's tool list. The server's tool list is now version ${version} (serverInfo.version ends in +tools.${version}); if the version your client got at connect time differs, or the tool's input schema you were given doesn't list this option (or gives it another type), reconnect the ${serverTitle} MCP server (/mcp in Claude Code) to refresh the tools, then retry.`;
 }
 
 function valueAt(input: unknown, path: readonly PropertyKey[]): unknown {

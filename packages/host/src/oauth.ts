@@ -59,7 +59,7 @@ const protectedResource = (c: Context) =>
     authorization_servers: [hostConfig().publicUrl],
     bearer_methods_supported: ['header'],
     scopes_supported: [oauthScope()],
-    resource_name: 'AutoLogger',
+    resource_name: hostConfig().appName,
   });
 oauthRoutes.get('/.well-known/oauth-protected-resource', protectedResource);
 oauthRoutes.get('/.well-known/oauth-protected-resource/mcp', protectedResource);
@@ -193,7 +193,7 @@ oauthRoutes.get('/oauth/authorize', async (c) => {
   if (!client)
     return errorPage(
       c,
-      'This app is not registered with AutoLogger. Remove the connector and add it again.',
+      `This app is not registered with ${hostConfig().appName}. Remove the connector and add it again.`,
     );
 
   let redirectUri = q.redirect_uri;

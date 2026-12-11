@@ -222,7 +222,7 @@ export function createMcpServer(actor: Actor): Server {
         : '';
       const hint =
         e instanceof z.ZodError && looksLikeStaleToolList(e.issues, args)
-          ? `\n${staleToolListHint(mcpTools().version)}`
+          ? `\n${staleToolListHint(mcpTools().version, mcpConfig().title)}`
           : '';
       return {
         isError: true,

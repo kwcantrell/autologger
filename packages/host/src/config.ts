@@ -4,6 +4,8 @@
 import type { Tx } from '@autologger/kernel';
 
 export interface HostConfig {
+  /** The app's name as people see it in OAuth metadata and sign-in errors ("AutoLogger", "Study"). */
+  appName: string;
   /** Public origin, no trailing slash (OAuth issuer, redirect URIs, cookie `secure`). */
   publicUrl: string;
   isProd: boolean;
