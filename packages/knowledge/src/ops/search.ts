@@ -94,7 +94,8 @@ variantDescribed(
             .limit(POOL)) as Row[];
           const byId = new Map([...all, ...words].map((r) => [r.id, r]));
           const score = new Map<string, { s: number; words: boolean; meaning?: MeaningHit }>();
-          words.forEach((w, i) => score.set(w.id, { s: 1 / (RRF_K + i + 1), words: true }));
+          for (const [i, w] of words.entries())
+            score.set(w.id, { s: 1 / (RRF_K + i + 1), words: true });
           hits.slice(0, POOL).forEach((h, i) => {
             const cur = score.get(h.pageId) ?? { s: 0, words: false };
             score.set(h.pageId, { ...cur, s: cur.s + 1 / (RRF_K + i + 1), meaning: h });

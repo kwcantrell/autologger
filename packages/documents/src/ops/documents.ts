@@ -589,8 +589,9 @@ defineOp({
     // fusion (live), so a filtered-out document can hold a meaning rank: fine at these pool sizes.
     const words = [...full, ...partial];
     const score = new Map<string, number>();
-    words.forEach((w, i) => score.set(w.id, 1 / (RRF_K + i + 1)));
-    byMeaning.forEach((m, i) => score.set(m.id, (score.get(m.id) ?? 0) + 1 / (RRF_K + i + 1)));
+    for (const [i, w] of words.entries()) score.set(w.id, 1 / (RRF_K + i + 1));
+    for (const [i, m] of byMeaning.entries())
+      score.set(m.id, (score.get(m.id) ?? 0) + 1 / (RRF_K + i + 1));
     const wordIds = new Set(words.map((w) => w.id));
     const meaningIds = new Set(byMeaning.map((m) => m.id));
     const onlyMeaning = byMeaning.filter((m) => !wordIds.has(m.id)).map((m) => m.id);
