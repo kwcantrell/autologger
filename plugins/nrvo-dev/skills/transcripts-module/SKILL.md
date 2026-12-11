@@ -23,7 +23,7 @@ publish rule for every read and write) and, for anything about runs or edits,
    variant can wrap them: Study's `recordings.*`), registered under their own names by
    `src/ops/transcript.ts`. Follow `nrvo-dev:add-op` for the op's shape; MCP tool names are
    public, never rename one.
-2. **Data outside the eight tables**: add a host function to `src/host.ts`, implement it in
+2. **Data outside the nine tables**: add a host function to `src/host.ts`, implement it in
    `apps/autologger/server/src/transcripts.ts` and Study's `studyTranscriptsHost`
    (`apps/study/server/src/recordings.ts`), and add it to the fake host in `src/host.test.ts`.
 3. **Columns or tables**: `nrvo-dev:schema-change` (generate in both `apps/autologger/server` and

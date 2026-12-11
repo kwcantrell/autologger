@@ -221,6 +221,7 @@ export const events = pgTable(
 export {
   sessionSpeakers,
   speakers,
+  speakerVoiceprints,
   sttRuns,
   transcriptEdits,
   transcriptMigrations,

@@ -361,6 +361,28 @@ async function recordingInfo(db: DbOrTx, ids: string[]) {
 }
 
 export const studyTranscriptsHost: TranscriptsHost = {
+  // Voices changed: resend the profiles the service holds for the team's spaces (after commit),
+  // so a forgotten voice leaves it promptly. Loaded on use (the profile code imports this file).
+  voiceprintsChanged(ctx, teamId) {
+    if (!sttConfigured) return;
+    ctx.afterCommit(async () => {
+      const [{ db }, { syncSpaceProfile }, { sttClient }, { sttProfiles }] = await Promise.all([
+        import('./db.ts'),
+        import('./sttProfile.ts'),
+        import('./recordingJobs.ts'),
+        import('./schema.ts'),
+      ]);
+      const synced = await db
+        .select({ id: spaces.id })
+        .from(spaces)
+        .innerJoin(sttProfiles, eq(sttProfiles.profileId, spaces.id))
+        .where(eq(spaces.teamId, teamId));
+      for (const { id } of synced)
+        await syncSpaceProfile(db, sttClient, id).catch((e) =>
+          console.warn(`stt: could not resend the profile of space ${id}: ${(e as Error).message}`),
+        );
+    });
+  },
   async requireSource(ctx, recordingId, need, lock) {
     const { recording, teamId } = await requireRecording(ctx, recordingId, need);
     if (lock)

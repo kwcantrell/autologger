@@ -280,6 +280,8 @@ export type ChangeEntity =
   | 'transcript_edit'
   /** Who a speaker cluster of a session is (transcript.edit with speakerLabel). */
   | 'session_speaker'
+  /** An enrolled voice of a team speaker (transcript.edit enrollVoice, transcript.forgetVoice). */
+  | 'speaker_voiceprint'
   /** The active transcription run of a recording (transcript.import, transcript.setActiveRun). */
   | 'stt_run'
   /** A show's key terms and transcript rules changed by transcript.promote. */

@@ -35,6 +35,7 @@ for (const name of ['transcript_edit', 'session_speaker', 'transcript_segment'] 
       : {}),
   } as never);
 }
+registerChangeEntity('speaker_voiceprint', transcriptChangeEntities.speaker_voiceprint as never);
 registerChangeEntity('stt_run', {
   ...transcriptChangeEntities.stt_run,
   revert: (ctx: Ctx, c: ChangeRow) => undoRunSwitch(ctx, c),

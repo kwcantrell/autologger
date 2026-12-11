@@ -41,6 +41,7 @@ export type ChangeEntity =
   // Study does not mount transcript.promote).
   | 'transcript_edit'
   | 'session_speaker'
+  | 'speaker_voiceprint'
   | 'stt_run'
   | 'transcript_segment'
   | 'show_transcription';

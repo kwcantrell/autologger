@@ -29,6 +29,7 @@ const REVERTIBLE: ChangeEntity[] = [
   'topic',
   'transcript_edit',
   'session_speaker',
+  'speaker_voiceprint',
   'stt_run',
   'audio_segment',
   'session',

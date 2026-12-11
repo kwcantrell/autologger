@@ -41,6 +41,7 @@ import { audioSegments } from '@nrvo/media/schema';
 import {
   transcriptEditOp,
   transcriptFindOp,
+  transcriptForgetVoiceOp,
   transcriptGetOp,
   transcriptReviewOp,
   transcriptTextOp,
@@ -717,6 +718,9 @@ function studyWords(text: string, phrases: [string, string][] = []): string {
     .replaceAll('transcript_edit', 'recordings_editTranscript')
     .replaceAll('transcript.edit', 'recordings_editTranscript')
     .replaceAll('transcript_review', 'recordings_reviewTranscript')
+    .replaceAll('transcript_forgetVoice', 'recordings_forgetVoice')
+    .replaceAll('a host of the show agrees for a guest', 'someone of the team agrees for a guest')
+    .replaceAll('may edit a session of the team', 'may edit a recording of the team')
     .replaceAll('transcript_find', 'recordings_findInTranscript')
     .replaceAll('transcript.find', 'recordings_findInTranscript')
     .replaceAll('media_retranscribe', 'recordings_retranscribe')
@@ -802,6 +806,20 @@ defineOp({
   surfaces: ['web', 'mcp'],
   run: (ctx, { recordingId, ...rest }) =>
     transcriptEditOp.run(ctx, { ...rest, sessionId: recordingId }),
+});
+
+defineOp({
+  name: 'recordings.forgetVoice',
+  description: studyWords(
+    transcriptForgetVoiceOp.description.replace(
+      '`sessionId`: any session of the team (it names the team)',
+      '`recordingId`: any recording of the team (it names the team)',
+    ),
+  ),
+  kind: 'write',
+  surfaces: ['web', 'mcp'],
+  run: (ctx, { recordingId, ...rest }) =>
+    transcriptForgetVoiceOp.run(ctx, { ...rest, sessionId: recordingId }),
 });
 
 defineOp({

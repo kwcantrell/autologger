@@ -5,6 +5,7 @@ import { defineOp } from '@nrvo/kernel';
 import {
   transcriptEditOp,
   transcriptFindOp,
+  transcriptForgetVoiceOp,
   transcriptGetOp,
   transcriptImportOp,
   transcriptPromoteOp,
@@ -21,6 +22,7 @@ defineOp(transcriptFindOp);
 defineOp(transcriptReplaceOp);
 defineOp(transcriptEditOp);
 defineOp(transcriptReviewOp);
+defineOp(transcriptForgetVoiceOp);
 defineOp(transcriptRunsOp);
 defineOp(transcriptSetActiveRunOp);
 defineOp(transcriptPromoteOp);

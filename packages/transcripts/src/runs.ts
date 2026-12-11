@@ -12,6 +12,7 @@ import {
 } from './contract/transcriptRun.ts';
 import { carrySpeakerMap, type RunRow, reanchorSession, rebuildSpans } from './resolve.ts';
 import { sttRuns } from './schema.ts';
+import { applyVoiceMatches } from './voiceprints.ts';
 import { alignWordTimings } from './words.ts';
 
 const r3 = (n: number) => Math.round(n * 1000) / 1000;
@@ -177,6 +178,7 @@ export async function insertRun(
       quality: input.quality ?? null,
       words: run.words,
       speakers: run.speakers,
+      speakerModel: run.speakerModel ?? null,
       spans: run.spans,
       stats: runStats(run.words, run.speakers),
       blobKey: input.blobKey ?? null,
@@ -224,6 +226,8 @@ export async function activateRun(
   if (prev) await db.update(sttRuns).set({ active: false }).where(eq(sttRuns.id, prev.id));
   await db.update(sttRuns).set({ active: true }).where(eq(sttRuns.id, run.id));
   if (prev) await carrySpeakerMap(db, run.sessionId, prev, { ...run, active: true });
+  // Then the service's voiceprint matches name (or suggest) the clusters still unnamed.
+  await applyVoiceMatches(db, { ...run, active: true });
   await rebuildSpans(db, run.sessionId);
   const counts = await reanchorSession(db, run.sessionId);
   return { previousRunId: prev?.id ?? null, ...counts };

@@ -11,10 +11,10 @@
 import { documents } from '@nrvo/documents/schema';
 import type { Db, DbOrTx } from '@nrvo/kernel';
 import { wikiClaims, wikiPages } from '@nrvo/knowledge/schema';
-import { mergeTerms, profileHash, type SttClient } from '@nrvo/transcripts';
+import { mergeTerms, profileHash, profileSpeakers, type SttClient } from '@nrvo/transcripts';
 import type { SttProfile } from '@nrvo/transcripts/contract';
 import { and, eq, inArray, isNull, sql } from 'drizzle-orm';
-import { recordings, sttProfiles } from './schema.ts';
+import { recordings, spaces, sttProfiles } from './schema.ts';
 
 type Term = SttProfile['vocabulary'][number];
 
@@ -200,7 +200,17 @@ export async function buildSpaceProfile(db: DbOrTx, spaceId: string): Promise<St
   // 1 mention → 1, 10 → 1.5, 100 or more → 2 (one decimal, so small changes keep the hash).
   for (const { term, n } of counts.values())
     terms.push({ term, weight: Math.round(10 + Math.min(10, 5 * Math.log10(n))) / 10 });
-  return { vocabulary: mergeTerms(terms).slice(0, 2000), speakers: [], corrections: [], rules: [] };
+  // The voices the space's team enrolled (recordings_editTranscript with enrollVoice).
+  const [space] = await db
+    .select({ teamId: spaces.teamId })
+    .from(spaces)
+    .where(eq(spaces.id, spaceId));
+  return {
+    vocabulary: mergeTerms(terms).slice(0, 2000),
+    speakers: space ? await profileSpeakers(db, space.teamId) : [],
+    corrections: [],
+    rules: [],
+  };
 }
 
 /** Per job: the recording's key terms (or a one-off list), then names in its title. */

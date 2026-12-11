@@ -30,4 +30,5 @@ export * from './sttJob.ts';
 export * from './sttProfile.ts';
 export * from './transcriptImport.ts';
 export * from './turns.ts';
+export * from './voiceprints.ts';
 export * from './words.ts';

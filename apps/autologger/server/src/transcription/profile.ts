@@ -4,7 +4,7 @@
 // their spoken URLs from ad reads, which the listen-check showed every transcriber missing
 // (hims.com/yannis, shopify.com/trippin, expressvpn.com/cave).
 
-import { mergeTerms, profileHash } from '@nrvo/transcripts';
+import { mergeTerms, profileHash, profileSpeakers } from '@nrvo/transcripts';
 import type { SttProfile } from '@nrvo/transcripts/contract';
 import { eq, sql } from 'drizzle-orm';
 import { type DbOrTx as Db, schema } from '../db/client.ts';
@@ -347,7 +347,8 @@ export async function buildTeamProfile(db: Db, teamId: string): Promise<SttProfi
   corrections.sort(
     (a, b) => byText(a.heard.toLowerCase(), b.heard.toLowerCase()) || byText(a.meant, b.meant),
   );
-  return { vocabulary, speakers: [], corrections, rules: [] };
+  // The team's enrolled voices (transcript.edit enrollVoice), newest prints per speaker.
+  return { vocabulary, speakers: await profileSpeakers(db, teamId), corrections, rules: [] };
 }
 
 /** The lower-case letter words of a term ("Joe's Pub" → ["joe's", "pub"]); others are skipped. */
@@ -545,7 +546,12 @@ export async function syncTeamProfile(
   teamId: string,
   opts: { force?: boolean } = {},
 ): Promise<{ version: number; terms: number; sent: boolean }> {
-  const profile = await cachedTeamProfile(db, teamId);
+  // Voiceprints are read fresh, never from the cache: a voice forgotten in another process must
+  // not come back with a profile this worker built before.
+  const profile = {
+    ...(await cachedTeamProfile(db, teamId)),
+    speakers: await profileSpeakers(db, teamId),
+  };
   const hash = profileHash(profile);
   const [prev] = await db
     .select()

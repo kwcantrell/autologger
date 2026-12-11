@@ -30,7 +30,10 @@ on from `nextFromSec`). "(transcript is empty: no speech detected)" is final: no
   `transcript_edit {edits: [{speakerLabel: "Speaker 1", speaker: "Dana Kim"}]}` names that voice
   for the whole session (and adds the name to the team's speaker list). Never guess a name the
   text doesn't support. `transcript_review {kind: "unknownSpeakers"}` lists unnamed voices with
-  talk time and a sample line.
+  talk time and a sample line. `{kind: "suggestedSpeakers"}` lists voices that sound like an
+  enrolled person (with a score): confirm one with the same rename only when the text agrees.
+  Pass `enrollVoice: true` only when the user asks to enroll that person's voice (a voiceprint is
+  biometric data stored with their consent); `transcript_forgetVoice` deletes a person's prints.
 - **Stretches that aren't the hosts:** `{fromSec, toSec, speaker: "Promo"}` relabels every word in
   the range (add `speakerLabel` to relabel only that speaker's words there). Use "Promo", "Clip",
   "Music"; an unnamed third voice is "Producer".

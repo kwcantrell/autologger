@@ -7,7 +7,7 @@ import type { AddressInfo } from 'node:net';
 import { gzipSync } from 'node:zlib';
 import { claimJob, newId, PermanentError } from '@nrvo/kernel';
 import { STT_CALLBACK_CHANNEL, sttSignature } from '@nrvo/transcripts';
-import { eq } from 'drizzle-orm';
+import { and, eq } from 'drizzle-orm';
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { db, schema, sqlClient } from '../db/client.ts';
 import { env } from '../env.ts';
@@ -26,7 +26,7 @@ import {
 } from '../transcription/profile.ts';
 import { handlers } from '../worker/handlers.ts';
 import { dueReruns, inRerunWindow } from '../worker/rerun.ts';
-import { call, failsWith, resetDb, setupDb, studio } from './harness.ts';
+import { call, failsWith, makeUser, resetDb, setupDb, studio } from './harness.ts';
 
 // Storage in memory: the fake service "PUTs" its result here.
 const objects = new Map<string, Uint8Array>();
@@ -103,6 +103,8 @@ let lastProfile = '';
 let staleServed = false;
 /** What the fake service's runs say (default: "Hello from stt <quality> today"). */
 let runText: string | undefined;
+/** The speakers the fake service's runs report (default: one cluster, no voice). */
+let runSpeakers: Record<string, unknown>[] | undefined;
 
 function runFor(text: string, quality: string) {
   const words = text.split(' ');
@@ -120,7 +122,8 @@ function runFor(text: string, quality: string) {
       spk: words.map(() => 0),
       flags: words.map((_, i) => (i === 0 ? 32 : 0)),
     },
-    speakers: [{ cluster: 0, talkSec: words.length }],
+    speakers: runSpeakers ?? [{ cluster: 0, talkSec: words.length }],
+    speakerModel: 'titanet-test',
     spans: [],
   };
 }
@@ -218,6 +221,7 @@ beforeEach(async () => {
   scenario = 'ok';
   staleServed = false;
   runText = undefined;
+  runSpeakers = undefined;
   profilePuts.length = 0;
   jobRequests.length = 0;
   cancels.length = 0;
@@ -622,6 +626,169 @@ describe('stt callbacks', () => {
     } finally {
       stt.callbackUrl = undefined;
     }
+  });
+});
+
+describe('voiceprints', () => {
+  const voice = 'AAECAwQFBgc='; // any base64 float16 vector
+  it('enrolls a named voice, sends it, names or suggests matches, and forgets it', async () => {
+    const { owner, show, session } = await sttStudio();
+    runSpeakers = [{ cluster: 0, talkSec: 5, embedding: voice }];
+    await handlers.transcribe.run(
+      await transcribeJob(session.id, { segmentId: await seedRecording(session.id) }),
+    );
+    // Naming the voice with consent stores it (no embedding in the change log).
+    const named = await call(owner, 'transcript.edit', {
+      sessionId: session.id,
+      edits: [{ speakerLabel: 'Speaker 1', speaker: 'Dana Kim', enrollVoice: true }],
+      compact: false,
+    });
+    expect(named).toMatchObject({ renamed: 1, enrolled: 1 });
+    const prints = await db.select().from(schema.speakerVoiceprints);
+    expect(prints).toHaveLength(1);
+    expect(prints[0]).toMatchObject({
+      embedding: voice,
+      model: 'titanet-test',
+      sourceSessionId: session.id,
+      consentedBy: owner.user.id,
+    });
+    const logged = await db
+      .select()
+      .from(schema.changes)
+      .where(eq(schema.changes.entity, 'speaker_voiceprint'));
+    expect(logged).toHaveLength(1);
+    expect(JSON.stringify(logged[0])).not.toContain(voice);
+
+    // The next profile carries the voice.
+    const dana = prints[0]!.speakerId;
+    forgetCachedProfiles();
+    const second = await call(owner, 'sessions.create', { showId: show.id });
+    runSpeakers = [
+      { cluster: 0, talkSec: 5, embedding: voice, match: { speakerId: dana, score: 0.91 } },
+      {
+        cluster: 1,
+        talkSec: 3,
+        embedding: voice,
+        match: { speakerId: 'spk_other_team', score: 0.95 },
+      },
+    ];
+    await handlers.transcribe.run(
+      await transcribeJob(second.id, { segmentId: await seedRecording(second.id) }),
+    );
+    const sent = profilePuts.at(-1)!.body as unknown as {
+      speakers: { id: string; embeddings: unknown[] }[];
+    };
+    expect(sent.speakers).toEqual([
+      { id: dana, embeddings: [{ v: voice, model: 'titanet-test' }] },
+    ]);
+    // A strong match names the speaker by itself; a speaker of another team is ignored.
+    const turns = await call(owner, 'transcript.get', { sessionId: second.id });
+    expect(turns.map((t) => t.speaker)).toContain('Dana Kim');
+
+    // A weaker match is only suggested: the label stays until someone confirms.
+    const third = await call(owner, 'sessions.create', { showId: show.id });
+    runSpeakers = [{ cluster: 0, talkSec: 5, match: { speakerId: dana, score: 0.6 } }];
+    await handlers.transcribe.run(
+      await transcribeJob(third.id, { segmentId: await seedRecording(third.id) }),
+    );
+    expect((await call(owner, 'transcript.get', { sessionId: third.id }))[0]!.speaker).toBe(
+      'Speaker 1',
+    );
+    const review = await call(owner, 'transcript.review', {
+      sessionId: third.id,
+      kind: 'suggestedSpeakers',
+    });
+    expect(review.speakers).toEqual([
+      expect.objectContaining({
+        label: 'Speaker 1',
+        suggested: { speaker: 'Dana Kim', score: 0.6 },
+      }),
+    ]);
+    await call(owner, 'transcript.edit', {
+      sessionId: third.id,
+      edits: [{ speakerLabel: 'Speaker 1', speaker: 'Dana Kim' }],
+    });
+    expect((await call(owner, 'transcript.get', { sessionId: third.id }))[0]!.speaker).toBe(
+      'Dana Kim',
+    );
+
+    // Forgetting deletes the prints, resends the profile without them, and cannot be undone.
+    const puts = profilePuts.length;
+    expect(
+      await call(owner, 'transcript.forgetVoice', { sessionId: session.id, speaker: 'dana kim' }),
+    ).toEqual({ speaker: 'Dana Kim', forgotten: 1, erased: 2 });
+    expect(await db.select().from(schema.speakerVoiceprints)).toHaveLength(0);
+    // The voice is gone from the stored runs too (the enrolled cluster and the one named Dana);
+    // the other team's speaker keeps its vector.
+    const runs = await db.select({ speakers: schema.sttRuns.speakers }).from(schema.sttRuns);
+    expect(runs.flatMap((r) => r.speakers.filter((x) => x.embedding))).toEqual([
+      expect.objectContaining({
+        cluster: 1,
+        match: expect.objectContaining({ speakerId: 'spk_other_team' }),
+      }),
+    ]);
+    // A run finished with the old profile no longer names Dana.
+    const fourth = await call(owner, 'sessions.create', { showId: show.id });
+    runSpeakers = [{ cluster: 0, talkSec: 5, match: { speakerId: dana, score: 0.95 } }];
+    await handlers.transcribe.run(
+      await transcribeJob(fourth.id, { segmentId: await seedRecording(fourth.id) }),
+    );
+    expect((await call(owner, 'transcript.get', { sessionId: fourth.id }))[0]!.speaker).toBe(
+      'Speaker 1',
+    );
+    await vi.waitFor(() => expect(profilePuts.length).toBe(puts + 1));
+    expect((profilePuts.at(-1)!.body as unknown as { speakers: unknown[] }).speakers).toEqual([]);
+    const [forgot] = await db
+      .select()
+      .from(schema.changes)
+      .where(
+        and(eq(schema.changes.entity, 'speaker_voiceprint'), eq(schema.changes.kind, 'delete')),
+      );
+    expect(JSON.stringify(forgot)).not.toContain(voice);
+    await failsWith(call(owner, 'changes.revert', { changeId: forgot!.id }), 'conflict');
+  });
+
+  it('undoes an enrollment, and refuses one without a voice, a person or access', async () => {
+    const { owner, session } = await sttStudio();
+    const stranger = await makeUser('voice-stranger@example.com');
+    await handlers.transcribe.run(
+      await transcribeJob(session.id, { segmentId: await seedRecording(session.id) }),
+    );
+    // The default fake run carries no voice (like Deepgram's).
+    await failsWith(
+      call(owner, 'transcript.edit', {
+        sessionId: session.id,
+        edits: [{ speakerLabel: 'Speaker 1', speaker: 'Dana Kim', enrollVoice: true }],
+      }),
+      'bad_request',
+    );
+    runSpeakers = [{ cluster: 0, talkSec: 5, embedding: 'AAAA' }];
+    await handlers.transcribe.run(
+      await transcribeJob(session.id, { segmentId: await seedRecording(session.id, 100) }),
+    );
+    await failsWith(
+      call(owner, 'transcript.edit', {
+        sessionId: session.id,
+        edits: [{ speakerLabel: 'Speaker 1', speaker: 'Speaker 7', enrollVoice: true }],
+      }),
+      'bad_request',
+    );
+    const enroll = { speakerLabel: 'Speaker 1', speaker: 'Dana Kim', enrollVoice: true };
+    await failsWith(
+      call(stranger, 'transcript.edit', { sessionId: session.id, edits: [enroll] }),
+      'not_found',
+    );
+    await call(owner, 'transcript.edit', { sessionId: session.id, edits: [enroll] });
+    await failsWith(
+      call(stranger, 'transcript.forgetVoice', { sessionId: session.id, speaker: 'Dana Kim' }),
+      'not_found',
+    );
+    const [enrolled] = await db
+      .select()
+      .from(schema.changes)
+      .where(eq(schema.changes.entity, 'speaker_voiceprint'));
+    await call(owner, 'changes.revert', { changeId: enrolled!.id });
+    expect(await db.select().from(schema.speakerVoiceprints)).toHaveLength(0);
   });
 });
 

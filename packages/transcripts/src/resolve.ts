@@ -3,7 +3,7 @@
 // the same runs, edits and speaker map always give the same turns.
 
 import { type DbOrTx, newId } from '@nrvo/kernel';
-import { and, asc, eq, inArray, sql } from 'drizzle-orm';
+import { and, asc, eq, inArray, ne, sql } from 'drizzle-orm';
 import { transcriptsHost } from './config.ts';
 import { WORD_FLAGS } from './contract/transcriptRun.ts';
 import {
@@ -160,7 +160,8 @@ export async function speakerResolver(
       label: sessionSpeakers.label,
     })
     .from(sessionSpeakers)
-    .where(eq(sessionSpeakers.sessionId, sessionId));
+    // A suggestion (a voiceprint match below the auto threshold) names nobody until confirmed.
+    .where(and(eq(sessionSpeakers.sessionId, sessionId), ne(sessionSpeakers.source, 'suggested')));
   const ids = [
     ...new Set([
       ...maps.flatMap((m) => (m.speakerId ? [m.speakerId] : [])),
@@ -336,7 +337,11 @@ export async function carrySpeakerMap(
   oldRun: RunRow,
   newRun: RunRow,
 ): Promise<number> {
-  const maps = await db.select().from(sessionSpeakers).where(eq(sessionSpeakers.runId, oldRun.id));
+  // Suggestions stay with their run: the new run gets its own matches.
+  const maps = await db
+    .select()
+    .from(sessionSpeakers)
+    .where(and(eq(sessionSpeakers.runId, oldRun.id), ne(sessionSpeakers.source, 'suggested')));
   if (!maps.length) return 0;
   const spans = (run: RunRow) => {
     const out = new Map<number, [number, number][]>();
