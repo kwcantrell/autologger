@@ -108,6 +108,16 @@ export const env = {
   ),
   ytDlpExtraArgs: (process.env.YTDLP_EXTRA_ARGS ?? '').split(/\s+/).filter(Boolean),
   ffmpegPath: process.env.FFMPEG_PATH ?? 'ffmpeg',
+  /**
+   * Search by meaning (wiki_search, documents_find): an OpenAI-compatible /embeddings endpoint, as
+   * AutoLogger's. Unset: both search by words only.
+   */
+  embed: {
+    url: process.env.EMBED_URL?.trim().replace(/\/$/, '') || null,
+    /** Must return 2560 numbers: Qwen3-Embedding-4B (Ollama: qwen3-embedding:4b). */
+    model: process.env.EMBED_MODEL?.trim() || 'qwen3-embedding:4b',
+    apiKey: process.env.EMBED_API_KEY?.trim() || null,
+  },
 };
 
 export const storageConfigured = Boolean(env.s3.endpoint && env.s3.bucket);

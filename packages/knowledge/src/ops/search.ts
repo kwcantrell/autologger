@@ -6,49 +6,35 @@ import { defineOp } from '@nrvo/kernel';
 import { and, eq, inArray, isNull, or, type SQL, sql } from 'drizzle-orm';
 import { variantDescribed } from '../config.ts';
 import { normTitle, plainText, type WikiSearchHit } from '../contract/index.ts';
+import { type MeaningHit, meaningRank, pageSections } from '../meaning.ts';
 import { wikiPages as pages } from '../schema.ts';
 import { live, requireLayer } from '../wiki.ts';
 
 /** Characters of a section's text ranked and highlighted at most. */
 const SECTION_MAX_CHARS = 20_000;
-const HEADING = /^(#{1,6})\s+(.+?)\s*#*\s*$/;
-const FENCE = /^\s*(```|~~~)/;
 const HUB_LINE = /^\*\*Hub:\*\*\s*\[\[([^[\]|#\n]+)/m;
 
-interface Section {
-  /** Headings from the top of the page down to this part ([] before the first heading). */
-  trail: string[];
-  markdown: string;
-}
+export { pageSections } from '../meaning.ts';
 
-/** A page body cut at its Markdown headings (not inside code fences), each part with its trail. */
-export function pageSections(bodyMd: string): Section[] {
-  const out: Section[] = [{ trail: [], markdown: '' }];
-  const stack: { level: number; text: string }[] = [];
-  let fenced = false;
-  for (const line of bodyMd.split('\n')) {
-    if (FENCE.test(line)) fenced = !fenced;
-    const h = fenced ? null : HEADING.exec(line);
-    if (h) {
-      const level = h[1]!.length;
-      while (stack.length && stack.at(-1)!.level >= level) stack.pop();
-      stack.push({ level, text: plainText(h[2]!).trim() });
-      out.push({ trail: stack.map((s) => s.text), markdown: '' });
-      continue;
-    }
-    out.at(-1)!.markdown += `${line}\n`;
-  }
-  return out.filter((s) => s.trail.length || s.markdown.trim());
-}
+/** Pages scored by meaning per search at most, and pool sizes of each ranking before fusion. */
+const PAGES_MAX = 2000;
+const POOL = 200;
+/** Reciprocal rank fusion: rank r adds 1 / (RRF_K + r). */
+const RRF_K = 60;
+
+const excerpt = (t: string) => t.replace(/\s+/g, ' ').trim().slice(0, 200);
 
 variantDescribed(
   defineOp({
     name: 'wiki.search',
     description:
-      "Ranked full-text search over a wiki: a show's (showId; its team's shared wiki is searched too unless includeTeam is false) or the team's shared wiki (teamId). English stemming, web search syntax (words ANDed, \"quoted phrases\", -excluded, or). Pages are ranked by relevance (a title or alias match weighs most; long pages don't win just by repeating words), best first. Each hit: pageId, title, kind, showId / teamId (the wiki it is in), section (the headings down to the part of the page that matches best, e.g. \"Claims\"; null before the first heading), snippet (that part as read, links and citations shown as their labels, matches marked «…»), hub (the topic page named on the page's **Hub:** [[…]] line: title and pageId, pageId null when no page has that title; hub null when the page has no such line) and rank. kinds keeps pages of those kinds. Paged: limit (default 10, max 50) and offset; nextOffset is null when there are no more. Read a page with wiki_get; for an exact line to patch use wiki_list find.",
+      'Ranked full-text search over a wiki: a show\'s (showId; its team\'s shared wiki is searched too unless includeTeam is false) or the team\'s shared wiki (teamId). English stemming, web search syntax (words ANDed, "quoted phrases", -excluded, or). Pages are ranked by relevance (a title or alias match weighs most; long pages don\'t win just by repeating words), best first. When the server has embeddings, pages are also ranked by meaning — each page cut into its sections and chunks, so a question worded differently from the page (no words in common) still finds it — and the two rankings are fused; meaning: false searches words only, and byMeaning in the result says whether meaning was used. Each hit: pageId, title, kind, showId / teamId (the wiki it is in), section (the headings down to the part of the page that matches best, e.g. "Claims"; null before the first heading), snippet (that part as read, links and citations shown as their labels, matches marked «…»), hub (the topic page named on the page\'s **Hub:** [[…]] line: title and pageId, pageId null when no page has that title; hub null when the page has no such line), rank and matchedBy ("words", "meaning" or "both"; a meaning-only hit\'s section and snippet are the chunk it matched). kinds keeps pages of those kinds. Paged: limit (default 10, max 50) and offset; nextOffset is null when there are no more. Read a page with wiki_get; for an exact line to patch use wiki_list find.',
     kind: 'read',
     surfaces: ['web', 'mcp'],
-    async run(ctx, { showId, teamId, query, kinds, includeTeam = true, limit = 10, offset = 0 }) {
+    async run(
+      ctx,
+      { showId, teamId, query, kinds, includeTeam = true, meaning = true, limit = 10, offset = 0 },
+    ) {
       const layer = await requireLayer(ctx, { showId, teamId }, 'read');
       const teamPages = and(isNull(pages.showId), eq(pages.teamId, layer.teamId));
       const scope: SQL | undefined = layer.showId
@@ -61,31 +47,84 @@ variantDescribed(
       // found only by an alias is matched on this vector (a space's wiki is small).
       const head = sql`setweight(to_tsvector('english', ${pages.title} || ' ' || coalesce((select string_agg(a, ' ') from jsonb_array_elements_text(${pages.aliases}) a), '')), 'A')`;
       const rank = sql<number>`ts_rank(${head} || to_tsvector('english', ${pages.bodyMd}), ${q}, 1)`;
-      const rows = await ctx.db
-        .select({
-          id: pages.id,
-          title: pages.title,
-          kind: pages.kind,
-          showId: pages.showId,
-          teamId: pages.teamId,
-          bodyMd: pages.bodyMd,
-          rank,
-        })
-        .from(pages)
-        .where(
-          and(
-            live,
-            scope,
-            kinds ? inArray(pages.kind, kinds as never[]) : undefined,
-            sql`(${pages.search} @@ ${q} or ${head} @@ ${q})`,
-          ),
-        )
-        .orderBy(sql`${rank} desc`, pages.id)
-        .limit(limit + 1)
-        .offset(offset);
-      const more = rows.length > limit;
-      const page = rows.slice(0, limit);
-      if (!page.length) return { hits: [], nextOffset: null };
+      const inScope = and(live, scope, kinds ? inArray(pages.kind, kinds as never[]) : undefined);
+      const byWords = and(inScope, sql`(${pages.search} @@ ${q} or ${head} @@ ${q})`);
+      const columns = {
+        id: pages.id,
+        title: pages.title,
+        kind: pages.kind,
+        showId: pages.showId,
+        teamId: pages.teamId,
+        bodyMd: pages.bodyMd,
+      };
+      type Row = {
+        id: string;
+        title: string;
+        kind: string;
+        showId: string | null;
+        teamId: string | null;
+        bodyMd: string;
+      };
+
+      // By meaning too (when embeddings are on): the words ranking and the meaning ranking
+      // (pages by their best chunk) fused by reciprocal rank.
+      let fused:
+        | { row: Row; rank: number; matchedBy: WikiSearchHit['matchedBy']; meaning?: MeaningHit }[]
+        | null = null;
+      if (meaning) {
+        const all = (await ctx.db
+          .select(columns)
+          .from(pages)
+          .where(inScope)
+          .limit(PAGES_MAX)) as Row[];
+        const hits = await meaningRank(ctx, all, query);
+        if (hits) {
+          const words = await ctx.db
+            .select({ id: pages.id })
+            .from(pages)
+            .where(byWords)
+            .orderBy(sql`${rank} desc`, pages.id)
+            .limit(POOL);
+          const byId = new Map(all.map((r) => [r.id, r]));
+          const score = new Map<string, { s: number; words: boolean; meaning?: MeaningHit }>();
+          words.forEach((w, i) => score.set(w.id, { s: 1 / (RRF_K + i + 1), words: true }));
+          hits.slice(0, POOL).forEach((h, i) => {
+            const cur = score.get(h.pageId) ?? { s: 0, words: false };
+            score.set(h.pageId, { ...cur, s: cur.s + 1 / (RRF_K + i + 1), meaning: h });
+          });
+          fused = [...score]
+            .filter(([id]) => byId.has(id))
+            .sort(([a, x], [b, y]) => y.s - x.s || a.localeCompare(b))
+            .map(([id, v]) => ({
+              row: byId.get(id)!,
+              rank: v.s,
+              matchedBy: v.words && v.meaning ? 'both' : v.words ? 'words' : 'meaning',
+              ...(v.meaning ? { meaning: v.meaning } : {}),
+            }));
+        }
+      }
+      let listed: NonNullable<typeof fused>;
+      let more: boolean;
+      if (fused) {
+        listed = fused.slice(offset, offset + limit);
+        more = fused.length > offset + limit;
+      } else {
+        const rows = await ctx.db
+          .select({ ...columns, rank })
+          .from(pages)
+          .where(byWords)
+          .orderBy(sql`${rank} desc`, pages.id)
+          .limit(limit + 1)
+          .offset(offset);
+        more = rows.length > limit;
+        listed = rows.slice(0, limit).map(({ rank: r, ...row }) => ({
+          row: row as Row,
+          rank: Number(r),
+          matchedBy: 'words' as const,
+        }));
+      }
+      const page = listed.map((l) => l.row);
+      if (!page.length) return { hits: [], nextOffset: null, byMeaning: Boolean(fused) };
 
       // The best section of each page, ranked and highlighted by Postgres in one query.
       const sections = page.map((p) => pageSections(p.bodyMd));
@@ -135,20 +174,24 @@ variantDescribed(
       const hits: WikiSearchHit[] = page.map((p, i) => {
         const b = best.get(i);
         const sec = b ? sections[i]![b.s] : undefined;
+        const m = listed[i]!.meaning;
         const hub = hubTitles[i];
+        // The section the words matched; else the chunk the meaning matched.
+        const trail = sec ? sec.trail : (m?.trail ?? []);
         return {
           pageId: p.id,
           title: p.title,
           kind: p.kind,
           showId: p.showId,
           teamId: p.showId ? null : p.teamId,
-          section: sec?.trail.length ? sec.trail.join(' > ') : null,
-          snippet: b?.snippet ?? plainText(p.bodyMd).replace(/\s+/g, ' ').trim().slice(0, 200),
+          section: trail.length ? trail.join(' > ') : null,
+          snippet: b?.snippet ?? (m ? excerpt(m.text) : excerpt(plainText(p.bodyMd))),
           hub: hub ? hubOf(hub, p.showId) : null,
-          rank: Number(p.rank),
+          rank: listed[i]!.rank,
+          matchedBy: listed[i]!.matchedBy,
         };
       });
-      return { hits, nextOffset: more ? offset + limit : null };
+      return { hits, nextOffset: more ? offset + limit : null, byMeaning: Boolean(fused) };
     },
   }),
 );

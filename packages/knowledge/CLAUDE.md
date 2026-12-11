@@ -27,6 +27,8 @@ src/config.ts   configureKnowledge(host, config): scope kinds, page layouts, lab
 src/wiki.ts     layers, names and link resolution, link/citation indexes, page reads
 src/graph.ts    loadKnowledge (the graph of a space or team) and entity helpers
 src/moments.ts  MomentProvider: what the variant's moment search builds on
+src/meaning.ts  search by meaning: page sections and chunks (title + heading trail in front),
+                vectors in the kernel's text_vectors, meaningRank (wiki.search), embedWikiBacklog
 src/cleanup.ts  onSpacesDeleted / onSourcesDeleted (the variant calls them on delete)
 src/ops/        wiki.ts, graph.ts, study.ts (Study only), search.ts (wiki.search: ranked pages
                 with their best section; Study only, AutoLogger's own `search` covers its wiki)

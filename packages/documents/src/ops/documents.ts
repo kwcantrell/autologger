@@ -35,6 +35,7 @@ import {
   toSnapshotInfo,
   toSourceInfo,
 } from '../documents.ts';
+import { meaningSections } from '../meaning.ts';
 import { docSections, docSnapshots, docSources, documents } from '../schema.ts';
 import { basePath } from '../sections.ts';
 import { hostOf, normalizeUrl } from '../urls.ts';
@@ -456,14 +457,29 @@ function relaxedTsQuery(query: string): { words: string[]; tsquery: string } | n
   };
 }
 
+/** Sections the meaning ranking contributes at most, and reciprocal rank fusion's k. */
+const FIND_POOL = 200;
+const RRF_K = 60;
+
 defineOp({
   name: 'documents.find',
   description:
-    'Full-text search (English stemming; words ANDed, "quoted phrases", -excluded and OR allowed, as web search syntax) over the latest snapshot of every approved document in a space, or one document (documentId); trust (["primary", "reputable"]…) keeps only documents counting at those tiers now (documents counting at no tier are left out; with a trust filter a page can hold fewer than limit hits). A section matches on its own text, its heading, the headings above it and the document title, so "prompt caching pricing" finds the "Pricing" section of a page about prompt caching. Returns sections ranked by relevance (a long section does not outrank a short one just by repeating words; long sections are read in parts of about 3000 characters, paths "2.1", "2.1~2"…): documentId, title, url, trust tier, snapshotId, fetchedAt (when that snapshot was fetched), sectionPath, heading and a snippet with matches marked «…». Sections matching every word come first; when fewer than limit (default 20, max 100) do, sections matching at least half of the words follow them, best first, and relaxedQuery: true says such partial matches were added. Read the whole section with documents.read fromSection.',
+    'Full-text search (English stemming; words ANDed, "quoted phrases", -excluded and OR allowed, as web search syntax) over the latest snapshot of every approved document in a space, or one document (documentId); trust (["primary", "reputable"]…) keeps only documents counting at those tiers now (documents counting at no tier are left out; with a trust filter a page can hold fewer than limit hits). A section matches on its own text, its heading, the headings above it and the document title, so "prompt caching pricing" finds the "Pricing" section of a page about prompt caching. Returns sections ranked by relevance (a long section does not outrank a short one just by repeating words; long sections are read in parts of about 3000 characters, paths "2.1", "2.1~2"…): documentId, title, url, trust tier, snapshotId, fetchedAt (when that snapshot was fetched), sectionPath, heading and a snippet with matches marked «…». Sections matching every word come first; when fewer than limit (default 20, max 100) do, sections matching at least half of the words follow them, best first, and relaxedQuery: true says such partial matches were added. When the server has embeddings, sections are also ranked by meaning (each embedded with its document title and headings), so a question worded differently from the source still finds the passage, and the two rankings are fused: each hit says matchedBy ("words", "meaning" or "both"; a meaning-only hit\'s snippet is the section\'s start, unmarked), byMeaning says whether meaning was used, and meaning: false searches words only. Read the whole section with documents.read fromSection.',
   kind: 'read',
   surfaces: WRITE_SURFACES,
   async run(ctx, input) {
     await host().requireSpace(ctx, input.spaceId, 'read');
+    // By meaning too (embeddings on, meaning not false): the sections nearest the query.
+    const byMeaning =
+      input.meaning === false
+        ? null
+        : await meaningSections(
+            ctx.db,
+            input.spaceId,
+            input.query,
+            FIND_POOL,
+            input.documentId ? eq(documents.id, input.documentId) : undefined,
+          );
     const search = async (
       q: ReturnType<typeof sql>,
       opts: { minWords?: string[]; not?: string[] },
@@ -519,7 +535,9 @@ defineOp({
     };
     // `trust` filters on the tier each document counts at now (liveTrust), which SQL can't see, so
     // a filtered search reads more rows and keeps the first `limit` that pass.
-    const fetchLimit = input.trust ? input.limit * 4 : input.limit;
+    // Fused with meaning, the words ranking is read deeper so ranks below the page still count.
+    const wordsLimit = byMeaning ? Math.max(input.limit, FIND_POOL / 4) : input.limit;
+    const fetchLimit = input.trust ? wordsLimit * 4 : wordsLimit;
     const live = async (rows: Awaited<ReturnType<typeof search>>) => {
       const tiers = await liveTrust(
         ctx.db,
@@ -528,11 +546,11 @@ defineOp({
       return rows
         .map((r) => ({ ...r, trust: tiers.get(r.documentId) ?? null }))
         .filter((r) => !input.trust || (r.trust !== null && input.trust.includes(r.trust)))
-        .slice(0, input.limit);
+        .slice(0, wordsLimit);
     };
     const full = await live(await search(sql`websearch_to_tsquery('english', ${input.query})`, {}));
     let partial: typeof full = [];
-    const relaxed = full.length < input.limit ? relaxedTsQuery(input.query) : null;
+    const relaxed = full.length < wordsLimit ? relaxedTsQuery(input.query) : null;
     if (relaxed) {
       partial = (
         await live(
@@ -541,13 +559,66 @@ defineOp({
             not: full.map((h) => h.id),
           }),
         )
-      ).slice(0, input.limit - full.length);
+      ).slice(0, wordsLimit - full.length);
     }
-    const hits = [...full, ...partial].map(({ id: _id, sourceId: _s, fetchedAt, ...h }) => ({
-      ...h,
-      fetchedAt: fetchedAt.toISOString(),
-    }));
-    return partial.length ? { hits, relaxedQuery: true as const } : { hits };
+    const out = (
+      rows: typeof full,
+      matchedBy: (id: string) => 'words' | 'meaning' | 'both',
+      shownPartial: boolean,
+    ) => {
+      const hits = rows.map(({ id, sourceId: _s, fetchedAt, ...h }) => ({
+        ...h,
+        fetchedAt: fetchedAt.toISOString(),
+        matchedBy: matchedBy(id),
+      }));
+      return {
+        hits,
+        byMeaning: Boolean(byMeaning),
+        ...(shownPartial ? { relaxedQuery: true as const } : {}),
+      };
+    };
+    if (!byMeaning)
+      return out([...full, ...partial].slice(0, input.limit), () => 'words', partial.length > 0);
+
+    // Reciprocal rank fusion of the words ranking (full matches, then partial) and the meaning one.
+    const words = [...full, ...partial];
+    const score = new Map<string, number>();
+    words.forEach((w, i) => score.set(w.id, 1 / (RRF_K + i + 1)));
+    byMeaning.forEach((m, i) => score.set(m.id, (score.get(m.id) ?? 0) + 1 / (RRF_K + i + 1)));
+    const wordIds = new Set(words.map((w) => w.id));
+    const meaningIds = new Set(byMeaning.map((m) => m.id));
+    const onlyMeaning = byMeaning.filter((m) => !wordIds.has(m.id)).map((m) => m.id);
+    const extra = onlyMeaning.length
+      ? await live(
+          await ctx.db
+            .select({
+              id: docSections.id,
+              documentId: documents.id,
+              title: documents.title,
+              url: documents.url,
+              trust: documents.trust,
+              sourceId: documents.sourceId,
+              snapshotId: docSections.snapshotId,
+              fetchedAt: docSnapshots.fetchedAt,
+              sectionPath: docSections.path,
+              heading: docSections.heading,
+              snippet: sql<string>`left(regexp_replace(${docSections.text}, '[[:space:]]+', ' ', 'g'), 300)`,
+            })
+            .from(docSections)
+            .innerJoin(documents, eq(documents.latestSnapshotId, docSections.snapshotId))
+            .innerJoin(docSnapshots, eq(docSnapshots.id, docSections.snapshotId))
+            .where(inArray(docSections.id, onlyMeaning)),
+        )
+      : [];
+    const fused = [...words, ...extra]
+      .sort((a, b) => (score.get(b.id) ?? 0) - (score.get(a.id) ?? 0) || a.id.localeCompare(b.id))
+      .slice(0, input.limit);
+    const partialIds = new Set(partial.map((p) => p.id));
+    return out(
+      fused,
+      (id) => (wordIds.has(id) ? (meaningIds.has(id) ? 'both' : 'words') : 'meaning'),
+      fused.some((h) => partialIds.has(h.id)),
+    );
   },
 });
 

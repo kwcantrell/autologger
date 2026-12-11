@@ -23,6 +23,8 @@ STUDY_EXPORT_DIR=data/study-exports
 # S3_SECRET_ACCESS_KEY=study-secret S3_FORCE_PATH_STYLE=1 (raw document bytes; optional,
 # required for recordings),
 # STT_URL=http://localhost:8090 STT_TOKEN=… (transcribing recordings with apps/stt),
+# EMBED_URL=http://localhost:11434/v1 EMBED_MODEL=qwen3-embedding:4b (wiki_search and
+# documents_find by meaning; the same endpoint AutoLogger uses),
 # YTDLP_PATH / YTDLP_COOKIES_FILE / YOUTUBE_IMPORT=0 (YouTube downloads)
 ```
 

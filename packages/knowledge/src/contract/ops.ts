@@ -316,6 +316,8 @@ export const wikiSearchOpInputs = {
       /** Only pages of these kinds. */
       kinds: z.array(z.string().min(1).max(40)).min(1).max(20).optional(),
       includeTeam: z.boolean().default(true),
+      /** Rank by meaning too (when the server has embeddings); false: words only. */
+      meaning: z.boolean().default(true),
       limit: z.number().int().min(1).max(50).default(10),
       offset: z.number().int().min(0).max(10_000).default(0),
     })
@@ -337,8 +339,15 @@ export interface WikiSearchHit {
   hub: { title: string; pageId: string | null } | null;
   /** Relevance (higher is better), comparable within one result only. */
   rank: number;
+  /** What found it: the query's words, its meaning, or both. */
+  matchedBy: 'words' | 'meaning' | 'both';
 }
 
 export interface WikiSearchOpOutputs {
-  'wiki.search': { hits: WikiSearchHit[]; nextOffset: number | null };
+  'wiki.search': {
+    hits: WikiSearchHit[];
+    nextOffset: number | null;
+    /** Whether meaning was searched too (meaning not false and embeddings configured). */
+    byMeaning: boolean;
+  };
 }
