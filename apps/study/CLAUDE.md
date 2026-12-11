@@ -36,7 +36,8 @@ Agent workflows live in the repo's plugins: the research-wiki skill and its agen
   enforces it. Code both variants need moves into a package (`@nrvo/host`, the kernel, a
   module) in its own commit, with AutoLogger byte-identical (diff `listOps`, run its suite).
 - Study vocabulary in new code and descriptions: space, source, document. Module wire fields keep
-  their names (`showId` is a space id in knowledge ops).
+  their names (`showId` is a space id in knowledge ops; callers may pass `spaceId` instead,
+  through the kernel's `inputAliases` in `server/src/kernel.ts`).
 - **Trust decisions are human**: `sources.save`, `documents.approve/reject/withdraw`,
   `recordings.approve/reject/delete`, `wiki.approve`, `knowledge.export`, `spaces.update` stay
   web-only. Agents propose (`documents.propose`, `spaces.proposeSource`) and import recordings,

@@ -653,6 +653,42 @@ describe('MCP tool list', () => {
   });
 });
 
+describe('spaceId alias', () => {
+  it("lets agents name a space wiki by spaceId as well as the modules' showId", async () => {
+    const ana = await signUp('alias@example.test');
+    const agent = { ...ana, via: 'mcp' as const, clientName: 'Test Agent' };
+    const space = await call(ana, 'spaces.create', { name: 'Alias reading' });
+    const page = await call(
+      agent,
+      'wiki.upsert',
+      { spaceId: space.id, kind: 'concept', title: 'Idempotency', bodyMd: 'Retry safely.' },
+      'mcp',
+    );
+    expect(page.id).toBeTruthy();
+    const listed = await call(agent, 'wiki.list', { spaceId: space.id }, 'mcp');
+    expect(listed.pages.map((p: { title: string }) => p.title)).toContain('Idempotency');
+    expect((await call(ana, 'wiki.list', { spaceId: space.id })).total).toBe(listed.total);
+    expect(
+      await codeOf(call(agent, 'wiki.list', { spaceId: space.id, showId: space.id }, 'mcp')),
+    ).toBe('bad_request');
+    // Ops with their own spaceId keep it; no alias is added there.
+    await call(agent, 'documents.list', { spaceId: space.id }, 'mcp');
+
+    const tools = mcpTools().tools;
+    const props = (name: string) => {
+      const schema = tools.find((t) => t.name === name)!.inputSchema;
+      return { keys: Object.keys(schema.properties ?? {}), required: schema.required ?? [] };
+    };
+    const list = props('wiki_list');
+    expect(list.keys.indexOf('spaceId')).toBe(list.keys.indexOf('showId') - 1);
+    // A required showId (wiki_claims) is required no more: either name will do.
+    const claims = props('wiki_claims');
+    expect(claims.keys).toContain('spaceId');
+    expect(claims.required).not.toContain('showId');
+    expect(props('documents_list').keys.filter((k) => k === 'spaceId')).toHaveLength(1);
+  });
+});
+
 describe('seed', () => {
   it('creates the first space once: hub, Anthropic domains allowlisted, the rest proposed', async () => {
     const { seed, SEED_PROPOSED } = await import('./seed.ts');
