@@ -27,6 +27,8 @@ export interface WikiPageSummary {
 export interface WikiListItem extends WikiPageSummary {
   /** First paragraph of the body (headings skipped), at most 400 characters. */
   summary?: string;
+  /** With `sourcesChanged`: what changed in the sources it cites since its last save. */
+  sourceChanges?: WikiSourceChange[];
   bodyMd?: string;
   /** With `citesSession`: this page's citations of that session, in body order. */
   citations?: Omit<WikiCitation, 'sessionId'>[];
@@ -90,6 +92,17 @@ export interface WikiLint {
    * moments_search and graph_entity list those moments under the wrong pages (see TagWarning).
    */
   tagWarnings: { pageId: string; title: string; kind: WikiKind; blocks: TagWarning[] }[];
+  /**
+   * Names (a title or alias, normalized) that several pages of the wiki carry: a [[link]] reaches
+   * only one of them (titles win, then the first alias). Same kind: likely one entity twice
+   * (wiki.merge); different kinds: different things sharing a name (qualify one).
+   */
+  nameClashes: {
+    name: string;
+    /** The page [[name]] resolves to. */
+    resolvesTo: string;
+    pages: { pageId: string; title: string; kind: WikiKind; as: 'title' | 'alias' }[];
+  }[];
   /** Titles and aliases too short to tag free text in the graph (see taggableName). */
   untaggableNames: { pageId: string; title: string; kind: WikiKind; names: string[] }[];
   /**
@@ -131,6 +144,7 @@ export interface WikiLint {
     toolWords: number;
     tagWarnings: number;
     untaggableNames: number;
+    nameClashes: number;
     unheardLinks: number;
     goneSessions: number;
     layout: number;
@@ -273,12 +287,43 @@ export interface WikiSavedCitations extends WikiSavedReview {
   brokenCitations?: string[];
 }
 
+/**
+ * A source the page cites that changed after the page was last saved (wiki.get, wiki.list
+ * sourcesChanged): re-read the cited ranges or passages and fix the page, or save it unchanged.
+ */
+export interface WikiSourceChange {
+  /**
+   * transcript_edited: words or speakers changed in (or within 5 s of) a cited range;
+   * retranscribed: the whole transcript was replaced; document_withdrawn: the document is not
+   * approved (any time: its quotes are no evidence); document_changed: its text changed.
+   */
+  kind: 'transcript_edited' | 'retranscribed' | 'document_withdrawn' | 'document_changed';
+  /** The cited source (session / recording) of transcript changes. */
+  sourceId?: string;
+  /** The cited document of document changes, with its title. */
+  documentId?: string;
+  title?: string;
+  /** When (the latest such change); absent for a document whose withdrawal time is unknown. */
+  at?: string;
+  /** How many of the page's citations of that source or document it concerns. */
+  citations: number;
+  /** transcript_edited: the edited ranges near cited ones (seconds; first 5). */
+  ranges?: { startSec: number; endSec: number }[];
+}
+
 export interface WikiPage extends WikiPageSummary {
   bodyMd: string;
   /** Pages that link to this one via [[Title]] or an alias, by title; the first 50. */
   backlinks: { id: string; title: string; kind: WikiKind; showId: string | null }[];
   /** How many pages link to this one (backlinks lists at most 50). */
   backlinkCount: number;
+  /** Sources it cites that changed after its last save (wiki.get; absent when none). */
+  sourceChanges?: WikiSourceChange[];
+  /**
+   * Set when wiki.get returned only part of the body (section or claims): what bodyMd holds, and
+   * the whole body's length. Never save a partial body back as the page's body.
+   */
+  partial?: { section?: string; claims?: string[]; missingClaims?: string[]; bodyChars: number };
 }
 
 export interface WikiRevision {

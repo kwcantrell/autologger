@@ -34,6 +34,7 @@ import {
 import { ExtractRefused } from './extract.ts';
 import { extractIsolated } from './extractRun.ts';
 import { parseFeed } from './feeds.ts';
+import { embedDocSections } from './meaning.ts';
 import { type FetchPolicy, FetchRefused, guardedFetch } from './net.ts';
 import { ARXIV_API_HOST, waitForHostSlot } from './rateLimit.ts';
 import { robotsAllows } from './robots.ts';
@@ -205,6 +206,11 @@ async function saveExtraction(snapshotId: string, bytes: Uint8Array): Promise<st
     return row;
   });
   if (doc) documentsHost().notify(doc.spaceId, doc.id);
+  // Search by meaning: embed the new sections now, a batch at most (best effort: the worker's
+  // backlog pass catches up what fails or is left over).
+  await embedDocSections(db, { snapshotId, max: 256 }).catch((e: Error) =>
+    console.warn(`could not embed sections of snapshot ${snapshotId}: ${e.message}`),
+  );
   return `Extracted ${extracted.sections.length} section${extracted.sections.length === 1 ? '' : 's'}, ${extracted.text.length} characters (${extracted.extractor})`;
 }
 

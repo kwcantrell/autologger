@@ -13,6 +13,7 @@ export * from './contract/index.ts';
 export { type GitExportOptions, gitPushExport } from './exportGit.ts';
 export * from './graph.ts';
 export * from './host.ts';
+export * from './meaning.ts';
 export * from './moments.ts';
 export { KNOWLEDGE_SCHEMA, knowledge } from './schema.ts';
 export {

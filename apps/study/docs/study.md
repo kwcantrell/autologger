@@ -23,13 +23,16 @@ STUDY_EXPORT_DIR=data/study-exports
 # S3_SECRET_ACCESS_KEY=study-secret S3_FORCE_PATH_STYLE=1 (raw document bytes; optional,
 # required for recordings),
 # STT_URL=http://localhost:8090 STT_TOKEN=… (transcribing recordings with apps/stt),
+# EMBED_URL=http://localhost:11434/v1 EMBED_MODEL=qwen3-embedding:4b EMBED_API_KEY=… (wiki_search
+# and documents_find by meaning; the same endpoint AutoLogger uses; the model must return
+# 2560-number vectors, Qwen3-Embedding-4B),
 # YTDLP_PATH / YTDLP_COOKIES_FILE / YOUTUBE_IMPORT=0 (YouTube downloads)
 ```
 
 ```sh
 docker compose -f compose.study.yaml up -d            # Postgres :54339, S3 :9010
 npm run dev -w @nrvo/study-server               # API :8790 (applies migrations)
-npm run dev:worker -w @nrvo/study-server        # fetches, feeds, exports
+npm run dev:worker -w @nrvo/study-server        # fetches, feeds, exports, embeddings
 npm run dev -w @nrvo/study-web                  # web app :5183 (proxies /api, /auth, /mcp)
 npm run seed -w @nrvo/study-server -- --email you@example.com
 ```

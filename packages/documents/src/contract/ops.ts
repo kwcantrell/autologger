@@ -92,6 +92,8 @@ export const documentOpInputs = {
     documentId: id.optional(),
     /** Only documents of these trust tiers (default: all). */
     trust: z.array(z.enum(TRUST_TIER_VALUES)).min(1).max(3).optional(),
+    /** Rank by meaning too (when the server has embeddings); false: words only. */
+    meaning: z.boolean().default(true),
     limit: z.number().int().min(1).max(100).default(20),
   }),
   'documents.diff': z.object({

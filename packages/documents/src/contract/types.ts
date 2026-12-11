@@ -121,10 +121,14 @@ export interface DocumentFindHit {
   snippet: string;
   /** When the snapshot searched was fetched (ISO 8601): how current the passage is. */
   fetchedAt: string;
+  /** What found it: the query's words, its meaning, or both. */
+  matchedBy: 'words' | 'meaning' | 'both';
 }
 
 export interface DocumentFindResult {
   hits: DocumentFindHit[];
+  /** Whether meaning was searched too (meaning not false and embeddings configured). */
+  byMeaning: boolean;
   /**
    * True when sections matching only some of the words (at least half) were added after the
    * sections matching all of them, because fewer than `limit` matched all.

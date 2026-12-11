@@ -236,8 +236,10 @@ Each step is its own PR; tests pass at every step; MCP tool names unchanged thro
   Authorization keeps a single (team) path. Moving a course to a shared team is a team move.
 - **Timing:** kernel extraction starts after transcripts-v2 phase 1 merges, on a clean main.
   Until then: review phase 1 and apps/stt, and refine the knowledge config and host interface.
-- **Embeddings:** one kernel embedding client and text-hash cache used by all modules; each
-  module stores its own vectors in its own schema. `EMBED_URL` points at Ollama today and may
+- **Embeddings:** one kernel embedding client and text-hash cache (`kernel.text_vectors`) used
+  by all modules. AutoLogger's transcript windows keep their own table; Study's wiki chunks and
+  document sections live in `text_vectors` (each module cuts its own passages, title and
+  heading trail in front). `EMBED_URL` points at Ollama today and may
   point at `apps/stt` `/v1/embed` later (a config change).
 
 ## Step 1 as built (kernel)
@@ -274,8 +276,8 @@ from the plan above, and why:
   table was moved; the answers were "rename from public". Variant connections put `kernel` on
   their `search_path`, so existing raw SQL keeps working unqualified.
 - **Embeddings:** the kernel has the HTTP client (`embed`, batching, normalization, dimensions
-  check), `textHash`, `vectorLiteral` and `text_vectors`; instructions stay with the module that
-  embeds.
+  check), `textHash`, `vectorLiteral`, `text_vectors` and the cache helpers `ensureTextVectors`,
+  `textScores` and `embeddingModel`; instructions stay with the module that embeds.
 
 ## Step 2 as built (knowledge)
 
@@ -302,6 +304,7 @@ AutoLogger as its host. What differs from the plan above, and why:
     sourceRefs(ctx, teamId): Promise<Map<string, string | null>>;       // `@CODE-12:` refs
     sourceText(ctx, teamId, ranges): Promise<Map<number, string>>;      // lint: unheard links
     taggedMoments(ctx, sources, sourceIds): Promise<{ moments; untagged }>; // topics + events
+    transcriptChanges?(db, sourceIds, since): Promise<SourceTranscriptChange[]>; // sourceChanges
     storage: KnowledgeStorage;                            // wiki body uploads
     publicUrl(): string;                                  // JSON-LD @base
   }

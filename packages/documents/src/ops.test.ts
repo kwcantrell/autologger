@@ -1,7 +1,16 @@
 // The documents ops and jobs against real Postgres, a fake host and a local fixture server.
 
 import { readFileSync } from 'node:fs';
-import { type Actor, executeOp, type OpInput, type OpName, type Surface } from '@nrvo/kernel';
+import { createServer } from 'node:http';
+import type { AddressInfo } from 'node:net';
+import {
+  type Actor,
+  configureEmbeddings,
+  executeOp,
+  type OpInput,
+  type OpName,
+  type Surface,
+} from '@nrvo/kernel';
 import { eq } from 'drizzle-orm';
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import {
@@ -24,6 +33,7 @@ import {
 import { reanchor, resolveQuote } from './anchors.ts';
 import { configureDocuments } from './config.ts';
 import { dueFeeds, runDocFetch, runFeedPoll } from './jobs.ts';
+import { embedDocSections } from './meaning.ts';
 import { waitForHostSlot } from './rateLimit.ts';
 import { clearRobotsCache } from './robots.ts';
 import { docSections, docSources, documents, feedItems } from './schema.ts';
@@ -413,6 +423,78 @@ describe('search quality', () => {
   }
   const html = (title: string, body: string) =>
     `<html><head><title>${title}</title></head><body><article>${body}</article></body></html>`;
+
+  it('finds a passage worded differently from the query by meaning, fused with word matches', async () => {
+    // A fake embedding endpoint: words of a synonym group share one heavy dimension, other words
+    // hash into the rest, the instruction before "Query:" is ignored.
+    const groups = [
+      ['cost', 'price', 'pricing', 'money', 'expensive', 'cheap', 'tenth', 'quarter'],
+    ];
+    const vec = (text: string) => {
+      const t = text.includes('Query:') ? text.slice(text.indexOf('Query:') + 6) : text;
+      const v = new Array<number>(2560).fill(0);
+      for (const w of t.toLowerCase().match(/[a-z]+/g) ?? []) {
+        const g = groups.findIndex((gr) => gr.includes(w));
+        if (g >= 0) v[g]! += 5;
+        else v[10 + ([...w].reduce((h, c) => (h * 31 + c.charCodeAt(0)) % 2500, 7) % 2500)]! += 1;
+      }
+      return v;
+    };
+    const fake = createServer((req, res) => {
+      let body = '';
+      req.on('data', (c) => {
+        body += c;
+      });
+      req.on('end', () => {
+        const { input } = JSON.parse(body) as { input: string[] };
+        res.setHeader('content-type', 'application/json');
+        res.end(JSON.stringify({ data: input.map((t, index) => ({ index, embedding: vec(t) })) }));
+      });
+    });
+    await new Promise<void>((r) => fake.listen(0, '127.0.0.1', r));
+    const { port } = fake.address() as AddressInfo;
+    configureEmbeddings(() => ({
+      url: `http://127.0.0.1:${port}`,
+      apiKey: null,
+      model: 'fake-docs',
+    }));
+    try {
+      const owner = await spaceWithAllowlist();
+      const caching = await page(
+        owner,
+        'docs.test',
+        '/caching',
+        html(
+          'Prompt caching',
+          '<h2>Overview</h2><p>Reuse a long prefix across requests to save time.</p><h2>Pricing</h2><p>Cache writes cost a quarter more than base input tokens; reads cost a tenth.</p>',
+        ),
+      );
+      // Sections were embedded at fetch: nothing left in the backlog.
+      expect(await embedDocSections(db as never)).toBe(0);
+      const r = await call(owner, 'documents.find', { spaceId: 'spc_1', query: 'is it expensive' });
+      expect(r.byMeaning).toBe(true);
+      expect(r.hits[0]).toMatchObject({
+        documentId: caching,
+        heading: 'Pricing',
+        matchedBy: 'meaning',
+      });
+      const both = await call(owner, 'documents.find', {
+        spaceId: 'spc_1',
+        query: 'cache writes cost',
+      });
+      expect(both.hits[0]).toMatchObject({ heading: 'Pricing', matchedBy: 'both' });
+      const words = await call(owner, 'documents.find', {
+        spaceId: 'spc_1',
+        query: 'is it expensive',
+        meaning: false,
+      });
+      expect(words.byMeaning).toBe(false);
+      expect(words.hits.every((h) => h.matchedBy === 'words')).toBe(true);
+    } finally {
+      configureEmbeddings(() => null);
+      fake.close();
+    }
+  });
 
   it('ranks with title and heading context, filters by trust, and relaxes to half the words', async () => {
     const owner = await spaceWithAllowlist();
