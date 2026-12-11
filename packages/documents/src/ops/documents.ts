@@ -460,6 +460,11 @@ function relaxedTsQuery(query: string): { words: string[]; tsquery: string } | n
 /** Sections the meaning ranking contributes at most, and reciprocal rank fusion's k. */
 const FIND_POOL = 200;
 const RRF_K = 60;
+/**
+ * Fusion weight of a partial words match (half the words): weaker evidence than a full match, so
+ * one also matched by meaning does not crowd out the best meaning-only hits (retrieval eval, #542).
+ */
+const PARTIAL_WEIGHT = 0.5;
 
 defineOp({
   name: 'documents.find',
@@ -542,7 +547,7 @@ defineOp({
     // Fused with meaning, the words ranking is read deeper so ranks below the page still count.
     const wordsLimit = byMeaning ? Math.max(input.limit, FIND_POOL / 4) : input.limit;
     const fetchLimit = input.trust ? wordsLimit * 4 : wordsLimit;
-    const live = async (rows: Awaited<ReturnType<typeof search>>) => {
+    const live = async (rows: Awaited<ReturnType<typeof search>>, max = wordsLimit) => {
       const tiers = await liveTrust(
         ctx.db,
         rows.map((r) => ({ ...r, id: r.documentId, spaceId: input.spaceId })),
@@ -550,7 +555,7 @@ defineOp({
       return rows
         .map((r) => ({ ...r, trust: tiers.get(r.documentId) ?? null }))
         .filter((r) => !input.trust || (r.trust !== null && input.trust.includes(r.trust)))
-        .slice(0, wordsLimit);
+        .slice(0, max);
     };
     const full = await live(await search(sql`websearch_to_tsquery('english', ${input.query})`, {}));
     let partial: typeof full = [];
@@ -589,7 +594,8 @@ defineOp({
     // fusion (live), so a filtered-out document can hold a meaning rank: fine at these pool sizes.
     const words = [...full, ...partial];
     const score = new Map<string, number>();
-    for (const [i, w] of words.entries()) score.set(w.id, 1 / (RRF_K + i + 1));
+    for (const [i, w] of words.entries())
+      score.set(w.id, (i < full.length ? 1 : PARTIAL_WEIGHT) / (RRF_K + i + 1));
     for (const [i, m] of byMeaning.entries())
       score.set(m.id, (score.get(m.id) ?? 0) + 1 / (RRF_K + i + 1));
     const wordIds = new Set(words.map((w) => w.id));
@@ -615,6 +621,9 @@ defineOp({
             .innerJoin(documents, eq(documents.latestSnapshotId, docSections.snapshotId))
             .innerJoin(docSnapshots, eq(docSnapshots.id, docSections.snapshotId))
             .where(inArray(docSections.id, onlyMeaning)),
+          // All of them: these rows come in no order, so a cut at the words ranking's depth would
+          // drop meaning hits at random (the best one included).
+          onlyMeaning.length,
         )
       : [];
     const fused = [...words, ...extra]

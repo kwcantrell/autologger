@@ -288,7 +288,8 @@ Each step is its own PR, reviewed like steps 1–3 of the platform plan.
   `documents.find` and `wiki.search` also rank by meaning (sections and wiki chunks embedded with
   their title and heading trail into the kernel's `text_vectors`; documents at extraction and
   both in the worker's backlog pass) and fuse the two rankings by reciprocal rank, each hit
-  saying `matchedBy`; `meaning: false` searches words only.
+  saying `matchedBy` (in `documents.find` a half-the-words match weighs half a full one, so it
+  does not crowd out the best meaning hits); `meaning: false` searches words only.
   `wiki.search` (knowledge module, `ops/search.ts`, registered by Study only) ranks wiki pages
   and names the best-matching section, a snippet and the page's `**Hub:**`. `wiki.claims`
   (`ops/study.ts`) searches the claim index (`wiki_claims`) one claim at a time, by words, status
