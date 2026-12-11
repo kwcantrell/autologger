@@ -1,10 +1,11 @@
 # apps/autologger — working notes for agents
 
-AutoLogger is the first variant on the platform modules: live productions log timecoded events
-against a running clock, audio is transcribed, and agents build topics, dashboards and a show wiki
-over MCP. Everything AutoLogger owns lives in this folder; shared code is in `packages/` (kernel,
-host, ui and the knowledge, transcripts and media modules). Design: `ARCHITECTURE.md` and
-`docs/developers/platform-modules.md`; the repo-wide rules are in the root `CLAUDE.md`.
+AutoLogger is the main app on Nrvo: live productions log timecoded events against a running
+clock, audio is transcribed, and agents build topics, dashboards and a show wiki over MCP.
+Everything AutoLogger owns lives in this folder; shared code is in `packages/` (`@nrvo/kernel`,
+host, ui and the knowledge, transcripts and media modules). Design: this folder's
+`ARCHITECTURE.md` (the product) and the root `ARCHITECTURE.md` (the platform); the repo-wide rules
+are in the root `CLAUDE.md`.
 
 ## Layout
 
@@ -18,12 +19,16 @@ server/     @autologger/server — API, WebSockets, MCP, worker, migrations (Nod
   src/worker/        job handlers, media sweep, orphans, embeddings, nightly re-runs
   drizzle/           AutoLogger's migrations (kernel + knowledge + transcripts + media + app)
 web/        @autologger/web — Vite + React on @nrvo/ui with AutoLogger's adapter; /docs
-            is built from the repo's docs/ folder
+            is built from docs/ here plus the repo's docs/ (contributing, plugins)
 contract/   @autologger/contract — op inputs and outputs, entities, dashboard spec, WebSocket
             messages, timecode math; re-exports the module contracts (web, server, companion)
 companion/  companion-module-autologger — the Bitfocus Companion module (/ws/companion)
 importer/   @autologger/importer — autologger-import.mjs, the local import helper the server
             serves at /api/importer/autologger-import.mjs
+docs/       the docs site at /docs: index.md, guide/ (users), agents/ (MCP and plugins),
+            developers/ (architecture, self-hosting, MCP server, Companion, import helper,
+            knowledge graph); ui-inventory.md (unpublished: every screen and its states)
+compose.yaml, Dockerfile, deploy/Caddyfile   production deploy on one host (README.md)
 ```
 
 ## Rules
@@ -32,8 +37,11 @@ importer/   @autologger/importer — autologger-import.mjs, the local import hel
   `@nrvo/study-web`). Biome enforces it. Code both variants need moves into a package (the
   kernel, `@nrvo/host`, `@nrvo/ui` or a module) in its own commit, with every app's op
   catalog unchanged (diff `listOps`) and every app's suite passing.
-- Ops, authorization, change log, realtime and type stripping: the root `CLAUDE.md`. MCP tool
-  names and descriptions are a public API (plugins depend on them).
+- **Ops:** one file per domain in `server/src/ops/<domain>.ts`, input schema and output type in
+  `contract/src/ops.ts`, registered in `server/src/ops/index.ts` (whose order is the MCP tool
+  order). Authorize with `requireShow` / `requireSession` / `requireTeamRole`
+  (`server/src/core/authz.ts`). Change log, realtime and type stripping: the root `CLAUDE.md`. MCP
+  tool names and descriptions are a public API (the `autologger` plugin depends on them).
 - Schema: edit `server/src/db/schema.ts` (or the kernel's or a module's schema), then
   `npx drizzle-kit generate` in `apps/autologger/server`; a kernel or module schema change also needs
   `npm run db:generate -w @nrvo/study-server`. Never edit generated migrations.

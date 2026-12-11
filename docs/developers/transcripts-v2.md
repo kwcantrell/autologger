@@ -4,7 +4,10 @@ Status: phases 1 (runs, edits, read model, migration) and 2 (apps/stt batch) are
 built" sections below override the plan. Phases 3–5 are still planned (proposal 2026-12-09). Replaces the Deepgram-shaped `transcript_segments` model with
 immutable STT **runs**, a time-anchored **edit layer**, a derived **read model**, team-level
 **speakers** with voiceprints, and a transcription service of our own (`apps/stt`, Python,
-referred to as `~/stt` below; started as a separate repo and moved into this one).
+referred to as `~/stt` below; started as a separate repo and moved into this one). Written when
+AutoLogger was the only app: transcripts are now the `packages/transcripts` module and `apps/stt`
+serves every Nrvo app, so read "AutoLogger" in the contract sections as "the app" (AutoLogger's
+show and session wording stays where it describes AutoLogger's data).
 
 ## Why
 
@@ -26,20 +29,20 @@ compilation ranges). v2 keeps session seconds as the only durable address.
 
 ## Decisions
 
-| Area            | Decision                                                                                                                                                           |
-| --------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| Source of truth | Immutable STT runs + a time-anchored edit layer; the transcript agents read is derived                                                                             |
-| Corrections     | Time-anchored spans that re-apply to new runs when the words still match, otherwise flagged as conflicts                                                           |
-| Addressing      | Time + text only. Turns/paragraphs are derived views; no segment ids in tools                                                                                      |
-| Storage         | Run output as immutable compressed JSON in S3; Postgres holds the resolved read model and span tables                                                              |
-| Live            | Near-live: each recorder chunk is transcribed as it lands (provisional, visible to everyone, marked), then one final full-file pass                                |
-| Speakers        | Team-level speaker registry linked to wiki person pages; voiceprints opt-in per person, deletable                                                                  |
-| Auto-ID         | Auto-apply matches above a high threshold, suggest in the middle band, leave unknown below                                                                         |
-| Audio inputs    | Default: mixed mono/stereo (YouTube, files) and browser recording. Opt-in: multitrack (per-mic channels) and video, as extra evidence, not separate pipelines      |
-| Transcriber     | `~/stt` is the only API AutoLogger speaks. Any vendor fallback (Deepgram) is an adapter inside `~/stt`                                                             |
-| Adaptation      | Per-team: AutoLogger owns vocabulary, voiceprints and corrections and syncs a profile to `~/stt`, which may cache/build adapters but deletes everything on request |
-| Search          | Text + audio embedding windows from `~/stt`; `moments.search` blends text meaning, audio meaning and keywords                                                      |
-| Migration       | Existing Deepgram transcripts become runs; their change-log history becomes edits                                                                                  |
+| Area            | Decision                                                                                                                                                        |
+| --------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Source of truth | Immutable STT runs + a time-anchored edit layer; the transcript agents read is derived                                                                          |
+| Corrections     | Time-anchored spans that re-apply to new runs when the words still match, otherwise flagged as conflicts                                                        |
+| Addressing      | Time + text only. Turns/paragraphs are derived views; no segment ids in tools                                                                                   |
+| Storage         | Run output as immutable compressed JSON in S3; Postgres holds the resolved read model and span tables                                                           |
+| Live            | Near-live: each recorder chunk is transcribed as it lands (provisional, visible to everyone, marked), then one final full-file pass                             |
+| Speakers        | Team-level speaker registry linked to wiki person pages; voiceprints opt-in per person, deletable                                                               |
+| Auto-ID         | Auto-apply matches above a high threshold, suggest in the middle band, leave unknown below                                                                      |
+| Audio inputs    | Default: mixed mono/stereo (YouTube, files) and browser recording. Opt-in: multitrack (per-mic channels) and video, as extra evidence, not separate pipelines   |
+| Transcriber     | `~/stt` is the only transcription API an app speaks. Any vendor fallback (Deepgram) is an adapter inside `~/stt`                                                |
+| Adaptation      | Per-team: the app owns vocabulary, voiceprints and corrections and syncs a profile to `~/stt`, which may cache/build adapters but deletes everything on request |
+| Search          | Text + audio embedding windows from `~/stt`; `moments.search` blends text meaning, audio meaning and keywords                                                   |
+| Migration       | Existing Deepgram transcripts become runs; their change-log history becomes edits                                                                               |
 
 "The app never calls an LLM" still holds: `~/stt` is a speech model that returns words, tags and
 vectors, never generated prose.
@@ -182,10 +185,10 @@ straight from the data, without agents inferring it.
 
 ## `~/stt` API
 
-HTTP + JSON, bearer token, one tenant per AutoLogger instance. AutoLogger always sends
-presigned S3 URLs; `~/stt` never holds AutoLogger credentials.
+HTTP + JSON, bearer token, one tenant per app instance. The app always sends presigned S3 URLs;
+`~/stt` never holds the app's credentials.
 
-### Profiles (team adaptation; AutoLogger is the system of record)
+### Profiles (team adaptation; the app is the system of record)
 
 Types: `SttProfile` and friends in `packages/transcripts/src/contract/sttApi.ts`. What goes in a
 profile, measured: `apps/stt/docs/profiles.md`.
@@ -534,4 +537,4 @@ the TranscriptRun JSON Schema is `packages/transcripts/schema/transcript-run.v1.
 - **Web**: Settings → Show details → Transcriber / Quality / Nightly upgrade; the audio list has
   "Transcribe again with stt, accurate". `/api/capabilities` reports `stt`.
 - **Dev**: `compose.dev.yaml --profile stt` (GPU + NVIDIA Container Toolkit) or the venv; see
-  `docs/developers/self-hosting.md`.
+  `apps/autologger/docs/developers/self-hosting.md`.

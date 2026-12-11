@@ -1,17 +1,18 @@
 # stt
 
-Self-hosted speech-to-text for AutoLogger. AutoLogger submits a job with a presigned audio URL;
-`stt` transcribes it on the GPU (words with times and confidence, speaker clusters with
-embeddings and voiceprint matches, non-speech spans), PUTs a `TranscriptRun` JSON to a presigned
-URL and sends an HMAC-signed callback. A Deepgram adapter returns the same format as a fallback.
+Self-hosted speech-to-text shared by the Nrvo apps (AutoLogger, Study). An app's worker submits a
+job with a presigned audio URL; `stt` transcribes it on the GPU (words with times and confidence,
+speaker clusters with embeddings and voiceprint matches, non-speech spans), PUTs a `TranscriptRun`
+JSON to a presigned URL and sends an HMAC-signed callback. A Deepgram adapter returns the same
+format as a fallback.
 
-- Contract: AutoLogger `docs/developers/transcripts-v2.md` ("Run format", "`~/stt` API").
+- Contract: `docs/developers/transcripts-v2.md` at the repo root ("Run format", "`~/stt` API").
   Schema: `packages/transcripts/schema/transcript-run.v1.json` (generated from the zod contract in
   `packages/transcripts/src/contract/transcriptRun.ts`; the API types are in `sttApi.ts` there). Decisions beyond the doc (callback signing, error
   codes, profile versions, voiceprint models and thresholds, `spk: -1`, rules staying in
-  AutoLogger, `idempotencyKey`, `engine`, run `stats`): `CONTRACT-NOTES.md` (accepted).
+  the app, `idempotencyKey`, `engine`, run `stats`): `CONTRACT-NOTES.md` (accepted).
 - Models and why, accurate mode, and how close we are to Deepgram: `docs/models.md`.
-- What AutoLogger should send in a profile: `docs/profiles.md`.
+- What an app should send in a profile (AutoLogger's recipe): `docs/profiles.md`.
 
 All paths below are relative to this directory.
 
@@ -28,7 +29,7 @@ The first job downloads the models from Hugging Face (~3 GB, cached in
 
 | env | default | |
 | --- | --- | --- |
-| `STT_TOKEN` | (empty: no auth, dev only) | bearer token AutoLogger sends |
+| `STT_TOKEN` | (empty: no auth, dev only) | bearer token the apps send |
 | `STT_PORT` / `STT_HOST` | `8090` / `0.0.0.0` | |
 | `STT_DATA_DIR` | `./data` | SQLite (jobs, profiles) and per-job scratch files |
 | `STT_BACKEND` | `auto` | `local`, `deepgram`, or `auto` (local, else Deepgram) |
@@ -45,7 +46,7 @@ The first job downloads the models from Hugging Face (~3 GB, cached in
 | `STT_ACCURATE_KEEP_LOADED` | `0` | keep the ~66 GB accurate model loaded between jobs |
 | `STT_ACCURATE_BATCH` / `STT_ACCURATE_PIECE_SEC` | `4` / `600` | accurate-mode batching |
 | `STT_MATCH_SUGGEST` | `0.50` | voiceprint `match` is emitted at or above this cosine score |
-| `STT_MATCH_AUTO` | `0.70` | score AutoLogger auto-applies at (reported by `/healthz`) |
+| `STT_MATCH_AUTO` | `0.70` | score the apps auto-apply at (reported by `/healthz`) |
 
 Docker (build context = this directory; GPU needs the NVIDIA Container Toolkit on the host):
 
@@ -59,7 +60,7 @@ docker run --gpus all -p 8090:8090 -e STT_TOKEN=change-me -v stt-data:/data \
 
 ```
 PUT    /v1/profiles/{id}       body: {vocabulary, speakers, corrections, rules} → {version}
-                               (rules are applied by AutoLogger; here only biasing phrases)
+                               (rules are applied by the app; here only biasing phrases)
 GET    /v1/profiles/{id}       → {version, adapterStatus, counts}
 DELETE /v1/profiles/{id}       → 204 (purges prints, corrections, adapters)
 POST   /v1/jobs                → 202 {jobId, etaSec}   (optional idempotencyKey, engine,

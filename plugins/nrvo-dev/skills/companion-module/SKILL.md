@@ -42,7 +42,7 @@ built-in default (`localhost:18084`) is not the dev stack's port.
 - `npm run package` in `apps/autologger/companion` builds the installable `.tgz`.
 - Keep `version` in `apps/autologger/companion/package.json` and `apps/autologger/companion/companion/manifest.json`
   equal.
-- Update `docs/developers/companion-protocol.md` for protocol changes and `docs/guide/companion.md`
+- Update `apps/autologger/docs/developers/companion-protocol.md` for protocol changes and `apps/autologger/docs/guide/companion.md`
   for anything operators see.
 
 ## Report

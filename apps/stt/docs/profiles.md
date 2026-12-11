@@ -1,9 +1,9 @@
-# What AutoLogger should put in a profile
+# What an app should put in a profile
 
-`PUT /v1/profiles/{teamId}` is the only way team knowledge reaches the model. This is the
-recipe that measured best on the YMH import base (18 episodes, 6 shows); `scripts/build_profile.py`
-implements it against AutoLogger's dev database and is the reference for AutoLogger's profile
-builder. Results: "Measurements" below and in `docs/models.md`.
+`PUT /v1/profiles/{teamId}` is the only way team knowledge reaches the model. This is AutoLogger's
+recipe, the one that measured best on the YMH import base (18 episodes, 6 shows);
+`scripts/build_profile.py` implements it against AutoLogger's dev database and is the reference for
+AutoLogger's profile builder. Results: "Measurements" below and in `apps/stt/docs/models.md`.
 
 ## Vocabulary (`vocabulary[]`)
 

@@ -1,6 +1,6 @@
 ---
 name: transcripts-module
-description: Change the transcripts module (packages/transcripts) — transcript.* ops, edit kinds and transcript.review worklists, re-anchoring, speakers, runs and the read model, and AutoLogger's half of the TranscriptRun / stt API contract (Zod, JSON Schema, storing and reading runs, the stt client and job). Use when a task touches how transcripts are stored, corrected, reviewed or re-transcribed. Not for apps/stt Python code or its models (use `nrvo-dev:stt`), new tables in general (use `nrvo-dev:schema-change`), or fixing a transcript through MCP (use `autologger:transcript-cleanup`).
+description: Change the transcripts module (packages/transcripts) — transcript.* ops, edit kinds and transcript.review worklists, re-anchoring, speakers, runs and the read model, and the module's half of the TranscriptRun / stt API contract (Zod, JSON Schema, storing and reading runs, the stt client and job). Use when a task touches how transcripts are stored, corrected, reviewed or re-transcribed. Not for apps/stt Python code or its models (use `nrvo-dev:stt`), new tables in general (use `nrvo-dev:schema-change`), or fixing a transcript through MCP (use `autologger:transcript-cleanup`).
 argument-hint: "<what to change in the transcripts module>"
 ---
 

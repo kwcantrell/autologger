@@ -26,7 +26,9 @@ COPY packages/media packages/media
 COPY packages/ui packages/ui
 COPY apps/autologger/contract apps/autologger/contract
 COPY apps/autologger/web apps/autologger/web
-# The documentation pages at /docs are built into the web app from docs/.
+# The documentation pages at /docs are built into the web app from AutoLogger's docs
+# (apps/autologger/docs) and the repository's shared developer docs (docs/).
+COPY apps/autologger/docs apps/autologger/docs
 COPY docs docs
 RUN npm run build -w @autologger/web
 
@@ -52,7 +54,7 @@ COPY packages/documents packages/documents
 COPY packages/host packages/host
 COPY apps/autologger/contract apps/autologger/contract
 COPY apps/autologger/server apps/autologger/server
-# The local import helper, served at /api/importer/autologger-import.mjs (docs/developers/import-helper.md).
+# The local import helper, served at /api/importer/autologger-import.mjs (apps/autologger/docs/developers/import-helper.md).
 COPY apps/autologger/importer/autologger-import.mjs apps/autologger/importer/
 COPY --from=web /app/apps/autologger/web/dist apps/autologger/web/dist
 USER node

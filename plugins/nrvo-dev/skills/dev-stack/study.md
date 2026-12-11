@@ -3,7 +3,7 @@
 Study (`apps/study`) is its own deployment: own Postgres, S3, users and migrations. It shares the
 AutoLogger dev stack's stt service and embedding endpoint by URL only. Never point Study at
 AutoLogger's `autologger` database: the migration sets differ. Full guide:
-`docs/developers/study.md`.
+`apps/study/docs/study.md`.
 
 ## Pieces
 
@@ -16,7 +16,7 @@ AutoLogger's `autologger` database: the migration sets differ. Full guide:
 | Web (Vite)                                   | `localhost:5183`, proxies `/api`, `/auth`, `/mcp` to :8790 | `npm run dev -w @nrvo/study-web`                                                            |
 
 The `dev` scripts read `.env.study` at the repo root (never committed, never edited by agents; if
-it is missing, show the user the block in `docs/developers/study.md` → "Locally"). The required
+it is missing, show the user the block in `apps/study/docs/study.md` → "Locally"). The required
 values: `STUDY_DATABASE_URL=postgres://study:study@localhost:54339/study`,
 `STUDY_PUBLIC_URL=http://localhost:5183`, `DEV_LOGIN=1`. `DATABASE_URL` is never read.
 

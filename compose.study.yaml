@@ -1,4 +1,4 @@
-# Study on this machine, beside the AutoLogger dev stack (docs/developers/study.md):
+# Study on this machine, beside the AutoLogger dev stack (apps/study/docs/study.md):
 #   docker compose -f compose.study.yaml --env-file .env.study up -d
 # Its own Postgres (port 54339) and S3 bucket (port 9010); it shares the dev stack's stt service
 # and embedding endpoint by URL. Run the server, worker and web app from the repo (npm run

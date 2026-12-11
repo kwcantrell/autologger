@@ -1,6 +1,6 @@
 ---
 name: contribute
-description: The AutoLogger workflow from idea to pull request — scope, branch, pick the guide for the area of code, test, review, commit, open the PR. Use when someone wants to fix a bug, add a feature or make any change to autologger and asks how to go about it, or "what's the process". Not for the first tour of the codebase (use nrvo-dev:start-here) or the final pre-PR check (use nrvo-dev:pr-ready).
+description: The Nrvo workflow from idea to pull request — scope, branch, pick the guide for the area of code, test, review, commit, open the PR. Use when someone wants to fix a bug, add a feature or make any change to this repo (AutoLogger, Study, the kernel or a module) and asks how to go about it, or "what's the process". Not for the first tour of the codebase (use nrvo-dev:start-here) or the final pre-PR check (use nrvo-dev:pr-ready).
 argument-hint: "<what you want to change>"
 ---
 
@@ -9,7 +9,8 @@ argument-hint: "<what you want to change>"
 ## 1. Scope it
 
 - One concern per change. If the request mixes a feature with a refactor, split it.
-- Check it fits `ARCHITECTURE.md` ("Decisions", "Deliberately removed"). A proposal that brings
+- Check it fits the root `ARCHITECTURE.md` (platform rules) and the app's own (AutoLogger:
+  `apps/autologger/ARCHITECTURE.md`, "Decisions", "Deliberately removed"). A proposal that brings
   back a removed thing — in-app LLM calls, bespoke REST routes, RLS policies, sandboxed dashboard
   code — needs a design discussion on an issue first, not a PR.
 - Write one or two sentences on what will be different for a user, agent or developer. That
@@ -45,21 +46,24 @@ All in the `nrvo-dev` plugin:
 | Designing or restyling a screen                         | `ui-designer` agent (with the `impeccable` skill)        |
 | React structure, re-renders, simplification             | `react-expert` agent                                     |
 
-Every change keeps the rules in `CLAUDE.md`: authorization inside the op, `ctx.record` for
-content writes, contract types for every input and output, op descriptions an agent can act on,
-module and kernel boundaries, no edits to generated migrations or `.env` files (a hook blocks
-those). A module has its own `CLAUDE.md`: read it before changing that module.
+Every change keeps the rules in the root `CLAUDE.md` and the app's (`apps/<name>/CLAUDE.md`):
+authorization inside the op, `ctx.record` for content writes, contract types for every input and
+output, op descriptions an agent can act on, module and kernel boundaries, no edits to generated
+migrations or `.env` files (a hook blocks those). A module has its own `CLAUDE.md`: read it before
+changing that module.
 
 ## 4. Test it
 
-- Server behaviour: a focused test in `apps/autologger/server/src/test` (module ops: where the module's `CLAUDE.md` says, usually `apps/autologger/server/src/test`;
-  documents: `packages/documents/test`) —
+- Server behaviour: a focused test in the app's server tests (AutoLogger:
+  `apps/autologger/server/src/test`; module ops: where the module's `CLAUDE.md` says, usually
+  `apps/autologger/server/src/test`; documents: `packages/documents/test`) —
   happy path, a permission failure, undo when it writes content. Real Postgres; keep it lean.
 - UI: check it in the browser against the dev stack, with a second tab for live updates and a
   390 px wide window (`browser-smoke` agent for the main flows).
 - MCP-exposed ops: `mcp-check`.
-- Docs: a change users, agents or operators would notice updates its page under `docs/guide/`,
-  `docs/agents/` or `docs/developers/` in the same PR.
+- Docs: a change users, agents or operators would notice updates its page in the same PR: the
+  app's `apps/<name>/docs/` (AutoLogger: `guide/`, `agents/`, `developers/`) or the platform's
+  `docs/developers/`.
 
 ## 5. Review it
 

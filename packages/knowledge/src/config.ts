@@ -35,7 +35,7 @@ export interface KnowledgeConfig {
   descriptions?: Readonly<Record<string, string>>;
 }
 
-/** Features a research variant turns on (docs/developers/study-variant.md). */
+/** Features a research variant turns on (apps/study/docs/study-variant.md). */
 export interface KnowledgeExtensions {
   /** Parse, index and lint `[label](@doc:<docId>#"quote")` citations (host.docAnchors). */
   docCitations?: boolean;

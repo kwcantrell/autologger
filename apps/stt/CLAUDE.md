@@ -5,7 +5,7 @@ transcripts module's client); nothing else calls it. Python 3.12, uv-managed, Fa
 
 ## The contract
 
-- Defined in AutoLogger `docs/developers/transcripts-v2.md` ("Run format (TranscriptRun v1)"
+- Defined in the repo's `docs/developers/transcripts-v2.md` ("Run format (TranscriptRun v1)"
   and "`~/stt` API"). The zod contract is `packages/transcripts/src/contract/transcriptRun.ts`
   (the run) and `sttApi.ts` (profiles, jobs, callbacks); tests validate runs against the
   generated `packages/transcripts/schema/transcript-run.v1.json`
@@ -13,7 +13,7 @@ transcripts module's client); nothing else calls it. Python 3.12, uv-managed, Fa
 - Gaps and extensions we implement are written up in `CONTRACT-NOTES.md`. Never deviate
   silently: a contract change needs the design doc, `packages/transcripts`, the schema, this
   service and both workers (AutoLogger's and Study's) changed together. Use the `nrvo-dev:stt` skill
-  (`contract-change.md`, with `nrvo-dev:transcripts-module` for AutoLogger's half).
+  (`contract-change.md`, with `nrvo-dev:transcripts-module` for the module's half).
 - Times are seconds from the first sample of the submitted audio. Optional outputs are
   omitted, never null. Unknown `outputs` are ignored.
 

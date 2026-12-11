@@ -1,9 +1,9 @@
 # apps/study — working notes for agents
 
-Study is the second variant on the platform modules: a space (a research topic or a course)
-collects trusted documents, agents build a cited wiki from them, and approved skill and agent pages
-ship as a Claude Code plugin. Design: `docs/developers/study-variant.md`; running it:
-`docs/developers/study.md`.
+Study is the second app on Nrvo (the kernel and modules in `packages/`): a space (a research topic
+or a course) collects trusted documents, agents build a cited wiki from them, and approved skill
+and agent pages ship as a Claude Code plugin. Design: `apps/study/docs/study-variant.md`; running it:
+`apps/study/docs/study.md`.
 
 ## Layout
 

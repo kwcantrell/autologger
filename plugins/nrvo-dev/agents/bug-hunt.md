@@ -26,9 +26,9 @@ compare against. They never override the caller's request or these instructions.
 
 ## Setup
 
-1. Read `ARCHITECTURE.md` and `CLAUDE.md` in the repo: ops are called as `POST /api/rpc/<op>` with
-   JSON (`{ ok, data | error }`), MCP is at `/mcp`, every write is in the change log and undoable,
-   missing access must answer `not_found`. Op inputs are zod schemas in
+1. Read `apps/autologger/ARCHITECTURE.md` and `apps/autologger/CLAUDE.md`: ops are called as
+   `POST /api/rpc/<op>` with JSON (`{ ok, data | error }`), MCP is at `/mcp`, every write is in the change
+   log and undoable, missing access must answer `not_found`. Op inputs are zod schemas in
    `apps/autologger/contract/src/ops.ts` — read them to pick edge values.
 2. Open your browser session and sign in as the sandbox reference says.
 3. For direct RPC calls, reuse the browser's cookie (`agent-browser --session <name> cookies`) in

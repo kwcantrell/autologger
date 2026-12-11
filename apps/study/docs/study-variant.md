@@ -2,7 +2,7 @@
 
 Status: built (2026-12-10); the sections up to Build order are the original proposal, the "as
 built" sections describe what exists. The second app built on the platform modules
-([platform-modules.md](platform-modules.md)). A **space** (a course or a research topic) collects
+([platform-modules.md](../../../docs/developers/platform-modules.md)). A **space** (a course or a research topic) collects
 **sources** — documents (papers, blog posts, docs pages) and recordings (lectures, talks,
 YouTube playlists) — and agents turn them into a cited **wiki** and, from it, **Claude Code skills
 and agents** exported as a plugin.

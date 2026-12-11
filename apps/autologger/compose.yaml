@@ -1,6 +1,12 @@
-# Production-style deployment on one host:
-#   docker compose up -d --build
-# Configure via .env next to this file (see .env.example; DATABASE_URL / S3_* are set here).
+# AutoLogger, production-style, on one host. From the repository root:
+#   docker compose -f apps/autologger/compose.yaml --env-file .env up -d --build
+# Configure via .env at the repository root (see .env.example; DATABASE_URL / S3_* are set here).
+# Paths below are relative to this folder; the image builds from the repository root.
+
+# Pinned so volumes (autologger_pgdata, autologger_media, autologger_caddy) keep their names
+# whatever the checkout folder is called. A host that ran the old root compose.yaml from a folder
+# not named "autologger" sets COMPOSE_PROJECT_NAME to that folder name in .env instead.
+name: autologger
 
 x-app-env: &app-env
   NODE_ENV: production
@@ -19,7 +25,7 @@ x-app-env: &app-env
   S3_SECRET_ACCESS_KEY: ${S3_PASSWORD:?set S3_PASSWORD}
   S3_FORCE_PATH_STYLE: "1"
   DEEPGRAM_API_KEY: ${DEEPGRAM_API_KEY:-}
-  # YouTube bot check (docs/developers/self-hosting.md): mount the cookies file into app and worker (below).
+  # YouTube bot check (apps/autologger/docs/developers/self-hosting.md): mount the cookies file into app and worker (below).
   YTDLP_COOKIES_FILE: ${YTDLP_COOKIES_FILE:-}
   YTDLP_PROXY: ${YTDLP_PROXY:-}
   YTDLP_EXTRA_ARGS: ${YTDLP_EXTRA_ARGS:-}
@@ -27,7 +33,7 @@ x-app-env: &app-env
   YOUTUBE_IMPORT: ${YOUTUBE_IMPORT:-}
   YOUTUBE_COMMENTS_PER_TEAM: ${YOUTUBE_COMMENTS_PER_TEAM:-}
   # Self-hosted transcription (apps/stt) for shows whose transcriber is stt, and its nightly
-  # accurate re-runs (docs/developers/self-hosting.md, "Transcription service").
+  # accurate re-runs (apps/autologger/docs/developers/self-hosting.md, "Transcription service").
   STT_URL: ${STT_URL:-}
   STT_TOKEN: ${STT_TOKEN:-}
   STT_JOB_TIMEOUT_MIN: ${STT_JOB_TIMEOUT_MIN:-}
@@ -55,10 +61,10 @@ x-app-env: &app-env
 
 services:
   app:
-    build: .
+    build: { context: ../.., dockerfile: apps/autologger/Dockerfile }
     restart: unless-stopped
     environment: *app-env
-    # With YTDLP_COOKIES_FILE=/run/secrets/youtube-cookies.txt in .env:
+    # With YTDLP_COOKIES_FILE=/run/secrets/youtube-cookies.txt in .env (./secrets is apps/autologger/secrets):
     # volumes: ["./secrets/youtube-cookies.txt:/run/secrets/youtube-cookies.txt:ro"]
     depends_on:
       postgres: { condition: service_healthy }
@@ -74,7 +80,7 @@ services:
       interval: 15s
 
   worker:
-    build: .
+    build: { context: ../.., dockerfile: apps/autologger/Dockerfile }
     restart: unless-stopped
     command: ["node", "src/worker/main.ts"]
     environment: *app-env
@@ -83,8 +89,8 @@ services:
       app: { condition: service_healthy }
 
   postgres:
-    # postgres:17-alpine plus pgvector (deploy/postgres/Dockerfile).
-    build: deploy/postgres
+    # postgres:17-alpine plus pgvector (deploy/postgres/Dockerfile at the repository root).
+    build: ../../deploy/postgres
     image: nrvo-postgres:17-pgvector
     restart: unless-stopped
     environment:

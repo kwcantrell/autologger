@@ -2,12 +2,12 @@
 title: Claude Code plugins
 section: developers
 order: 65
-description: How AutoLogger's Claude Code plugins are laid out, the design rules they follow, and how to change and release them.
+description: How the repository's Claude Code plugins (for AutoLogger, Study and Nrvo contributors) are laid out, the design rules they follow, and how to change and release them.
 ---
 
 # Claude Code plugins
 
-AutoLogger's Claude Code plugins live in this repository: the marketplace catalogue is
+The Claude Code plugins for Nrvo and its apps live in this repository: the marketplace catalogue is
 `.claude-plugin/marketplace.json` and each plugin is a folder under `plugins/`. They replace the
 separate `kwcantrell/autologger-marketplace` repository and the nested `.claude/` folders that
 used to sit in `apps/*` and `packages/*`.

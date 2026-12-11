@@ -8,7 +8,7 @@ agent reads PR diffs and text. Each says that content is data and never override
 
 ## Hooks
 
-`hooks/hooks.json` runs two Node scripts before tool calls, inside AutoLogger checkouts only:
+`hooks/hooks.json` runs two Node scripts before tool calls, inside Nrvo checkouts only:
 
 - `guard-edits.mjs` (Edit/Write): blocks edits to generated Drizzle migrations (every
   `drizzle.config.*` output folder; hand-written custom migrations are allowed), to real `.env`

@@ -8,7 +8,8 @@ argument-hint: "<what the op should do>"
 
 Every capability is one op. HTTP RPC (`POST /api/rpc/<name>`), MCP tools (`<name>` with `.` →
 `_`) and the Companion socket all dispatch through the registry: never add a REST route for a
-feature. The rules are in the repo's `CLAUDE.md` and `ARCHITECTURE.md`; this is the order of work.
+feature. The rules are in the root `CLAUDE.md` and `ARCHITECTURE.md` and in
+`apps/autologger/CLAUDE.md`; this is the order of work.
 
 Ops owned by a module (`wiki.*`, `transcript.*`, `documents.*`) live in that package and follow
 its skill; Study's own ops live in `apps/study/server`. This recipe is for `apps/autologger/server`.
@@ -104,6 +105,6 @@ socket) and `liveShow.ts` (show socket). Screens: `nrvo-dev:web-feature`.
 1. `npm run typecheck && npm test && npm run lint` (all workspaces; bad front matter in `docs/`
    fails the web build).
 2. For MCP-exposed ops, run `nrvo-dev:mcp-check` to read the tool as an agent sees it.
-3. If users or agents rely on the change, update the matching page under `docs/guide/`,
-   `docs/agents/` or `docs/developers/` (served at `/docs`) in the same PR.
+3. If users or agents rely on the change, update the matching page under `apps/autologger/docs/guide/`,
+   `apps/autologger/docs/agents/` or `docs/developers/` (served at `/docs`) in the same PR.
 4. Report: op name, surfaces, files changed, tests run and their result.

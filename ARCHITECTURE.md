@@ -1,117 +1,76 @@
-# AutoLogger 3 — Architecture
+# Nrvo — Architecture
 
-A clean rebuild of AutoLogger. Same product and look, new internals, agent-native from the start.
+Nrvo is a kernel for building agent-native apps. An app defines each capability once, as an op;
+the platform serves it to the app's web client (HTTP RPC), to AI agents (MCP tools) and to other
+clients (WebSockets), with sign-in, authorization, an undoable change log, realtime updates and a
+job queue built in. Reusable **modules** (knowledge, transcripts, media, documents) add whole
+features an app switches on by implementing a small host interface.
 
-## Product in one paragraph
+**Apps never call an LLM.** (They may call an embedding model, which only turns text into vectors
+for search by meaning.) External agents connect over MCP, act as the user who authorised them, and
+every write they make is attributed and can be undone.
 
-Operators log events against running timecode during a live session (hotkeys 1–9, transport,
-Bitfocus Companion hardware). Audio is recorded or imported (local file, YouTube) and transcribed
-by Deepgram or the self-hosted `apps/stt` service. **The app itself never calls an LLM.** (It may call an embedding model, which only
-turns text into vectors for search by meaning: see the table and _Search by meaning_ below.) External agents (Claude Code, claude.ai,
-Claude Desktop, any MCP client) connect over MCP and create topics, events, dashboards and wiki
-pages, acting as the user who authorised them. Every agent write applies immediately, is recorded
-in the change log, and can be undone from the session's **Agents** tab.
+This file covers the platform. Each app documents itself: AutoLogger in
+[apps/autologger/ARCHITECTURE.md](apps/autologger/ARCHITECTURE.md), Study in
+[apps/study/docs/study-variant.md](apps/study/docs/study-variant.md). The design history of the
+split into kernel, modules and apps is [docs/developers/platform-modules.md](docs/developers/platform-modules.md).
 
 ## Decisions (fixed)
 
-| Area               | Decision                                                                                                                                             |
-| ------------------ | ---------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Language / runtime | TypeScript, Node ≥ 22, npm workspaces                                                                                                                |
-| Server             | Hono on `@hono/node-server`, WebSockets via `ws`                                                                                                     |
-| Web                | Vite + React 19 SPA, Tailwind v4, shadcn-style primitives on `@base-ui/react`, TanStack Query, wouter                                                |
-| DB                 | Plain Postgres 17+, Drizzle ORM + drizzle-kit migrations. Authorization lives in the ops layer (no RLS)                                              |
-| Auth (humans)      | Google OAuth (arctic), DB-backed session cookie. Instance superadmin approves new sign-ups. `DEV_LOGIN=1` enables a dev-only email login             |
-| Auth (agents)      | OAuth 2.1 authorization server (DCR + PKCE + refresh) **and** personal access tokens. Both act as the user                                           |
-| Auth (Companion)   | Device tokens created in Settings, bound to a user + show                                                                                            |
-| Tenancy            | Teams → Shows → Sessions. Team roles `owner` / `admin` / `member`; members reach shows only via grants; owner/admin see all team shows               |
-| Media              | S3-compatible object storage (SeaweedFS in compose) via presigned URLs                                                                               |
-| Transcription      | Deepgram pre-recorded (default) or the self-hosted apps/stt service (`transcriptionEngine: 'stt'` per show or session, `STT_URL`), run by the worker |
-| Search by meaning  | Optional: an OpenAI-compatible embeddings endpoint (`EMBED_URL`, Ollama with Qwen3-Embedding-4B locally); vectors in pgvector                        |
-| Jobs               | Postgres `jobs` table, `FOR UPDATE SKIP LOCKED`                                                                                                      |
-| Realtime           | In-process bus + Postgres `LISTEN/NOTIFY` so worker writes reach WebSocket clients                                                                   |
-| Dashboards         | Declarative JSON spec (validated by Zod). No agent code ever runs; markdown rendered without HTML                                                    |
-| Deploy             | Docker Compose on one host: `app`, `worker`, `postgres`, `s3` (SeaweedFS), `caddy`                                                                   |
-| Tests              | Lean: ops-layer tests against real Postgres + a few E2E smoke tests                                                                                  |
+| Area               | Decision                                                                                                                           |
+| ------------------ | ---------------------------------------------------------------------------------------------------------------------------------- |
+| Language / runtime | TypeScript, Node ≥ 22, npm workspaces. Server code runs on Node type stripping (erasable TypeScript only, `.ts` relative imports)  |
+| Server             | Hono on `@hono/node-server`, WebSockets via `ws`                                                                                   |
+| Web                | Vite + React 19 SPA per app, Tailwind v4, shadcn-style primitives on `@base-ui/react` (`@nrvo/ui`), TanStack Query                 |
+| DB                 | Plain Postgres 17+ with pgvector, Drizzle ORM + drizzle-kit migrations. Authorization lives in the ops layer (no RLS)              |
+| Auth (humans)      | Google OAuth, DB-backed session cookie; an instance superadmin approves new sign-ups. `DEV_LOGIN=1` enables a dev-only email login |
+| Auth (agents)      | OAuth 2.1 authorization server (DCR + PKCE + refresh) **and** personal access tokens. Both act as the user                         |
+| Storage            | S3-compatible object storage via presigned URLs (`@nrvo/kernel/storage`)                                                           |
+| Jobs               | Postgres `kernel.jobs` table, `FOR UPDATE SKIP LOCKED`; each app runs its own worker process                                       |
+| Realtime           | In-process bus + Postgres `LISTEN/NOTIFY`, so worker writes reach WebSocket clients                                                |
+| Search by meaning  | Optional: an OpenAI-compatible embeddings endpoint (`EMBED_URL`); vectors in pgvector (`kernel.text_vectors`)                      |
+| Tests              | Lean: ops-level tests against real Postgres                                                                                        |
 
 ## Layout
 
 ```
-packages/kernel     what every module and variant builds on (docs/developers/platform-modules.md):
-                    ops registry, Ctx/actor, errors, ids, change log + undo registry, scope
-                    hooks, realtime bus, job queue, embedding client, and the kernel tables
-                    (users, teams, credentials, changes, jobs, text_vectors) in the `kernel`
-                    Postgres schema. Knows no AutoLogger nouns; imports nothing from apps/*
-packages/knowledge  the knowledge module: wiki pages, revisions, links, uploads, citations,
-                    lint and the knowledge graph (wiki.*, graph.entity/entities/export), its
-                    tables in the `knowledge` schema, its contract (re-exported by
-                    @autologger/contract). Reaches shows, sessions, transcripts and storage
-                    only through its host (src/host.ts); imports only @nrvo/kernel
-packages/transcripts the transcripts module (transcripts v2): STT runs, time-anchored edits,
-                    the read model (turns, spans), team speakers, the legacy migration, rules,
-                    imports and transcript.* ops; its tables in the `transcripts` schema, its
-                    contract and the TranscriptRun JSON Schema (schema/, which apps/stt
-                    validates against). Reaches sessions, shows, audio segments, jobs and
-                    realtime only through its host (src/host.ts); imports only
-                    @nrvo/kernel
-packages/media      the media module: recordings (audio_segments) and their waveform peaks,
-                    object key layout, yt-dlp and the team YouTube sign-in, YouTube comment
-                    parsing and hotspots, the compilation builder, recording deletes and
-                    cleanup; its tables in the `media` schema. Registers no ops (the media,
-                    comments and compilations ops and the worker jobs are AutoLogger's).
-                    Reaches sessions and shows only through its host (src/host.ts); imports
-                    only @nrvo/kernel (storage: @nrvo/kernel/storage)
-packages/documents  the documents module (for the Study variant; AutoLogger does not use it):
-                    a space's allowlist (domains, feeds), documents proposed/approved/rejected,
-                    dated snapshots with extracted text and sections, feed items, quote anchors;
-                    guarded fetching (SSRF guard, robots.txt), HTML/PDF extraction, feed
-                    polling; documents.* and sources.* ops a variant registers. Its tables in
-                    the `documents` schema with its OWN migrations (packages/documents/drizzle);
-                    imports only @nrvo/kernel
-packages/ui         browser code shared by variant web apps: the design system (shadcn-style
-                    primitives on Base UI, the Tailwind v4 theme and fonts as
-                    @nrvo/ui/styles.css), patterns (responsive Dialog, confirm/prompt,
-                    toasts), the feed table, and the wiki and transcript views. Variants plug in
-                    their router link and URLs through UiProvider; imports only
-                    module /contract subpaths (never @autologger/contract or apps/*)
-packages/host       the web host every variant serves: sign-in, tokens, OAuth, MCP, RPC,
-                    security headers, the built web app (serveWebApp) and WebSocket routing
-                    (@nrvo/host/ws)
-apps/autologger/    the AutoLogger variant, one folder (apps/autologger/CLAUDE.md):
-  contract          Zod schemas + types shared by server, web and companion:
-                    entities, op inputs, dashboard spec, WS messages, timecode math
-  server            HTTP/WS/MCP server and the worker (same codebase, two entrypoints).
-                    src/kernel.ts tells the kernel about it (types + hooks)
-    src/db            Drizzle schema (AutoLogger tables; re-exports the kernel's and the
-                      modules'), client, migrations
-    src/knowledge.ts  AutoLogger as the knowledge module's host (shows = spaces, sessions =
-                      sources, topics/events = tagged moments, S3 = wiki uploads)
-    src/transcripts.ts AutoLogger as the transcripts module's host (sessions = sources, shows =
-                      spaces, audio segments = recordings, show key terms/rules = settings)
-    src/media.ts      AutoLogger as the media module's host (a show's team, a session's video,
-                      recordings deleted → transcripts) and its yt-dlp/ffmpeg settings
-    src/storageKeys.ts the bucket layout above the modules (session/show prefixes, wiki uploads)
-    src/core          AutoLogger authz (team/show/session scope kinds) and realtime messages
-    src/ops           one file per domain: teams, shows, sessions (incl. transport), events,
-                      topics, dashboards, moments, media, comments, compilations, companion,
-                      search, changes, admin, tokens; index.ts fixes the order
-                      (wiki and graph ops come from @nrvo/knowledge, transcript ops from
-                      @nrvo/transcripts)
-    src/http          Hono app: auth routes, /api/rpc/:op, exports, static SPA
-    src/ws            session, show and companion WebSockets
-    src/mcp           MCP server (tools generated from the ops registry) + OAuth AS
-    src/worker        job runner: transcribe, youtube_import, waveform, compile,
-                      youtube_comments, embed; media sweep, orphan cleanup, nightly stt re-runs
-  web               the SPA: AutoLogger's routes, data hooks and screens, built on @nrvo/ui
-                    (src/styles.css imports the shared theme; src/app/uiAdapter.ts is its
-                    UiProvider adapter)
-  companion         Bitfocus Companion module (WebSocket client)
-  importer          the local import helper (autologger-import.mjs)
-apps/study/server   the Study variant's API, worker, migrations and seed (research wikis from
-                    trusted documents, exported as Claude skills; docs/developers/study.md)
-apps/study/web      Study's web app on @nrvo/ui
-apps/stt            speech-to-text service (Python, GPU; own image): jobs + profiles API,
-                    see docs/developers/transcripts-v2.md
+packages/kernel       what every module and app builds on: the ops registry (defineOp, executeOp,
+                      Ctx, Actor), errors, ids, the change-log writer and undo registry, scope
+                      kinds and requireScope, the realtime bus, the job queue, the embedding
+                      client, the migration runner, object storage, and the kernel tables (users,
+                      teams and membership, sign-in and OAuth tokens, changes, jobs, workers, text_vectors) in
+                      the `kernel` schema.
+                      Knows no app nouns; imports nothing from apps/*
+packages/host         the web host every app serves: sign-in, session cookies, personal access
+                      tokens, the OAuth 2.1 server, POST /mcp (one tool per op), POST /api/rpc/:op,
+                      WebSocket routing (@nrvo/host/ws), security headers, serving the built web app
+packages/ui           browser code every app's web app shares: primitives, the theme
+                      (@nrvo/ui/styles.css), patterns, the feed table, wiki and transcript views.
+                      Apps plug in links and URLs through UiProvider; imports no app
+packages/knowledge    module: wiki pages, revisions, links, uploads, citations, lint, the
+                      knowledge graph (wiki.*, graph.*); `knowledge` schema
+packages/transcripts  module: speech-to-text runs, time-anchored edits, the read model (turns,
+                      spans), speakers, rules, imports (transcript.*); `transcripts` schema and the
+                      TranscriptRun JSON Schema that apps/stt validates against
+packages/media        module: recordings and waveform peaks, object key layout, yt-dlp and the
+                      team YouTube sign-in, YouTube comments and hotspots, the compilation
+                      builder; `media` schema. Registers no ops (the app owns them)
+packages/documents    module: a space's allowlist, documents and dated snapshots, guarded
+                      fetching, HTML/PDF extraction, feeds, quote anchors (documents.*, sources.*);
+                      `documents` schema with its own migrations
+apps/autologger/      AutoLogger: server, web, contract, Companion module, import helper, its
+                      docs, compose.yaml and Dockerfile (apps/autologger/ARCHITECTURE.md)
+apps/study/           Study: server and web (apps/study/CLAUDE.md, apps/study/docs/)
+apps/stt/             speech-to-text service (Python, GPU; own image and CI job); contract in
+                      docs/developers/transcripts-v2.md
+plugins/              Claude Code plugins: autologger, study, nrvo-dev (docs/developers/plugins.md)
 ```
+
+Dependencies point one way: apps → modules → kernel. `packages/host` and `packages/ui` depend on
+the kernel and module contracts only. Biome's `noRestrictedImports` rules in `biome.json` enforce
+it: the kernel, host, ui and modules never import an app (its paths or its packages), apps never
+import each other, and a module never imports another module (the app links them through their
+hosts).
 
 ## The ops registry (the core idea)
 
@@ -130,125 +89,95 @@ export const createEvent = defineOp({
 ```
 
 - **HTTP**: `POST /api/rpc/:name` with JSON input → `{ ok: true, data }` or
-  `{ ok: false, error: { code, message } }`. The web client is a typed wrapper (`rpc('events.create', input)`).
+  `{ ok: false, error: { code, message } }`. An app's web client is a typed wrapper
+  (`rpc('events.create', input)`).
 - **MCP**: every op with `'mcp'` in `surfaces` becomes a tool (`events.create` → `events_create`),
-  description and JSON Schema straight from the op.
-- **Companion WS**: ops with `'companion'` in `surfaces`.
-- `ctx` carries `actor` (`{ userId, via: 'web'|'mcp'|'companion'|'worker', clientName, tokenId }`),
-  `db` (the transaction), `record()` (change-log writer), `publish()` (realtime, flushed after commit)
-  and `afterCommit()` (best-effort slow cleanup such as S3 deletes, run after commit, skipped on failure).
-- Long-poll ops (`jobs.list` with `waitSec`) define `watch`: it starts listening on the realtime bus
-  before the transaction, waits after commit (no DB connection held; ends early on client
-  disconnect via the request's AbortSignal), then the op runs again in a new transaction.
-- Authorization is explicit inside `run`. The kernel's `requireScope(ctx, { kind, id }, level)`
-  dispatches to scope kinds the variant registers; AutoLogger registers `team`, `show` and
-  `session` in `core/authz.ts`, whose `requireTeamRole`, `requireShow(ctx, showId, level)` and
-  `requireSession(ctx, sessionId, level)` wrap it.
+  description and JSON Schema straight from the op. The descriptions are agent documentation:
+  units, where ids come from, side effects.
+- **WebSockets**: other surfaces (AutoLogger's `'companion'`) dispatch ops over an app's socket.
+- `ctx` carries `actor` (`{ user, via, clientName, tokenId, device }`; `via` is `web`, `mcp`,
+  `companion`, `worker` or `system`), `db` (the transaction),
+  `record()` (change-log writer), `publish()` (realtime, flushed after commit) and `afterCommit()`
+  (best-effort slow cleanup such as S3 deletes, run after commit, skipped on failure).
+- Long-poll ops define `watch`: it starts listening on the realtime bus before the transaction,
+  waits after commit (no DB connection held; ends early on client disconnect), then the op runs
+  again in a new transaction.
 - Errors: `AppError(code, message)`; codes `bad_request`, `unauthenticated`, `forbidden`,
-  `not_found`, `conflict`, `unavailable`. HTTP maps to 400/401/403/404/409/503.
+  `not_found`, `conflict`, `unavailable`, `internal`. HTTP maps to 400/401/403/404/409/503/500.
 
-## Change log, attribution and undo
+There are no bespoke REST routes. The only non-op routes are auth, OAuth, the MCP transport, file
+transfers and WebSockets.
 
-Writes to session/show content (`events`, `topics`, `transcript_edits`, `session_speakers`,
-the active STT run, `dashboards`, `wiki_pages`, `categories`) call `ctx.record({ entity, id, before, after, sessionId?, showId })`
-in the same transaction. Each change row stores actor, surface (`via`), MCP client name, op name,
-before/after JSON. `changes.revert` restores `before` (or deletes when `before` is null) and is
-itself recorded. The restore is the kernel's (`revertChange`): each entity is registered with
-`registerChangeEntity` (its table, plus hooks for special cases such as clock changes), and the
-`changes.*` ops in `apps/autologger/server/src/ops/changes.ts` dispatch to it. The Agents tab lists the session's changes and offers undo; `/changes` lists the
-whole show's, including show-level ones (wiki pages, event buttons: `sessionId` null).
+## Authorization
+
+Explicit inside `run`. The kernel's `requireScope(ctx, { kind, id }, level)` dispatches to scope
+kinds the app registers with `registerScopeKind` (AutoLogger: `team`, `show`, `session`; Study:
+`team`, `space`, `recording`), and apps wrap it in named helpers (`requireShow`, `requireSpace`).
+Missing access answers `not_found`, so ids of things you can't see are not confirmed.
+
+## Change log and undo
+
+Writes to content call `ctx.record({ entity, id, before, after, … })` in the same transaction.
+Each `kernel.changes` row stores the actor, surface (`via`), MCP client name, op name and
+before/after JSON. Reverting restores `before` (or deletes when `before` is null) and is itself
+recorded. The restore is the kernel's `revertChange`: each entity is registered with
+`registerChangeEntity` (its table, plus hooks for special cases). An app exposes the log and undo
+through its own `changes.*` ops and screens.
 
 ## Realtime
 
-Internally the bus has topics `scope:<kind>:<id>` (e.g. `scope:session:<id>`) and `user:<id>`;
-the sockets subscribe to their scope's topic and forward messages unchanged.
+The bus has topics `scope:<kind>:<id>` and `user:<id>`. `ctx.publish` queues messages that are
+delivered after commit, in-process and through Postgres `NOTIFY`, so writes made by the worker or
+another instance reach this process's sockets. An app's sockets subscribe to the topics of the
+scope they opened and forward messages unchanged; message types come from the app's contract.
+Messages too big for `NOTIFY` are slimmed by the app's `useBusSlimmer` hook.
 
-Clients open `/ws/session/:id`. After authz the server sends `hello` and then pushes
-`{ type: 'change', entity, op: 'upsert'|'delete', id, data? }` and `{ type: 'transport', state }`.
-The web app applies them to the TanStack Query cache. The bus publishes in-process and via
-`NOTIFY autologger`, so writes from the worker arrive too.
+## Jobs
 
-The rail opens `/ws/show/:id` for the active show (show read access): job changes and
-session-list invalidations for every session of the show (`ShowServerMessage`). It relays the
-`session:<id>` messages of the show's sessions plus `show_changed` on `show:<id>`, so publishers
-keep publishing per session. While it is open the jobs indicator doesn't poll. Recorded changes
-also become a throttled `invalidate change` hint (show-level ones are published on `show:<id>`),
-which keeps `/changes` current.
+`kernel.jobs` with `claimJob` (`FOR UPDATE SKIP LOCKED`), retries and `run_after`. Each app runs a
+worker process from the same codebase as its server, registers its job kinds, and may set the
+queue order with `useClaimPolicy` and announce job changes with `useJobAnnouncer`.
 
-## Timecode
+## Schemas and migrations
 
-`sessions` holds the transport: `is_rolling`, `roll_started_at`, `elapsed_frames` (accumulated
-while stopped), `take`, `frame_rate`, `start_offset_frames`. Current timecode =
-`start_offset + elapsed + (now − roll_started_at)·fps` while rolling. Events store
-`timecode_frames` and `wall_time`. All math lives in `apps/autologger/contract/src/timecode.ts`.
+The kernel and each module keep their tables in their own Postgres schema (`kernel`,
+`knowledge`, `transcripts`, `media`, `documents`), and an app's own tables live beside them.
+Foreign keys point down only: module tables may reference kernel tables, never the reverse;
+scope ids in `changes` and `jobs` are plain ids, and the app deletes those rows with the scope.
 
-## Media
+Each app has **one migration set** generated by drizzle-kit from the kernel's, the modules' and
+its own schema files (`apps/autologger/server/drizzle`, `apps/study/server/drizzle`), and runs it
+with the kernel's migration runner under an advisory lock. A kernel or module schema change
+therefore regenerates every app's migrations that include it. `packages/documents` owns its own
+migrations. Generated migrations are never edited.
 
-1. Browser records with MediaRecorder; each segment: `media.createUpload` → presigned PUT →
-   `media.completeUpload` (creates `audio_segments` row, enqueues `transcribe`).
-2. Local file import: same flow with one segment.
-3. YouTube import: `media.importYoutube` enqueues a job; worker runs `yt-dlp`, uploads to S3,
-   then transcribes.
-4. Worker `transcribe`: streams the object from S3 to Deepgram (`nova-3`, diarize, utterances), or
-   with the `stt` engine submits a presigned URL to apps/stt and polls,
-   stores the result as an immutable STT run (`stt_runs`, full TranscriptRun JSON in S3) and
-   makes it the recording's active run; edits are re-anchored onto it and the read model is
-   rebuilt (see _Transcripts_ below).
-5. Playback: `media.playbackUrl` returns a presigned GET.
-6. Video compilations (`compilations.*`): ranges of YouTube-imported sessions; the worker's
-   `compile` job downloads just those sections with yt-dlp, re-encodes and joins them with ffmpeg
-   into one MP4 under `shows/<showId>/compilations/` (see docs/developers/self-hosting.md).
-7. Queue order (AutoLogger's `useClaimPolicy` over `claimJob`): waveform jobs last, nightly stt
-   re-runs just before them, then `run_after`, transcriptions first, `created_at`, `id`. An import's
-   transcription gets `run_after` = the import's `created_at`, so it runs before later imports.
+## Modules and hosts
 
-Without a transcription engine (`DEEPGRAM_API_KEY` or `STT_URL`) and S3 config the ops return
-`unavailable` and the UI says so.
+A module is a package with its schema, ops (or builders the app turns into ops), contract and
+`CLAUDE.md`. It imports only `@nrvo/kernel` and asks its **host** for everything else: which
+sessions or recordings exist, who may read them, where files go, what to tell the realtime bus.
+The app implements the host (AutoLogger: `apps/autologger/server/src/knowledge.ts`,
+`transcripts.ts`, `media.ts`; Study: `apps/study/server/src/hosts.ts`, `recordings.ts`). Modules are
+process-ready: everything crosses the boundary as plain functions and JSON, so a module can move to
+its own service later without a redesign.
 
-## Transcripts
+## How an app plugs in
 
-Transcripts v2 (docs/developers/transcripts-v2.md). Each transcription of a recording is an
-immutable **run** (`stt_runs`: the words, confidence, speaker clusters and spans; one active per
-recording, plus session-level imports). Corrections are **edits** (`transcript_edits`): text or
-speaker changes anchored to session time and to the words they replaced, applied in order. The
-**read model** `transcript_turns` (speaker turns with word timings, full-text index) and
-`transcript_spans` are rebuilt from active runs + edits + speaker names (`session_speakers`,
-team `speakers`) by `resolveTranscript` (packages/transcripts); every reader uses it. When a new run becomes active,
-edits are re-anchored (re-applied, `satisfied` or `conflict`). Writers take the session's
-transcript lock (`lockTranscript`). Agents address transcript text by time
-(`transcript.edit`), never by turn id. Pre-v2 `transcript_segments` are moved once per session
-(`migrateV2.ts` in the module: in the worker's background pass, or on the session's first read).
+1. **Types:** augment the kernel's `Register` (op inputs and outputs, db, bus messages) and
+   `Names` (change entities, job kinds) with `declare module '@nrvo/kernel'`
+   (`apps/<app>/server/src/kernel.ts`).
+2. **Runtime:** `configureKernel({ db, sqlClient, opInputs, … })` once the db client exists, then
+   `registerScopeKind`, `registerChangeEntity`, `useClaimPolicy`, `configureEmbeddings` and the
+   module hosts.
+3. **Ops:** define them with `defineOp` and register them in a fixed order (the MCP tool order).
+4. **Host:** `configureHost` (app name, public URL, sign-in), `configureMcp` (server name,
+   instructions, prompts), then mount the auth, OAuth, MCP and RPC routes, the app's sockets with
+   `registerWs`, and `serveWebApp` for the built web app.
+5. **Web:** a Vite app on `@nrvo/ui` with the app's `UiProvider` adapter.
+6. **Repo:** the app lives in one folder `apps/<name>/` with its `CLAUDE.md`, README, docs,
+   migrations and deploy files. The `nrvo-dev:new-app` skill lists every touchpoint.
 
-## Search by meaning
+## Deliberately not in the platform
 
-Optional (`EMBED_URL`). The worker's `embed` job cuts each transcript into ~90 s windows every
-30 s and embeds them, embeds the YouTube comments, and places comments that wrote no timestamp on
-the window they describe (`youtube_comment_anchors.source = 'meaning'`, only when the match is
-clearly better than anywhere else in the episode). It also classifies each comment's reaction
-(enjoyed, complaint, other) against example comments, so `moments.highlights` leaves complaints
-out. `moments.search` scores every moment by the best window holding it, moved halfway towards
-its own text's score (cached in `text_vectors`), plus a bonus for the query's words, so
-paraphrases and vague descriptions find moments full-text search misses; quoted phrases stay
-literal. A session is
-indexed by `media.embed` or after transcription, and re-indexed by itself after edits. The model
-runs outside the app (Ollama on a GPU locally); it only produces vectors, never text.
-
-## MCP
-
-`POST /mcp` (streamable HTTP, stateless). Bearer token = OAuth access token or PAT (`alp_…`).
-Discovery: `/.well-known/oauth-protected-resource`, `/.well-known/oauth-authorization-server`,
-`/oauth/register`, `/oauth/authorize` (consent page in the SPA at `/oauth/consent`),
-`/oauth/token`. Tokens are random, stored as SHA-256 hashes.
-
-## Dashboards
-
-A dashboard is `{ version: 1, title, widgets: Widget[] }`. Widget types: `stat`, `bar`, `line`,
-`pie`, `table`, `timeline`, `markdown`. Each data widget takes either static `data` rows supplied
-by the agent or a named `query` over session data. The web renders specs with its own
-components; nothing the agent writes is executed or rendered as HTML.
-
-## Deliberately removed
-
-In-app LLM calls, AI SDK / Agent SDK, per-user provider keys, autogenerate worker, AI chat,
-OpenBao, multi-slot dev environments, RLS policies, the legacy "studio" model, sandboxed
-dashboard code, data migration from autologger-2.
+In-app LLM calls, AI SDK / Agent SDK, per-user provider keys, AI chat, RLS policies, sandboxed
+agent code. Anything an AI does, it does as an MCP client through the ops.

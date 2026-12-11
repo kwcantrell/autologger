@@ -61,7 +61,7 @@ The package root (`@nrvo/knowledge`) registers nothing on import; tables are at
 features: `@doc:` quote citations (`wiki_doc_citations`), `## Claims` (`wiki_claims`,
 `[[Page#claim-N]]`), skill/agent pages with app-side checks, agent-side gate results
 (`wiki_gate_results`), approvals (`wiki_approvals`) and `knowledge.export`. Design and as-built:
-`docs/developers/study-variant.md` ("Knowledge additions as built").
+`apps/study/docs/study-variant.md` ("Knowledge additions as built").
 
 - **Op descriptions per variant.** A new `wiki.*` op is registered as
   `variantDescribed(defineOp({...}))` so a variant's `descriptions` override can replace its text;

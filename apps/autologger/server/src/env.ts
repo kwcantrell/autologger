@@ -105,7 +105,7 @@ export const env = {
    * Embeddings (transcript windows and comments, for moments.search by meaning and comment
    * matching): an OpenAI-compatible embeddings endpoint's base URL, e.g. Ollama's
    * http://localhost:11434/v1. Unset: the feature is off. Not an LLM: it only turns text into
-   * vectors (ARCHITECTURE.md).
+   * vectors (apps/autologger/ARCHITECTURE.md, "Search by meaning").
    */
   embed: {
     url: str('EMBED_URL')?.replace(/\/$/, ''),

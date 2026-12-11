@@ -6,8 +6,9 @@
 //
 //   node plugins/nrvo-dev/skills/audit-docs/check-refs.mjs [files…]
 //
-// With no files it checks every CLAUDE.md, README.md, ARCHITECTURE.md, docs/**/*.md and the
-// plugins' skills, agents, references and SECURITY.md (not their evals). Checks:
+// With no files it checks every CLAUDE.md, README.md, ARCHITECTURE.md, docs/**/*.md,
+// apps/*/docs/**/*.md and the plugins' skills, agents, references and SECURITY.md (not their
+// evals). Checks:
 //   path    a repo path (apps/…, packages/…, plugins/…, docs/…, .github/…) that doesn't exist
 //   link    a relative Markdown link (not a URL, `#anchor` or `/site` path) that doesn't resolve;
 //           links inside fenced code blocks are skipped (paths there are still checked)
@@ -42,6 +43,7 @@ const defaultFiles = () =>
       (f) =>
         /(^|\/)(CLAUDE|README|ARCHITECTURE|SECURITY)\.md$/.test(f) ||
         f.startsWith('docs/') ||
+        /^apps\/[^/]+\/docs\//.test(f) ||
         (/^plugins\/[^/]+\/(skills|agents|references)\//.test(f) && !f.includes('/evals/')),
     )
     .filter((f) => !f.includes('node_modules/'));

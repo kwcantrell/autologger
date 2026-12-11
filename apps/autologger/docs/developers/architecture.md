@@ -5,7 +5,7 @@ order: 50
 description: How AutoLogger fits together — the ops registry behind HTTP, MCP and Companion, the change log and undo, realtime, timecode, media and dashboards.
 ---
 
-This page follows [ARCHITECTURE.md](https://github.com/nrvo-ai/nrvo/blob/main/ARCHITECTURE.md)
+This page follows [apps/autologger/ARCHITECTURE.md](https://github.com/nrvo-ai/nrvo/blob/main/apps/autologger/ARCHITECTURE.md)
 in the repository, which contributors read first. When the two disagree, the repository file wins.
 
 ## The product in one paragraph
@@ -73,7 +73,7 @@ apps/autologger/server         HTTP/WS/MCP server and the worker (same codebase,
                     search, changes, admin, tokens; wiki.* and graph.* come from
                     @nrvo/knowledge, transcript.* from @nrvo/transcripts
   src/http          Hono app: auth routes, /api/rpc/:op, exports, static SPA
-  src/ws            session WebSocket + companion WebSocket
+  src/ws            session, show and companion WebSockets
   src/mcp           AutoLogger's MCP configuration (instructions, prompts) for
                     @nrvo/host's MCP endpoint and OAuth authorization server
   src/worker        job runner: transcribe, youtube import, waveforms, compilations, YouTube

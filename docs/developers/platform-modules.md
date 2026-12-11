@@ -1,8 +1,10 @@
 # Platform modules — design
 
-Status: proposal (2026-12-10). Splits AutoLogger into a small **kernel**, reusable **modules**
-(media, transcripts, knowledge) and thin **variant apps** (AutoLogger for productions; later
-a Student variant for class recordings, study guides and note videos). Each module is
+Status: proposal (2026-12-10), since built step by step (the "as built" sections override the plan).
+Splits what was AutoLogger into a small **kernel**, reusable **modules** (media, transcripts,
+knowledge) and thin **variant apps** (AutoLogger for productions; later a Student variant for class
+recordings, study guides and note videos). The result is Nrvo: the kernel, host and modules are the
+platform, and AutoLogger and Study are apps on it (root `ARCHITECTURE.md`). Each module is
 self-contained for agents (own `CLAUDE.md`, `.claude/`, Postgres schema, tests) and is
 **process-ready**: in-process today, movable to its own service later without a redesign.
 

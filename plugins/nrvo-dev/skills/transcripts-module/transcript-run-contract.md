@@ -1,17 +1,17 @@
-# Change the AutoLogger ↔ stt contract: the AutoLogger half
+# Change the transcripts ↔ stt contract: the transcripts half
 
-The contract is the TranscriptRun format (what apps/stt writes and AutoLogger stores) and the
-stt API (profiles, jobs, callbacks, error codes, statuses). The Zod files are the source of
-truth; the rules are in `docs/developers/transcripts-v2.md` ("Run format", "`~/stt` API",
-"Contract rules"). Both halves ship in **one PR**: this file is AutoLogger's half, and the
-apps/stt half is [../stt/contract-change.md](../stt/contract-change.md). Do both.
+The contract is the TranscriptRun format (what apps/stt writes and the transcripts module stores)
+and the stt API (profiles, jobs, callbacks, error codes, statuses). The Zod files are the source of
+truth; the rules are in `docs/developers/transcripts-v2.md` ("Run format", "`~/stt` API", "Contract
+rules"). Both halves ship in **one PR**: this file is the transcripts module's half (with the apps'
+wiring), and the apps/stt half is [../stt/contract-change.md](../stt/contract-change.md). Do both.
 
 ## Compatibility (decide first)
 
 - Additions are optional (omitted, never null) and ignorable by an older reader: the schema
   string stays `transcript-run/1`.
 - Removing or retyping a field, a new required field, or a new meaning for an existing value
-  needs `transcript-run/2`, and AutoLogger reads both until stored runs are migrated. Runs are
+  needs `transcript-run/2`, and the module reads both until stored runs are migrated. Runs are
   immutable blobs in S3: never rewrite old ones.
 
 ## Steps (paths in `packages/transcripts` unless named)
@@ -29,7 +29,7 @@ apps/stt half is [../stt/contract-change.md](../stt/contract-change.md). Do both
    backoff), `src/sttJob.ts` (`runSttJob` submit / resume / poll / validate,
    `storeTranscribedRun`), AutoLogger's wiring in `apps/autologger/server/src/media/stt.ts`, and the profile
    builder in `apps/autologger/server/src/transcription/profile.ts` with `src/sttProfile.ts` for profile
-   fields. AutoLogger polls job status; it does not receive callbacks.
+   fields. The worker polls job status; it does not receive callbacks.
 6. **Deepgram** fills the same format in `deepgramToRun` (`apps/autologger/server/src/media/deepgram.ts`);
    omit what it can't fill.
 7. **Op descriptions** that mention the field (e.g. `transcript.runs`, `transcript.text`).

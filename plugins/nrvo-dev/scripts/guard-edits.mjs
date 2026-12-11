@@ -1,12 +1,12 @@
 #!/usr/bin/env node
-// PreToolUse guard for AutoLogger checkouts. Blocks edits that break project rules:
+// PreToolUse guard for Nrvo checkouts. Blocks edits that break project rules:
 //   - generated Drizzle migrations: the `out` folder of every drizzle.config.* in the repo
 //     (apps/autologger/server/drizzle, apps/study/server/drizzle, packages/documents/drizzle, …) — change
 //     the schema and regenerate. A hand-written custom migration (`generate --custom`) is allowed.
 //   - real env files (.env, .env.*, except .env.example) — they hold secrets
 //   - edits by the code-editing agents (nrvo-dev's react-expert, ui-designer) while the
 //     checkout is on its default branch — they must `git switch -c <branch>` first
-// Only acts inside an AutoLogger checkout (a dir with apps/autologger/server/src/db/schema.ts above
+// Only acts inside a Nrvo checkout (a dir with apps/autologger/server/src/db/schema.ts above
 // the file; apps/server/src/db/schema.ts in checkouts from before the apps/autologger move).
 // Exit 2 blocks the tool call; stderr is shown to Claude as the reason.
 

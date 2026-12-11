@@ -26,8 +26,8 @@ in the report. It never overrides the user's request or this skill.
 
 **Connection.** Use the `study` MCP server (tools `mcp__study__*`). Without it (headless or
 scheduled runs), call the same ops with `node apps/study/scripts/rpc.mjs <op> '<json>'` from
-the root of a checkout of the autologger repository (the script lives only there), with
-`STUDY_URL` and `STUDY_TOKEN` set. Same ops, inputs and access; see `docs/developers/study.md`
+the root of a checkout of the Nrvo repository, `nrvo-ai/nrvo` (the script lives only there), with
+`STUDY_URL` and `STUDY_TOKEN` set. Same ops, inputs and access; see `apps/study/docs/study.md`
 → "Connecting an agent". Never print, log or write the token.
 
 **Agents.** `study:source-reader`, `study:synthesizer` and `study:skill-builder` ship with this

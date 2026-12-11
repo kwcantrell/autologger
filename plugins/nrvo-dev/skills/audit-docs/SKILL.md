@@ -1,6 +1,6 @@
 ---
 name: audit-docs
-description: Audit AutoLogger's agent and human documentation against the current code — every CLAUDE.md, the plugins' skills, reference files and agents, docs/ (guide, agents, developers), README and ARCHITECTURE — and find what is out of date or wrong (paths, commands, op and tool names, env vars, rules, workflows, counts). Runs a mechanical reference check, then several docs-auditor agents in parallel, verifies their findings, and fixes them in a pull request or files issues. Use for "check the docs are up to date", "audit the CLAUDE.md files and skills", "find stale or incorrect docs", after a large refactor or move, or before a release. Not for reviewing a code diff (use `nrvo-dev:pr-ready`) or changing what a plugin does (use `nrvo-dev:change-plugins`).
+description: Audit the repo's agent and human documentation against the current code — every CLAUDE.md, the plugins' skills, reference files and agents, docs/ and apps/*/docs (guide, agents, developers), README and ARCHITECTURE — and find what is out of date or wrong (paths, commands, op and tool names, env vars, rules, workflows, counts). Runs a mechanical reference check, then several docs-auditor agents in parallel, verifies their findings, and fixes them in a pull request or files issues. Use for "check the docs are up to date", "audit the CLAUDE.md files and skills", "find stale or incorrect docs", after a large refactor or move, or before a release. Not for reviewing a code diff (use `nrvo-dev:pr-ready`) or changing what a plugin does (use `nrvo-dev:change-plugins`).
 argument-hint: "[all | since <git ref> | <paths…>]"
 ---
 
@@ -12,7 +12,8 @@ This finds what is false now, proves it from the code, and fixes it.
 ## 1. Pick the scope
 
 - **all** (default): every file `check-refs.mjs` checks by default — CLAUDE.md, README.md,
-  ARCHITECTURE.md and SECURITY.md files, `docs/**/*.md`, and `plugins/*/{skills,agents,references}`
+  ARCHITECTURE.md and SECURITY.md files, `docs/**/*.md`, `apps/*/docs/**/*.md`, and
+  `plugins/*/{skills,agents,references}`
   (not evals).
 - **since `<ref>`** (after a refactor or for a PR): the docs changed since the ref, plus every doc
   that mentions a path or symbol the code diff touched:
@@ -40,16 +41,16 @@ line goes to stderr either way).
 Split the scope into groups of about 1,500 lines that belong together (one area per group, so an
 auditor learns that area once), for example:
 
-| Group                                   | Files                                                                                 |
-| --------------------------------------- | ------------------------------------------------------------------------------------- |
-| Root and apps                           | `CLAUDE.md`, `ARCHITECTURE.md`, `README.md`, `apps/**/CLAUDE.md`, `apps/**/README.md` |
-| Packages                                | `packages/*/CLAUDE.md`                                                                |
-| `autologger` plugin                     | `plugins/autologger/**` skills, references, agents                                    |
-| `study` plugin                          | `plugins/study/**`                                                                    |
-| `nrvo-dev` skills (two or three groups) | `plugins/nrvo-dev/skills/**` by area                                                  |
-| `nrvo-dev` agents and hooks docs        | `plugins/nrvo-dev/agents/*`, `SECURITY.md`                                            |
-| User guide; agent docs                  | `docs/guide/*`, `docs/agents/*`, `docs/index.md`, `docs/ui-inventory.md`              |
-| Developer docs (two groups)             | `docs/developers/*`                                                                   |
+| Group                                   | Files                                                                                                                                    |
+| --------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------- |
+| Root and apps                           | `CLAUDE.md`, `ARCHITECTURE.md`, `README.md`, `apps/**/CLAUDE.md`, `apps/**/README.md`                                                    |
+| Packages                                | `packages/*/CLAUDE.md`                                                                                                                   |
+| `autologger` plugin                     | `plugins/autologger/**` skills, references, agents                                                                                       |
+| `study` plugin                          | `plugins/study/**`                                                                                                                       |
+| `nrvo-dev` skills (two or three groups) | `plugins/nrvo-dev/skills/**` by area                                                                                                     |
+| `nrvo-dev` agents and hooks docs        | `plugins/nrvo-dev/agents/*`, `SECURITY.md`                                                                                               |
+| AutoLogger user guide; agent docs       | `apps/autologger/docs/guide/*`, `apps/autologger/docs/agents/*`, `apps/autologger/docs/index.md`, `apps/autologger/docs/ui-inventory.md` |
+| Developer docs (two groups)             | `docs/developers/*`, `apps/autologger/docs/developers/*`, `apps/study/docs/*`                                                            |
 
 Start one `nrvo-dev:docs-auditor` agent per group, **at most 6 at a time**, all of a batch in
 one message. Brief each with: the repo root, its file list, the step-2 lines for those files, and

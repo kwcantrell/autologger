@@ -82,7 +82,7 @@ and 7 GB. Not worth a tier: no timestamps and no verbatim control.
 
 ## Adaptation per team
 
-AutoLogger owns the profile (vocabulary, voiceprints, corrections, rules) and PUTs it; `~/stt`
+The app owns the profile (vocabulary, voiceprints, corrections, rules) and PUTs it; `~/stt`
 uses it at three levels, cheapest first:
 
 1. **Decode-time biasing (now).** Session terms and profile vocabulary (by weight) go into the
@@ -104,15 +104,15 @@ uses it at three levels, cheapest first:
 
 ## Our own model, later
 
-1. **Collect**: every agent/human correction in AutoLogger's edit layer is a (audio span, wrong
-   words, right words) triple; confirmed speaker names give diarization labels. Keep consent and
-   the team's data boundaries (only train a team's adapter on its own data; a shared model only
-   on data teams opt in to).
+1. **Collect**: every agent/human correction in the transcripts module's edit layer is a (audio
+   span, wrong words, right words) triple; confirmed speaker names give diarization labels. Keep
+   consent and the team's data boundaries (only train a team's adapter on its own data; a shared
+   model only on data teams opt in to).
 2. **Fine-tune Parakeet-TDT** on podcast audio with corrected transcripts (NeMo fine-tuning
    recipes; 0.6B trains comfortably on one GB10). Target the measured gaps: names/jargon,
    backchannels and verbatim disfluencies ("I I", "yeah" under the other speaker), crosstalk.
 3. **Verbatim vs clean**: Parakeet drops repetitions and many backchannels (the main source of
-   "deletions" against Deepgram, see below). Decide which AutoLogger wants; fine-tuning on
+   "deletions" against Deepgram, see below). Decide which the apps want; fine-tuning on
    verbatim targets would add them back.
 4. **Overlap**: add an overlap-aware diarizer (Sortformer or pyannote) to fill `chan` lanes and
    `crosstalk` spans.
@@ -122,8 +122,8 @@ uses it at three levels, cheapest first:
 ## Closing the gap with Deepgram (2026-12-10)
 
 Measured on all 18 episodes of the YMH import base (6 shows × 3), against agent-corrected copies
-(see `docs/profiles.md` for the profile recipe and the per-step table). WER on corrected segments,
-word-weighted:
+(see `apps/stt/docs/profiles.md` for the profile recipe and the per-step table). WER on corrected
+segments, word-weighted:
 
 | Setup | 18 episodes | 5 episodes with accurate runs |
 | --- | --- | --- |

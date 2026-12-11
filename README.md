@@ -1,127 +1,102 @@
-# AutoLogger
+# Nrvo
 
 [![CI](https://github.com/nrvo-ai/nrvo/actions/workflows/ci.yml/badge.svg)](https://github.com/nrvo-ai/nrvo/actions/workflows/ci.yml)
 
-Session-logging workspace for production teams. Operators log events against running timecode
-(hotkeys 1–9, transport, Bitfocus Companion hardware), record or import audio, and get Deepgram
-transcripts. **AI works through MCP:** connect Claude Code, claude.ai or any MCP client and it can
-read sessions and create topics, events, dashboards and wiki pages as you — every agent change is
-attributed and undoable from the session's **Agents** tab.
+Nrvo is a kernel for building agent-native apps: one op registry served over HTTP RPC, MCP and
+sockets, with auth, undoable change logs and realtime built in. Apps such as AutoLogger and Study
+are built on it.
 
-See [ARCHITECTURE.md](ARCHITECTURE.md) for how it fits together.
+An app on Nrvo defines each capability once, as an **op** (a name, a description written for
+agents, a Zod input schema and a `run`). The web app calls it over RPC, AI agents (Claude Code,
+claude.ai, any MCP client) call it as an MCP tool acting as the user who signed them in, and
+hardware or other clients can call it over a socket. Every write is recorded with before/after
+snapshots, so whatever an agent changed can be undone. **Apps never call an LLM**: AI work is done
+by external agents through MCP.
+
+See [ARCHITECTURE.md](ARCHITECTURE.md) for how the kernel, the modules and an app fit together.
+
+## Apps
+
+| App                            | What                                                                                                                                                                                    |
+| ------------------------------ | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| [AutoLogger](apps/autologger/) | Session logging for live productions: operators log timecoded events, audio is transcribed, agents build topics, dashboards and a show wiki. Its docs are served by the app at `/docs`. |
+| [Study](apps/study/)           | Research wikis from trusted documents and recordings; approved practices ship as Claude Code skills and agents.                                                                         |
+| [stt](apps/stt/)               | Self-hosted speech-to-text service (Python, GPU) the apps' transcripts module can use instead of Deepgram.                                                                              |
+
+## Platform
+
+| Package                                      | What                                                                                                                                                    |
+| -------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| [`@nrvo/kernel`](packages/kernel/)           | The ops registry, actors, errors, ids, change log and undo, scopes and authorization hooks, the realtime bus, the job queue, migrations, object storage |
+| [`@nrvo/host`](packages/host/)               | The web host every app serves: sign-in, tokens, OAuth 2.1 for agents, the MCP endpoint and RPC route generated from the ops, WebSocket routing          |
+| [`@nrvo/ui`](packages/ui/)                   | Browser code the apps' web apps share: the design system and theme, dialogs and toasts, the feed table, wiki and transcript views                       |
+| [`@nrvo/knowledge`](packages/knowledge/)     | Module: wiki pages, revisions, links, citations, lint and the knowledge graph                                                                           |
+| [`@nrvo/transcripts`](packages/transcripts/) | Module: speech-to-text runs, time-anchored edits, speakers, the transcript read model                                                                   |
+| [`@nrvo/media`](packages/media/)             | Module: recordings, waveforms, YouTube import and comments, video compilations                                                                          |
+| [`@nrvo/documents`](packages/documents/)     | Module: allowlisted documents and feeds, snapshots, extraction and quote anchors (Study)                                                                |
+
+A module owns its tables (its own Postgres schema), its ops and its contract, imports only the
+kernel, and reaches an app's data only through the host interface the app implements.
 
 ## Quick start (development)
 
 ```bash
 git clone https://github.com/nrvo-ai/nrvo.git && cd nrvo
 docker compose -f compose.dev.yaml up -d   # Postgres :54329, S3 (SeaweedFS) :9000
-cp .env.example .env                       # DEV_LOGIN=1 lets you sign in with any email
+cp .env.example .env                       # AutoLogger's dev settings; DEV_LOGIN=1 lets you sign in with any email
 npm install
 npm run db:migrate
-npm run dev:server                         # API on :18081 (migrates on boot)
-npm run dev:web                            # SPA on :5173, proxies /api and /ws
-npm run dev:worker -w @autologger/server   # transcription + YouTube jobs
+npm run dev:server                         # AutoLogger's API on :18081 (migrates on boot)
+npm run dev:web                            # AutoLogger's web app on :5173, proxies /api and /ws
 ```
 
-The worker needs `yt-dlp` on the host for YouTube import. To skip installing it, run the worker in
-Docker instead of `npm run dev:worker`: `docker compose -f compose.dev.yaml --profile worker up -d --build`.
-
-Open http://localhost:5173 and sign in. The **first account** becomes the instance admin; later
-accounts wait for approval unless they were invited to a team or listed in `SUPERADMIN_EMAILS`.
+Open http://localhost:5173 and sign in. More, including the worker:
+[AutoLogger's README](apps/autologger/README.md). Study runs beside it:
+[apps/study/docs/study.md](apps/study/docs/study.md).
 
 ## Tests
 
 ```bash
 docker exec <postgres> createdb -U autologger autologger_test   # once
-npm test
+npm test                                                         # every workspace
+npm run typecheck && npm run lint
 ```
 
-Ops tests run against a real Postgres (`TEST_DATABASE_URL`, default `autologger_test` on :54329).
+Ops tests run against a real Postgres (`TEST_DATABASE_URL`, default `autologger_test` on :54329;
+the module tests use it too, and Study's create a sibling `<name>_study` database).
 
-A live Deepgram check (a ~9 s two-speaker clip, a paid call of well under a cent) is skipped unless
-you opt in with `DEEPGRAM_LIVE_TEST=1` and pass a key as `DEEPGRAM_TEST_API_KEY`; the script sets
-the first:
+## Claude Code plugins
 
-```bash
-DEEPGRAM_TEST_API_KEY=<key> npm run test:deepgram -w @autologger/server
-```
-
-## Deploy
-
-One host, Docker Compose: app, worker, Postgres, SeaweedFS (S3), Caddy.
-
-```bash
-cat > .env <<EOF
-PUBLIC_URL=https://autologger.example.com
-SITE_ADDRESS=autologger.example.com
-POSTGRES_PASSWORD=$(openssl rand -hex 16)
-S3_PASSWORD=$(openssl rand -hex 16)
-GOOGLE_CLIENT_ID=...
-GOOGLE_CLIENT_SECRET=...
-SUPERADMIN_EMAILS=you@example.com
-DEEPGRAM_API_KEY=...
-EOF
-docker compose up -d --build
-```
-
-Google OAuth redirect URI: `$PUBLIC_URL/auth/google/callback`.
-
-YouTube often bot-checks downloads from server IPs ("Sign in to confirm you're not a bot"). If
-imports fail that way, give yt-dlp cookies of a signed-in throwaway account (`YTDLP_COOKIES_FILE`,
-mounted into `app` and `worker`) and/or a proxy (`YTDLP_PROXY`); see
-[Self-hosting › YouTube bot check](docs/developers/self-hosting.md#youtube-bot-check). Cookies
-expire, so expect to refresh them.
-
-Signed-out visitors at `/` see a public landing page about AutoLogger. For a private instance, set
-`LANDING_PAGE=0` to send them straight to sign-in instead (read at startup; restart the app to apply).
-The documentation is served by the app itself at `/docs` (public, built from [`docs/`](docs/)).
-Its links in the app (the landing page's menus, "Connect an agent", "Read the docs", Settings) go
-there; set `DOCS_URL` to the base URL of your own copy to send them there instead:
-`DOCS_URL=https://docs.example.com/autologger` links to
-`https://docs.example.com/autologger/developers/self-hosting` (pages are `<section>/<slug>`).
-Links to the upstream repos (plugins, Companion module source, GitHub) don't change.
-
-## Connecting an agent
-
-```bash
-claude mcp add --transport http autologger https://autologger.example.com/mcp
-```
-
-Claude Code and claude.ai sign in through OAuth; scripts can use a personal access token from
-Settings → Agents. Details in [MCP server](docs/developers/mcp-server.md).
-
-For ready-made skills (imports, transcript cleanup, topics, logged moments, dashboards, the show
-wiki and knowledge graph, questions, clip compilations, session briefs), install the `autologger`
-plugin. This repository is its marketplace ([`plugins/`](plugins/)):
+This repository is a plugin marketplace ([`plugins/`](plugins/)):
 
 ```bash
 claude plugin marketplace add nrvo-ai/nrvo
-claude plugin install autologger@nrvo
+claude plugin install autologger@nrvo   # use AutoLogger from Claude: imports, transcripts, topics, wiki, clips
+claude plugin install study@nrvo        # run a Study research wiki
+claude plugin install nrvo-dev@nrvo     # build Nrvo and its apps (needs pbakaus/impeccable added too)
 ```
+
+Details: [docs/developers/plugins.md](docs/developers/plugins.md).
 
 ## Contributing
 
-Read [CLAUDE.md](CLAUDE.md) and [ARCHITECTURE.md](ARCHITECTURE.md) first. With Claude Code, the
-`nrvo-dev` plugin walks you through it (this repo's `.claude/settings.json` offers it when
-you open the repo):
-
-```bash
-claude plugin marketplace add nrvo-ai/nrvo
-claude plugin marketplace add pbakaus/impeccable         # design plugin nrvo-dev depends on
-claude plugin install nrvo-dev@nrvo                      # onboarding, workflow, a guide per code area, review/QA/design agents, guard hooks
-```
-
-Then run `/nrvo-dev:start-here`. To change the plugins themselves, see
-[docs/developers/plugins.md](docs/developers/plugins.md). Pull requests run lint, typecheck, tests against
-Postgres and the web and Companion builds in CI.
+Read [CLAUDE.md](CLAUDE.md) and [ARCHITECTURE.md](ARCHITECTURE.md) first, then the `CLAUDE.md` of
+the app or package you are changing. With Claude Code, install `nrvo-dev` (this repo's
+`.claude/settings.json` offers it) and run `/nrvo-dev:start-here`. The workflow is in
+[docs/developers/contributing.md](docs/developers/contributing.md). Pull requests run lint,
+typecheck, tests against Postgres, the web and Companion builds, the plugin checks and the stt
+checks in CI.
 
 ## Repository
 
-| Path                        | What                                                                        |
-| --------------------------- | --------------------------------------------------------------------------- |
-| `apps/autologger/contract`  | Shared Zod schemas, entity types, op catalog, dashboard spec, timecode math |
-| `apps/autologger/server`    | API, WebSockets, MCP + OAuth, worker (`src/worker`)                         |
-| `apps/autologger/web`       | React SPA                                                                   |
-| `apps/autologger/companion` | Bitfocus Companion module                                                   |
-| `apps/autologger/importer`  | Local import helper CLI (yt-dlp on the user's computer)                     |
-| `docs/`                     | The documentation served at `/docs` (Markdown with front matter)            |
+| Path                 | What                                                                                    |
+| -------------------- | --------------------------------------------------------------------------------------- |
+| `packages/`          | The kernel, host, shared UI and the modules (`@nrvo/*`)                                 |
+| `apps/autologger/`   | AutoLogger: server, web, contract, Companion module, import helper, its docs and deploy |
+| `apps/study/`        | Study: server, web and its docs                                                         |
+| `apps/stt/`          | The speech-to-text service (Python; not an npm workspace)                               |
+| `plugins/`           | Claude Code plugins; `.claude-plugin/marketplace.json` is the catalogue                 |
+| `docs/developers/`   | Repo-wide developer docs: contributing, plugins, the platform and transcripts designs   |
+| `deploy/postgres/`   | The Postgres 17 + pgvector image every app's compose uses                               |
+| `compose.dev.yaml`   | Local dev dependencies (Postgres, S3, optional worker and stt)                          |
+| `compose.study.yaml` | Study's local dev dependencies                                                          |

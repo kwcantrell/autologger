@@ -1,6 +1,6 @@
 // Study's page kinds and their labels. No zod: the web app imports this without the op schemas.
 
-/** Study's page kinds (docs/developers/study-variant.md, "Knowledge additions"). */
+/** Study's page kinds (apps/study/docs/study-variant.md, "Knowledge additions"). */
 export const STUDY_KINDS = [
   'hub',
   'concept',

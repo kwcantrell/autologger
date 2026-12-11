@@ -31,4 +31,4 @@ dialogs) stay in the app and render the shared view.
    and compare `apps/autologger/web/dist/assets` (CSS hash, per-chunk sizes) with `main`. Screenshot the
    screens that render the view on `main` and on your branch (a scratch copy of the dev database,
    `DEV_LOGIN=1`, the agent-browser skill) and pixel-diff them.
-6. Record the move in `docs/developers/study-variant.md` ("UI as built").
+6. Record the move in `apps/study/docs/study-variant.md` ("UI as built").
