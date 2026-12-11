@@ -288,6 +288,20 @@ export const studyKnowledgeOpInputs = {
     limit: z.number().int().min(1).max(100).default(20),
     offset: z.number().int().min(0).max(10_000).default(0),
   }),
+  'wiki.communities': z.object({
+    /** The space whose wiki to cluster. */
+    showId: id,
+    /** Above 1: more, smaller communities; below 1: fewer, larger ones. */
+    resolution: z.number().min(0.1).max(5).default(1),
+    /** Smaller communities are left out (counted in `small`). */
+    minSize: z.number().int().min(1).max(100).default(3),
+    /** Only communities no single topic hub covers (its main hub holds under half its pages). */
+    uncovered: z.boolean().default(false),
+    /** Pages listed per community, most connected first. */
+    pagesPerCommunity: z.number().int().min(1).max(100).default(10),
+    limit: z.number().int().min(1).max(50).default(20),
+    offset: z.number().int().min(0).max(10_000).default(0),
+  }),
   'wiki.approve': z.object({
     pageId: id,
     /** The revision you reviewed; it must still be the page's current one. */
@@ -367,8 +381,53 @@ export interface ClaimHit {
   rank: number | null;
 }
 
+/** A page of a wiki.communities community. */
+export interface CommunityPage {
+  pageId: string;
+  title: string;
+  kind: string;
+  /** The topic hub its `**Hub:**` line names; null without one. */
+  hub: string | null;
+  /** Its edge weight to the rest of its community (links plus shared sources). */
+  weight: number;
+}
+
+export interface WikiCommunity {
+  /** c1, c2… in this result's order (largest first): not stable across calls. */
+  id: string;
+  size: number;
+  pages: CommunityPage[];
+  /** Topic hubs its pages name, most pages first (pageId null: no page has that title). */
+  hubs: { title: string; pageId: string | null; pages: number }[];
+  /** The hub most of its pages name, with the share of its pages that do (0..1). */
+  mainHub: { title: string; pageId: string | null; share: number } | null;
+  /** The main hub holds at least half the pages. */
+  covered: boolean;
+  /** Pages with no `**Hub:**` line. */
+  hubless: number;
+  /** Documents most cited by its pages (title null when unknown), at most 5. */
+  documents: { documentId: string; title: string | null; pages: number }[];
+}
+
+export interface WikiCommunities {
+  /** Pages in the graph (the space's pages less the main hub and topic hub pages). */
+  pages: number;
+  /** Distinct page pairs joined by a link or a shared source. */
+  edges: number;
+  /** Pages with no link or shared source to another page (left out of communities). */
+  isolated: number;
+  /** Communities under minSize (isolated pages not counted). */
+  small: number;
+  modularity: number;
+  /** Communities matching the filters, before paging. */
+  total: number;
+  communities: WikiCommunity[];
+  nextOffset: number | null;
+}
+
 export interface StudyKnowledgeOpOutputs {
   'wiki.claims': { claims: ClaimHit[]; nextOffset: number | null };
+  'wiki.communities': WikiCommunities;
   'wiki.recordGate': GateRecord;
   'wiki.approve': { pageId: string; revision: number; approvedAt: string };
   'knowledge.export': ExportResult;
