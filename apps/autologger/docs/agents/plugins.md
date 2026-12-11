@@ -63,8 +63,8 @@ For producers and operators.
 | `/autologger:report-issue`       | Files a GitHub issue when a tool or skill got in the way, or for work left for later.                                                                                                                                                         |
 
 It also has two agents: `session-document`, which `knowledge-graph` runs on many sessions in
-parallel, and `session-scan`, which `ask` runs to read sessions end to end when search misses
-paraphrases.
+parallel, and `session-scan`, which `ask` runs to read sessions end to end when search leaves them
+unresolved.
 
 ## study
 

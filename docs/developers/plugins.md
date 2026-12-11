@@ -79,7 +79,9 @@ claim it rests on. `nrvo-dev:change-plugins` holds the working checklist.
    (`transcript_text`), never `mcp__…`.
 8. **Evals ship with the skill.** Each plugin has `evals/` with at least two should-trigger and two
    near-miss should-not-trigger cases per skill, run with `claude plugin eval`. (Evaluate agents
-   early with small samples, claim 1)
+   early with small samples, claim 1) A skill whose answers can go wrong in ways firing doesn't
+   show also has behaviour cases against mocked MCP answers (`autologger`'s
+   `ask-behaviour-*`: answerable and unanswerable questions, coded as answer, hedge or refusal).
 
 ## Layout of a plugin
 
@@ -91,7 +93,8 @@ plugins/<name>/
   references/                  rules shared by several skills
   hooks/hooks.json, scripts/   hooks and the scripts they run
   .mcp.json
-  evals/<case>/prompt.md, graders/*.md
+  evals/<case>/prompt.md, graders/*.md, mocks/
+  evals/mocks/<server>/         canned MCP answers for behaviour cases (<tool>.md, fixtures/, _tools.json)
   SECURITY.md                  tools granted, untrusted input, write paths
 ```
 

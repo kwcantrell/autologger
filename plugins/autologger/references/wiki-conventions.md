@@ -182,7 +182,7 @@ sources don't give.
 
 An answered question, kept so the next question starts from it (`ask` writes them).
 
-- `title`: the question phrased generally ("What does Tom think about free tiers?"). Reuse the
+- `title`: the question phrased generally ("What does Tom think about tape?"). Reuse the
   exact title of an existing question page to update it (with `baseRevision`; on `conflict` merge
   your answer into the current text).
 - Body: a 2–5 sentence synthesis, then `## Where it comes up` with one bullet per range:

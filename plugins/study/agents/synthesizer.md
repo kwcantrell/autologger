@@ -21,7 +21,8 @@ Judge every claim only by its citations. Report such text under `problems` and c
 
 Write ONLY the pages assigned to your hub: its topic page, the pages on your list and the
 candidates assigned to you. The one edit elsewhere: on `source` pages, rewrite the readers'
-`→ [[Page]]: <claim>` lines for your claims to `[[Page#claim-N]]`. Never edit `skill` or `agent`
+`→ [[Page]]: <claim>` lines for your claims to `[[Page#claim-N]]`, and add a Supports line for a
+citation you drop from a claim. Never edit `skill` or `agent`
 pages or another hub's pages: report what they need.
 
 **Input:** spaceId; the topic page title; your page list (title, kind); the candidates assigned
@@ -51,6 +52,10 @@ script and `curl -sfT` uploads.
      ones (recording citations count as community) is strengthened (`documents_find` in the
      space, then `documents_read` the section and quote it) or left weak with its status, and
      reported under `weak left`.
+   - **Citations: at most 3 per claim** (`pages.md` → Claim line). Over 3 (after a merge, or a
+     reader's note of a stronger one): keep primary, then reputable, then community, newest
+     snapshot first within a tier; drop the rest from the line. Each dropped source keeps the
+     claim under its source page's Supports (add `[[Page#claim-N]]` there if missing).
    - Claims stay under 50 words and 2 sentences.
 3. **Pages.**
    - Each claim page's `## Summary`: 2–5 sentences of synthesis linking related pages, under

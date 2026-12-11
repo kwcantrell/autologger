@@ -72,7 +72,8 @@ should-not-trigger cases (near-misses, not unrelated prompts). Keep them in the 
 <work>/plugin/.claude-plugin/plugin.json        {"name": "<space code>-draft", "version": "0.0.0"}
 <work>/plugin/skills/<name>/SKILL.md            the saved page body without Evals and Security review,
                                                 [[Page#claim-N]] rewritten to "(Page, claim N)" as export does
-<work>/plugin/evals/<case>/prompt.md            frontmatter: max_turns, allowed_tools; body: the prompt
+<work>/plugin/evals/<case>/prompt.md            frontmatter: max_turns, allowed_tools, runs (3 for behaviour
+                                                cases, 1 for trigger cases), tags; body: the prompt
 <work>/plugin/evals/<case>/graders/<grader>.md  frontmatter type: llm (body: PASS/FAIL criteria) |
                                                 tool_used (tool: Skill, input_match: '"skill"\s*:\s*"(?:[\w-]+:)?<name>"';
                                                 min: 0 and max: 0 for should-not-trigger) | regex
@@ -91,18 +92,38 @@ The first run in a new folder asks to confirm trust, which blocks a non-interact
 before changing anything: fix the skill when it is wrong, the case when it tests something no
 claim says. Never delete a failing case to pass.
 
+## Eval history
+
+Gate `details` are shown to the person approving but no op reads them back, so each builder also
+keeps its final runs in its page's own history file, `<history>/<page name>.jsonl` (the
+orchestrator keeps the `<history>` folder next to the run folders, e.g.
+`<runs>/<spaceId>/eval-history/`, so it outlives the run; one file per page, so parallel builders
+never write the same file). Append one line per final run with a single shell append
+(`printf '%s\n' '<json>' >> <file>`), never by rewriting the file:
+
+```text
+{"page": "Cache prompts", "revision": 7, "runId": "rw-20261211-cache-prompts-r7-evals", "cases": {"uses-cache-control": "3/3", "should-trigger-cost": "1/1"}}
+```
+
+`"k/n"` is runs passed of runs made. **A case passes only when k = n** (3/3 for a behaviour case,
+1/1 for a trigger case); 0 < k < n is flaky and counts as failed, here and in the gate.
+
+A re-gate (a claim changed, or a fix round) compares with the file's last line: the cases that
+passed there and fail now are the pass→fail cases, and the **regression rate** is their number ÷
+the cases present in both runs that passed there. Both go into the `evals` details and the report.
+
 ## Gates
 
 Record each with `wiki_recordGate {pageId, gate, result, runId, revision, details}` once the
 page revision is final (editing the page after recording makes the gate stale). `runId`:
 `rw-<YYYYMMDD>-<page name>-r<revision>-<gate>`. `details` (≤ 20,000 chars): what ran, pass counts, findings.
 
-| Gate         | Who and how                                                                                                                                 | pass / pass_with_notes / fail                       |
-| ------------ | ------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------- |
-| `evals`      | skill-builder: `claude plugin eval` as above                                                                                                | all pass / all pass, notes on flaky runs / any fail |
-| `trigger`    | orchestrator: the `plugin-dev:skill-reviewer` agent on `<work>/plugin/skills/<name>/SKILL.md`, plus the trigger cases' results              | description fires when it should and not otherwise  |
-| `security`   | skill-builder: the checklist above, driven by the space's `risk` pages (prompt injection, secrets, permissions, exfiltration, supply chain) | no open issue / minor notes / an open risk          |
-| `validation` | orchestrator: the `plugin-dev:plugin-validator` agent on `<work>/plugin`                                                                    | no errors / warnings only / errors                  |
+| Gate         | Who and how                                                                                                                                 | pass / pass_with_notes / fail                                         |
+| ------------ | ------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------- |
+| `evals`      | skill-builder: `claude plugin eval` as above                                                                                                | every case k = n / same, with notes / any case below n (flaky counts) |
+| `trigger`    | orchestrator: the `plugin-dev:skill-reviewer` agent on `<work>/plugin/skills/<name>/SKILL.md`, plus the trigger cases' results              | description fires when it should and not otherwise                    |
+| `security`   | skill-builder: the checklist above, driven by the space's `risk` pages (prompt injection, secrets, permissions, exfiltration, supply chain) | no open issue / minor notes / an open risk                            |
+| `validation` | orchestrator: the `plugin-dev:plugin-validator` agent on `<work>/plugin`                                                                    | no errors / warnings only / errors                                    |
 
 If the plugin-dev agents are not available, review against the same checklists yourself and say
 so in `details`.

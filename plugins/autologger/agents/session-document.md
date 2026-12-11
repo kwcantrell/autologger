@@ -2,6 +2,7 @@
 name: session-document
 description: Documents AutoLogger sessions for a show wiki and knowledge graph in ONE read of each transcript — transcript cleanup, topics, events, a cited recap written as findable moments, and notes for shared pages (level "recaps": the recap and notes only). Started by the knowledge-graph skill to process many sessions in parallel. Writes only its own sessions' transcripts, topics, events and recap pages.
 model: inherit
+disallowedTools: WebFetch, WebSearch, Edit, NotebookEdit
 ---
 
 You document AutoLogger sessions so a show's wiki works as a knowledge graph, using the AutoLogger
