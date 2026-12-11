@@ -17,9 +17,11 @@ import { downloadAudio, nextSegmentSlot, youtubeCookiesForShow } from '@nrvo/med
 import { audioSegments } from '@nrvo/media/schema';
 import {
   createSttClient,
+  createSttWakeups,
   isUniqueViolation,
   RecordingGone,
   runSttJob,
+  STT_CALLBACK_ROUTE,
   type SttJobState,
   storeTranscribedRun,
   sttPollDelayMs,
@@ -37,6 +39,15 @@ export const sttClient = createSttClient(() => env.stt);
 
 /** Poll delay; tests make it instant. */
 export const sttTiming = { pollDelayMs: sttPollDelayMs };
+
+/** Early wake-ups of polling transcribe jobs (the worker LISTENs on STT_CALLBACK_CHANNEL). */
+export const sttWakeups = createSttWakeups();
+
+/** Where the service posts job `jobId`'s callback; undefined without STT_CALLBACK_URL. */
+function sttCallbackUrl(jobId: string): string | undefined {
+  const base = env.stt.callbackUrl;
+  return base ? base + STT_CALLBACK_ROUTE.replace(':jobId', encodeURIComponent(jobId)) : undefined;
+}
 
 interface TranscribePayload {
   segmentId?: string;
@@ -171,9 +182,12 @@ export async function runTranscribe(job: JobRow): Promise<string> {
   const quality = payload.quality ?? 'fast';
   let result: Awaited<ReturnType<typeof runSttJob>>;
   try {
+    const callbackUrl = sttCallbackUrl(job.id);
     result = await runSttJob({
       client: sttClient,
-      pollDelayMs: (n) => sttTiming.pollDelayMs(n),
+      pollDelayMs: (n) => sttTiming.pollDelayMs(n, { callbacks: Boolean(callbackUrl) }),
+      callbackUrl,
+      wait: (ms) => sttWakeups.wait(job.id, ms),
       jobId: job.id,
       state: payload.stt,
       saveState: (stt) => savePayload(job, { stt }),
@@ -197,6 +211,8 @@ export async function runTranscribe(job: JobRow): Promise<string> {
   } catch (e) {
     if (e instanceof RecordingGone) return 'Audio file was deleted';
     throw e;
+  } finally {
+    sttWakeups.forget(job.id);
   }
   const { run, runId, blobKey, note } = result;
   const done = await storeTranscribedRun(db, {

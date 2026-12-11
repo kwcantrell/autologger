@@ -12,6 +12,7 @@ import {
 } from '../env.ts';
 import { authRoutes } from './auth.ts';
 import { exportRoutes } from './exports.ts';
+import { sttCallbackRoutes } from './sttCallbacks.ts';
 import { uploadRoutes } from './uploads.ts';
 
 type Env = HostEnv;
@@ -62,6 +63,7 @@ export function createApp(): Hono<Env> {
 
   app.route('/', exportRoutes);
   app.route('/', uploadRoutes);
+  app.route('/', sttCallbackRoutes);
 
   // The local import helper (apps/autologger/importer) as one dependency-free file: `node
   // autologger-import.mjs …` on the user's computer. A file download, not an op; no sign-in needed.

@@ -84,7 +84,9 @@ import {
   deleteSttProfile,
   getSttJob,
   putSttProfile,
+  sttCallbackUrl,
   sttPollDelayMs,
+  sttWakeups,
   submitSttJob,
 } from '../media/stt.ts';
 import { lockSession } from '../media.ts';
@@ -242,9 +244,12 @@ async function transcribeWithStt(
     throw new PermanentError(
       'This show transcribes with stt, but the stt service is not configured on the worker (STT_URL).',
     );
+  const callbackUrl = sttCallbackUrl(job.id);
   return runSttJob({
     client: sttClient,
-    pollDelayMs: (polls) => sttPollDelayMs(polls),
+    pollDelayMs: (polls) => sttPollDelayMs(polls, { callbacks: Boolean(callbackUrl) }),
+    callbackUrl,
+    wait: (ms) => sttWakeups.wait(job.id, ms),
     jobId: job.id,
     state: payloadOf(job).stt,
     saveState: (stt) => savePayload(job, { stt }),
@@ -264,7 +269,7 @@ async function transcribeWithStt(
       return Boolean(still);
     },
     setProgress: (text) => setProgress(job, text),
-  });
+  }).finally(() => sttWakeups.forget(job.id));
 }
 
 /** The client calls through this module's imports (tests replace them). */

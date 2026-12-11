@@ -94,6 +94,12 @@ export const env = {
   stt: {
     url: process.env.STT_URL?.trim().replace(/\/$/, '') || null,
     token: process.env.STT_TOKEN?.trim() || null,
+    /**
+     * This server's base URL as the stt service reaches it. Set, the service POSTs a signed
+     * callback to /hooks/stt/<job id> when a job ends and the worker polls at once (up to 60 s
+     * between polls instead of 15 s). Unset: polling only.
+     */
+    callbackUrl: process.env.STT_CALLBACK_URL?.trim().replace(/\/$/, '') || null,
     /** A service job not finished this long after its first submit is cancelled. */
     jobTimeoutMin: Number(process.env.STT_JOB_TIMEOUT_MIN ?? 360),
   },

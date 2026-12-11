@@ -79,6 +79,13 @@ export const env = {
   stt: {
     url: str('STT_URL')?.replace(/\/$/, ''),
     token: str('STT_TOKEN'),
+    /**
+     * This server's base URL as the stt service reaches it (e.g. http://api:8787). Set, the
+     * service POSTs a signed callback to /hooks/stt/<job id> when a job ends and the worker polls
+     * at once instead of waiting out its backoff (up to 60 s between polls instead of 15 s).
+     * Unset: polling only.
+     */
+    callbackUrl: str('STT_CALLBACK_URL')?.replace(/\/$/, ''),
     /** Give up on a job the service hasn't finished after this many minutes (default 6 h). */
     jobTimeoutMin: nonNegative('STT_JOB_TIMEOUT_MIN', 360),
     /**

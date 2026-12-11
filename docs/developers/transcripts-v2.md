@@ -470,8 +470,17 @@ the TranscriptRun JSON Schema is `packages/transcripts/schema/transcript-run.v1.
   rules, poll backoff) and `src/sttJob.ts` (`runSttJob`: submit, resume, poll, validate;
   `storeTranscribedRun`); `apps/autologger/server/src/media/stt.ts` only binds them to
   `STT_URL`/`STT_TOKEN` and adds `requireStt`. Typed by `sttApi.ts`. The worker **polls**
-  `GET /v1/jobs/{id}` (2 s growing to 15 s); callbacks are not used yet (they would need a non-op
-  HTTP route). The job payload keeps `stt: {runId, jobId, resubmits, submittedAt}`.
+  `GET /v1/jobs/{id}` (2 s growing to 15 s). The job payload keeps `stt: {runId, jobId,
+  resubmits, submittedAt, callbackSecret?}`.
+- **Callbacks** (`STT_CALLBACK_URL`, optional; `src/sttCallback.ts`). Set, each job asks the
+  service to POST to `<STT_CALLBACK_URL>/hooks/stt/<variant job id>` with a per-run secret kept
+  in the payload. The app's route (`handleSttCallback`, one line in each variant: the only non-op
+  route besides auth, OAuth, MCP, file transfers and sockets) verifies the signature on the raw
+  body (constant-time, 300 s window) and, when that job is running and polls that service job,
+  NOTIFYs `stt_callbacks`; the worker LISTENs and ends that job's poll wait at once. A callback
+  only wakes a poll, so the poll stays the source of truth: lost, repeated or replayed callbacks
+  are harmless. With callbacks the poll backoff grows to 60 s instead of 15 s. Answers: 204
+  (verified), 401 (bad signature or stale), 404 (no such job or no callback secret), 413.
 - **Resume vs retry.** _Resume_: the next attempt of a job whose service job is still alive (the
   worker restarted, or more than 10 polls in a row hit transport errors / 5xx) polls the same
   `jobId`, with the same deadline. _Retry_: when the service job ended in `internal` (or an

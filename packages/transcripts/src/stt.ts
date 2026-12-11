@@ -1,7 +1,7 @@
 // HTTP client for the transcription service (apps/stt): profiles and jobs, typed by the contract
 // (contract/sttApi.ts). Shared by every variant that transcribes with apps/stt; each creates one
-// client with its own settings (createSttClient). Variants poll job status; the service's
-// callbacks are not used (they would need a non-op HTTP route; see transcripts-v2.md, phase 2).
+// client with its own settings (createSttClient). Variants poll job status; with STT_CALLBACK_URL
+// set, the service's signed callbacks end a poll's wait early (sttCallback.ts).
 
 import {
   STT_API_ERROR_CODES,
@@ -56,9 +56,12 @@ export function sttRetryable(e: unknown): boolean {
   return true; // unknown codes count as `internal`
 }
 
-/** Poll delay after `polls` polls: 2 s, growing to 15 s. */
-export function sttPollDelayMs(polls: number): number {
-  return Math.min(15_000, 2_000 * 1.4 ** Math.min(polls, 10));
+/**
+ * Poll delay after `polls` polls: 2 s, growing to 15 s; with callbacks (a callback ends the wait
+ * when the job does, so polls only back it up), growing to 60 s.
+ */
+export function sttPollDelayMs(polls: number, opts: { callbacks?: boolean } = {}): number {
+  return Math.min(opts.callbacks ? 60_000 : 15_000, 2_000 * 1.4 ** Math.min(polls, 15));
 }
 
 /** Where the service is: its base URL (null: not configured) and bearer token. */

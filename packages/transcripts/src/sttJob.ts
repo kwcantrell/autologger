@@ -24,6 +24,7 @@ import { resolvedWords, resolveTranscript } from './resolve.ts';
 import { JOB_RULES_BUDGET_MS, ruleCounts, runRules } from './rules.ts';
 import { activateRun, insertRun } from './runs.ts';
 import { type SttClient, SttServiceError, sttRetryable } from './stt.ts';
+import { newSttCallbackSecret } from './sttCallback.ts';
 
 /** What a transcribe job persists about its stt service job (in the variant's job payload). */
 export interface SttJobState {
@@ -33,6 +34,8 @@ export interface SttJobState {
   resubmits?: number;
   /** ms, first submit of this run: the STT_JOB_TIMEOUT_MIN deadline runs from it. */
   submittedAt?: number;
+  /** The HMAC key of the service's callbacks for this job (with `callbackUrl`). */
+  callbackSecret?: string;
 }
 
 /** The recording was deleted while its stt job ran (the service job is cancelled). */
@@ -81,6 +84,13 @@ export interface SttJobOptions {
   /** Whether the recording still exists (checked on every poll). */
   recordingExists(): Promise<boolean>;
   setProgress(text: string): Promise<void>;
+  /**
+   * Where the service POSTs its signed callback when the job ends (the variant's
+   * STT_CALLBACK_ROUTE under STT_CALLBACK_URL); omitted: polling only.
+   */
+  callbackUrl?: string;
+  /** Sleep between polls; a callback may end it early (SttWakeups.wait). Default: a timer. */
+  wait?: (ms: number) => Promise<void>;
 }
 
 /**
@@ -100,7 +110,12 @@ export async function runSttJob(
     state = { runId: newId('run') };
     await o.saveState(state);
   }
+  if (o.callbackUrl && !state.callbackSecret) {
+    state = { ...state, callbackSecret: newSttCallbackSecret() };
+    await o.saveState(state);
+  }
   const runId = state.runId;
+  const wait = o.wait ?? sleep;
   const resultKey = o.resultKeyFor(runId);
   const ttlSec = sttUrlTtlSec(o.timeoutMin);
   let profile = await o.syncProfile(false);
@@ -123,6 +138,9 @@ export async function runSttJob(
         }),
       },
       idempotencyKey: `${o.jobId}:${runId}:${resubmits}`,
+      ...(o.callbackUrl && state!.callbackSecret
+        ? { callback: { url: o.callbackUrl, secret: state!.callbackSecret } }
+        : {}),
       quality: o.quality,
       ...(o.style ? { style: o.style } : {}),
     });
@@ -173,7 +191,7 @@ export async function runSttJob(
         continue;
       }
       if (sttRetryable(e) && ++transportErrors <= 10) {
-        await sleep(o.pollDelayMs(polls++));
+        await wait(o.pollDelayMs(polls++));
         continue;
       }
       throw sttFailure(e);
@@ -201,7 +219,7 @@ export async function runSttJob(
       lastProgress = progress;
       await o.setProgress(progress);
     }
-    await sleep(o.pollDelayMs(polls++));
+    await wait(o.pollDelayMs(polls++));
   }
   await o.setProgress('Reading the stt result');
   const bytes = await getObjectBytes(resultKey);

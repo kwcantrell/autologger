@@ -40,6 +40,8 @@ src/transcriptOps.ts  the transcript.* op definitions (not registered; `./ops/de
                 variant can wrap them in ops of its own vocabulary (Study's recordings.*)
 src/ops/transcript.ts  registers them under their transcript.* names (AutoLogger)
 src/stt.ts      apps/stt HTTP client (createSttClient), errors, retry rules, poll backoff
+src/sttCallback.ts  the service's signed callbacks: verify, handleSttCallback (the variants'
+                /hooks/stt/:jobId route), NOTIFY, and the worker's early wake-ups of a poll
 src/sttJob.ts   the transcribe pipeline: runSttJob (submit/resume/poll/validate) and
                 storeTranscribedRun (insert, activate, re-anchor, rules as edits)
 src/sttProfile.ts  mergeTerms, profileHash (the variant builds the profile's content)

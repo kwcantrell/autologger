@@ -13,7 +13,9 @@ import {
   resolveActor,
 } from '@nrvo/host';
 import { newId, teamMembers, teams } from '@nrvo/kernel';
+import { handleSttCallback, STT_CALLBACK_ROUTE } from '@nrvo/transcripts';
 import { Hono } from 'hono';
+import { db } from './db.ts';
 import { env, githubConfigured, isProd, storageConfigured } from './env.ts';
 import './mcp.ts';
 import { personalTeams } from './schema.ts';
@@ -50,6 +52,9 @@ export function createApp(): Hono<HostEnv> {
   app.route('/', oauthRoutes);
   app.route('/', mcpRoutes);
   app.get('/healthz', (c) => c.json({ ok: true }));
+  // The stt service's signed job callbacks (STT_CALLBACK_URL): verified by the transcripts
+  // module, which wakes the worker job polling that service job.
+  app.post(STT_CALLBACK_ROUTE, (c) => handleSttCallback(db, c.req.param('jobId'), c.req.raw));
   app.get('/api/capabilities', (c) =>
     c.json({
       ok: true,
