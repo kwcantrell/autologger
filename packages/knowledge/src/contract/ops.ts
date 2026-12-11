@@ -563,8 +563,11 @@ export interface WikiSearchHit {
   hubs?: { title: string; pageId: string | null; pages: number }[];
   /** Relevance (higher is better), comparable within one result only. */
   rank: number;
-  /** What found it: the query's words, its meaning, or both. */
-  matchedBy: 'words' | 'meaning' | 'both';
+  /**
+   * What found it: the query's words, its meaning, or both; "community" for a theme page placed
+   * after its best-ranked page because several of its pages rank near the top.
+   */
+  matchedBy: 'words' | 'meaning' | 'both' | 'community';
 }
 
 export interface WikiSearchOpOutputs {
