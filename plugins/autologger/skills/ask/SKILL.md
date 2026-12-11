@@ -86,7 +86,9 @@ Each session is scanned at most once; answer with what the scans return.
 
 ## 4. Answer in chat
 
-Group by session (most relevant first; chronological for "how did X change"):
+Open with one line that only says who talked about it and in which sessions; it states no
+part of the answer. Then group by session (most relevant first; chronological for "how did X
+change"):
 
 ```
 ### <Session title> — <episode date>  (YouTube | recorded)
@@ -98,7 +100,12 @@ For a ranked "top N" across a show, list moments in rank order, each with its se
 by session with its title and episode). Say
 when a moment came from viewers' comments, and mark something only visible as "visual, not in the
 transcript". A why/what/how question ends with a 2–5 sentence synthesis; every sentence cites the
-ranges it rests on (`<session title> 00:12:30–00:15:10`, at most ~3 per sentence).
+ranges it rests on (`<session title> 00:12:30–00:15:10`, at most ~3 per sentence). The synthesis
+only restates what the cited lines say: no conclusions of your own ("so the tour
+lost money"), no "only", "one", "main" or "favourite" the speaker didn't say, no arithmetic on
+times or figures ("a week later"). Put the range at the end of every sentence, even when the next
+sentence cites the same one. Any other sentence that says what someone said, such as an aside
+about another session, cites its range too.
 
 Use only what the ranges say: never fill in from world knowledge about the hosts, guests or
 events. If nothing answers the question, say so plainly, with what you searched (tools, queries,
