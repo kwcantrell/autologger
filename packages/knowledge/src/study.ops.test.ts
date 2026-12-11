@@ -1525,4 +1525,40 @@ describe('wiki.communities', () => {
     const stale = await call(agent, 'wiki.communities', { showId: COURSE, needsTheme: true });
     expect(stale.communities.map((c: { id: string }) => c.id)).toEqual(['c1', 'c2']);
   });
+
+  it('wiki.search places a theme after the third of its pages near the top', async () => {
+    const { agent } = await setup();
+    const up = (kind: string, title: string, bodyMd: string) =>
+      call(agent, 'wiki.upsert', { showId: COURSE, kind, title, bodyMd });
+    await up('concept', 'Stripes A', 'A zebra crossing, zebra zebra.');
+    await up('concept', 'Stripes B', 'A zebra crossing.');
+    await up('concept', 'Stripes C', 'Another zebra.');
+    await up(
+      'theme',
+      'Theme: Road markings',
+      '## Summary\nPainted lines.\n\n## Key claims\n- None.\n\n## Disagreements\nNone.\n\n## Gaps\nNone.\n\n## Pages\n- [[Stripes A]]\n- [[Stripes B]]\n- [[Stripes C]]',
+    );
+    const search = (query: string) =>
+      call(agent, 'wiki.search', { showId: COURSE, query, meaning: false });
+    const many = await search('zebra');
+    expect(
+      many.hits
+        .slice(0, 3)
+        .map((h: { title: string }) => h.title)
+        .sort(),
+    ).toEqual(['Stripes A', 'Stripes B', 'Stripes C']);
+    expect(many.hits.map((h: { title: string }) => h.title)[3]).toBe('Theme: Road markings');
+    expect(many.hits[3]).toMatchObject({ kind: 'theme', matchedBy: 'community' });
+    // Two of its pages: not enough to bring the theme in.
+    const two = await search('crossing');
+    expect(two.hits.map((h: { kind: string }) => h.kind)).not.toContain('theme');
+    // Without the theme kind, no theme moves.
+    const kinds = await call(agent, 'wiki.search', {
+      showId: COURSE,
+      query: 'zebra',
+      meaning: false,
+      kinds: ['concept'],
+    });
+    expect(kinds.hits).toHaveLength(3);
+  });
 });

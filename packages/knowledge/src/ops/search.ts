@@ -21,13 +21,66 @@ const POOL = 200;
 /** Reciprocal rank fusion: rank r adds 1 / (RRF_K + r). */
 const RRF_K = 60;
 
+/** A theme moves up when at least THEME_VOTES of its pages are in the top THEME_DEPTH results. */
+const THEME_VOTES = 3;
+const THEME_DEPTH = 20;
+
+/**
+ * Each theme with at least THEME_VOTES of its `## Pages` in the top THEME_DEPTH results, placed
+ * right after the best-ranked of them (several after one page: most pages in the top first),
+ * unless it already ranks higher on its own words or meaning. A theme found only this way has
+ * matchedBy "community" and its best page's rank.
+ */
+function placeThemes<
+  R extends {
+    row: { id: string; title: string; bodyMd: string };
+    rank: number;
+    matchedBy: WikiSearchHit['matchedBy'];
+  },
+>(ranked: R[], themes: R['row'][]): R[] {
+  const themeIds = new Set(themes.map((t) => t.id));
+  const top = ranked.filter((r) => !themeIds.has(r.row.id)).slice(0, THEME_DEPTH);
+  const at = new Map(top.map((r, i) => [normTitle(r.row.title), i]));
+  const placed = new Map<number, { theme: R; votes: number }[]>();
+  const moved = new Set<string>();
+  for (const t of themes) {
+    const idx = themePageTargets(t.bodyMd).flatMap((x) => {
+      const i = at.get(normTitle(x));
+      return i === undefined ? [] : [i];
+    });
+    if (idx.length < THEME_VOTES) continue;
+    // After the THEME_VOTES-th of its pages: below several of them, so it rarely displaces the
+    // one page a narrow question is after.
+    const best = idx.sort((x, y) => x - y)[THEME_VOTES - 1]!;
+    const own = ranked.find((r) => r.row.id === t.id);
+    const bestRow = top[best]!;
+    if (own && ranked.indexOf(own) < ranked.indexOf(bestRow)) continue;
+    const theme = (own ?? { row: t, rank: bestRow.rank, matchedBy: 'community' }) as R;
+    placed.set(best, [...(placed.get(best) ?? []), { theme, votes: idx.length }]);
+    moved.add(t.id);
+  }
+  if (!moved.size) return ranked;
+  const out: R[] = [];
+  for (const r of ranked) {
+    if (moved.has(r.row.id)) continue;
+    out.push(r);
+    const i = top.indexOf(r);
+    if (i >= 0)
+      for (const { theme } of (placed.get(i) ?? []).sort(
+        (x, y) => y.votes - x.votes || x.theme.row.title.localeCompare(y.theme.row.title),
+      ))
+        out.push(theme);
+  }
+  return out;
+}
+
 const excerpt = (t: string) => t.replace(/\s+/g, ' ').trim().slice(0, 200);
 
 variantDescribed(
   defineOp({
     name: 'wiki.search',
     description:
-      'Ranked full-text search over a wiki: a show\'s (showId; its team\'s shared wiki is searched too unless includeTeam is false) or the team\'s shared wiki (teamId). English stemming, web search syntax (words ANDed, "quoted phrases", -excluded, or). Pages are ranked by relevance (a title or alias match weighs most; long pages don\'t win just by repeating words), best first. When the server has embeddings, pages are also ranked by meaning — each page cut into its sections and chunks, so a question worded differently from the page (no words in common) still finds it — and the two rankings are fused (paging reaches the top ~400 of the fused list); meaning: false searches words only, and byMeaning in the result says whether meaning was used. Each hit: pageId, title, kind, showId / teamId (the wiki it is in), section (the headings down to the part of the page that matches best, e.g. "Claims"; null before the first heading), snippet (that part as read, links and citations shown as their labels, matches marked «…»), hub (the topic page named on the page\'s **Hub:** [[…]] line: title and pageId, pageId null when no page has that title; hub null when the page has no such line), hubs (theme pages only, which summarise a group of related pages: the hubs the pages under its ## Pages name, with page counts, most first), rank and matchedBy ("words", "meaning" or "both"; a meaning-only hit\'s section and snippet are the chunk it matched). kinds keeps pages of those kinds; hub (a topic hub\'s title, alias or pageId) keeps the pages whose **Hub:** line names it; updatedSince (ISO date or date-time) keeps pages changed at or after it. Paged: limit (default 10, max 50) and offset; nextOffset is null when there are no more. Read a page with wiki_get; for an exact line to patch use wiki_list find.',
+      'Ranked full-text search over a wiki: a show\'s (showId; its team\'s shared wiki is searched too unless includeTeam is false) or the team\'s shared wiki (teamId). English stemming, web search syntax (words ANDed, "quoted phrases", -excluded, or). Pages are ranked by relevance (a title or alias match weighs most; long pages don\'t win just by repeating words), best first. When the server has embeddings, pages are also ranked by meaning — each page cut into its sections and chunks, so a question worded differently from the page (no words in common) still finds it — and the two rankings are fused (paging reaches the top ~400 of the fused list); meaning: false searches words only, and byMeaning in the result says whether meaning was used. Each hit: pageId, title, kind, showId / teamId (the wiki it is in), section (the headings down to the part of the page that matches best, e.g. "Claims"; null before the first heading), snippet (that part as read, links and citations shown as their labels, matches marked «…»), hub (the topic page named on the page\'s **Hub:** [[…]] line: title and pageId, pageId null when no page has that title; hub null when the page has no such line), hubs (theme pages only, which summarise a group of related pages: the hubs the pages under its ## Pages name, with page counts, most first), rank and matchedBy ("words", "meaning" or "both"; a meaning-only hit\'s section and snippet are the chunk it matched; "community" for a theme page found only through its pages). A theme page with 3 or more of the pages under its ## Pages in the top 20 ranks right after the third of them, unless its own words or meaning already rank it above that page — so a broad question also gets the theme that spans it; read it with wiki_get. kinds keeps pages of those kinds; hub (a topic hub\'s title, alias or pageId) keeps the pages whose **Hub:** line names it; updatedSince (ISO date or date-time) keeps pages changed at or after it. Paged: limit (default 10, max 50) and offset; nextOffset is null when there are no more. Read a page with wiki_get; for an exact line to patch use wiki_list find.',
     kind: 'read',
     surfaces: ['web', 'mcp'],
     async run(
@@ -129,11 +182,39 @@ variantDescribed(
             }));
         }
       }
+      // Theme pages (Study) summarise a community: one ranks right after the best of its pages
+      // when several of them rank near the top, so a broad question reaches the theme that
+      // spans it, and never above that page, so a narrow one keeps its best page first.
+      const themeKind = knowledgeExtensions()?.themeKind;
+      const themes = themeKind
+        ? ((await ctx.db
+            .select(columns)
+            .from(pages)
+            .where(and(inScope, eq(pages.kind, themeKind as never)))) as Row[])
+        : [];
+      let ordered = fused;
+      if (!ordered && themes.length) {
+        // Words only: rank a pool in memory, so the themes can move within it (deep enough for
+        // the page asked for).
+        const rows = await ctx.db
+          .select({ ...columns, rank })
+          .from(pages)
+          .where(byWords)
+          .orderBy(sql`${rank} desc`, pages.id)
+          .limit(Math.max(POOL, offset + limit + 1));
+        ordered = rows.map(({ rank: r, ...row }) => ({
+          row: row as Row,
+          rank: Number(r),
+          matchedBy: 'words' as const,
+        }));
+      }
+      if (ordered && themes.length) ordered = placeThemes(ordered, themes);
+
       let listed: NonNullable<typeof fused>;
       let more: boolean;
-      if (fused) {
-        listed = fused.slice(offset, offset + limit);
-        more = fused.length > offset + limit;
+      if (ordered) {
+        listed = ordered.slice(offset, offset + limit);
+        more = ordered.length > offset + limit;
       } else {
         const rows = await ctx.db
           .select({ ...columns, rank })
@@ -182,7 +263,6 @@ variantDescribed(
       const hubTitles = page.map((p) => hubLineTitle(p.bodyMd));
       const hubScope = layer.showId ? or(eq(pages.showId, layer.showId), teamPages) : teamPages;
       // A theme page has no hub line: it spans the hubs the pages under its ## Pages name.
-      const themeKind = knowledgeExtensions()?.themeKind;
       const covered = page.map((p) =>
         themeKind && p.kind === themeKind ? themePageTargets(p.bodyMd) : null,
       );
