@@ -98,8 +98,10 @@ transcriber Study uses). What it needs:
   the chip opens the recording page at that moment, and `wiki.lint` checks the range against
   the recording's length and transcript.
 
-The stt profile (one per space, id = the space id) is built from the space's wiki titles and
-aliases and from names in its claims and document titles; it is sent only to `STT_URL`.
+The stt profile (one per space, id = the space id) holds the names in the space's claims, wiki
+titles and aliases and document titles: capitalized words that are not sentence starts and that
+the space does not also write in lower case ("Claude", "Managed Agents", not "Because" or
+"Data"), weighted by how often they are mentioned. It is sent only to `STT_URL`.
 
 ## Migrations
 
