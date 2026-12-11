@@ -1,6 +1,6 @@
-// Retrieval eval for Study: page recall@k of `wiki.search` and document and section recall@k of
-// `documents.find` over a JSONL query set with gold pages and document sections, through the HTTP
-// RPC with an agent token (the MCP surface, as agents see it). Docs:
+// Retrieval eval for Study: page recall@k of `wiki.search` and document, section and exact-section
+// recall@k of `documents.find` over a JSONL query set with gold pages and document sections,
+// through the HTTP RPC with an agent token (the MCP surface, as agents see it). Docs:
 // apps/study/docs/retrieval-eval.md.
 //
 //   STUDY_TOKEN=… node scripts/retrieval-eval.ts --url http://localhost:5183 \
@@ -9,15 +9,17 @@
 //     [--systems wiki-search,documents-find] [--refresh]
 //
 // A query line: {"id"?, "query", "spaceId", "type"?, "pages"?: ["<page title>", …],
-// "sections"?: [{"url", "path", "subsections"?}]} with at least one of pages / sections. Page titles are resolved
-// with wiki.get (aliases match too), document URLs with documents.list, so a set works against any
-// database holding the same space. A section hit counts when its path is the gold path, one of its
-// parts or a subsection ("3" matches "3", "3~2" and "3.1"; "subsections": false leaves those out,
-// for a parent whose own text is the answer). `type` (paraphrase, keyword, vague…) splits the report.
+// "sections"?: [{"url", "path", "subsections"?}]} with at least one of pages / sections. Page
+// titles are resolved with wiki.get (aliases match too), document URLs with documents.list, so a
+// set works against any database holding the same space. A section hit counts when its path is the
+// gold path, one of its parts or a subsection ("3" matches "3", "3~2" and "3.1"; "subsections":
+// false leaves subsections out, for a parent whose own text is the answer); exact@k counts only
+// the path and its parts. `type` (paraphrase, keyword, vague…) splits the report.
 // Results are cached in <out>/cache.json (per server URL, system, space and query): a re-run with
-// the same --out only re-scores; --refresh calls the server again. Exit 1 when a recall@10 of any
-// system falls more than --max-drop below the baseline; exit 2 on bad input, a failed call or a
-// baseline from another query set or set of systems.
+// the same --out only re-scores; --refresh calls the server again. Exit 1 when a gated recall@10
+// (page@10, doc@10, section@10; not exact@10) falls more than --max-drop below the baseline;
+// exit 2 on bad input, a failed call or a baseline from another query set, scoring rule or set
+// of systems.
 
 import { createHash } from 'node:crypto';
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
@@ -107,7 +109,7 @@ for (const [i, l] of readFileSync(args.queries, 'utf8').split('\n').entries()) {
   )
     fail(`${at}: pages must be a list of page titles`);
   if (q.sections !== undefined && !Array.isArray(q.sections))
-    fail(`${at}: sections must be a list of {url, path}`);
+    fail(`${at}: sections must be a list of {url, path, subsections?}`);
   if (!q.pages?.length && !q.sections?.length) fail(`${at}: needs pages or sections`);
   for (const s of q.sections ?? [])
     if (
@@ -115,9 +117,10 @@ for (const [i, l] of readFileSync(args.queries, 'utf8').split('\n').entries()) {
       typeof s.url !== 'string' ||
       typeof s.path !== 'string' ||
       !s.path ||
-      (s.subsections !== undefined && typeof s.subsections !== 'boolean')
+      (s.subsections !== undefined && typeof s.subsections !== 'boolean') ||
+      Object.keys(s).some((key) => !['url', 'path', 'subsections'].includes(key))
     )
-      fail(`${at}: each section needs url and path (subsections, if given, true or false)`);
+      fail(`${at}: a section is {url, path, subsections?: true|false}, with no other keys`);
   const id = q.id ?? `line${i + 1}`;
   if (queries.some((x) => x.id === id)) fail(`${at}: duplicate id ${id}`);
   queries.push({ ...q, id });
@@ -339,9 +342,24 @@ for (const s of systems) {
     );
 }
 
-/** Identifies the query set, so a baseline is only compared with the same queries and gold. */
+/**
+ * Identifies the query set and how it is scored, so a baseline is only compared with the same
+ * queries, gold and scoring rule. Bump SCORING when a metric changes meaning.
+ */
+const SCORING = 'section-subtree-v1';
 const querySet = createHash('sha1')
-  .update(JSON.stringify(queries.map((q) => [q.id, q.query, q.spaceId, q.pages, q.sections])))
+  .update(
+    JSON.stringify([
+      SCORING,
+      queries.map((q) => [
+        q.id,
+        q.query,
+        q.spaceId,
+        q.pages,
+        q.sections?.map((s) => [s.url, s.path, s.subsections !== false]),
+      ]),
+    ]),
+  )
   .digest('hex')
   .slice(0, 12);
 const report = {

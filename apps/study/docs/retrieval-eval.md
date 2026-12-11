@@ -49,10 +49,12 @@ One JSON object per line ([example](../server/scripts/retrieval-eval/example.jso
 
 - `pages`: titles (or aliases) of the wiki pages that answer it, resolved with `wiki.get`.
 - `sections`: the document URL and outline path (`documents_read` shows the outline) of each
-  passage that answers it (the narrowest section that does: its subsections count as hits too,
-  so a top-level section accepts any passage under it; give `"subsections": false` when the
-  answer is the section's own text and its subsections are about something else), resolved with `documents.list`. Titles and URLs, not ids, so one set
-  runs against any database holding the space.
+  passage that answers it, resolved with `documents.list`. Titles and URLs, not ids, so one set
+  runs against any database holding the space. Name the narrowest section that answers: its
+  subsections count as hits too, so a top-level section accepts any passage under it. Give
+  `"subsections": false` when the answer is the section's own text and its subsections are about
+  something else, and for a PDF whose outline numbers unnumbered headings by counter ("3" may
+  not be the parent of "3.1" there).
 - Lines starting with `//` are skipped (comments).
 - At least one of the two. A query without `sections` is left out of `documents-find`'s means,
   and one without `pages` out of `wiki-search`'s.
@@ -89,5 +91,6 @@ after renaming a gold page or re-ingesting a document, since resolved ids are ca
 With `--baseline` it exits 1 when `page@10` (`wiki-search`) or `doc@10` / `section@10`
 (`documents-find`) falls more than `--max-drop` (default 0.02) below the baseline, and names the
 drops; exit 2 is bad input, a failed call, or a baseline from another query set (it keeps a hash
-of the queries and gold) or without a system the run has. Update the baseline
-(`--write-baseline`) only for a change you mean to keep.
+of the queries, the gold and the scoring rule, so a baseline written before a metric changed
+meaning, such as section@k counting subsections, is refused: write it again) or without a system
+the run has. Update the baseline (`--write-baseline`) only for a change you mean to keep.
