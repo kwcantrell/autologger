@@ -9,8 +9,9 @@
   `maxChars: 60000` (default 40000, max 100000), following `nextSection`; a long section may
   come in parts (`2.1`, `2.1~2`, …): use those paths as they are. Don't re-read; use
   `documents_find` for targeted lookups (`trust: ["primary", "reputable"]` for evidence that
-  carries a claim alone). A result with `relaxedQuery: true` lists, after the hits holding every
-  word, hits holding only some (at least half); each hit's `fetchedAt` is when its snapshot was
+  carries a claim alone). A result with `relaxedQuery: true` also lists hits holding only some of
+  the words (at least half): after the full matches when searched by words only, in fused order
+  with meaning (see each hit's `matchedBy`); each hit's `fetchedAt` is when its snapshot was
   fetched.
 - Before writing a page, `wiki_search {showId, query}` finds the pages (and the section) that
   already cover the subject, with each page's hub: extend those instead of adding a near-duplicate.

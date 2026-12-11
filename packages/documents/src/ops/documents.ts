@@ -460,11 +460,16 @@ function relaxedTsQuery(query: string): { words: string[]; tsquery: string } | n
 /** Sections the meaning ranking contributes at most, and reciprocal rank fusion's k. */
 const FIND_POOL = 200;
 const RRF_K = 60;
+/**
+ * Fusion weight of a partial words match (half the words): weaker evidence than a full match, so
+ * one also matched by meaning does not crowd out the best meaning-only hits (retrieval eval, #542).
+ */
+const PARTIAL_WEIGHT = 0.5;
 
 defineOp({
   name: 'documents.find',
   description:
-    'Full-text search (English stemming; words ANDed, "quoted phrases", -excluded and OR allowed, as web search syntax) over the latest snapshot of every approved document in a space, or one document (documentId); trust (["primary", "reputable"]…) keeps only documents counting at those tiers now (documents counting at no tier are left out; with a trust filter a page can hold fewer than limit hits). A section matches on its own text, its heading, the headings above it and the document title, so "prompt caching pricing" finds the "Pricing" section of a page about prompt caching. Returns sections ranked by relevance (a long section does not outrank a short one just by repeating words; long sections are read in parts of about 3000 characters, paths "2.1", "2.1~2"…): documentId, title, url, trust tier, snapshotId, fetchedAt (when that snapshot was fetched), sectionPath, heading and a snippet with matches marked «…». Sections matching every word come first; when fewer than limit (default 20, max 100) do, sections matching at least half of the words follow them, best first, and relaxedQuery: true says such partial matches were added. When the server has embeddings, sections are also ranked by meaning (each embedded with its document title and headings), so a question worded differently from the source still finds the passage, and the two rankings are fused: each hit says matchedBy ("words", "meaning" or "both"; a meaning-only hit\'s snippet is the section\'s start, unmarked), byMeaning says whether meaning was used, and meaning: false searches words only. Read the whole section with documents.read fromSection.',
+    'Full-text search (English stemming; words ANDed, "quoted phrases", -excluded and OR allowed, as web search syntax) over the latest snapshot of every approved document in a space, or one document (documentId); trust (["primary", "reputable"]…) keeps only documents counting at those tiers now (documents counting at no tier are left out; with a trust filter a page can hold fewer than limit hits). A section matches on its own text, its heading, the headings above it and the document title, so "prompt caching pricing" finds the "Pricing" section of a page about prompt caching. Returns sections ranked by relevance (a long section does not outrank a short one just by repeating words; long sections are read in parts of about 3000 characters, paths "2.1", "2.1~2"…): documentId, title, url, trust tier, snapshotId, fetchedAt (when that snapshot was fetched), sectionPath, heading and a snippet with matches marked «…». Sections matching every word come first; when fewer than limit (default 20, max 100) do, sections matching at least half of the words follow them, best first, and relaxedQuery: true says such partial matches were added. When the server has embeddings, sections are also ranked by meaning (each embedded with its document title and headings), so a question worded differently from the source still finds the passage, and the two rankings are fused (then the order is the fused score, not full word matches first: a half-the-words match weighs half a full one, and the words ranking is read at least 50 deep): each hit says matchedBy ("words", "meaning" or "both"; a meaning-only hit\'s snippet is the section\'s start, unmarked), byMeaning says whether meaning was used, and meaning: false searches words only. Read the whole section with documents.read fromSection.',
   kind: 'read',
   surfaces: WRITE_SURFACES,
   async run(ctx, input) {
@@ -542,7 +547,7 @@ defineOp({
     // Fused with meaning, the words ranking is read deeper so ranks below the page still count.
     const wordsLimit = byMeaning ? Math.max(input.limit, FIND_POOL / 4) : input.limit;
     const fetchLimit = input.trust ? wordsLimit * 4 : wordsLimit;
-    const live = async (rows: Awaited<ReturnType<typeof search>>) => {
+    const live = async (rows: Awaited<ReturnType<typeof search>>, max = wordsLimit) => {
       const tiers = await liveTrust(
         ctx.db,
         rows.map((r) => ({ ...r, id: r.documentId, spaceId: input.spaceId })),
@@ -550,7 +555,7 @@ defineOp({
       return rows
         .map((r) => ({ ...r, trust: tiers.get(r.documentId) ?? null }))
         .filter((r) => !input.trust || (r.trust !== null && input.trust.includes(r.trust)))
-        .slice(0, wordsLimit);
+        .slice(0, max);
     };
     const full = await live(await search(sql`websearch_to_tsquery('english', ${input.query})`, {}));
     let partial: typeof full = [];
@@ -589,7 +594,8 @@ defineOp({
     // fusion (live), so a filtered-out document can hold a meaning rank: fine at these pool sizes.
     const words = [...full, ...partial];
     const score = new Map<string, number>();
-    for (const [i, w] of words.entries()) score.set(w.id, 1 / (RRF_K + i + 1));
+    for (const [i, w] of words.entries())
+      score.set(w.id, (i < full.length ? 1 : PARTIAL_WEIGHT) / (RRF_K + i + 1));
     for (const [i, m] of byMeaning.entries())
       score.set(m.id, (score.get(m.id) ?? 0) + 1 / (RRF_K + i + 1));
     const wordIds = new Set(words.map((w) => w.id));
@@ -615,6 +621,9 @@ defineOp({
             .innerJoin(documents, eq(documents.latestSnapshotId, docSections.snapshotId))
             .innerJoin(docSnapshots, eq(docSnapshots.id, docSections.snapshotId))
             .where(inArray(docSections.id, onlyMeaning)),
+          // All of them: these rows come in no order, so a cut at the words ranking's depth would
+          // drop meaning hits at random (the best one included).
+          onlyMeaning.length,
         )
       : [];
     const fused = [...words, ...extra]

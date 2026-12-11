@@ -490,6 +490,29 @@ describe('search quality', () => {
       });
       expect(words.byMeaning).toBe(false);
       expect(words.hits.every((h) => h.matchedBy === 'words')).toBe(true);
+
+      // More meaning-only hits than the words ranking's depth (50): the best one, extracted last,
+      // still comes first. (Unordered reads return rows in insertion order here, so the old cut at
+      // 50 dropped it.)
+      const notes = Array.from(
+        { length: 60 },
+        (_, i) => `<h2>Note ${i}</h2><p>Some money went to item ${i}.</p>`,
+      ).join('');
+      await page(
+        owner,
+        'docs.test',
+        '/ledger',
+        html(
+          'Ledger',
+          `${notes}<h2>Budget</h2><p>Cheap price, cheap cost, cheap money, cheap pricing.</p>`,
+        ),
+      );
+      const deep = await call(owner, 'documents.find', {
+        spaceId: 'spc_1',
+        query: 'is it expensive',
+        limit: 1,
+      });
+      expect(deep.hits[0]).toMatchObject({ heading: 'Budget', matchedBy: 'meaning' });
     } finally {
       configureEmbeddings(() => null);
       fake.close();
