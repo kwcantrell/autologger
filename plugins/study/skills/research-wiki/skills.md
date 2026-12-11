@@ -6,10 +6,14 @@ included. Export strips `## Evals` and `## Security review` into side files and 
 
 - **Traceability.** Every line outside `## Evals`, `## Security review`, `## Versions` and
   `## Notes` — the instructions, any text before the first heading, other headings — ends with a
-  `[[Page#claim-N]]` link to a live claim that is not superseded. A fenced code block there needs
-  a claim link on the line right after it. No `##` sections besides the five.
+  `[[Page#claim-N]]` link to a live claim that is neither superseded nor weak (it needs a
+  primary or reputable citation, or two community ones). Every `contested` claim cited is named
+  under `## Notes` with its `[[Page#claim-N]]` link and how the skill handles the disagreement. A
+  fenced code block there needs a claim link on the line right after it. No `##` sections besides
+  the five.
 - **Versions.** `## Versions` names the models, SDKs and APIs targeted (e.g. `Claude Sonnet 4.x,
   Anthropic TypeScript SDK 0.6x, Messages API 2023-06-01`), taken from the cited claims' `applies`.
+  A cited claim that cites a withdrawn document is a versions issue until the claim is re-sourced.
 - **Least privilege.** `allowed-tools` (skill) or `tools` (agent) listed explicitly and minimal.
   `Write`, `Edit`, `MultiEdit`, `NotebookEdit`, unrestricted `Bash`, `Bash(*)` or any wildcard
   needs a justification line under `## Security review` ending in a claim link; prefer narrow

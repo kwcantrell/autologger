@@ -44,6 +44,8 @@ function action(c: ChangeSummary): Action {
       return ['approved', 'document', 'documents'];
     case 'documents.reject':
       return ['rejected', 'document', 'documents'];
+    case 'documents.withdraw':
+      return ['withdrew', 'document', 'documents'];
     case 'documents.note':
       return ['triaged', 'document', 'documents'];
     case 'documents.refetch':

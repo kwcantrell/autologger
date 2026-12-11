@@ -4,7 +4,7 @@
 // as an AutoLogger citation.
 
 import { parseHeading } from './knowledge.ts';
-import { maskCode, WIKI_LINK, wikiCitations } from './wikiLinks.ts';
+import { maskCode, normTitle, WIKI_LINK, wikiCitations } from './wikiLinks.ts';
 
 // ── Document citations ───────────────────────────────────────────────────
 
@@ -116,9 +116,18 @@ export interface ParsedClaim {
   tags: string[];
   docIds: string[];
   sourceCites: number;
-  /** What is wrong with the item as written (missing status, bad date, no citation…). */
+  /** Citations on the item, repeats counted (document and source citations). */
+  citations: number;
+  /**
+   * What is wrong with the item as written (missing status, bad date, no citation, more than
+   * MAX_CLAIM_CITATIONS citations, superseded without a `superseded by [[Page#claim-M]]` link…).
+   */
   problems: string[];
 }
+
+/** More citations than this on one claim is reported (lint only): cite the strongest. */
+export const MAX_CLAIM_CITATIONS = 3;
+const SUPERSEDED_BY = /superseded by\s+\[\[[^[\]\n]+#claim-\d+\s*(?:\|[^[\]\n]*)?\]\]/i;
 
 const FENCE = /^\s{0,3}(`{3,}|~{3,})/;
 const ANCHOR = /\{#(claim-\d+)\}/;
@@ -205,9 +214,17 @@ export function parseClaims(bodyMd: string, pageSessionId?: string | null): Pars
       problems.push(`status must be ${CLAIM_STATUSES.join(', ')}`);
     const checked = fields.get('checked') ?? '';
     if (meta && !ISO_DATE.test(checked)) problems.push('checked must be a date, YYYY-MM-DD');
-    const docIds = [...new Set(docCitations(raw).map((c) => c.docId))];
+    const docCites = docCitations(raw);
+    const docIds = [...new Set(docCites.map((c) => c.docId))];
     const sourceCites = wikiCitations(raw, pageSessionId).length;
+    const citations = docCites.length + sourceCites;
     if (!docIds.length && !sourceCites) problems.push('no citation');
+    if (citations > MAX_CLAIM_CITATIONS)
+      problems.push(
+        `${citations} citations: keep the ${MAX_CLAIM_CITATIONS} strongest (more make the claim hard to check)`,
+      );
+    if (status === 'superseded' && !SUPERSEDED_BY.test(line))
+      problems.push('superseded with no "superseded by [[Page#claim-M]]" link to what replaced it');
     out.push({
       anchor,
       ord: i + 1,
@@ -221,6 +238,7 @@ export function parseClaims(bodyMd: string, pageSessionId?: string | null): Pars
         .filter(Boolean),
       docIds,
       sourceCites,
+      citations,
       problems,
     });
   });
@@ -354,6 +372,18 @@ const PLAIN_KEYS = new Set([
 export interface CitedClaim {
   status: string;
   tags: string[];
+  /** Under-sourced as wiki.lint counts it (no primary/reputable source, fewer than two community). */
+  weak?: boolean;
+}
+
+/** The evidence rule of a claim, over the trust tiers of its cited documents (null: no evidence). */
+export function claimSupport(
+  docTrust: (string | null | undefined)[],
+  sourceCites: number,
+): { trusted: number; community: number; weak: boolean } {
+  const trusted = docTrust.filter((t) => t === 'primary' || t === 'reputable').length;
+  const community = docTrust.filter((t) => t === 'community').length + sourceCites;
+  return { trusted, community, weak: !trusted && community < 2 };
 }
 
 export interface SkillIssue {
@@ -472,8 +502,9 @@ export function instructionLines(bodyMd: string): string[] {
  * The app-side checks of a skill or agent page body (export runs them again):
  * traceability (every exported line outside ## Evals, ## Security review, ## Versions and
  * ## Notes — instructions, text before the first heading, other headings — ends with a
- * [[Page#claim-N]] link to a live claim that is not superseded; code blocks there are followed by
- * a claim link; no other ## sections), versions (a non-empty ## Versions section), privilege
+ * [[Page#claim-N]] link to a live claim that is not superseded or weak, and every contested
+ * claim it cites is named in ## Notes with its link; code blocks there are followed by a claim
+ * link; no other ## sections), versions (a non-empty ## Versions section), privilege
  * (tools listed explicitly in frontmatter; risky tools and any frontmatter key beyond name,
  * description, tools, model and the like — hooks, mcpServers, permissionMode… — justified in
  * ## Security review with a claim link), copyright (no quote over 50 words or 2 sentences) and
@@ -484,9 +515,12 @@ export function skillIssues(
   bodyMd: string,
   kind: 'skill' | 'agent',
   claim: (target: string, anchor: string) => CitedClaim | null,
+  /** The page a `[[target]]` names (by default its normalized title; the server resolves aliases). */
+  pageKey: (target: string) => string = normTitle,
 ): SkillIssue[] {
   const out: SkillIssue[] = [];
   const cited: CitedClaim[] = [];
+  const contested = new Map<string, ClaimRef>();
   const { traced, problems } = walkSkill(bodyMd);
   for (const p of problems) out.push({ gate: 'traceability', message: p });
   if (!traced.some((t) => t.where.toLowerCase() === '## instructions'))
@@ -509,9 +543,29 @@ export function skillIssues(
           gate: 'traceability',
           message: `[[${ref.target}#${ref.anchor}]] is superseded: ${short}`,
         });
-      else cited.push(c);
+      else {
+        if (c.weak)
+          out.push({
+            gate: 'traceability',
+            message: `[[${ref.target}#${ref.anchor}]] is weak (needs a primary or reputable source, or two community ones): ${short}`,
+          });
+        cited.push(c);
+        if (c.status === 'contested') contested.set(`${pageKey(ref.target)}#${ref.anchor}`, ref);
+      }
     }
   }
+  // A contested claim is named in ## Notes (with its [[Page#claim-N]] link), saying how the skill
+  // handles the disagreement.
+  const notesLines = sectionLines(bodyMd, 'Notes');
+  const named = new Set(
+    claimRefs(notesLines.join('\n')).map((r) => `${pageKey(r.target)}#${r.anchor}`),
+  );
+  for (const [key, ref] of contested)
+    if (!named.has(key))
+      out.push({
+        gate: 'traceability',
+        message: `[[${ref.target}#${ref.anchor}]] is contested: name it under "## Notes" (with that link) and say how the skill handles the disagreement`,
+      });
   const versions = sectionLines(bodyMd, 'Versions').filter((l) => l.trim());
   if (!versions.length)
     out.push({
@@ -551,7 +605,7 @@ export function skillIssues(
   }
   for (const q of longQuotes(bodyMd))
     out.push({ gate: 'copyright', message: `quote over 50 words or 2 sentences: ${q}` });
-  const notes = sectionLines(bodyMd, 'Notes').join(' ').toLowerCase();
+  const notes = notesLines.join(' ').toLowerCase();
   for (const tag of ['cost', 'latency'])
     if (cited.some((c) => c.tags.includes(tag)) && !notes.includes(tag))
       out.push({

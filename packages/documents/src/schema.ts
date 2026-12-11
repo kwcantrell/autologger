@@ -1,5 +1,5 @@
 // The documents module's tables, in the `documents` Postgres schema: a space's allowlist of
-// sources (domains and feeds), its documents (proposed, approved or rejected), their dated
+// sources (domains and feeds), its documents (proposed, approved, rejected or withdrawn), their dated
 // snapshots with extracted text and sections, and the items seen in feeds.
 //
 // No foreign keys leave the module: a document's space (`space_id`) and team (`team_id`) are plain
@@ -34,11 +34,12 @@ export const SOURCE_KINDS = [
   'youtube_channel',
 ] as const;
 export const TRUST_TIERS = ['primary', 'reputable', 'community'] as const;
-export const DOCUMENT_STATUSES = ['proposed', 'approved', 'rejected'] as const;
+export const DOCUMENT_STATUSES = ['proposed', 'approved', 'rejected', 'withdrawn'] as const;
 
 /**
- * The allowlist: what a space trusts. `domain` entries allow fetching any page on that domain (and
- * its subdomains); feed entries (`rss`, `atom`, `arxiv_query`, `changelog`) are polled for new
+ * The allowlist: what a space trusts. `domain` entries (`example.com`, `*.example.com`, or a path
+ * entry `github.com/anthropics`: urls.ts) allow fetching pages on that domain (and its subdomains;
+ * a path entry only its path); feed entries (`rss`, `atom`, `arxiv_query`, `changelog`) are polled for new
  * items. Only owners/admins edit it (sources.save).
  */
 export const docSources = documentsSchema.table(

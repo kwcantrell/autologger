@@ -1,6 +1,14 @@
 import { describe, expect, it } from 'vitest';
 import { findQuote, makeSelector, sectionAt } from './anchors.ts';
-import { arxivCandidates, arxivId, hostMatches, normalizeDomain, normalizeUrl } from './urls.ts';
+import {
+  arxivCandidates,
+  arxivId,
+  entryScope,
+  hostMatches,
+  normalizeDomain,
+  normalizeDomainEntry,
+  normalizeUrl,
+} from './urls.ts';
 
 const TEXT = [
   'Intro\n\nKeep prompts short. Tools need clear names.',
@@ -94,6 +102,34 @@ describe('urls', () => {
     expect(hostMatches('docs.anthropic.com', 'anthropic.com')).toBe(true);
     expect(hostMatches('evilanthropic.com', 'anthropic.com')).toBe(false);
     expect(() => normalizeDomain('localhost')).toThrow();
+  });
+
+  it('normalizes and matches domain, wildcard and path entries', () => {
+    expect(normalizeDomainEntry('https://www.GitHub.com/Anthropics/?tab=repos')).toBe(
+      'github.com/Anthropics',
+    );
+    expect(normalizeDomainEntry('*.Claude.com')).toBe('*.claude.com');
+    expect(normalizeDomainEntry('https://docs.test:8080/')).toBe('docs.test');
+    expect(normalizeDomainEntry('docs.test:443/a')).toBe('docs.test/a');
+    expect(normalizeDomainEntry('docs.test:8443/a/')).toBe('docs.test:8443/a');
+    for (const bad of ['*.x.test/a', 'x.test/../y', 'x.test/a b', 'localhost/a', 'x.test/a%2Fb'])
+      expect(() => normalizeDomainEntry(bad), bad).toThrow();
+    const gh = 'github.com/anthropics';
+    expect(entryScope('https://github.com/anthropics/sdk', gh)).toBe('path');
+    expect(entryScope('https://www.github.com/anthropics', gh)).toBe('path');
+    expect(entryScope('https://github.com/Anthropics/sdk', gh)).toBeNull();
+    expect(entryScope('https://github.com/anthropics-evil/x', gh)).toBeNull();
+    expect(entryScope('https://github.com/anthropics%2F..%2Fevil/x', gh)).toBeNull();
+    expect(entryScope('https://github.com/anthropics/..%5cevil', gh)).toBeNull();
+    expect(entryScope('https://github.com:8443/anthropics/x', gh)).toBeNull();
+    expect(entryScope('https://github.com:443/anthropics/x', gh)).toBe('path');
+    expect(entryScope('https://h.test:8443/a/b', 'h.test:8443/a')).toBe('path');
+    expect(entryScope('https://h.test/a/b', 'h.test:8443/a')).toBeNull();
+    expect(entryScope('https://gist.github.com/anthropics/x', gh)).toBeNull();
+    expect(entryScope('https://anthropic.com/news', 'anthropic.com')).toBe('domain');
+    expect(entryScope('https://docs.anthropic.com/x', 'anthropic.com')).toBe('subdomain');
+    expect(entryScope('https://docs.anthropic.com/x', '*.anthropic.com')).toBe('domain');
+    expect(entryScope('https://evilanthropic.com/x', '*.anthropic.com')).toBeNull();
   });
 
   it('knows arXiv URL shapes', () => {

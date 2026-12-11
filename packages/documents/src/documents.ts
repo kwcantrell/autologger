@@ -13,7 +13,13 @@ import type {
 } from './contract/types.ts';
 import type { ApprovalCandidate } from './host.ts';
 import { docSnapshots, docSources, documents } from './schema.ts';
-import { hostMatches, hostOf, normalizeDomain } from './urls.ts';
+import {
+  entryMatches,
+  hostMatches,
+  hostOf,
+  normalizeDomainEntry,
+  parseDomainEntry,
+} from './urls.ts';
 
 export type DocumentRow = typeof documents.$inferSelect;
 export type SourceRow = typeof docSources.$inferSelect;
@@ -72,7 +78,7 @@ const TRUST_RANK: Record<TrustTier, number> = { primary: 3, reputable: 2, commun
 
 /** The host a source is served from: a domain entry's domain, a feed URL's host, or arXiv's API. */
 export function sourceHost(s: Pick<SourceRow, 'kind' | 'value'>): string | null {
-  if (s.kind === 'domain') return s.value;
+  if (s.kind === 'domain') return parseDomainEntry(s.value).domain;
   if (s.kind === 'arxiv_query') return 'export.arxiv.org';
   if (s.kind === 'youtube_channel') return null;
   try {
@@ -82,11 +88,11 @@ export function sourceHost(s: Pick<SourceRow, 'kind' | 'value'>): string | null 
   }
 }
 
-/** The most trusted `domain` entry of a space matching a host. */
-export function bestDomainSource(sources: SourceRow[], host: string): SourceRow | null {
+/** The most trusted `domain` entry of a space a URL falls under (urls.ts entryScope). */
+export function bestDomainSource(sources: SourceRow[], url: string): SourceRow | null {
   let best: SourceRow | null = null;
   for (const s of sources)
-    if (s.kind === 'domain' && hostMatches(host, s.value))
+    if (s.kind === 'domain' && entryMatches(url, s.value))
       if (!best || TRUST_RANK[s.trust] > TRUST_RANK[best.trust]) best = s;
   return best;
 }
@@ -101,9 +107,17 @@ export function defaultApproval(c: ApprovalCandidate): DocumentStatus {
     : 'proposed';
 }
 
-/** The domains of a space's `domain` entries: what its documents may be fetched from. */
+/**
+ * The domains of a space's whole-domain `domain` entries (`example.com`, `*.example.com`): what
+ * its documents may be fetched from. A path entry (`github.com/anthropics`) does not open its
+ * whole host; its documents reach their own host through allowedHosts.
+ */
 export const domainHosts = (sources: SourceRow[]): string[] =>
-  sources.filter((s) => s.kind === 'domain').map((s) => s.value);
+  sources
+    .filter((s) => s.kind === 'domain')
+    .map((s) => parseDomainEntry(s.value))
+    .filter((e) => !e.path)
+    .map((e) => e.domain);
 
 /**
  * Hosts a document's fetch may reach: the space's allowlisted domains (`domain` entries only — a
@@ -141,13 +155,51 @@ export function normalizeYoutubeChannel(value: string): string {
 
 /** Normalize a source's value by kind (domains lowercased and bare; URLs parsed). */
 export function normalizeSourceValue(kind: SourceRow['kind'], value: string): string {
-  if (kind === 'domain') return normalizeDomain(value);
+  if (kind === 'domain') return normalizeDomainEntry(value);
   if (kind === 'arxiv_query') return value.trim();
   if (kind === 'youtube_channel') return normalizeYoutubeChannel(value);
   const u = new URL(value.trim());
   if (u.protocol !== 'https:' && u.protocol !== 'http:') throw new Error('Feed URLs are http(s)');
   u.hash = '';
   return u.toString();
+}
+
+const maxTier = (a: TrustTier | null, b: TrustTier | null): TrustTier | null =>
+  !a ? b : !b ? a : TRUST_RANK[a] >= TRUST_RANK[b] ? a : b;
+
+/**
+ * The trust tier documents count at now, whatever was copied when they were proposed: the most
+ * trusted of (a) the entry they came through, as it is today — a feed entry always, a `domain`
+ * entry only while it still covers the URL (it may have been edited in place) — and (b) the best
+ * `domain` entry covering the URL today. So lowering an entry's tier and removing it agree: either
+ * way the document falls to the best other entry covering it, else null (also for a one-off
+ * approval no entry covers).
+ */
+export async function liveTrust(
+  db: DbOrTx,
+  docs: Pick<DocumentRow, 'id' | 'spaceId' | 'url' | 'sourceId'>[],
+): Promise<Map<string, TrustTier | null>> {
+  const out = new Map<string, TrustTier | null>();
+  if (!docs.length) return out;
+  const spaceIds = [...new Set(docs.map((d) => d.spaceId))];
+  const rows = await db.select().from(docSources).where(inArray(docSources.spaceId, spaceIds));
+  const byId = new Map(rows.map((r) => [r.id, r]));
+  for (const d of docs) {
+    const src = d.sourceId ? byId.get(d.sourceId) : undefined;
+    const own = src && (src.kind !== 'domain' || entryMatches(d.url, src.value)) ? src.trust : null;
+    const best = bestDomainSource(
+      rows.filter((r) => r.spaceId === d.spaceId),
+      d.url,
+    );
+    out.set(d.id, maxTier(own, best?.trust ?? null));
+  }
+  return out;
+}
+
+/** Wire documents with their live trust tier (liveTrust). */
+export async function toDocumentInfos(db: DbOrTx, rows: DocumentRow[]): Promise<DocumentInfo[]> {
+  const trust = await liveTrust(db, rows);
+  return rows.map((r) => ({ ...toDocumentInfo(r), trust: trust.get(r.id) ?? null }));
 }
 
 export interface NewDocument {

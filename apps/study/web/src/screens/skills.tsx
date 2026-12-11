@@ -97,7 +97,9 @@ function SkillApproval({ space, skill }: { space: Space; skill: Skill }) {
         <Badge variant="outline">{skill.kind === 'agent' ? 'Agent' : 'Skill'}</Badge>
         <Badge variant="outline" className={approved ? 'border-primary text-primary' : ''}>
           {approved
-            ? `Approved r${skill.approvedRevision}`
+            ? skill.blockers.length
+              ? `Approved r${skill.approvedRevision}, blocked`
+              : `Approved r${skill.approvedRevision}`
             : skill.approvedRevision === null
               ? 'Never approved'
               : status?.state === 'recheck'
@@ -122,7 +124,9 @@ function SkillApproval({ space, skill }: { space: Space; skill: Skill }) {
 
       {skill.blockers.length > 0 ? (
         <div className="flex flex-col gap-1 text-sm">
-          <h4 className="font-medium">Approving can’t clear these</h4>
+          <h4 className="font-medium">
+            {approved ? 'Blocking export until fixed' : 'Approving can’t clear these'}
+          </h4>
           <ul className="flex flex-col gap-1">
             {skill.blockers.map((i) => (
               <li key={`${i.gate}:${i.message}`}>

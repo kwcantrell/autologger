@@ -28,9 +28,10 @@ import {
   type DocumentRow,
   defaultApproval,
   insertDocument,
+  liveTrust,
   normalizeSourceValue,
   spaceSources,
-  toDocumentInfo,
+  toDocumentInfos,
   toSnapshotInfo,
   toSourceInfo,
 } from '../documents.ts';
@@ -52,14 +53,17 @@ async function loadDocument(
   return doc;
 }
 
+/** A document with its live trust tier (documents.ts liveTrust). */
+const info = async (ctx: Ctx, row: DocumentRow) => (await toDocumentInfos(ctx.db, [row]))[0]!;
+
 /**
- * A document for reading its text (documents.read, documents.diff). A rejected document is the
- * reviewers' business: only space managers may read it; everyone else gets not_found, as
- * documents.find never returns it.
+ * A document for reading its text (documents.read, documents.diff). A rejected or withdrawn
+ * document is the reviewers' business: only space managers may read it; everyone else gets
+ * not_found, as documents.find never returns it.
  */
 async function loadReadable(ctx: Ctx, documentId: string): Promise<DocumentRow> {
   const doc = await loadDocument(ctx, documentId, 'read');
-  if (doc.status === 'rejected')
+  if (doc.status === 'rejected' || doc.status === 'withdrawn')
     await host()
       .requireSpace(ctx, doc.spaceId, 'manage')
       .catch(() => {
@@ -71,6 +75,18 @@ async function loadReadable(ctx: Ctx, documentId: string): Promise<DocumentRow> 
 /** `ilike` pattern for a literal substring (%, _ and \\ escaped). */
 const likeLiteral = (s: string) => `%${s.replace(/[\\%_]/g, '\\$&')}%`;
 
+/** What each decision may follow: approve anything not approved, reject a proposal, withdraw an approval. */
+const DECIDES_FROM: Record<Exclude<DocumentStatus, 'proposed'>, DocumentStatus[]> = {
+  approved: ['proposed', 'rejected', 'withdrawn'],
+  rejected: ['proposed'],
+  withdrawn: ['approved'],
+};
+const DECIDED: Record<Exclude<DocumentStatus, 'proposed'>, string> = {
+  approved: 'Approved',
+  rejected: 'Rejected',
+  withdrawn: 'Withdrew',
+};
+
 async function decide(
   ctx: Ctx,
   documentId: string,
@@ -78,6 +94,14 @@ async function decide(
   note: string | undefined,
 ) {
   const doc = await loadDocument(ctx, documentId, 'manage');
+  if (!DECIDES_FROM[status].includes(doc.status))
+    throw badRequest(
+      status === 'withdrawn'
+        ? `Only approved documents are withdrawn; this one is ${doc.status}.`
+        : status === 'rejected'
+          ? `Only proposed documents are rejected; this one is ${doc.status} (withdraw an approved one).`
+          : 'This document is already approved.',
+    );
   const [row] = await ctx.db
     .update(documents)
     .set({
@@ -93,13 +117,15 @@ async function decide(
     entity: 'document',
     entityId: doc.id,
     kind: 'update',
-    summary: `${status === 'approved' ? 'Approved' : 'Rejected'} ${doc.title ?? doc.url}`,
+    summary: `${DECIDED[status]} ${doc.title ?? doc.url}`,
     showId: doc.spaceId,
     teamId: doc.teamId,
     before: fieldsSnapshot(doc, DOCUMENT_DECISION_FIELDS),
     after: fieldsSnapshot(row, DOCUMENT_DECISION_FIELDS),
   });
-  if (status === 'approved' && doc.status !== 'approved')
+  // Approving fetches it (again: a withdrawn or rejected document may be stale by now; unchanged
+  // bytes add no snapshot).
+  if (status === 'approved')
     await host().enqueue(ctx.db, {
       kind: 'doc_fetch',
       payload: { documentId: doc.id },
@@ -108,14 +134,14 @@ async function decide(
       actorId: ctx.actor.user.id,
     });
   host().publish(ctx, doc.spaceId, { entity: 'document', id: doc.id });
-  return toDocumentInfo(row!);
+  return info(ctx, row!);
 }
 
 defineOp({
   name: 'documents.propose',
   description:
     "Add a web page, blog post, paper or PDF to a space's documents by URL (spaceId from the variant's space listing). " +
-    'If the URL\'s domain is on the space\'s allowlist (sources.list) at trust "primary" or "reputable", the document is approved at once and the server fetches it in the background (robots.txt respected; a dated snapshot of its text is kept); otherwise it waits as "proposed" until a space owner/admin approves it in the web app — agents cannot approve. ' +
+    'If the URL falls under a `domain` entry of the space\'s allowlist (sources.list) at trust "primary" or "reputable", the document is approved at once and the server fetches it in the background (robots.txt respected; a dated snapshot of its text is kept); otherwise it waits as "proposed" until a space owner/admin approves it in the web app — agents cannot approve. The variant may narrow which matches approve an agent\'s proposal (see its documentation). ' +
     'arXiv links (abs/pdf/html) are fetched as the HTML version when arXiv has one, else the PDF. The URL is normalized (fragment and tracking parameters dropped); proposing a URL already in the space returns the existing document (created: false). ' +
     '`note` says why the document matters (shown to the reviewer). Read the text with documents.read once lastFetchedAt / latestSnapshotId are set (fetching usually takes seconds). Recorded in the change log.',
   kind: 'write',
@@ -124,12 +150,14 @@ defineOp({
     const { teamId } = await host().requireSpace(ctx, input.spaceId, 'write');
     const url = normalizeUrl(input.url);
     const urlHost = hostOf(url);
-    const source = bestDomainSource(await spaceSources(ctx.db, input.spaceId), urlHost);
+    const sources = await spaceSources(ctx.db, input.spaceId);
+    const source = bestDomainSource(sources, url);
     const candidate = {
       spaceId: input.spaceId,
       url,
       host: urlHost,
       source: source ? { id: source.id, kind: source.kind, trust: source.trust } : null,
+      sources: sources.map((s) => ({ id: s.id, kind: s.kind, value: s.value, trust: s.trust })),
       via: ctx.actor.via,
     };
     const status = (await host().approvalPolicy?.(ctx, candidate)) ?? defaultApproval(candidate);
@@ -166,14 +194,14 @@ defineOp({
         });
       host().publish(ctx, row.spaceId, { entity: 'document', id: row.id });
     }
-    return { document: toDocumentInfo(row), created };
+    return { document: await info(ctx, row), created };
   },
 });
 
 defineOp({
   name: 'documents.approve',
   description:
-    'Approve a proposed document (space owner/admin, web app only): the server then fetches it. Approving an off-allowlist URL allows fetching that one document (not its whole domain).',
+    'Approve a proposed, rejected or withdrawn document (space owner/admin, web app only): the server then fetches it (again, for a withdrawn one: it keeps its earlier snapshots, and unchanged bytes add none). Approving an off-allowlist URL allows fetching that one document (not its whole domain). Bad request if it is already approved.',
   kind: 'write',
   surfaces: HUMAN_ONLY,
   run: (ctx, input) => decide(ctx, input.documentId, 'approved', input.note),
@@ -202,7 +230,7 @@ defineOp({
       actorId: ctx.actor.user.id,
     });
     host().publish(ctx, doc.spaceId, { entity: 'document', id: doc.id });
-    return toDocumentInfo(doc);
+    return info(ctx, doc);
   },
 });
 
@@ -240,23 +268,33 @@ defineOp({
       after: fieldsSnapshot(row, DOCUMENT_TRIAGE_FIELDS),
     });
     host().publish(ctx, doc.spaceId, { entity: 'document', id: doc.id });
-    return toDocumentInfo(row!);
+    return info(ctx, row!);
   },
 });
 
 defineOp({
   name: 'documents.reject',
   description:
-    'Reject a proposed document (space owner/admin, web app only), with an optional note for the proposer. A rejected document is never fetched.',
+    'Reject a proposed document (space owner/admin, web app only), with an optional note for the proposer. A rejected document is never fetched. Bad request unless the document is proposed (withdraw an approved one with documents.withdraw).',
   kind: 'write',
   surfaces: HUMAN_ONLY,
   run: (ctx, input) => decide(ctx, input.documentId, 'rejected', input.note),
 });
 
 defineOp({
+  name: 'documents.withdraw',
+  description:
+    'Withdraw an approved document (space owner/admin, web app only) with a note saying why — it turned out unreliable, off-topic or superseded. It is never fetched again, documents.find leaves it out, and only owners/admins can still read it. ' +
+    'Wiki citations of it stop counting as evidence: wiki.lint reports them (study.docCitations status "withdrawn"), a claim left without enough support is weak, and every skill or agent page citing such a claim gets a versions issue that blocks export until the citation is replaced. Bad request unless the document is approved. Recorded in the change log; undoing it approves the document again.',
+  kind: 'write',
+  surfaces: HUMAN_ONLY,
+  run: (ctx, input) => decide(ctx, input.documentId, 'withdrawn', input.note),
+});
+
+defineOp({
   name: 'documents.list',
   description:
-    "List a space's documents, newest first: id, url, title, status (proposed/approved/rejected), trust tier of the allowlist entry it came through, latestSnapshotId (null until fetched), lastFetchedAt and fetchError. Filter by status or by `query` (case-insensitive, in title or URL); page with limit/offset (total = all matches).",
+    "List a space's documents, newest first: id, url, title, status (proposed/approved/rejected/withdrawn — withdrawn: approved once, then taken back by a person; never cite it), trust tier of the allowlist entry it came through as that entry is now (null for a one-off approval or when the entry was removed and no other covers it), latestSnapshotId (null until fetched), lastFetchedAt and fetchError. Filter by status or by `query` (case-insensitive, in title or URL); page with limit/offset (total = all matches).",
   kind: 'read',
   surfaces: WRITE_SURFACES,
   async run(ctx, input) {
@@ -281,7 +319,7 @@ defineOp({
         .offset(input.offset),
       ctx.db.select({ n: count() }).from(documents).where(where),
     ]);
-    return { documents: rows.map(toDocumentInfo), total: total?.n ?? 0 };
+    return { documents: await toDocumentInfos(ctx.db, rows), total: total?.n ?? 0 };
   },
 });
 
@@ -289,7 +327,7 @@ defineOp({
   name: 'documents.read',
   description:
     'Read a document\'s extracted text by section. Returns the snapshot read (latest unless snapshotId is given; a snapshot is a dated fetch whose bytes changed), the last 10 snapshots (ids for documents.diff), the full outline (every section\'s path such as "2.1" or "p3" for PDF pages, heading and page), and section texts starting at `fromSection` (default the first) up to about maxChars characters (default 40000) — continue with nextSection until it is null. ' +
-    "Each section gives its character range [start, end) in the snapshot's text: cite passages by quoting them exactly (a quote anchor survives later re-fetches). snapshot is null until the first fetch finishes (see documents.list fetchError). Rejected documents are readable only by space owners/admins (not_found for others).",
+    "Each section gives its character range [start, end) in the snapshot's text: cite passages by quoting them exactly (a quote anchor survives later re-fetches). snapshot is null until the first fetch finishes (see documents.list fetchError). Rejected and withdrawn documents are readable only by space owners/admins (not_found for others).",
   kind: 'read',
   surfaces: WRITE_SURFACES,
   async run(ctx, input) {
@@ -310,7 +348,7 @@ defineOp({
       if (!snap) throw notFound('Snapshot');
     }
     const base = {
-      document: toDocumentInfo(doc),
+      document: await info(ctx, doc),
       snapshots: recent.map(toSnapshotInfo),
     };
     if (!snap) return { ...base, snapshot: null, outline: [], sections: [], nextSection: null };
@@ -361,7 +399,7 @@ defineOp({
   description:
     "Find a cited quote in a document's latest snapshot (the same check wiki_lint runs on @doc citations, for one quote). Pass the quote as `exact` (as written in the citation), optionally `prefix` / `suffix` (a few words around it, to tell repeated phrases apart) and the `sectionPath` it was cited from. " +
     'Returns status "same" (found word for word, in that section when given), "moved" (word for word in another section), "changed" (only a close match: the source\'s wording changed — re-check the claim) or "gone" (not found, or the document has no extracted text yet: snapshotId null), with the snapshotId searched and, unless gone, the sectionPath and character range [start, end) of the match in that snapshot\'s text. ' +
-    'Read-only; same access as documents.read (rejected documents: space owners/admins only).',
+    'Read-only; same access as documents.read (rejected and withdrawn documents: space owners/admins only).',
   kind: 'read',
   surfaces: WRITE_SURFACES,
   async run(ctx, input) {
@@ -405,6 +443,7 @@ defineOp({
         title: documents.title,
         url: documents.url,
         trust: documents.trust,
+        sourceId: documents.sourceId,
         snapshotId: docSections.snapshotId,
         sectionPath: docSections.path,
         heading: docSections.heading,
@@ -422,7 +461,14 @@ defineOp({
       )
       .orderBy(sql`ts_rank(${docSections.search}, ${q}) desc`, asc(docSections.ordinal))
       .limit(input.limit);
-    return { hits: rows };
+    // The trust each document counts at now (documents.ts liveTrust), not the tier copied at propose.
+    const live = await liveTrust(
+      ctx.db,
+      rows.map((r) => ({ ...r, id: r.documentId, spaceId: input.spaceId })),
+    );
+    return {
+      hits: rows.map(({ sourceId: _, ...h }) => ({ ...h, trust: live.get(h.documentId) ?? null })),
+    };
   },
 });
 
@@ -521,7 +567,7 @@ defineOp({
 defineOp({
   name: 'sources.list',
   description:
-    'A space\'s allowlist: what it trusts. kind "domain" (value: a domain such as anthropic.com — pages there and on its subdomains may be fetched, and are approved at once when trust is primary or reputable), "rss"/"atom" (a feed URL), "arxiv_query" (an arXiv API search such as cat:cs.CR AND abs:"prompt injection") or "changelog" (one page re-fetched on every poll); trust "primary" (the vendor\'s own docs and research), "reputable" (peer-reviewed, standards bodies, major labs) or "community". Feeds are polled every pollIntervalMin minutes (lastPolledAt, pollError). Only owners/admins change it, in the web app.',
+    'A space\'s allowlist: what it trusts. kind "domain" (value: a domain such as anthropic.com — pages there and on its subdomains may be fetched; *.anthropic.com says "every subdomain" explicitly; a path entry such as github.com/anthropics covers only pages under that path on that host (its port, case-sensitive path) — and matching pages are approved at once when trust is primary or reputable, within the variant\'s approval rule), "rss"/"atom" (a feed URL), "arxiv_query" (an arXiv API search such as cat:cs.CR AND abs:"prompt injection") or "changelog" (one page re-fetched on every poll); trust "primary" (the vendor\'s own docs and research), "reputable" (peer-reviewed, standards bodies, major labs) or "community". Feeds are polled every pollIntervalMin minutes (lastPolledAt, pollError). Only owners/admins change it, in the web app.',
   kind: 'read',
   surfaces: WRITE_SURFACES,
   async run(ctx, input) {
@@ -538,7 +584,7 @@ defineOp({
 defineOp({
   name: 'sources.save',
   description:
-    "Change a space's allowlist (space owner/admin, web app only), in one of two forms. Replace: `sources` is the whole list — entries with an id are updated, entries without one added, and existing entries left out are removed. Add/remove: `add` adds entries (no id) or updates them (with id) and `remove` lists ids to remove; every other entry stays as it is. Domains are stored bare (no scheme or www.). Each added, changed or removed entry is one change in the log. Returns the whole allowlist.",
+    "Change a space's allowlist (space owner/admin, web app only), in one of two forms. Replace: `sources` is the whole list — entries with an id are updated, entries without one added, and existing entries left out are removed. Add/remove: `add` adds entries (no id) or updates them (with id) and `remove` lists ids to remove; every other entry stays as it is. Domain entries are stored bare (no scheme, www., port, query or trailing slash) as a domain (anthropic.com), a whole-domain wildcard (*.anthropic.com) or a domain with a path prefix (github.com/anthropics, the path matched case-sensitively at segment boundaries, on the default port unless the entry names one (paths.example:8443/docs), never through an encoded / or \\ (%2F, %5C)); anything else is a bad request. A document counts at the most trusted of its own entry (while that still covers it) and any domain entry covering its URL, so changing an entry's trust or removing it changes what its documents count at in wiki.lint at once. Each added, changed or removed entry is one change in the log. Returns the whole allowlist.",
   kind: 'write',
   surfaces: HUMAN_ONLY,
   async run(ctx, input) {

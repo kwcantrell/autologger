@@ -1,8 +1,10 @@
-// The space's documents: proposals waiting for a manager, approved documents (with fetch state)
-// and rejected ones, plus adding a document by URL.
+// The space's documents: proposals waiting for a manager, approved documents (with fetch state;
+// a manager may withdraw one, with a note), withdrawn and rejected ones, plus adding a document by
+// URL.
 
 import type { Space } from '@nrvo/study-server/contract';
 import { Badge, Button, Input } from '@nrvo/ui';
+import { useTextPrompt } from '@nrvo/ui/patterns';
 import { type FormEvent, useState } from 'react';
 import { Link } from 'wouter';
 import { type OpOutput, qk, useOp, useWrite } from '../api.ts';
@@ -27,7 +29,7 @@ const isRefetching = (d: Doc, refetching: Refetching) =>
 
 function useDocs(
   spaceId: string,
-  status: 'proposed' | 'approved' | 'rejected',
+  status: Doc['status'],
   limit: number,
   refetching: Refetching = new Map(),
 ) {
@@ -56,11 +58,23 @@ export function DocumentsScreen({ space }: { space: Space }) {
   const proposed = useDocs(spaceId, 'proposed', 100);
   const approved = useDocs(spaceId, 'approved', 200, refetching);
   const rejected = useDocs(spaceId, 'rejected', 100);
+  const withdrawn = useDocs(spaceId, 'withdrawn', 100);
   const invalidate = () => [qk.documentsAll(spaceId), qk.changes(spaceId)];
   const approve = useWrite('documents.approve', invalidate);
   const reject = useWrite('documents.reject', invalidate);
   const propose = useWrite('documents.propose', invalidate);
   const refetch = useWrite('documents.refetch', invalidate);
+  const withdraw = useWrite('documents.withdraw', invalidate);
+  const { requestText, promptElement } = useTextPrompt();
+  const withdrawDoc = async (d: Doc) => {
+    const note = await requestText({
+      title: 'Withdraw document',
+      label: 'Why (shown with it)',
+      description: `“${d.title ?? d.url}” is no longer fetched or counted as evidence: wiki lint flags the claims citing it, and skills citing those claims cannot be exported until they are re-sourced. Undo it from the change log.`,
+      submitLabel: 'Withdraw',
+    });
+    if (note?.trim()) withdraw.mutate({ documentId: d.id, note: note.trim() });
+  };
   const fetchAgain = (d: Doc) =>
     refetch.mutate(
       { documentId: d.id },
@@ -203,14 +217,71 @@ export function DocumentsScreen({ space }: { space: Space }) {
                     )}
                   </>
                 )}
+                {manage && (
+                  <Button
+                    size="sm"
+                    variant="ghost"
+                    disabled={withdraw.isPending}
+                    aria-label={`Withdraw ${d.title ?? d.url}`}
+                    onClick={() => void withdrawDoc(d)}
+                  >
+                    {withdraw.isPending && withdraw.variables?.documentId === d.id
+                      ? 'Withdrawing…'
+                      : 'Withdraw'}
+                  </Button>
+                )}
                 {refetch.error && refetch.variables?.documentId === d.id && (
                   <ErrorText error={refetch.error} />
+                )}
+                {withdraw.error && withdraw.variables?.documentId === d.id && (
+                  <ErrorText error={withdraw.error} />
                 )}
               </li>
             ))}
           </ul>
         ) : (
           <Muted>No approved documents yet.</Muted>
+        )}
+      </Section>
+
+      <Section title={`Withdrawn${withdrawn.data ? ` (${withdrawn.data.total})` : ''}`}>
+        {withdrawn.error ? (
+          <LoadError what="withdrawn documents" query={withdrawn} />
+        ) : !withdrawn.data ? (
+          <Loading />
+        ) : withdrawn.data.documents.length ? (
+          <ul className="flex flex-col gap-1 text-sm">
+            {withdrawn.data.documents.map((d) => (
+              <li key={d.id} className="flex flex-wrap items-center gap-3">
+                <div className="flex min-w-0 flex-1 flex-col">
+                  <span>{d.title ?? d.url}</span>
+                  <span className="break-all text-xs text-si-muted">
+                    {d.url}
+                    {d.decidedAt && ` · withdrawn ${when(d.decidedAt)}`}
+                  </span>
+                  {d.note && <span className="text-xs text-si-muted">{d.note}</span>}
+                  {approve.error && approve.variables?.documentId === d.id && (
+                    <ErrorText error={approve.error} />
+                  )}
+                </div>
+                {manage && (
+                  <Button
+                    size="sm"
+                    variant="outline"
+                    disabled={deciding}
+                    aria-label={`Approve ${d.title ?? d.url} again`}
+                    onClick={() => approve.mutate({ documentId: d.id })}
+                  >
+                    {approve.isPending && approve.variables?.documentId === d.id
+                      ? 'Approving…'
+                      : 'Approve again'}
+                  </Button>
+                )}
+              </li>
+            ))}
+          </ul>
+        ) : (
+          <Muted>None withdrawn.</Muted>
         )}
       </Section>
 
@@ -235,6 +306,7 @@ export function DocumentsScreen({ space }: { space: Space }) {
           <Muted>None rejected.</Muted>
         )}
       </Section>
+      {promptElement}
     </div>
   );
 }

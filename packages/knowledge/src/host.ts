@@ -152,14 +152,18 @@ export interface DocAnchorRef {
 }
 
 export interface DocAnchor {
-  /** unknown_document: not a document of this space; no_text: nothing fetched or extracted yet. */
-  status: 'same' | 'moved' | 'changed' | 'gone' | 'unknown_document' | 'no_text';
+  /**
+   * unknown_document: not a document of this space; no_text: nothing fetched or extracted yet;
+   * withdrawn: a document of this space that is not approved (withdrawn by a person, or never
+   * approved) — its quotes are no evidence, whatever its trust.
+   */
+  status: 'same' | 'moved' | 'changed' | 'gone' | 'unknown_document' | 'no_text' | 'withdrawn';
   /** The newest snapshot the quote was looked for in (null without one). */
   snapshotId: string | null;
   sectionPath: string | null;
   title: string | null;
   url: string | null;
-  /** The trust tier of the allowlist entry the document came through. */
+  /** The trust tier of the allowlist entry the document came through, as that entry is now. */
   trust: 'primary' | 'reputable' | 'community' | null;
   /** When the document's text last changed (its newest snapshot with new content). */
   changedAt: Date | null;

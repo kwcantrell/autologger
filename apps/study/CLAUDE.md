@@ -36,11 +36,13 @@ Agent workflows live in the repo's plugins: the research-wiki skill and its agen
   module) in its own commit, with AutoLogger byte-identical (diff `listOps`, run its suite).
 - Study vocabulary in new code and descriptions: space, source, document. Module wire fields keep
   their names (`showId` is a space id in knowledge ops).
-- **Trust decisions are human**: `sources.save`, `documents.approve/reject`,
+- **Trust decisions are human**: `sources.save`, `documents.approve/reject/withdraw`,
   `recordings.approve/reject/delete`, `wiki.approve`, `knowledge.export`, `spaces.update` stay
   web-only. Agents propose (`documents.propose`, `spaces.proposeSource`) and import recordings,
   which are approved only from a primary/reputable `youtube_channel` allowlist entry
-  (`decideImport` in src/recordings.ts); everything else an agent brings in is `proposed`.
+  (`decideImport` in src/recordings.ts), and documents, approved only when a primary/reputable
+  `domain` entry names the URL explicitly (`agentApproval` in src/hosts.ts); everything else an
+  agent brings in is `proposed`.
 - **Recordings are the source.** Media's `audio_segments.session_id`, the transcripts module's
   `session_id` columns, `jobs.session_id` and wiki citations (`@rec_…:start-end`) all hold the
   recording id; there is no session table. Transcription goes only through apps/stt (`STT_URL`),

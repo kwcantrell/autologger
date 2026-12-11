@@ -52,6 +52,10 @@ export const documentOpInputs = {
   }),
   'documents.approve': z.object({ documentId: id, note }),
   'documents.reject': z.object({ documentId: id, note }),
+  'documents.withdraw': z.object({
+    documentId: id,
+    note: z.string().trim().min(1).max(2000).describe('Why it is withdrawn (shown with it).'),
+  }),
   'documents.refetch': z.object({ documentId: id }),
   'documents.note': z.object({
     documentId: id,
@@ -71,7 +75,7 @@ export const documentOpInputs = {
   }),
   'documents.list': z.object({
     spaceId: id,
-    status: z.enum(['proposed', 'approved', 'rejected']).optional(),
+    status: z.enum(['proposed', 'approved', 'rejected', 'withdrawn']).optional(),
     query: z.string().trim().max(200).optional(),
     limit: z.number().int().min(1).max(200).default(50),
     offset: z.number().int().min(0).default(0),
@@ -143,6 +147,7 @@ export interface DocumentOpOutputs {
   'documents.propose': ProposeResult;
   'documents.approve': DocumentInfo;
   'documents.reject': DocumentInfo;
+  'documents.withdraw': DocumentInfo;
   'documents.refetch': DocumentInfo;
   'documents.note': DocumentInfo;
   'documents.list': { documents: DocumentInfo[]; total: number };
