@@ -63,7 +63,7 @@ npm run typecheck && npm run lint
 ```
 
 Ops tests run against a real Postgres (`TEST_DATABASE_URL`, default `autologger_test` on :54329;
-Study and the module tests create their own sibling databases).
+the module tests use it too, and Study's create a sibling `<name>_study` database).
 
 ## Claude Code plugins
 

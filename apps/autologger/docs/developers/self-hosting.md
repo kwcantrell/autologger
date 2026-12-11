@@ -49,7 +49,8 @@ are listed in `SUPERADMIN_EMAILS`.
 | `DOCS_URL`                                 | Base URL of your own copy of these docs. Unset (default), doc links in the app go to the built-in pages at `/docs`. Set, they go to `<DOCS_URL>/<section>/<slug>` (the home page to `DOCS_URL` itself), e.g. `https://docs.example.com/autologger/developers/self-hosting`. http(s) only. |
 | `IMPORTER_FILE`                            | Where the server reads the [import helper](/docs/developers/import-helper) it serves (default: `apps/autologger/importer/autologger-import.mjs`).                                                                                                                                         |
 
-The documentation at `/docs` is built into the web app from the repo's `docs/` folder and needs no
+The documentation at `/docs` is built into the web app from `apps/autologger/docs/` and the repo's shared
+`docs/` folder and needs no
 sign-in, whatever `LANDING_PAGE` says.
 
 ## Transcription service (apps/stt)
@@ -90,8 +91,8 @@ the **worker** (`apps/autologger/server/src/worker/main.ts`), a second entrypoin
 ### Environment
 
 With Docker Compose (`apps/autologger/compose.yaml`), the app and worker containers get the variables listed
-in its `x-app-env` block from your `.env`: everything below except `PORT`, `WEB_DIST` and
-`IMPORTER_FILE` (set by the image), the tool paths (`YTDLP_PATH`, `FFMPEG_PATH`: the image has
+in its `x-app-env` block from your `.env`: everything below except `PORT` and `WEB_DIST` (set by
+the image), `IMPORTER_FILE` (defaults to the bundled helper), the tool paths (`YTDLP_PATH`, `FFMPEG_PATH`: the image has
 them) and `DEV_LOGIN` (never in production). An empty value means the default.
 
 | Variable                                                | Used by     | Purpose                                                                                                                                                                                                                                                                                                                                                                                                                                    |

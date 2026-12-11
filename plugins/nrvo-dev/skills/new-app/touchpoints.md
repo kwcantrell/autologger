@@ -17,7 +17,8 @@ the existing apps' entries; for a move, rewrite the old paths. Then sweep with `
   inside the app finds them.
 - `biome.json`: the app's `overrides` block (`includes: ["apps/<name>/**"]`, `noRestrictedImports`
   forbidding other apps' packages and paths), and every package's block that forbids importing apps
-  (paths like `**/apps/server/**` and package names like `@autologger/server`).
+  (the path group `**/apps/**` and package names such as `@autologger/server`,
+  `@autologger/web`, `@autologger/contract`, `@nrvo/study-server`).
 - `tsconfig.base.json` / project references, if any name app paths.
 - Packages that read an app's files: `packages/documents/test/db.ts` and
   `packages/knowledge/test/db.ts` apply AutoLogger's migrations (`apps/autologger/server/drizzle`)

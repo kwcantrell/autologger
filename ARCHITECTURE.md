@@ -38,7 +38,8 @@ packages/kernel       what every module and app builds on: the ops registry (def
                       Ctx, Actor), errors, ids, the change-log writer and undo registry, scope
                       kinds and requireScope, the realtime bus, the job queue, the embedding
                       client, the migration runner, object storage, and the kernel tables (users,
-                      teams, credentials, changes, jobs, text_vectors) in the `kernel` schema.
+                      teams and membership, sign-in and OAuth tokens, changes, jobs, workers, text_vectors) in
+                      the `kernel` schema.
                       Knows no app nouns; imports nothing from apps/*
 packages/host         the web host every app serves: sign-in, session cookies, personal access
                       tokens, the OAuth 2.1 server, POST /mcp (one tool per op), POST /api/rpc/:op,
@@ -67,8 +68,9 @@ plugins/              Claude Code plugins: autologger, study, nrvo-dev (docs/dev
 
 Dependencies point one way: apps → modules → kernel. `packages/host` and `packages/ui` depend on
 the kernel and module contracts only. Biome's `noRestrictedImports` rules in `biome.json` enforce
-it: the kernel, host, ui and modules never import an app, and a module never imports another
-module (the app links them through their hosts).
+it: the kernel, host, ui and modules never import an app (its paths or its packages), apps never
+import each other, and a module never imports another module (the app links them through their
+hosts).
 
 ## The ops registry (the core idea)
 
@@ -93,14 +95,15 @@ export const createEvent = defineOp({
   description and JSON Schema straight from the op. The descriptions are agent documentation:
   units, where ids come from, side effects.
 - **WebSockets**: other surfaces (AutoLogger's `'companion'`) dispatch ops over an app's socket.
-- `ctx` carries `actor` (`{ userId, via, clientName, tokenId }`), `db` (the transaction),
+- `ctx` carries `actor` (`{ user, via, clientName, tokenId, device }`; `via` is `web`, `mcp`,
+  `companion`, `worker` or `system`), `db` (the transaction),
   `record()` (change-log writer), `publish()` (realtime, flushed after commit) and `afterCommit()`
   (best-effort slow cleanup such as S3 deletes, run after commit, skipped on failure).
 - Long-poll ops define `watch`: it starts listening on the realtime bus before the transaction,
   waits after commit (no DB connection held; ends early on client disconnect), then the op runs
   again in a new transaction.
 - Errors: `AppError(code, message)`; codes `bad_request`, `unauthenticated`, `forbidden`,
-  `not_found`, `conflict`, `unavailable`. HTTP maps to 400/401/403/404/409/503.
+  `not_found`, `conflict`, `unavailable`, `internal`. HTTP maps to 400/401/403/404/409/503/500.
 
 There are no bespoke REST routes. The only non-op routes are auth, OAuth, the MCP transport, file
 transfers and WebSockets.

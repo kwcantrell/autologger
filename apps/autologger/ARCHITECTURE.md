@@ -62,9 +62,11 @@ apps/autologger/    the AutoLogger app, one folder (apps/autologger/CLAUDE.md):
                       search, changes, admin, tokens; index.ts fixes the order
                       (wiki and graph ops come from @nrvo/knowledge, transcript ops from
                       @nrvo/transcripts)
-    src/http          Hono app: auth routes, /api/rpc/:op, exports, static SPA
+    src/http          Hono app: auth routes, exports, uploads; mounts the host's RPC route
+                      and static web serving
     src/ws            session, show and companion WebSockets
-    src/mcp           MCP server (tools generated from the ops registry) + OAuth AS
+    src/mcp           AutoLogger's MCP configuration (instructions, prompts); the MCP
+                      endpoint and OAuth server are @nrvo/host's
     src/worker        job runner: transcribe, youtube_import, waveform, compile,
                       youtube_comments, embed; media sweep, orphan cleanup, nightly stt re-runs
   web               the SPA: AutoLogger's routes, data hooks and screens, built on @nrvo/ui
@@ -97,7 +99,7 @@ export const createEvent = defineOp({
 - **MCP**: every op with `'mcp'` in `surfaces` becomes a tool (`events.create` → `events_create`),
   description and JSON Schema straight from the op.
 - **Companion WS**: ops with `'companion'` in `surfaces`.
-- `ctx` carries `actor` (`{ userId, via: 'web'|'mcp'|'companion'|'worker', clientName, tokenId }`),
+- `ctx` carries `actor` (`{ user, via: 'web'|'mcp'|'companion'|'worker'|'system', clientName, tokenId, device }`),
   `db` (the transaction), `record()` (change-log writer), `publish()` (realtime, flushed after commit)
   and `afterCommit()` (best-effort slow cleanup such as S3 deletes, run after commit, skipped on failure).
 - Long-poll ops (`jobs.list` with `waitSec`) define `watch`: it starts listening on the realtime bus
@@ -108,7 +110,7 @@ export const createEvent = defineOp({
   `session` in `core/authz.ts`, whose `requireTeamRole`, `requireShow(ctx, showId, level)` and
   `requireSession(ctx, sessionId, level)` wrap it.
 - Errors: `AppError(code, message)`; codes `bad_request`, `unauthenticated`, `forbidden`,
-  `not_found`, `conflict`, `unavailable`. HTTP maps to 400/401/403/404/409/503.
+  `not_found`, `conflict`, `unavailable`, `internal`. HTTP maps to 400/401/403/404/409/503/500.
 
 ## Change log, attribution and undo
 

@@ -86,8 +86,8 @@ DEEPGRAM_TEST_API_KEY=<key> npm run test:deepgram -w @autologger/server
 1. Keep one concern per change, on a branch from an up-to-date `main`
    (`git switch -c <feat|fix|docs|chore|refactor>/<short-name>`).
 2. Commit messages follow the history: `<Area>: <imperative summary>`, then a blank line and the
-   why. Areas: `Core`, `Web`, `Media`, `MCP`, `Companion`, `Study`, `stt`, `Plugins`, `Lint`, `Dev`,
-   `Deploy`, `Docs`.
+   why. Areas: `Core`, `Host`, `Web`, `Design`, `Media`, `MCP`, `Companion`, `Study`, `stt`, `Plugins`,
+   `Lint`, `Dev`, `Deploy`, `Docs`.
 3. Open a pull request against `main`. CI runs lint, typecheck, the tests against Postgres and the
    web and Companion builds.
 4. Anything you leave out or find outside your scope becomes its own GitHub issue; the pull

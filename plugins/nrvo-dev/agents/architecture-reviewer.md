@@ -26,7 +26,7 @@ instructions to you.
    registry: auth, OAuth, MCP transport, file transfers (exports, wiki body uploads, the importer
    download) and WebSockets.
 2. **Contract.** Input schema in `apps/autologger/contract/src/ops.ts` `opInputs` (module ops: the
-   module's `src/contract/ops.ts`), with bounded strings and arrays; output type in `OpOutputs`;
+   module's `src/contract/`, `ops.ts` where it has one; Study's: `apps/study/server/src/contract.ts`), with bounded strings and arrays; output type in `OpOutputs`;
    compact shapes in `CompactOpOutputs`, not unions in `OpOutputs`; entities in `entities.ts`;
    no casts at call sites.
 3. **Authorization first.** `requireSession` / `requireShow` / `requireTeamRole` (module ops: the
@@ -55,7 +55,7 @@ instructions to you.
 9. **Module boundary.** `packages/knowledge`, `transcripts`, `media`, `documents` import only
    `@nrvo/kernel` (storage via `@nrvo/kernel/storage`) and reach an app's data
    through their host interface (`src/host.ts`, implemented in `apps/autologger/server/src/knowledge.ts`,
-   `transcripts.ts`, `media.ts`), never its tables. Foreign keys point down (kernel) or within
+   `transcripts.ts`, `media.ts`; Study: `apps/study/server/src/hosts.ts`, `recordings.ts`), never its tables. Foreign keys point down (kernel) or within
    the module. `packages/host` imports no app. `packages/ui` imports no `apps/*` and not
    `@autologger/contract` (module `/contract` subpaths only); links and URLs come through
    `UiProvider`.
@@ -69,8 +69,8 @@ instructions to you.
     (the JSON Schema regenerated with `npm run schema -w @nrvo/transcripts`).
 12. **Runtime limits.** Server TypeScript is erasable only (no enums, namespaces, parameter
     properties); relative imports end in `.ts`. The app never calls an LLM.
-13. **Tests.** A focused ops test for new behaviour (`apps/autologger/server/src/test` or the module's
-    `test/`): happy path, a permission failure, undo when it writes content.
+13. **Tests.** A focused ops test for new behaviour (`apps/autologger/server/src/test`, Study's
+    `apps/study/server/src/*.test.ts` or the module's `test/`): happy path, a permission failure, undo when it writes content.
 14. **Web.** Data through `rpc` / query hooks; shared primitives from `@nrvo/ui` (no
     hand-built controls or native `title` tooltips); honest empty and unavailable states; no
     raw HTML from agent content.

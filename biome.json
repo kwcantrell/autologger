@@ -66,7 +66,9 @@
                 "paths": {
                   "@autologger/contract": "The kernel knows no variant: shared wire types go in packages/kernel/src/contract.ts.",
                   "@autologger/server": "The kernel never imports a variant.",
-                  "@autologger/web": "The kernel never imports a variant."
+                  "@autologger/web": "The kernel never imports a variant.",
+                  "@nrvo/study-server": "A package never imports an app (Study included): code an app needs from it goes through the package's own API.",
+                  "@nrvo/study-web": "A package never imports an app (Study included): code an app needs from it goes through the package's own API."
                 },
                 "patterns": [
                   {
@@ -100,7 +102,8 @@
                   "@nrvo/knowledge": "The host knows no module: it serves the ops registry, whatever registered.",
                   "@nrvo/transcripts": "The host knows no module.",
                   "@nrvo/media": "The host knows no module.",
-                  "@nrvo/documents": "The host knows no module."
+                  "@nrvo/documents": "The host knows no module.",
+                  "@nrvo/study-web": "A package never imports an app (Study included): code an app needs from it goes through the package's own API."
                 },
                 "patterns": [
                   {
@@ -131,7 +134,9 @@
                   "@autologger/server": "A module never imports a variant (it asks its host, src/host.ts).",
                   "@autologger/web": "A module never imports a variant.",
                   "@nrvo/transcripts": "Knowledge reaches sources through its host, not another module.",
-                  "@nrvo/media": "Knowledge reaches sources through its host, not another module."
+                  "@nrvo/media": "Knowledge reaches sources through its host, not another module.",
+                  "@nrvo/study-server": "A package never imports an app (Study included): code an app needs from it goes through the package's own API.",
+                  "@nrvo/study-web": "A package never imports an app (Study included): code an app needs from it goes through the package's own API."
                 },
                 "patterns": [
                   {
@@ -166,7 +171,9 @@
                   "@autologger/server": "A module never imports a variant (it asks its host, src/host.ts).",
                   "@autologger/web": "A module never imports a variant.",
                   "@nrvo/knowledge": "Transcripts never imports another module: the variant links them through its hosts.",
-                  "@nrvo/media": "Transcripts reaches recordings through its host, not another module."
+                  "@nrvo/media": "Transcripts reaches recordings through its host, not another module.",
+                  "@nrvo/study-server": "A package never imports an app (Study included): code an app needs from it goes through the package's own API.",
+                  "@nrvo/study-web": "A package never imports an app (Study included): code an app needs from it goes through the package's own API."
                 },
                 "patterns": [
                   {
@@ -201,7 +208,9 @@
                   "@autologger/server": "A module never imports a variant (it asks its host, src/host.ts).",
                   "@autologger/web": "A module never imports a variant.",
                   "@nrvo/knowledge": "Media never imports another module: the variant links them through its hosts.",
-                  "@nrvo/transcripts": "Media never imports another module: tell the host (recordingsDeleted) instead."
+                  "@nrvo/transcripts": "Media never imports another module: tell the host (recordingsDeleted) instead.",
+                  "@nrvo/study-server": "A package never imports an app (Study included): code an app needs from it goes through the package's own API.",
+                  "@nrvo/study-web": "A package never imports an app (Study included): code an app needs from it goes through the package's own API."
                 },
                 "patterns": [
                   {
@@ -241,7 +250,9 @@
                   "@autologger/web": "A module never imports a variant.",
                   "@nrvo/knowledge": "Documents never imports another module: the variant links them through its hosts.",
                   "@nrvo/transcripts": "Documents never imports another module: the variant links them through its hosts.",
-                  "@nrvo/media": "Documents never imports another module: the variant links them through its hosts."
+                  "@nrvo/media": "Documents never imports another module: the variant links them through its hosts.",
+                  "@nrvo/study-server": "A package never imports an app (Study included): code an app needs from it goes through the package's own API.",
+                  "@nrvo/study-web": "A package never imports an app (Study included): code an app needs from it goes through the package's own API."
                 },
                 "patterns": [
                   {
@@ -284,7 +295,9 @@
                   "@nrvo/knowledge": "packages/ui is browser code: import @nrvo/knowledge/contract, not the module's server entry.",
                   "@nrvo/transcripts": "packages/ui is browser code: import @nrvo/transcripts/contract, not the module's server entry.",
                   "@nrvo/media": "packages/ui is browser code: import @nrvo/media/contract, not the module's server entry.",
-                  "@nrvo/documents": "packages/ui is browser code: import @nrvo/documents/contract, not the module's server entry."
+                  "@nrvo/documents": "packages/ui is browser code: import @nrvo/documents/contract, not the module's server entry.",
+                  "@nrvo/study-server": "A package never imports an app (Study included): code an app needs from it goes through the package's own API.",
+                  "@nrvo/study-web": "A package never imports an app (Study included): code an app needs from it goes through the package's own API."
                 },
                 "patterns": [
                   {

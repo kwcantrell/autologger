@@ -39,7 +39,7 @@ Two modes — pick one and say which:
 
 ## 1. Decide, then write the brief
 
-Write these down (in the PR description or `docs/developers/<name>.md`) before any code. Ask the
+Write these down (in the PR description or `apps/<name>/docs/<name>.md`) before any code. Ask the
 user for the ones you can't infer; don't invent product decisions.
 
 - **Name**: folder `apps/<name>`, packages `@nrvo/<name>-server` / `-web`, MCP server name,

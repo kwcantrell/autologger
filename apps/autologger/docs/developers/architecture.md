@@ -73,7 +73,7 @@ apps/autologger/server         HTTP/WS/MCP server and the worker (same codebase,
                     search, changes, admin, tokens; wiki.* and graph.* come from
                     @nrvo/knowledge, transcript.* from @nrvo/transcripts
   src/http          Hono app: auth routes, /api/rpc/:op, exports, static SPA
-  src/ws            session WebSocket + companion WebSocket
+  src/ws            session, show and companion WebSockets
   src/mcp           AutoLogger's MCP configuration (instructions, prompts) for
                     @nrvo/host's MCP endpoint and OAuth authorization server
   src/worker        job runner: transcribe, youtube import, waveforms, compilations, YouTube
