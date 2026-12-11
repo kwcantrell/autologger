@@ -6,7 +6,7 @@ A clean rebuild of AutoLogger. Same product and look, new internals, agent-nativ
 
 Operators log events against running timecode during a live session (hotkeys 1–9, transport,
 Bitfocus Companion hardware). Audio is recorded or imported (local file, YouTube) and transcribed
-by Deepgram. **The app itself never calls an LLM.** (It may call an embedding model, which only
+by Deepgram or the self-hosted `apps/stt` service. **The app itself never calls an LLM.** (It may call an embedding model, which only
 turns text into vectors for search by meaning: see the table and _Search by meaning_ below.) External agents (Claude Code, claude.ai,
 Claude Desktop, any MCP client) connect over MCP and create topics, events, dashboards and wiki
 pages, acting as the user who authorised them. Every agent write applies immediately, is recorded
@@ -14,24 +14,24 @@ in the change log, and can be undone from the session's **Agents** tab.
 
 ## Decisions (fixed)
 
-| Area               | Decision                                                                                                                                 |
-| ------------------ | ---------------------------------------------------------------------------------------------------------------------------------------- |
-| Language / runtime | TypeScript, Node ≥ 22, npm workspaces                                                                                                    |
-| Server             | Hono on `@hono/node-server`, WebSockets via `ws`                                                                                         |
-| Web                | Vite + React 19 SPA, Tailwind v4, shadcn-style primitives on `@base-ui/react`, TanStack Query, wouter                                    |
-| DB                 | Plain Postgres 17+, Drizzle ORM + drizzle-kit migrations. Authorization lives in the ops layer (no RLS)                                  |
-| Auth (humans)      | Google OAuth (arctic), DB-backed session cookie. Instance superadmin approves new sign-ups. `DEV_LOGIN=1` enables a dev-only email login |
-| Auth (agents)      | OAuth 2.1 authorization server (DCR + PKCE + refresh) **and** personal access tokens. Both act as the user                               |
-| Auth (Companion)   | Device tokens created in Settings, bound to a user + show                                                                                |
-| Tenancy            | Teams → Shows → Sessions. Team roles `owner` / `admin` / `member`; members reach shows only via grants; owner/admin see all team shows   |
-| Media              | S3-compatible object storage (SeaweedFS in compose) via presigned URLs                                                                   |
-| Transcription      | Deepgram pre-recorded (batch), run by the worker                                                                                         |
-| Search by meaning  | Optional: an OpenAI-compatible embeddings endpoint (`EMBED_URL`, Ollama with Qwen3-Embedding-4B locally); vectors in pgvector            |
-| Jobs               | Postgres `jobs` table, `FOR UPDATE SKIP LOCKED`                                                                                          |
-| Realtime           | In-process bus + Postgres `LISTEN/NOTIFY` so worker writes reach WebSocket clients                                                       |
-| Dashboards         | Declarative JSON spec (validated by Zod). No agent code ever runs; markdown rendered without HTML                                        |
-| Deploy             | Docker Compose on one host: `app`, `worker`, `postgres`, `s3` (SeaweedFS), `caddy`                                                       |
-| Tests              | Lean: ops-layer tests against real Postgres + a few E2E smoke tests                                                                      |
+| Area               | Decision                                                                                                                                             |
+| ------------------ | ---------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Language / runtime | TypeScript, Node ≥ 22, npm workspaces                                                                                                                |
+| Server             | Hono on `@hono/node-server`, WebSockets via `ws`                                                                                                     |
+| Web                | Vite + React 19 SPA, Tailwind v4, shadcn-style primitives on `@base-ui/react`, TanStack Query, wouter                                                |
+| DB                 | Plain Postgres 17+, Drizzle ORM + drizzle-kit migrations. Authorization lives in the ops layer (no RLS)                                              |
+| Auth (humans)      | Google OAuth (arctic), DB-backed session cookie. Instance superadmin approves new sign-ups. `DEV_LOGIN=1` enables a dev-only email login             |
+| Auth (agents)      | OAuth 2.1 authorization server (DCR + PKCE + refresh) **and** personal access tokens. Both act as the user                                           |
+| Auth (Companion)   | Device tokens created in Settings, bound to a user + show                                                                                            |
+| Tenancy            | Teams → Shows → Sessions. Team roles `owner` / `admin` / `member`; members reach shows only via grants; owner/admin see all team shows               |
+| Media              | S3-compatible object storage (SeaweedFS in compose) via presigned URLs                                                                               |
+| Transcription      | Deepgram pre-recorded (default) or the self-hosted apps/stt service (`transcriptionEngine: 'stt'` per show or session, `STT_URL`), run by the worker |
+| Search by meaning  | Optional: an OpenAI-compatible embeddings endpoint (`EMBED_URL`, Ollama with Qwen3-Embedding-4B locally); vectors in pgvector                        |
+| Jobs               | Postgres `jobs` table, `FOR UPDATE SKIP LOCKED`                                                                                                      |
+| Realtime           | In-process bus + Postgres `LISTEN/NOTIFY` so worker writes reach WebSocket clients                                                                   |
+| Dashboards         | Declarative JSON spec (validated by Zod). No agent code ever runs; markdown rendered without HTML                                                    |
+| Deploy             | Docker Compose on one host: `app`, `worker`, `postgres`, `s3` (SeaweedFS), `caddy`                                                                   |
+| Tests              | Lean: ops-layer tests against real Postgres + a few E2E smoke tests                                                                                  |
 
 ## Layout
 
@@ -72,7 +72,7 @@ packages/ui         browser code shared by variant web apps: the design system (
                     @autologger/ui/styles.css), patterns (responsive Dialog, confirm/prompt,
                     toasts), the feed table, and the wiki and transcript views. Variants plug in
                     their router link and URLs through UiProvider; imports only
-                    @autologger/contract and module /contract subpaths
+                    module /contract subpaths (never @autologger/contract or apps/*)
 packages/host       the web host every variant serves: sign-in, tokens, OAuth, MCP, RPC,
                     security headers, the built web app (serveWebApp) and WebSocket routing
                     (@autologger/host/ws)
@@ -91,14 +91,16 @@ apps/autologger/    the AutoLogger variant, one folder (apps/autologger/CLAUDE.m
                       recordings deleted → transcripts) and its yt-dlp/ffmpeg settings
     src/storageKeys.ts the bucket layout above the modules (session/show prefixes, wiki uploads)
     src/core          AutoLogger authz (team/show/session scope kinds) and realtime messages
-    src/ops           one file per domain: teams, shows, sessions, events, transport,
-                      topics, dashboards, moments, media, search, changes, admin, tokens
+    src/ops           one file per domain: teams, shows, sessions (incl. transport), events,
+                      topics, dashboards, moments, media, comments, compilations, companion,
+                      search, changes, admin, tokens; index.ts fixes the order
                       (wiki and graph ops come from @autologger/knowledge, transcript ops from
                       @autologger/transcripts)
     src/http          Hono app: auth routes, /api/rpc/:op, exports, static SPA
     src/ws            session, show and companion WebSockets
     src/mcp           MCP server (tools generated from the ops registry) + OAuth AS
-    src/worker        job runner: transcribe, youtube import
+    src/worker        job runner: transcribe, youtube_import, waveform, compile,
+                      youtube_comments, embed; media sweep, orphan cleanup, nightly stt re-runs
   web               the SPA: AutoLogger's routes, data hooks and screens, built on @autologger/ui
                     (src/styles.css imports the shared theme; src/app/uiAdapter.ts is its
                     UiProvider adapter)
@@ -187,7 +189,8 @@ while stopped), `take`, `frame_rate`, `start_offset_frames`. Current timecode =
 2. Local file import: same flow with one segment.
 3. YouTube import: `media.importYoutube` enqueues a job; worker runs `yt-dlp`, uploads to S3,
    then transcribes.
-4. Worker `transcribe`: streams the object from S3 to Deepgram (`nova-3`, diarize, utterances),
+4. Worker `transcribe`: streams the object from S3 to Deepgram (`nova-3`, diarize, utterances), or
+   with the `stt` engine submits a presigned URL to apps/stt and polls,
    stores the result as an immutable STT run (`stt_runs`, full TranscriptRun JSON in S3) and
    makes it the recording's active run; edits are re-anchored onto it and the read model is
    rebuilt (see _Transcripts_ below).
@@ -195,10 +198,12 @@ while stopped), `take`, `frame_rate`, `start_offset_frames`. Current timecode =
 6. Video compilations (`compilations.*`): ranges of YouTube-imported sessions; the worker's
    `compile` job downloads just those sections with yt-dlp, re-encodes and joins them with ffmpeg
    into one MP4 under `shows/<showId>/compilations/` (see docs/developers/self-hosting.md).
-7. Queue order (`claimJob`): `run_after`, transcriptions first, `created_at`, `id`. An import's
+7. Queue order (AutoLogger's `useClaimPolicy` over `claimJob`): waveform jobs last, nightly stt
+   re-runs just before them, then `run_after`, transcriptions first, `created_at`, `id`. An import's
    transcription gets `run_after` = the import's `created_at`, so it runs before later imports.
 
-Without `DEEPGRAM_API_KEY` / S3 config the ops return `unavailable` and the UI says so.
+Without a transcription engine (`DEEPGRAM_API_KEY` or `STT_URL`) and S3 config the ops return
+`unavailable` and the UI says so.
 
 ## Transcripts
 

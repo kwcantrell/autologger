@@ -25,8 +25,11 @@ codebase clean:
   `packages/kernel/src/schema.ts`; wiki tables: `packages/knowledge/src/schema.ts`; transcript tables:
   `packages/transcripts/src/schema.ts`; recordings, comments, compilations:
   `packages/media/src/schema.ts`), then
-  `npx drizzle-kit generate` in `apps/autologger/server`. Never edit generated migrations.
-- **Modules** (`packages/knowledge`, `packages/transcripts`, `packages/media`) have their own
+  `npx drizzle-kit generate` in `apps/autologger/server`; a kernel or module schema change also
+  regenerates Study's (`npm run db:generate -w @autologger/study-server`). `packages/documents`
+  owns its own migrations. Never edit generated migrations.
+- **Modules** (`packages/knowledge`, `packages/transcripts`, `packages/media`, and Study's
+  `packages/documents`) have their own
   `CLAUDE.md`: read it before changing one. A module imports only `@autologger/kernel` and reaches
   AutoLogger's data through its host (`apps/autologger/server/src/knowledge.ts`, `transcripts.ts`,
   `media.ts`), never its tables. Object storage is `@autologger/kernel/storage`.

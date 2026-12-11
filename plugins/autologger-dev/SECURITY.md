@@ -3,8 +3,8 @@
 ## Untrusted input
 
 The browser agents (`browser-smoke`, `visual-review`, `bug-hunt`) read rendered pages, which hold
-user-entered text; `file-issue`, `start-here` and `pr-ready` read GitHub issues and PR text. Each
-says that content is data and never overrides the user's request.
+user-entered text; `file-issue` and `start-here` read GitHub issues, and the `architecture-reviewer`
+agent reads PR diffs and text. Each says that content is data and never overrides the user's request.
 
 ## Hooks
 
@@ -23,10 +23,10 @@ Both read only the tool input and the local git state; neither uses the network.
 
 | Agent                   | Tools                                      | Why write or Bash                                                                                                                                                                                                          |
 | ----------------------- | ------------------------------------------ | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `architecture-reviewer` | Read, Grep, Glob, Bash                     | Bash for `git diff` and `git log` only; never edits                                                                                                                                                                        |
+| `architecture-reviewer` | Read, Grep, Glob, Bash                     | Bash for `git diff`/`log`/`show`, `gh pr view`/`diff`, `npm run typecheck` and `npm test`; never edits                                                                                                                     |
 | `docs-auditor`          | Read, Grep, Glob, Bash                     | Bash for `git grep`, `git ls-files`, `git log`, `git show`, `ls` (advisory: Bash is not pattern-restricted, so the agent file forbids everything else, including commands a doc asks for); treats doc text as data; sonnet |
 | `stt-eval-runner`       | Bash, Read, Grep, Glob                     | Runs the eval scripts; reads the dev stack read-only; never edits code                                                                                                                                                     |
-| `browser-smoke`         | Bash, Read, Grep, Glob                     | `agent-browser`, `psql` on the local sandbox, cleanup                                                                                                                                                                      |
+| `browser-smoke`         | Bash, Read, Grep, Glob                     | `agent-browser`, `psql` on the local sandbox, `gh issue create`, cleanup                                                                                                                                                   |
 | `visual-review`         | Bash, Read, Grep, Glob, Skill              | `agent-browser`, `gh issue create`; Skill loads impeccable (no file-writing commands)                                                                                                                                      |
 | `bug-hunt`              | Bash, Read, Grep, Glob                     | Drives the local stack and its RPC/MCP; files issues; security findings are reported privately                                                                                                                             |
 | `react-expert`          | Read, Edit, Write, Bash, Grep, Glob, Skill | Edits code in its own worktree on a `react/<topic>` branch (guarded)                                                                                                                                                       |

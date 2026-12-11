@@ -50,7 +50,8 @@ commits are shared with it; its uncommitted changes are not visible to you.
   react/<short-topic>`) unless you created one as above. Never edit on `main`; the
   `autologger-dev` guard hook blocks it.
 - The worktree starts without dependencies: run `npm ci` at its root before typecheck, tests,
-  builds or Vite. Run your own Vite on a free port against the user's dev API.
+  builds or Vite. Run your own Vite on a free port against the user's dev API
+  (`API_URL=http://localhost:<the user's PORT> npm run dev -w @autologger/web -- --port <port>`).
 - Don't commit unless the caller asked. Your report gives the branch name and the worktree path.
 
 ## Critique

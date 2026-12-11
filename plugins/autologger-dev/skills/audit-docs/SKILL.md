@@ -40,16 +40,16 @@ line goes to stderr either way).
 Split the scope into groups of about 1,500 lines that belong together (one area per group, so an
 auditor learns that area once), for example:
 
-| Group                                         | Files                                                           |
-| --------------------------------------------- | --------------------------------------------------------------- |
-| Root and apps                                 | `CLAUDE.md`, `ARCHITECTURE.md`, `README.md`, `apps/*/CLAUDE.md` |
-| Packages                                      | `packages/*/CLAUDE.md`                                          |
-| `autologger` plugin                           | `plugins/autologger/**` skills, references, agents              |
-| `study` plugin                                | `plugins/study/**`                                              |
-| `autologger-dev` skills (two or three groups) | `plugins/autologger-dev/skills/**` by area                      |
-| `autologger-dev` agents and hooks docs        | `plugins/autologger-dev/agents/*`, `SECURITY.md`                |
-| User guide; agent docs                        | `docs/guide/*`, `docs/agents/*`, `docs/index.md`                |
-| Developer docs (two groups)                   | `docs/developers/*`                                             |
+| Group                                         | Files                                                                                 |
+| --------------------------------------------- | ------------------------------------------------------------------------------------- |
+| Root and apps                                 | `CLAUDE.md`, `ARCHITECTURE.md`, `README.md`, `apps/**/CLAUDE.md`, `apps/**/README.md` |
+| Packages                                      | `packages/*/CLAUDE.md`                                                                |
+| `autologger` plugin                           | `plugins/autologger/**` skills, references, agents                                    |
+| `study` plugin                                | `plugins/study/**`                                                                    |
+| `autologger-dev` skills (two or three groups) | `plugins/autologger-dev/skills/**` by area                                            |
+| `autologger-dev` agents and hooks docs        | `plugins/autologger-dev/agents/*`, `SECURITY.md`                                      |
+| User guide; agent docs                        | `docs/guide/*`, `docs/agents/*`, `docs/index.md`, `docs/ui-inventory.md`              |
+| Developer docs (two groups)                   | `docs/developers/*`                                                                   |
 
 Start one `autologger-dev:docs-auditor` agent per group, **at most 6 at a time**, all of a batch in
 one message. Brief each with: the repo root, its file list, the step-2 lines for those files, and

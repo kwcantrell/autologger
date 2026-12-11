@@ -69,8 +69,9 @@ write `<notes>/conventions.md`:
   bits and topics with content in **two or more sessions**; a one-episode guest stays plain text
   in their recap. A team page needs real content in two or more shows, not a name-check. Mark
   unconfirmed entries "(check)".
-- **Show rules** (`full`): misheard show, host, site and sponsor names → `shows_update
-  {transcriptRules}`; names said every episode → `keyTerms`. Match the full misheard name, never
+- **Show rules** (`full`): misheard show, host, site and sponsor names → show rules; names said every
+  episode → key terms; both through `transcript_promote` (undoable; `shows_update` writes them
+  outside the change log). Match the full misheard name, never
   a bare surname or short word. Dry-run every rule (`transcript_replace {rules, dryRun: true}` per
   session), read the samples, then apply saved rules with `transcript_replace` without `rules`.
   A fix that recurs across sessions goes to the show with `transcript_promote {sessionId, rules?,
@@ -146,7 +147,7 @@ with moment counts, review items left as written); open questions. How to use it
 questions, `graph_entity` / `moments_search` (`{teamId}` across shows; `mergeGapSec` for clip
 ranges → `compile-clips`), `graph_export` or `/api/shows/<showId>/export/` files for RAG and graph
 databases. Undo: transcript, topic and event changes from each session's **Agents** tab; wiki
-pages, show rules and event buttons from the show's **Changes** page; team pages from
+pages, show rules set with `transcript_promote` and event buttons from the show's **Changes** page; team pages from
 `changes_list {teamId}`; any page from its revisions.
 
 If an AutoLogger tool was missing, failed, or cost far too many calls or tokens, or something was

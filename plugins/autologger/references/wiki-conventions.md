@@ -12,8 +12,9 @@ Citations · How links tag moments · Aliases · Audience comments · Formatting
 ## Wikis and pages
 
 - Each show has a wiki of Markdown pages: `person`, `topic`, `bit` (recurring segments and
-  running jokes), `session` (one recap per session) and `question` (an answered question: the
-  show's knowledge base). The show's team has a shared **team wiki** (`wiki_list {teamId}`;
+  running jokes), `session` (one recap per session), `question` (an answered question: the
+  show's knowledge base) and `hub` (the show's front page: Summary, Iconic moments, Episode
+  guide). The show's team has a shared **team wiki** (`wiki_list {teamId}`;
   teamId from `teams_list`) for people, bits and topics with real content in more than one show.
 - `[[Title]]` or `[[Title|label]]` links a page; aliases match too. A link resolves against a
   title or alias in the same show, then in the team wiki (on a team page: the team wiki, then a

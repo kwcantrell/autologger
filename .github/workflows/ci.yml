@@ -49,5 +49,7 @@ jobs:
         run: npm test
       - name: Build web
         run: npm run build -w @autologger/web
+      - name: Build Study web (shares packages/ui)
+        run: npm run build -w @autologger/study-web
       - name: Build Companion module
         run: npm run build -w companion-module-autologger

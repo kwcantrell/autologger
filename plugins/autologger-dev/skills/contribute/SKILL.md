@@ -52,7 +52,8 @@ those). A module has its own `CLAUDE.md`: read it before changing that module.
 
 ## 4. Test it
 
-- Server behaviour: a focused test in `apps/autologger/server/src/test` (module ops: the module's `test/`) —
+- Server behaviour: a focused test in `apps/autologger/server/src/test` (module ops: where the module's `CLAUDE.md` says, usually `apps/autologger/server/src/test`;
+  documents: `packages/documents/test`) —
   happy path, a permission failure, undo when it writes content. Real Postgres; keep it lean.
 - UI: check it in the browser against the dev stack, with a second tab for live updates and a
   390 px wide window (`browser-smoke` agent for the main flows).
@@ -81,8 +82,8 @@ Match the history:
 <why, and what a reviewer should know: trade-offs, follow-ups>
 ```
 
-Areas in use: `Core`, `Web`, `Media`, `MCP`, `Companion`, `Study`, `stt`, `Plugins`, `Lint`,
-`Dev`, `Deploy`, `Docs`. Keep an AI assistant's `Co-Authored-By:` trailer if one helped.
+Areas in use: `Core`, `Host`, `Web`, `Media`, `MCP`, `Companion`, `Study`, `stt`, `Plugins`,
+`Lint`, `Dev`, `Deploy`, `Docs`. Keep an AI assistant's `Co-Authored-By:` trailer if one helped.
 
 ## 7. Open the PR
 

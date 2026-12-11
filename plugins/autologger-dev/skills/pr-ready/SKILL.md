@@ -30,6 +30,7 @@ Then by area:
 | Changed                                         | Also run                                                                                                             |
 | ----------------------------------------------- | -------------------------------------------------------------------------------------------------------------------- |
 | `apps/autologger/web`, `packages/ui`, `docs/`   | `npm run build -w @autologger/web` (bad docs front matter fails it); the `browser-smoke` agent against the dev stack |
+| `packages/ui`                                   | also `npm run build -w @autologger/study-web` (Study shares the package)                                             |
 | `apps/study/*`                                  | `npm run build -w @autologger/study-web`                                                                             |
 | `apps/autologger/companion`                     | `npm run build -w companion-module-autologger`                                                                       |
 | `apps/stt`, `packages/transcripts/src/contract` | in `apps/stt`: `uv run ruff check src tests scripts` and `uv run pytest -q` (the `stt` skill)                        |

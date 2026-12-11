@@ -35,7 +35,8 @@ importer/   @autologger/importer — autologger-import.mjs, the local import hel
 - Ops, authorization, change log, realtime and type stripping: the root `CLAUDE.md`. MCP tool
   names and descriptions are a public API (plugins depend on them).
 - Schema: edit `server/src/db/schema.ts` (or the kernel's or a module's schema), then
-  `npx drizzle-kit generate` in `apps/autologger/server`. Never edit generated migrations.
+  `npx drizzle-kit generate` in `apps/autologger/server`; a kernel or module schema change also needs
+  `npm run db:generate -w @autologger/study-server`. Never edit generated migrations.
 
 ## Testing
 

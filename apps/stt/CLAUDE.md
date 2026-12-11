@@ -1,7 +1,7 @@
 # stt — working notes for agents
 
-Self-hosted speech-to-text service. Its only consumer is AutoLogger (the worker submits jobs;
-nothing else calls it). Python 3.12, uv-managed, FastAPI, NeMo/PyTorch on the GPU.
+Self-hosted speech-to-text service. Its consumers are the AutoLogger and Study workers (through the
+transcripts module's client); nothing else calls it. Python 3.12, uv-managed, FastAPI, NeMo/PyTorch on the GPU.
 
 ## The contract
 
@@ -12,7 +12,7 @@ nothing else calls it). Python 3.12, uv-managed, FastAPI, NeMo/PyTorch on the GP
   (`npm run schema -w @autologger/transcripts`). `src/stt/schemas.py` mirrors `sttApi.ts`.
 - Gaps and extensions we implement are written up in `CONTRACT-NOTES.md`. Never deviate
   silently: a contract change needs the design doc, `packages/transcripts`, the schema, this
-  service and AutoLogger's worker changed together. Use the `autologger-dev:stt` skill
+  service and both workers (AutoLogger's and Study's) changed together. Use the `autologger-dev:stt` skill
   (`contract-change.md`, with `autologger-dev:transcripts-module` for AutoLogger's half).
 - Times are seconds from the first sample of the submitted audio. Optional outputs are
   omitted, never null. Unknown `outputs` are ignored.

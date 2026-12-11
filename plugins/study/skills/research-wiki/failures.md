@@ -23,7 +23,9 @@
 - `study.docCitations`: `moved`/`changed` → check with `documents_locate`, then re-quote or
   re-save; `gone` → re-read the section and re-cite, or drop the citation (a claim left without
   a primary or reputable citation, or two community ones, becomes weak); `stale_snapshot` →
-  save the page again; `team_page` → move the passage to a space page and link it.
+  save the page again; `team_page` → move the passage to a space page and link it;
+  `unknown_document` → fix the document id (`documents_list`) or drop the citation; `no_text` →
+  wait for the fetch (`jobs_list`) or retry it with `documents_refetch`, then lint again.
 - `study.claims` (malformed, weak, stale): fix the line, strengthen, or leave weak and report.
 - `study.longQuotes`: paraphrase.
 - `study.untranscribedCitations`: cite another source or remove the citation.
