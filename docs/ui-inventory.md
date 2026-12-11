@@ -1,6 +1,12 @@
 # AutoLogger web UI inventory (for the Vite SPA rebuild)
 
-<!-- check-refs: allow packages/dashboard-runtime (a package of the old repo this inventory describes) -->
+> **Historical.** An inventory of the old pre-rebuild app (`autologger-2`, paths under its
+> `web/src/`), written to guide the rebuild, which is done. It does not describe the current app,
+> and its paths are the old repo's: don't update them in path sweeps. The current UI is
+> `apps/autologger/web` (routes in `src/app/App.tsx` and `AppShell.tsx`; design contract
+> `apps/autologger/web/DESIGN.md`). Lines marked "(current app)" were added after the rebuild.
+
+<!-- check-refs: allow packages/dashboard-runtime packages/contract (packages of the old repo this inventory describes) -->
 
 Source: `/home/autologger/autologger-2/web` (React 19, Tailwind v4, shadcn "base-nova" components on `@base-ui/react`, wouter routing inside one Next `ssr:false` client island, TanStack Query, lucide-react, sonner, cmdk, react-markdown, diff, @tanstack/react-virtual).
 
@@ -236,7 +242,7 @@ Navigation goes through `pages/index/navigation.ts` `navigate(path,{replace})`, 
   - Default content: card `max-w-[25rem] rounded-v5-lg (12px) border-v5-border-strong bg-si-panel-2 px-7 py-9 text-center` with the wordmark "AutoLogger" (League Gothic bold 2.25rem, uppercase, tracking 0.02em).
   - RootGate replaces the card with the looping brand video `assets/video/AutoLogger_Small.webm` (`.autologger-loading-video__media`, muted, autoplay, loop).
 - **Error:** `RouteState frame="gate" role="alert" title="AutoLogger"`, copy "Couldn't reach the server. Check your connection and try again.", full-width 44px primary "Try again" ("Retrying…" while fetching).
-- **Signed out** (rebuild: `apps/autologger/web/src/app/RootGate.tsx`):
+- **Signed out** (current app, `apps/autologger/web/src/app/RootGate.tsx`):
   - At `/`: the public landing page (`apps/autologger/web/src/routes/landing/LandingPage.tsx`, lazy-loaded so it stays out of the signed-in bundle). The server's `LANDING_PAGE` setting (default `1`, reported as `landingPage` in `/api/capabilities`) turns it off: with `LANDING_PAGE=0`, `/` redirects to `/login`. While capabilities load the loading frame shows; if they fail to load, the landing page stays on. Its documentation links (Docs, Resources and Developers menus, "Connect an agent", "Read the docs", Companion setup) open the built-in docs at `/docs/<section>/<slug>` unless the server sets `DOCS_URL` (reported as `docsUrl`), which replaces the `/docs` base; links to the upstream repos (plugin marketplace, Companion module source, GitHub) stay.
   - At `/docs` and `/docs/<section>/<slug>` (also signed in, outside the gate; `apps/autologger/web/src/routes/docs/DocsRoute.tsx`, lazy-loaded): the documentation, built from the repo's `docs/` Markdown files with front matter. Landing-page header and footer (signed in: "Open app" instead of "Sign in", no Product menu); left sidebar by section (below `lg` a "Section › Page" button opens it as a left sheet); eyebrow section, title, description, Markdown body (heading anchors, code blocks with a Copy button, external links in a new tab); "On this page" from `xl` when the page has 2+ headings; "Edit this page on GitHub"; Previous / Next cards. The docs home adds one card per section listing its pages. Unknown paths show "Page not found" with a "Documentation overview" button. The tab title is `<Page> · AutoLogger docs` and the meta description the page's.
   - Any other path (deep link): redirect to `/login?return=<path and query>`, so sign-in returns there.
@@ -275,7 +281,7 @@ Navigation goes through `pages/index/navigation.ts` `navigate(path,{replace})`, 
 - **Divider row:** separators around "New to AutoLogger?" (0.625rem, tracking 0.18em, uppercase).
 - **Second button:** outline h-11 "Create an account with Google", label colour `rgba(229,238,252,0.78)`.
 - **Fine print** (0.78rem): "Your account is created automatically the first time you sign in with Google. There is no separate sign-up form."
-- **"What is AutoLogger?"** (rebuild): a small muted link under the card back to the landing page at `/`. It follows the same setting: hidden with `LANDING_PAGE=0`, shown when capabilities fail to load.
+- **"What is AutoLogger?"** (current app): a small muted link under the card back to the landing page at `/`. It follows the same setting: hidden with `LANDING_PAGE=0`, shown when capabilities fail to load.
 
 ### 4.3 HomeRoute (`components/HomeRoute.tsx`): `/`, no session open
 
@@ -944,7 +950,7 @@ Paths are relative to `pages/index/components/`.
   - Header: h3 0.9rem semibold, badges, ghost close (lucide `XIcon`).
   - Status: "Loading the dashboard…" plus stop texts ("This dashboard tried to reload itself and was stopped", "…stopped responding", "…asked for too much data", "Too many data requests; try again in N s").
   - Body: sandboxed iframe (`sandbox="allow-scripts"`) at `<runtime_origin>/runtime/v1/frame.html`, MessagePort protocol, 2s ping, 6s watchdog.
-  - `runtimeHost.ts` (600 lines) hand-mirrors `apps/autologger/contract` + `packages/dashboard-runtime` — import those packages directly in the rebuild.
+  - `runtimeHost.ts` (600 lines) hand-mirrors `packages/contract` + `packages/dashboard-runtime` (old repo) — import those packages directly in the rebuild.
 - Data: list `{dashboards[{id,title,scope,revision,updated_at,updated_by_name}], runtime_origin}`; code `{id,title,revision,compiled_js,compiler_version}`; 404 = feature off.
 
 **Export (`ExportFeed.tsx`):**

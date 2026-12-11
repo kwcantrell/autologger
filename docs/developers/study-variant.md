@@ -1,6 +1,7 @@
 # Study variant — design
 
-Status: proposal (2026-12-10). The second app built on the platform modules
+Status: built (2026-12-10); the sections up to Build order are the original proposal, the "as
+built" sections describe what exists. The second app built on the platform modules
 ([platform-modules.md](platform-modules.md)). A **space** (a course or a research topic) collects
 **sources** — documents (papers, blog posts, docs pages) and recordings (lectures, talks,
 YouTube playlists) — and agents turn them into a cited **wiki** and, from it, **Claude Code skills
@@ -152,13 +153,15 @@ Like `knowledge-graph`, one skill with stages, run on demand or on a schedule:
 
 ## Build order
 
-1. **Media module** (platform step 4; in progress).
+1. **Media module** (platform step 4; done).
 2. **`packages/documents`** with fetch/extract/feeds/anchors and its ops, plus a fake-host test
    variant.
 3. **Knowledge additions**: pluggable citation kinds (`doc`), configurable page kinds, claims,
    skill/agent pages, export with app-side gates.
+
    4a. **`packages/ui`**: shared design system and the wiki/transcript views, extracted from
    `apps/autologger/web` with no visible change to AutoLogger.
+
 4. **`apps/study`**: spaces (course/topic), personal team per user, allowlist and approval
    screens, the wiki (reusing knowledge's screens once a shared UI package exists — see the
    platform doc's step 2 notes), skill version approval, its MCP endpoint.
@@ -171,7 +174,7 @@ Each step is its own PR, reviewed like steps 1–3 of the platform plan.
 
 - **Shared UI package.** Extract `packages/ui` (the design system primitives, the wiki page view
   and editor, the transcript view, the RPC/query hooks they need behind a small provider) from
-  `apps/autologger/web` before building `apps/study`; both apps mount it. Build-order step 4a below.
+  `apps/autologger/web` before building `apps/study`; both apps mount it. Build-order step 4a above.
 - **Export credentials: a GitHub App.** One app installed on the export repo (contents write on
   that repo only); the Study deployment holds its private key; the space stores the installation
   and repo. Pushes are release branches/tags, never force-pushes to the default branch.
@@ -193,7 +196,8 @@ Each step is its own PR, reviewed like steps 1–3 of the platform plan.
   `apps/study` needs (it composes modules without AutoLogger's migrations). Kernel, media,
   transcripts and knowledge migrations still live in `apps/autologger/server/drizzle`: `apps/study` will
   need a way to apply those modules' migrations without AutoLogger's own tables — a decision for
-  step 4.
+  step 4. (Settled in step 4: Study generates its own set from the module schemas,
+  `apps/study/server/drizzle`; see study.md, Migrations.)
 - **Tables as planned**, plus: `documents.trust` (copied from the allowlist entry it came through;
   null for a one-off human approval), `note`, `proposed_by/via`, `decided_by/at`,
   `latest_snapshot_id`, `fetch_error`; `doc_snapshots.final_url` (after redirects; arXiv's HTML or

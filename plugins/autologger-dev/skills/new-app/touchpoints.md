@@ -43,8 +43,8 @@ the existing apps' entries; for a move, rewrite the old paths. Then sweep with `
 
 - Root `CLAUDE.md`, `ARCHITECTURE.md` (layout table), `README.md`.
 - `docs/developers/*.md` (the docs site at `/docs` publishes files with front matter),
-  `docs/developers/platform-modules.md` (module map), `docs/ui-inventory.md`, user guides that name
-  paths.
+  `docs/developers/platform-modules.md` (module map), user guides that name paths
+  (`docs/ui-inventory.md` is history of the old repo: leave its paths alone).
 - Every `packages/*/CLAUDE.md` that names the app's files as the host implementation.
   They also quote test paths from the app's folder (`vi.mock('../../../../../packages/…')` from
   `apps/<name>/server/src/test`): one folder deeper is one more `../`. The `audit-docs` skill finds

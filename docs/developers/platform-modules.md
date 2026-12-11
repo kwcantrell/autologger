@@ -36,7 +36,8 @@ packages/kernel        identity, tenancy (teams), generic scopes + authz hooks, 
 packages/media         recordings (sources): upload, YouTube/playlists, S3, waveform,
                        comments, compilations; talks to nothing but kernel
 packages/transcripts   runs, edits, read model, speakers, STT client (apps/stt), embeddings of
-                       transcript windows; depends on media (a run belongs to a recording)
+                       transcript windows; depends on the kernel only and reaches recordings
+                       through its host (a run belongs to a recording)
 packages/knowledge     wiki spaces, pages, revisions, links, uploads, citations, lint, graph;
                        depends on kernel only — reaches sources via its host interface
 packages/documents     document sources (papers, posts, docs pages): allowlist, fetch + snapshot,
@@ -51,12 +52,16 @@ apps/autologger        the AutoLogger variant (server, web, contract, companion,
                        shows, sessions, events, categories/hotkeys, transport, topics,
                        dashboards, Companion; wires modules together; owns cross-module
                        features (search, moments)
-apps/study (later)     the Student variant: courses, lectures, study guides, note videos
+packages/host          the shell every app shares: sign-in, OAuth, tokens, MCP, RPC and
+                       WebSocket transport, web serving; knows no module
+apps/study             the Study variant (server, web, scripts): research wikis from trusted
+                       documents and recordings, exported as Claude Code skills (study-variant.md)
 ```
 
-Dependency rule (enforced by lint, see Enforcement): `kernel ← media ← transcripts`,
-`kernel ← knowledge`; variants depend on any module; **modules never import a variant or a
-sibling they don't list**. Knowledge does not import transcripts: it asks its host.
+Dependency rule (enforced by Biome `noRestrictedImports`, see Enforcement): every module depends
+on the kernel only; variants depend on any module; **modules never import a variant or each
+other** and are wired together through the variant's hosts (transcripts reaches recordings, and
+knowledge reaches transcripts, by asking its host).
 
 ## Kernel
 
@@ -197,8 +202,9 @@ the same providers into its own "find in lectures" without AutoLogger's events.
 
 ## Enforcement
 
-- Each module is an npm workspace with `exports` limited to `.`, `./contract`, `./web`; deep
-  imports fail to resolve.
+- Each module is an npm workspace with `exports` limited to `.`, `./contract`, `./schema` and its
+  `./ops/*` registration entries; deep imports fail to resolve. Shared React views live in
+  `packages/ui`, not in a module.
 - Biome `noRestrictedImports` (or dependency-cruiser in CI) encodes the dependency rule.
 - Each module's tests run against a **fake host**, which proves the host interface is enough.
 
