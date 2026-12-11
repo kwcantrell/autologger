@@ -84,6 +84,8 @@ export function setupKernel(db: Db, sqlClient: Sql): void {
     db,
     sqlClient,
     opInputs: studyOpInputs,
+    // The modules' scope field is showId; in Study it is a space id, so spaceId works too.
+    inputAliases: { spaceId: 'showId' },
     // A space's changes invalidate its change list.
     changeHint: (c) =>
       c.showId ? [scopeTopic('space', c.showId), { type: 'invalidate', entity: 'change' }] : null,

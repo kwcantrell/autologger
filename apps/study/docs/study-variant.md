@@ -342,7 +342,9 @@ real shows, main vs branch).
   each registered op read its description through `opDescription` when the tool list is built;
   `wiki.lint` appends its `study` note after the override. Study's text is in
   `apps/study/server/src/knowledgeDescriptions.ts`. AutoLogger passes none: its `listOps` / MCP
-  tool-list hash is unchanged.
+  tool-list hash is unchanged. Study's descriptions name `spaceId`: the kernel's `inputAliases`
+  (`apps/study/server/src/kernel.ts`) lets Study's wiki, graph and `knowledge.export` ops take it
+  in place of the modules' `showId`.
 - **Citation kinds.** Rather than a registry refactor of the source-citation code (which every
   AutoLogger page, moment and compilation stands on), document citations are a second, separate
   parser (`contract/study.ts` `docCitations`) and index. Syntax:

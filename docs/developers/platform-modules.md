@@ -328,7 +328,9 @@ AutoLogger as its host. What differs from the plan above, and why:
   `layoutIssues`) and the scope kinds. Variant-defined kinds need op schemas built from config
   — a later step, when the Student variant exists to say what it needs (`nrvo-dev:knowledge-module`, recipe `add-page-kind.md`).
 - **Columns keep AutoLogger's names** (`show_id`, `session_id`, also in `SourceInfo.showId`):
-  renaming them is a data migration and an MCP wire change.
+  renaming them is a data migration and an MCP wire change. A variant adds its own name for an
+  op input field instead with `configureKernel`'s `inputAliases` (Study: `spaceId` → `showId`);
+  the field keeps working and MCP tool schemas list both.
 - **Foreign keys to shows and sessions are gone** (migration 0037). `deleteScopeRows` calls the
   module's `onSpacesDeleted` (delete a show's pages, revisions cascade inside the module) and
   `onSourcesDeleted` (clear `session_id` on recaps), as the cascades did; a test covers both.
