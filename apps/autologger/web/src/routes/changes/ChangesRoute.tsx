@@ -1,5 +1,5 @@
 // `/changes`: the active show's change log — every change in any of its sessions plus the
-// show-level ones no session's Agents tab lists (wiki pages, event buttons) — with the same
+// show-level ones no session's Agents tab lists (wiki pages, event buttons, show settings) — with the same
 // Undo / Undo all flow. Filters live in the URL (?where=show|<sessionId>&kind=<entity>&who=…, who
 // being all / mcp / operators / mcp:<clientName> / companion:<device name>), so the Wiki links here with show-level wiki
 // changes preselected. All filters run on the server. Session content rows jump to their moment
@@ -85,6 +85,7 @@ const KIND_LABEL: Record<Kind, string> = {
   speaker_voiceprint: 'Voices',
   stt_run: 'Transcriptions',
   show_transcription: 'Transcription settings',
+  show_settings: 'Show settings',
   dashboard: 'Dashboards',
   session: 'Session clock',
   audio_segment: 'Recording status',
@@ -186,7 +187,13 @@ function ChangeContext({ c, sessions }: { c: Change; sessions: Map<string, Sessi
       <span>A deleted session</span>
     );
   }
-  if (c.entity === 'category')
+  const settings =
+    c.entity === 'category'
+      ? (['event-buttons', 'Event buttons'] as const)
+      : c.entity === 'show_transcription' || c.entity === 'show_settings'
+        ? (['show-details', 'Settings'] as const)
+        : null;
+  if (settings)
     return (
       <span>
         Show ·{' '}
@@ -194,9 +201,9 @@ function ChangeContext({ c, sessions }: { c: Change; sessions: Map<string, Sessi
           variant="link"
           size="inline"
           className={`${link} no-underline`}
-          onClick={() => settingsOpen.set('event-buttons')}
+          onClick={() => settingsOpen.set(settings[0])}
         >
-          Event buttons
+          {settings[1]}
         </Button>
       </span>
     );
@@ -340,7 +347,7 @@ function ChangeLog({
 
   const sessionOptions: [Where, string][] = [
     ['all', 'Whole show'],
-    ['show', 'Show-level only (wiki, event buttons)'],
+    ['show', 'Show-level only (wiki, event buttons, settings)'],
     ['team', 'Team wiki'],
     ...(sessionsQ.data ?? []).map((s): [Where, string] => [s.id, s.title || 'Untitled session']),
   ];

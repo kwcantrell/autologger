@@ -300,7 +300,8 @@ Each step is its own PR, reviewed like steps 1–3 of the platform plan.
   or chosen claim lines (`claims`, Study's catalog only), marked `partial`. `wiki.search` and
   `wiki.list` (Study's catalog) filter by `hub` — the pages whose `**Hub:**` line names that hub
   (its title, alias or pageId), matched per row in SQL (`hubNorm`), no column — and by
-  `updatedSince` (`wiki.list` in both apps, and Study's `wiki.search`). Rejected and withdrawn documents are readable (`documents.read` / `diff`) only by space managers;
+  `updatedSince` (`wiki.list` in both apps, and Study's `wiki.search`).
+- Rejected and withdrawn documents are readable (`documents.read` / `diff`) only by space managers;
   others get `not_found`, as `find` never returns them. `documents.list`'s `query` is a literal
   substring (`%` and `_` escaped). `documents.diff` matches sections by path (parts joined), then heading, and returns word counts and
   up to three excerpts per changed section.
@@ -425,6 +426,23 @@ real shows, main vs branch).
   author as copyright holder). Every export writes `README.md` from data: the skills and agents
   with their frontmatter descriptions, install lines (`/plugin marketplace add` when the space
   has a GitHub repo, `claude --plugin-dir`), how it was built and the license.
+- **Communities.** `wiki.communities`
+  (`ops/study.ts`, algorithm in `communities.ts`) clusters a space's pages for whole-space
+  questions and topic-map gaps: nodes are its pages less the `hub` page and topic hubs, edges
+  are `[[links]]` (weight 1 each way) and shared sources (a document or recording cited by n
+  pages ties each pair with 1/(n-1); none past 100 pages), `**Hub:**` lines are not edges;
+  Louvain, then each community split into its connected parts. Each community names the hubs
+  its pages name, its main hub's share (`covered` at half or more) and its most cited
+  documents; nothing is stored. Ids (c1… largest first) are numbered before the `uncovered`
+  filter and paging, so `community: "c3"` with `pageOffset` reads one community's pages in
+  parts (`nextPageOffset`); each community also carries a `fingerprint` (12 hex characters of a
+  SHA-256 of its sorted page ids), and `community` with that `fingerprint` answers `conflict`
+  once the community's pages changed, so a reader never reads a different community under the
+  same id. A topic hub is a page the `hub` page's `## Topics` links to (the topic map defines
+  hubs before any page is filed under them) or a page named on a `**Hub:**` line that carries
+  none itself. Hub counts are computed for every community (the
+  `uncovered` filter needs them); page lists and top documents only for the communities
+  returned.
 - **Registration.** `ops/study.ts` is imported only by a variant with the extensions on; it also
   exports `wikiGateResultChangeEntity` and `wikiApprovalChangeEntity` for `registerChangeEntity`.
   Migration `0044_knowledge_study` (in AutoLogger's folder, like the other knowledge tables) adds

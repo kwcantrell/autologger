@@ -30,6 +30,7 @@ import {
 } from '../api.ts';
 import { LoadError, Loading, plural } from '../parts.tsx';
 import { KIND_ORDER, KIND_PLURAL, ScreenHeader } from '../shell.tsx';
+import { EditTopicMap } from './topicMap.tsx';
 import { plainSummary } from './wikiList.tsx';
 
 type ListPage = OpOutput<'wiki.list'>['pages'][number];
@@ -297,14 +298,17 @@ function TopicHubs({ space }: { space: Space }) {
         <h2 id={headingId} className="m-0 text-lg font-semibold">
           Topics
         </h2>
-        {hub && (
-          <Link
-            href={`/wiki/${encodeURIComponent(hub.id)}`}
-            className="text-sm text-si-muted underline decoration-(--si-line-strong) underline-offset-2 hover:text-si-fg"
-          >
-            Open the hub page
-          </Link>
-        )}
+        <div className="flex flex-wrap items-center gap-3">
+          {hub && (
+            <Link
+              href={`/wiki/${encodeURIComponent(hub.id)}`}
+              className="text-sm text-si-muted underline decoration-(--si-line-strong) underline-offset-2 hover:text-si-fg"
+            >
+              Open the hub page
+            </Link>
+          )}
+          <EditTopicMap space={space} />
+        </div>
       </div>
       {pages.error ? (
         <LoadError what="the wiki’s pages" query={pages} />

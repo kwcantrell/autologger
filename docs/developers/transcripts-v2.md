@@ -448,8 +448,8 @@ Built on branch `transcripts-v2-phase1`. Where it differs from the sections abov
   of transcript changes, the transcribe job, the migration) takes
   `pg_advisory_xact_lock(hashtext('transcript:' || sessionId))` (`lockTranscript`, packages/transcripts). Edit order
   comes from a database sequence (`transcript_edits.seq`).
-- **Undo**: `transcript.promote` is recorded (entity `show_transcription`, needs show
-  management to undo). The worker's rule edits are in the change log as the worker's (one group
+- **Undo**: `transcript.promote` and `shows.update` are recorded (entity `show_transcription`;
+  `shows.update`'s other settings as `show_settings`; needs show management to undo). The worker's rule edits are in the change log as the worker's (one group
   per job). The later-edit check also guards redo and is per lane.
 
 ## Module (platform step 3)

@@ -32,8 +32,10 @@ describe('show setup over MCP', () => {
       [2, 'On screen', 'toggle'],
     ]);
 
-    const log = await call(agent, 'changes.list', { showId: show.id });
-    expect(log.every((c) => c.via === 'mcp' && c.entity === 'category')).toBe(true);
+    const all = await call(agent, 'changes.list', { showId: show.id });
+    expect(all.every((c) => c.via === 'mcp')).toBe(true);
+    expect(all.find((c) => c.entity === 'show_settings')?.summary).toBe('Changed title suffix');
+    const log = all.filter((c) => c.entity === 'category');
     const summaries = (kind: string) =>
       log
         .filter((c) => c.kind === kind)
@@ -150,5 +152,90 @@ describe('show transcription settings', () => {
       smartFormat: true,
       keyTerms: [],
     });
+  });
+});
+
+describe('show settings in the change log', () => {
+  it('records what shows.update changed and undoes it, per entity, until it moves on', async () => {
+    const { owner, show } = await studio();
+    const rules = [{ find: 'doctor', replace: 'dr', wholeWord: true }];
+    await call(owner, 'shows.update', {
+      showId: show.id,
+      name: show.name,
+      keyTerms: ['dx'],
+      transcriptRules: rules,
+    });
+    const log = await call(owner, 'changes.list', { showId: show.id, sessionId: null });
+    const tx = log.find((c) => c.entity === 'show_transcription')!;
+    // The unchanged name records nothing; the call's two settings are one change.
+    expect(log.filter((c) => c.entity.startsWith('show_'))).toHaveLength(1);
+    expect(tx.summary).toBe('Changed key terms, transcript rules');
+
+    await call(owner, 'shows.update', { showId: show.id, name: 'Calculus', smartFormat: false });
+    const later = await call(owner, 'changes.list', { showId: show.id, sessionId: null });
+    const renamed = later.find((c) => c.entity === 'show_settings')!;
+    expect(renamed.summary).toBe('Changed name');
+    // smartFormat is now the latest show_transcription change, so the key terms wait for it.
+    await failsWith(call(owner, 'changes.revert', { changeId: tx.id }), 'conflict');
+
+    // Undoing the rename leaves the transcription settings alone.
+    await call(owner, 'changes.revert', { changeId: renamed.id });
+    expect(await call(owner, 'shows.get', { showId: show.id })).toMatchObject({
+      name: show.name,
+      smartFormat: false,
+      keyTerms: ['dx'],
+    });
+    const flip = later.find((c) => c.entity === 'show_transcription' && c.id !== tx.id)!;
+    await call(owner, 'changes.revert', { changeId: flip.id });
+    await call(owner, 'changes.revert', { changeId: tx.id });
+    expect(await call(owner, 'shows.get', { showId: show.id })).toMatchObject({
+      smartFormat: true,
+      keyTerms: [],
+      transcriptRules: [],
+    });
+
+    // nextEpisode moves on with every new session: its change is no longer undoable then.
+    await call(owner, 'shows.update', { showId: show.id, nextEpisode: 7 });
+    const [bump] = await call(owner, 'changes.list', { showId: show.id, entity: 'show_settings' });
+    await call(owner, 'sessions.create', { showId: show.id });
+    await failsWith(call(owner, 'changes.revert', { changeId: bump!.id }), 'conflict');
+  });
+
+  it('redoes, needs show management, and keeps transcript.promote undoable', async () => {
+    const { owner, team, show, session } = await studio();
+    await call(owner, 'transcript.promote', { sessionId: session.id, keyTerms: ['Kreischer'] });
+    await call(owner, 'shows.update', { showId: show.id, keyTerms: ['Kreischer', 'dx'] });
+    const [update, promote] = await call(owner, 'changes.list', {
+      showId: show.id,
+      entity: 'show_transcription',
+    });
+    // The promote is no longer the latest change to the show's transcription settings.
+    await failsWith(call(owner, 'changes.revert', { changeId: promote!.id }), 'conflict');
+
+    const member = await makeUser('member@example.com');
+    await call(owner, 'teams.invite', { teamId: team.id, email: member.user.email });
+    await call(owner, 'teams.setGrant', {
+      teamId: team.id,
+      userId: member.user.id,
+      showId: show.id,
+      access: 'write',
+    });
+    await failsWith(call(member, 'changes.revert', { changeId: update!.id }), 'forbidden');
+
+    const undo = await call(owner, 'changes.revert', { changeId: update!.id });
+    expect((await call(owner, 'shows.get', { showId: show.id })).keyTerms).toEqual(['Kreischer']);
+    await call(owner, 'changes.revert', { changeId: undo.id });
+    expect((await call(owner, 'shows.get', { showId: show.id })).keyTerms).toEqual([
+      'Kreischer',
+      'dx',
+    ]);
+    // Undo the redo, then the promote: back to no key terms.
+    const [redo] = await call(owner, 'changes.list', {
+      showId: show.id,
+      entity: 'show_transcription',
+    });
+    await call(owner, 'changes.revert', { changeId: redo!.id });
+    await call(owner, 'changes.revert', { changeId: promote!.id });
+    expect((await call(owner, 'shows.get', { showId: show.id })).keyTerms).toEqual([]);
   });
 });

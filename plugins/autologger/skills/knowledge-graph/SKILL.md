@@ -70,8 +70,8 @@ write `<notes>/conventions.md`:
   in their recap. A team page needs real content in two or more shows, not a name-check. Mark
   unconfirmed entries "(check)".
 - **Show rules** (`full`): misheard show, host, site and sponsor names → show rules; names said every
-  episode → key terms; both through `transcript_promote` (undoable; `shows_update` writes them
-  outside the change log). Match the full misheard name, never
+  episode → key terms; both through `transcript_promote`, which adds to the show's lists
+  (`shows_update` replaces them; both are undoable). Match the full misheard name, never
   a bare surname or short word. Dry-run every rule (`transcript_replace {rules, dryRun: true}` per
   session), read the samples, then apply saved rules with `transcript_replace` without `rules`.
   A fix that recurs across sessions goes to the show with `transcript_promote {sessionId, rules?,
