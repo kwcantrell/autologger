@@ -92,6 +92,9 @@ settings). Never create a hub or topic page, and never move pages.
 
 ## 6. Check before sending
 
-Pick three claim links from the answer and `wiki_get {pageId, claims: [anchor]}` each: the claim
-must say what your sentence says. Fix or drop any that don't. If a tool failed or a unit's agent
+Check every sentence that states a number (a figure, percentage, ratio or date) and three
+others: `wiki_get {pageId, claims: [anchors]}` (one call per page, several anchors) for the claims
+it cites. The number must be in a cited claim's text, and the claim must say what the sentence
+says. Fix the link (`wiki_claims {spaceId, pageId, query: <the figure's words>}` finds the right
+anchor) or drop the sentence. Say how many claims you checked and how many you fixed. If a tool failed or a unit's agent
 returned nothing, say which.

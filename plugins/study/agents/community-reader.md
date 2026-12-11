@@ -32,7 +32,10 @@ hub unit, its pages' ids and titles), today's date.
    source pages `wiki_get {pageId, section: "Summary"}`; decision and concept pages have no fixed
    sections, so `wiki_get {pageId}` (or a heading the error lists).
 3. Write points. A point is one statement that answers part of the question, in your words,
-   resting only on the claims you cite.
+   resting only on the claims you cite. Copy each claim's `link` verbatim from the `wiki_claims`
+   hit whose text states that fact; never write an anchor from memory or by guessing its
+   number. Every number in a point (a figure, percentage, ratio, date) must appear in the text
+   of a claim the point cites.
 
 ## Return (your reply, nothing else)
 
