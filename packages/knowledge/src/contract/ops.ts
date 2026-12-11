@@ -151,6 +151,17 @@ export const knowledgeOpInputs = {
     .refine((v) => (v.showId === undefined) !== (v.teamId === undefined), {
       message: 'Pass exactly one of showId or teamId',
     }),
+  'wiki.merge': z.object({
+    /** The page that stays. */
+    pageId: id,
+    /** The duplicate merged into it and deleted; its title and aliases become aliases. */
+    mergePageId: id,
+    /** The kept page's new body, written from both pages (raw Markdown). */
+    bodyMd: z.string().max(100_000),
+    /** The kept page's revision the merge started from. */
+    baseRevision: z.number().int().min(1).optional(),
+    compact,
+  }),
   'wiki.delete': z.object({ pageId: id }),
   'wiki.revisions': z.object({ pageId: id }),
   'wiki.restore': z.object({ pageId: id, revision: z.number().int().min(1) }),
@@ -378,6 +389,7 @@ export interface KnowledgeOpOutputs {
   'wiki.lint': WikiLint;
   'wiki.createUpload': WikiUpload;
   'wiki.move': WikiPage & WikiSavedCitations;
+  'wiki.merge': WikiPage & WikiSavedCitations & WikiMerged;
   'graph.entity': GraphEntity;
   'graph.entities': GraphEntityCounts;
   'graph.export': GraphExportRows | GraphExportJsonLd;
@@ -387,6 +399,14 @@ export interface KnowledgeCompactOpOutputs {
   'wiki.upsert': CompactWikiPage;
   'wiki.patch': CompactWikiPage;
   'wiki.move': CompactWikiPage;
+  'wiki.merge': CompactWikiPage & WikiMerged;
+}
+
+/** What wiki.merge did besides saving the kept page. */
+export interface WikiMerged {
+  merged: { pageId: string; title: string };
+  /** Names the kept page took over: the merged page's title and aliases. */
+  aliasesAdded: string[];
 }
 
 // ── Ranked wiki search: registered only by a variant that imports ops/search.ts (Study) ──

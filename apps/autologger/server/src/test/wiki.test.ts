@@ -160,6 +160,7 @@ describe('wiki lint and bulk read', () => {
       tagWarnings: 0,
       unheardLinks: 0,
       untaggableNames: 0,
+      nameClashes: 0,
       pages: 5,
       links: 7,
       unresolvedLinks: 2,
@@ -828,6 +829,168 @@ describe('question pages and citations', () => {
     const [patch] = await call(owner, 'changes.list', { showId: show.id });
     await call(owner, 'changes.revert', { changeId: patch!.id });
     expect((await citing(session.id)).find(([t]) => t === 'Recap')?.[1]).toHaveLength(2);
+  });
+});
+
+describe('entity identity', () => {
+  it('refuses an alias another page carries, and lints older name clashes', async () => {
+    const fx = await studio();
+    const dana = await call(fx.owner, 'wiki.upsert', {
+      showId: fx.show.id,
+      kind: 'person',
+      title: 'Dana Lee',
+      bodyMd: 'Host.',
+      aliases: ['Dana'],
+    });
+    const err = await call(asAgent(fx.owner), 'wiki.upsert', {
+      showId: fx.show.id,
+      kind: 'person',
+      title: 'Dana Smith',
+      bodyMd: 'Guest.',
+      aliases: ['dana'],
+    }).catch((e: Error) => e);
+    expect(err).toMatchObject({ code: 'conflict' });
+    expect((err as Error).message).toContain(dana.id);
+    const bit = await call(fx.owner, 'wiki.upsert', {
+      showId: fx.show.id,
+      kind: 'bit',
+      title: 'Dana Smith',
+      bodyMd: 'A bit.',
+    });
+    await failsWith(
+      call(fx.owner, 'wiki.patch', { pageId: bit.id, aliases: ['DANA LEE'] }),
+      'conflict',
+    );
+    // Keeping an alias it already had is fine; older clashes surface in lint.
+    await db
+      .update(schema.wikiPages)
+      .set({ aliases: ['Dana'] })
+      .where(eq(schema.wikiPages.id, bit.id));
+    await call(fx.owner, 'wiki.patch', { pageId: bit.id, aliases: ['Dana', 'The Dana bit'] });
+    const lint = await call(fx.owner, 'wiki.lint', { showId: fx.show.id });
+    expect(lint.nameClashes).toEqual([
+      {
+        name: 'dana',
+        resolvesTo: expect.any(String),
+        pages: expect.arrayContaining([
+          { pageId: dana.id, title: 'Dana Lee', kind: 'person', as: 'alias' },
+          { pageId: bit.id, title: 'Dana Smith', kind: 'bit', as: 'alias' },
+        ]),
+      },
+    ]);
+    expect(lint.counts.nameClashes).toBe(1);
+  });
+
+  it('merges a duplicate: its names become aliases, links reach the kept page, both steps undo', async () => {
+    const fx = await studio();
+    const keep = await call(fx.owner, 'wiki.upsert', {
+      showId: fx.show.id,
+      kind: 'person',
+      title: 'Dana Lee',
+      bodyMd: 'Host.',
+    });
+    const dup = await call(fx.owner, 'wiki.upsert', {
+      showId: fx.show.id,
+      kind: 'person',
+      title: 'D. Lee',
+      bodyMd: 'Also the host.',
+      aliases: ['DL'],
+    });
+    await call(fx.owner, 'wiki.upsert', {
+      showId: fx.show.id,
+      kind: 'topic',
+      title: 'Podcasting',
+      bodyMd: 'With [[D. Lee]] and [[Dana Lee]].',
+    });
+    const r = await call(asAgent(fx.owner), 'wiki.merge', {
+      pageId: keep.id,
+      mergePageId: dup.id,
+      bodyMd: 'Host; also credited as D. Lee.',
+      baseRevision: 1,
+    });
+    expect(r).toMatchObject({
+      id: keep.id,
+      revision: 2,
+      merged: { pageId: dup.id, title: 'D. Lee' },
+      aliasesAdded: ['D. Lee', 'DL'],
+    });
+    const now = await call(fx.owner, 'wiki.get', { showId: fx.show.id, title: 'd. lee' });
+    expect(now).toMatchObject({ id: keep.id, aliases: ['D. Lee', 'DL'], backlinkCount: 1 });
+    await failsWith(call(fx.owner, 'wiki.get', { pageId: dup.id }), 'not_found');
+    const lint = await call(fx.owner, 'wiki.lint', { showId: fx.show.id });
+    expect(lint.unresolved).toEqual([]);
+    await failsWith(
+      call(fx.owner, 'wiki.merge', { pageId: keep.id, mergePageId: keep.id, bodyMd: 'x' }),
+      'bad_request',
+    );
+    // Undo: the edit, then the deletion.
+    const changes = await call(fx.owner, 'changes.list', { showId: fx.show.id });
+    for (const c of changes.slice(0, 2)) await call(fx.owner, 'changes.revert', { changeId: c.id });
+    expect(await call(fx.owner, 'wiki.get', { pageId: dup.id })).toMatchObject({ title: 'D. Lee' });
+    expect(await call(fx.owner, 'wiki.get', { pageId: keep.id })).toMatchObject({
+      aliases: [],
+      bodyMd: 'Host.',
+    });
+    // Refused: a stale base revision, a hub merged away, another wiki, a name a third page has,
+    // and anyone who can't write.
+    const other = await call(fx.owner, 'wiki.upsert', {
+      showId: fx.show.id,
+      kind: 'person',
+      title: 'Sam Roe',
+      bodyMd: 'Guest.',
+      aliases: ['Sammy'],
+    });
+    await failsWith(
+      call(fx.owner, 'wiki.merge', {
+        pageId: keep.id,
+        mergePageId: other.id,
+        bodyMd: 'x',
+        baseRevision: 99,
+      }),
+      'conflict',
+    );
+    const hub = await call(fx.owner, 'wiki.upsert', {
+      showId: fx.show.id,
+      kind: 'hub',
+      title: 'The Show',
+      bodyMd: 'Hub.',
+    });
+    await failsWith(
+      call(fx.owner, 'wiki.merge', { pageId: keep.id, mergePageId: hub.id, bodyMd: 'x' }),
+      'bad_request',
+    );
+    const team = await call(fx.owner, 'wiki.upsert', {
+      teamId: fx.team.id,
+      kind: 'person',
+      title: 'Team person',
+      bodyMd: 'x',
+    });
+    await failsWith(
+      call(fx.owner, 'wiki.merge', { pageId: keep.id, mergePageId: team.id, bodyMd: 'x' }),
+      'bad_request',
+    );
+    const third = await call(fx.owner, 'wiki.upsert', {
+      showId: fx.show.id,
+      kind: 'topic',
+      title: 'Third',
+      bodyMd: 'x',
+    });
+    await db
+      .update(schema.wikiPages)
+      .set({ aliases: ['Sammy'] })
+      .where(eq(schema.wikiPages.id, third.id));
+    await failsWith(
+      call(fx.owner, 'wiki.merge', { pageId: keep.id, mergePageId: other.id, bodyMd: 'x' }),
+      'conflict',
+    );
+    expect(await call(fx.owner, 'wiki.get', { pageId: other.id })).toMatchObject({
+      title: 'Sam Roe',
+    });
+    const outsider = await makeUser(`out-${newId('x')}@example.com`);
+    await failsWith(
+      call(outsider, 'wiki.merge', { pageId: keep.id, mergePageId: other.id, bodyMd: 'x' }),
+      'not_found',
+    );
   });
 });
 
