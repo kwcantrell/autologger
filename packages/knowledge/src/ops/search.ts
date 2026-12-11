@@ -3,7 +3,7 @@
 // doesn't (its `search` op already covers wiki pages next to transcripts, topics and events).
 
 import { defineOp } from '@nrvo/kernel';
-import { and, eq, inArray, isNull, or, type SQL, sql } from 'drizzle-orm';
+import { and, desc, eq, inArray, isNull, or, type SQL, sql } from 'drizzle-orm';
 import { variantDescribed } from '../config.ts';
 import { normTitle, plainText, type WikiSearchHit } from '../contract/index.ts';
 import { type MeaningHit, meaningRank, pageSections } from '../meaning.ts';
@@ -28,7 +28,7 @@ variantDescribed(
   defineOp({
     name: 'wiki.search',
     description:
-      'Ranked full-text search over a wiki: a show\'s (showId; its team\'s shared wiki is searched too unless includeTeam is false) or the team\'s shared wiki (teamId). English stemming, web search syntax (words ANDed, "quoted phrases", -excluded, or). Pages are ranked by relevance (a title or alias match weighs most; long pages don\'t win just by repeating words), best first. When the server has embeddings, pages are also ranked by meaning — each page cut into its sections and chunks, so a question worded differently from the page (no words in common) still finds it — and the two rankings are fused; meaning: false searches words only, and byMeaning in the result says whether meaning was used. Each hit: pageId, title, kind, showId / teamId (the wiki it is in), section (the headings down to the part of the page that matches best, e.g. "Claims"; null before the first heading), snippet (that part as read, links and citations shown as their labels, matches marked «…»), hub (the topic page named on the page\'s **Hub:** [[…]] line: title and pageId, pageId null when no page has that title; hub null when the page has no such line), rank and matchedBy ("words", "meaning" or "both"; a meaning-only hit\'s section and snippet are the chunk it matched). kinds keeps pages of those kinds. Paged: limit (default 10, max 50) and offset; nextOffset is null when there are no more. Read a page with wiki_get; for an exact line to patch use wiki_list find.',
+      'Ranked full-text search over a wiki: a show\'s (showId; its team\'s shared wiki is searched too unless includeTeam is false) or the team\'s shared wiki (teamId). English stemming, web search syntax (words ANDed, "quoted phrases", -excluded, or). Pages are ranked by relevance (a title or alias match weighs most; long pages don\'t win just by repeating words), best first. When the server has embeddings, pages are also ranked by meaning — each page cut into its sections and chunks, so a question worded differently from the page (no words in common) still finds it — and the two rankings are fused (paging reaches the top ~400 of the fused list); meaning: false searches words only, and byMeaning in the result says whether meaning was used. Each hit: pageId, title, kind, showId / teamId (the wiki it is in), section (the headings down to the part of the page that matches best, e.g. "Claims"; null before the first heading), snippet (that part as read, links and citations shown as their labels, matches marked «…»), hub (the topic page named on the page\'s **Hub:** [[…]] line: title and pageId, pageId null when no page has that title; hub null when the page has no such line), rank and matchedBy ("words", "meaning" or "both"; a meaning-only hit\'s section and snippet are the chunk it matched). kinds keeps pages of those kinds. Paged: limit (default 10, max 50) and offset; nextOffset is null when there are no more. Read a page with wiki_get; for an exact line to patch use wiki_list find.',
     kind: 'read',
     surfaces: ['web', 'mcp'],
     async run(
@@ -72,20 +72,27 @@ variantDescribed(
         | { row: Row; rank: number; matchedBy: WikiSearchHit['matchedBy']; meaning?: MeaningHit }[]
         | null = null;
       if (meaning) {
+        // Beyond PAGES_MAX pages only the most recently changed are scored by meaning; word
+        // matches are read on their own, so none is lost.
         const all = (await ctx.db
           .select(columns)
           .from(pages)
           .where(inScope)
+          .orderBy(desc(pages.updatedAt), pages.id)
           .limit(PAGES_MAX)) as Row[];
-        const hits = await meaningRank(ctx, all, query);
+        // An embedding endpoint that is down or slow costs the meaning ranking, not the search.
+        const hits = await meaningRank(ctx, all, query).catch((e: Error) => {
+          console.warn(`wiki.search by meaning failed, words only: ${e.message}`);
+          return null;
+        });
         if (hits) {
-          const words = await ctx.db
-            .select({ id: pages.id })
+          const words = (await ctx.db
+            .select(columns)
             .from(pages)
             .where(byWords)
             .orderBy(sql`${rank} desc`, pages.id)
-            .limit(POOL);
-          const byId = new Map(all.map((r) => [r.id, r]));
+            .limit(POOL)) as Row[];
+          const byId = new Map([...all, ...words].map((r) => [r.id, r]));
           const score = new Map<string, { s: number; words: boolean; meaning?: MeaningHit }>();
           words.forEach((w, i) => score.set(w.id, { s: 1 / (RRF_K + i + 1), words: true }));
           hits.slice(0, POOL).forEach((h, i) => {

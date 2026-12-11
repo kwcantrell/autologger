@@ -1,8 +1,8 @@
 // Search by meaning over wiki pages: each page cut into its heading sections, long sections into
 // chunks of about CHUNK_CHARS at paragraph and list-item boundaries, each chunk prefixed with the
 // page title and its heading trail (so a chunk read alone still says what it is about), embedded
-// once and kept in the kernel's text_vectors. Used by wiki.search (Study) and by a variant's own
-// search (AutoLogger's `search`).
+// once and kept in the kernel's text_vectors. Used by wiki.search (Study) and the variant's
+// worker (embedWikiBacklog).
 
 import {
   type Ctx,
@@ -98,8 +98,11 @@ export async function embedWikiQuery(query: string): Promise<number[] | null> {
   return v ?? null;
 }
 
-/** Chunks embedded per search at most (the rest wait for a later search, scored by words only). */
-const EMBED_PER_SEARCH = 1024;
+/**
+ * Chunks embedded per search at most: the worker's backlog pass embeds the rest, and until then
+ * they are found by words only. Small, so a search never waits long on the endpoint.
+ */
+const EMBED_PER_SEARCH = 128;
 /** A page counts as found by meaning when its best chunk scores at least this. */
 export const MEANING_FLOOR = 0.35;
 

@@ -479,7 +479,11 @@ defineOp({
             input.query,
             FIND_POOL,
             input.documentId ? eq(documents.id, input.documentId) : undefined,
-          );
+          ).catch((e: Error) => {
+            // An embedding endpoint that is down or slow costs the meaning ranking, not the search.
+            console.warn(`documents.find by meaning failed, words only: ${e.message}`);
+            return null;
+          });
     const search = async (
       q: ReturnType<typeof sql>,
       opts: { minWords?: string[]; not?: string[] },
@@ -581,6 +585,8 @@ defineOp({
       return out([...full, ...partial].slice(0, input.limit), () => 'words', partial.length > 0);
 
     // Reciprocal rank fusion of the words ranking (full matches, then partial) and the meaning one.
+    // The words ranking is trust-filtered before it is ranked; the meaning pool is filtered after
+    // fusion (live), so a filtered-out document can hold a meaning rank: fine at these pool sizes.
     const words = [...full, ...partial];
     const score = new Map<string, number>();
     words.forEach((w, i) => score.set(w.id, 1 / (RRF_K + i + 1)));

@@ -324,6 +324,24 @@ describe('wiki.search by meaning', () => {
     // Vectors are kept: the backlog pass finds nothing left to embed.
     expect(await embedWikiBacklog(db as never)).toBe(0);
   });
+
+  it('falls back to words when the embedding endpoint fails', async () => {
+    const { agent, page } = await setup();
+    configureEmbeddings(() => ({ url: 'http://127.0.0.1:9', apiKey: null, model: 'down' }));
+    try {
+      const r = await call(
+        agent,
+        'wiki.search',
+        { showId: COURSE, query: 'jitter backoff' },
+        'mcp',
+      );
+      expect(r.byMeaning).toBe(false);
+      expect(r.hits[0]).toMatchObject({ pageId: page.id, matchedBy: 'words' });
+    } finally {
+      const { port } = server.address() as AddressInfo;
+      configureEmbeddings(() => ({ url: `http://127.0.0.1:${port}`, apiKey: null, model: 'fake' }));
+    }
+  });
 });
 
 describe('skill pages: gates, approval, export', () => {

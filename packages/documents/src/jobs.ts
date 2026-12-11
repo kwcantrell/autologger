@@ -206,9 +206,9 @@ async function saveExtraction(snapshotId: string, bytes: Uint8Array): Promise<st
     return row;
   });
   if (doc) documentsHost().notify(doc.spaceId, doc.id);
-  // Search by meaning: embed the new sections now (best effort: the worker's backlog pass
-  // catches up what fails or exceeds this).
-  await embedDocSections(db, { snapshotId, max: 2000 }).catch((e: Error) =>
+  // Search by meaning: embed the new sections now, a batch at most (best effort: the worker's
+  // backlog pass catches up what fails or is left over).
+  await embedDocSections(db, { snapshotId, max: 256 }).catch((e: Error) =>
     console.warn(`could not embed sections of snapshot ${snapshotId}: ${e.message}`),
   );
   return `Extracted ${extracted.sections.length} section${extracted.sections.length === 1 ? '' : 's'}, ${extracted.text.length} characters (${extracted.extractor})`;
