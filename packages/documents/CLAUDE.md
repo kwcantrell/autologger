@@ -6,7 +6,8 @@ text cut into **sections**, **feed items**, and **quote anchors** that let citat
 re-fetches. Designs: `docs/developers/study-variant.md` (why, and "Documents as built") and
 `docs/developers/platform-modules.md` (the module boundary). Same shape as `packages/transcripts`.
 
-AutoLogger does not use this module; the Study variant (`apps/study`, later) will.
+AutoLogger does not use this module; the Study app (`apps/study`) does (`apps/study/server/src/hosts.ts`,
+`worker.ts`).
 
 Step-by-step recipes (extractors, source kinds): the `autologger-dev:documents-module` skill in
 `plugins/autologger-dev`.
@@ -67,7 +68,7 @@ The package root registers nothing; ops register when the variant imports
   trust decision.
 - **Copyright**: snapshots are private to the space. Nothing here serves snapshot text publicly;
   exports (knowledge module) carry short quotes only.
-- **Writes are change-logged** (`ctx.record`, entities `document`, `doc_source`; the space id goes
+- **Writes are change-logged** (`ctx.record`, entities `document`, `document_triage`, `doc_source`; the space id goes
   in `showId`). Jobs write without the change log (fetch results are source data, like
   transcripts' runs).
 - Erasable TypeScript only; relative imports end in `.ts`.

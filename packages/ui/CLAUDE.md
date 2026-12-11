@@ -62,7 +62,8 @@ names, and development builds warn once.
 ```sh
 npm run typecheck -w @autologger/ui
 npm test -w @autologger/ui            # renderToStaticMarkup tests, no DOM
-npm run build -w @autologger/web      # the real check that the package works in an app
+npm run build -w @autologger/web      # the real checks that the package works in each app
+npm run build -w @autologger/study-web
 node_modules/.bin/biome check packages/ui
 ```
 

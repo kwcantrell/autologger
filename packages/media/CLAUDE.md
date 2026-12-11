@@ -13,8 +13,8 @@ skill in `plugins/autologger-dev`.
 
 - **Recording** is media's own concept (table `audio_segments`, ids `aud_…`). Do not call it a
   "source": a **source** is what a variant places recordings on and what citations point at
-  (AutoLogger: a session), and a document-sources module (papers, posts) is planned beside
-  media. **Space**: where a source lives (a show).
+  (AutoLogger: a session), and the documents module (`packages/documents`: papers, posts) sits
+  beside media. **Space**: where a source lives (a show).
 - Columns and wire fields keep AutoLogger's names (`sessionId`, `showId`, `audio_segment`):
   renaming needs a data migration and would break MCP clients. Write new code in recording /
   source / space terms.
@@ -55,8 +55,8 @@ also creates sessions, events or jobs, or ranks across sessions and shows. See "
   prefixes (`apps/autologger/server/src/storageKeys.ts`) — keep the two in step.
 - Erasable TypeScript only; relative imports end in `.ts`. Raw SQL names tables unqualified
   (the variant's search_path includes `media`) or schema-qualified.
-- Schema changes: edit `src/schema.ts`, then `npx drizzle-kit generate` in `apps/autologger/server`; never
-  edit generated migrations. Moving tables between schemas prompts interactively ("rename").
+- Schema changes: edit `src/schema.ts`, then `npx drizzle-kit generate` in `apps/autologger/server` and `apps/study/server`;
+  never edit generated migrations. Moving tables between schemas prompts interactively ("rename").
 
 ## Testing
 
@@ -65,5 +65,6 @@ also creates sessions, events or jobs, or ranks across sessions and shows. See "
 - Against real Postgres: `apps/autologger/server/src/test` (mediaCleanup, mediaSweep, sessionMedia,
   completeUpload, importFiles, playlist, compilations, waveform, youtubeAccess) with your own
   `TEST_DATABASE_URL`. Tests mock storage with `vi.mock('@autologger/kernel/storage')` and yt-dlp
-  with `vi.mock('../../../../packages/media/src/youtube.ts')`. Never download from YouTube in
+  with `vi.mock('../../../../../packages/media/src/youtube.ts')` (from
+  `apps/autologger/server/src/test`). Never download from YouTube in
   tests.

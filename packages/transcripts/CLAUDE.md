@@ -66,8 +66,8 @@ order).
 - **Op descriptions are agent documentation**; MCP tool names are a public API.
 - Erasable TypeScript only; relative imports end in `.ts`. Raw SQL names tables unqualified
   (the variant's search_path includes `transcripts`) or schema-qualified.
-- Schema changes: edit `src/schema.ts`, then `npx drizzle-kit generate` in `apps/autologger/server`; never
-  edit generated migrations.
+- Schema changes: edit `src/schema.ts`, then `npx drizzle-kit generate` in `apps/autologger/server` and `apps/study/server`;
+  never edit generated migrations.
 
 ## Testing
 
