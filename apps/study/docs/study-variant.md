@@ -435,7 +435,9 @@ real shows, main vs branch).
   documents; nothing is stored. Ids (c1… largest first) are numbered before the `uncovered`
   filter and paging, so `community: "c3"` with `pageOffset` reads one community's pages in
   parts (`nextPageOffset`). A topic hub is a page named on a `**Hub:**` line that carries none
-  itself. Stats and page lists are built only for the communities returned.
+  itself. Hub counts are computed for every community (the
+  `uncovered` filter needs them); page lists and top documents only for the communities
+  returned.
 - **Registration.** `ops/study.ts` is imported only by a variant with the extensions on; it also
   exports `wikiGateResultChangeEntity` and `wikiApprovalChangeEntity` for `registerChangeEntity`.
   Migration `0044_knowledge_study` (in AutoLogger's folder, like the other knowledge tables) adds

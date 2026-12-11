@@ -33,14 +33,17 @@ in step 4 without communities. Otherwise go on. Keep the search hits: step 2 use
 space has many communities); while `nextOffset` is not null, call again with `offset`. Each
 community's 8 most connected pages, hubs and documents are enough to choose units; the reader
 fetches all of a unit's pages itself. Note `modularity`: under ~0.3 the wiki has no clear
-structure; then use the topic hubs as units instead (one per hub, its pages from `wiki_list {spaceId, hub: <title>, include: "summary"}`) and say so.
+structure; then use the topic hubs as units instead (one per hub, its pages from `wiki_list {spaceId, hub: <title>, include: "summary", limit: 200}`,
+again with `offset` while `nextOffset` is not null) and say so. **"Hubs only"**: hub units
+whatever the modularity.
 
 Keep a unit when:
 
 - the question is about the whole space ("main themes", "summarize", "what's missing"): every
   unit; or
-- one of its pages is among the step-1 hits, or its page titles, hubs or top documents plainly
-  bear on the question. A unit with none of these is skipped: name skipped units in the answer.
+- one of its pages is among the step-1 hits, or a hit's hub is among its hubs (only 8 pages
+  are listed, so a hit can sit unlisted in it), or its page titles, hubs or top documents
+  plainly bear on the question. A unit with none of these is skipped: name skipped units in the answer.
 
 **"Gaps only"** (what the topic map misses): skip the map; go to step 5.
 
@@ -52,9 +55,9 @@ is one statement, the claim links it rests on (`[[Page#claim-N]]`, from `wiki_cl
 to the question (0: nothing to say).
 
 Fetch a community's pages with `wiki_communities {spaceId, community: <id>, pagesPerCommunity:
-100, pageOffset}`, paging by `nextPageOffset`. Read its claims with `wiki_claims {spaceId,
-pageId}` per page, or `wiki_claims {spaceId, query}` with the question's key words, keeping hits on
-the unit's pages. Read page summaries (`wiki_get {pageId, section: "Summary"}`: practice,
+100, pageOffset}`, paging by `nextPageOffset`. Read its claims per page with `wiki_claims {spaceId,
+pageId, limit: 100}` (paged by `nextOffset`); a `wiki_claims {spaceId, query}` search ranks the
+whole space, so it only finds pages to read, never replaces reading them. Read page summaries (`wiki_get {pageId, section: "Summary"}`: practice,
 pattern, risk and source pages; decision and concept pages have no Summary heading) only to place
 claims in context; a point cites claims, never a summary alone. A unit with nothing on the question returns no points.
 
@@ -62,8 +65,8 @@ claims in context; a point cites claims, never a summary alone. A unit with noth
 unit, **at most 6 at a time**, started in one message (about 30k tokens each). Brief: spaceId,
 the question, the unit's id, size and hubs, the `resolution` you called with (default 1),
 today's date. For hub units, its page ids and titles instead of the id. If the agent is not
-listed, spawn a `general-purpose` agent with the body of `agents/community-reader.md` (in this
-plugin) as its brief.
+listed, spawn a `general-purpose` agent with the body of
+`${CLAUDE_PLUGIN_ROOT}/agents/community-reader.md` as its brief.
 
 ## 4. Reduce: one answer
 
@@ -88,8 +91,8 @@ claim link), and order by score. Then answer in chat:
 From the same `wiki_communities` result, list communities with `covered: false` that the answer
 used (all of them for "gaps only" or "what's missing"): for each, a proposed hub name (from its
 most connected page titles and top documents), its size, the hubs its pages are filed under now,
-and three of its pages. These are **proposals**: a person adds hubs in the web app (space
-settings). Never create a hub or topic page, and never move pages.
+and three of its pages. These are **proposals**: a space manager adds them to the topic map
+(`spaces.update`, web only; agents cannot). Never create a hub or topic page, and never move pages.
 
 ## 6. Check before sending
 

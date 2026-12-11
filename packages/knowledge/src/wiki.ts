@@ -36,6 +36,10 @@ import { indexStudy, linkNorm } from './study.ts';
 /** The hub line's target, as a Postgres regular expression (newline-sensitive). */
 const HUB_LINE_RE = String.raw`(?n)^\*\*Hub:\*\*\s*\[\[([^][|#\n]+)`;
 const SPACES_RE = String.raw`\s+`;
+/** The title a page's hub line names (trimmed; null without one), as SQL: no body is loaded. */
+export const hubLineSql = sql<
+  string | null
+>`btrim(substring(${pages.bodyMd} from ${HUB_LINE_RE}::text))`;
 /** The same hub line in JavaScript. */
 const HUB_LINE = /^\*\*Hub:\*\*\s*\[\[([^[\]|#\n]+)/m;
 /** The title a page's `**Hub:** [[…]]` line names, trimmed; null without one. */

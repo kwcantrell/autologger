@@ -135,7 +135,7 @@ export function detectCommunities(
     const { comm, moved } = localMoves(adj, resolution);
     if (!moved) break;
     membership = membership.map((c) => comm[c]!);
-    const size = Math.max(...comm) + 1;
+    const size = comm.reduce((m, c) => Math.max(m, c), -1) + 1;
     const next: Adjacency = Array.from({ length: size }, () => new Map());
     adj.forEach((row, i) => {
       for (const [j, w] of row) {

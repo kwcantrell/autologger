@@ -301,7 +301,7 @@ export const studyKnowledgeOpInputs = {
     pagesPerCommunity: z.number().int().min(1).max(100).default(10),
     /** Where each community's page list starts (its nextPageOffset), to read a big one in parts. */
     pageOffset: z.number().int().min(0).max(100_000).default(0),
-    /** Only this community (c3), as a call with the same resolution, minSize and uncovered numbered it. */
+    /** Only this community (c3), as a call with the same resolution numbered it. */
     community: z
       .string()
       .regex(/^c[1-9][0-9]{0,4}$/, 'a community id from wiki_communities, e.g. c3')
@@ -402,7 +402,8 @@ export interface CommunityPage {
 export interface WikiCommunity {
   /**
    * c1, c2… largest first, numbered before the uncovered filter and paging: the same id names the
-   * same community across calls with the same resolution and minSize while the wiki is unchanged.
+   * same community across calls with the same resolution while the wiki is unchanged (minSize
+   * only drops the smallest, last ones).
    */
   id: string;
   size: number;

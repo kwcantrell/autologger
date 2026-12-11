@@ -20,14 +20,17 @@ hub unit, its pages' ids and titles), today's date.
 
 ## Steps
 
-0. Your pages: `wiki_communities {spaceId, community: <id>, resolution, pagesPerCommunity: 100,
+0. Your pages. A hub unit: the pages in your brief; skip this step. A community:
+   `wiki_communities {spaceId, community: <id>, resolution, pagesPerCommunity: 100,
    pageOffset: 0}`, then again with `pageOffset: nextPageOffset` until it is null. If it answers
    `not_found` (the wiki changed since), say so and stop.
-1. Claims of the community's pages: `wiki_claims {spaceId, pageId, limit: 100}` for each page
-   with claims (practice, pattern, risk pages; others usually have none), or
-   `wiki_claims {spaceId, query: <key words of the question>}` and keep hits on your pages when
-   the community has more than ~15 pages. Include `status: ["consensus", "contested"]` (the
-   default).
+1. Claims, per page: `wiki_claims {spaceId, pageId, limit: 100}` (again with
+   `offset: nextOffset` while it is not null) for each page with claims (practice, pattern, risk
+   pages; others usually have none). In a community of more than ~30 pages you may first narrow
+   to the pages whose titles bear on the question; for a whole-space question ("main themes")
+   read every page. A `wiki_claims {spaceId, query}` search ranks claims across the whole space,
+   so use it only to find more pages to read, never as the only read of your unit. Keep the
+   default status (consensus and contested).
 2. Pages without claims, only when a title bears on the question, to place claims in context:
    source pages `wiki_get {pageId, section: "Summary"}`; decision and concept pages have no fixed
    sections, so `wiki_get {pageId}` (or a heading the error lists).
