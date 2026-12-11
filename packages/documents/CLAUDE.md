@@ -1,7 +1,7 @@
 # @nrvo/documents — working notes for agents
 
 The documents module: a space's **allowlist** of trusted sources (domains and feeds), its
-**documents** (proposed → approved/rejected by a human), dated **snapshots** of their extracted
+**documents** (proposed → approved/rejected by a human; approved → withdrawn), dated **snapshots** of their extracted
 text cut into **sections**, **feed items**, and **quote anchors** that let citations survive
 re-fetches. Designs: `apps/study/docs/study-variant.md` (why, and "Documents as built") and
 `docs/developers/platform-modules.md` (the module boundary). Same shape as `packages/transcripts`.
@@ -32,7 +32,8 @@ src/host.ts     DocumentsHost: spaces/access, realtime, job queue (and its activ
 src/config.ts   configureDocuments(host, settings)
 src/net.ts      guardedFetch: SSRF guard, redirects, limits, conditional requests
 src/robots.ts   robots.txt (RFC 9309), cached per origin
-src/urls.ts     URL/domain normalization, allowlist host matching, arXiv URL shapes
+src/urls.ts     URL/domain normalization, `domain` entries (domain, *.domain, domain/path) and
+                how a URL matches them (entryScope), arXiv URL shapes
 src/extract.ts  HTML (Readability + linkedom), PDF (unpdf), plain text → text + sections,
                 with input/output caps (ExtractLimits, preflightHtml)
 src/extractRun.ts extractIsolated: extraction in a worker thread (extractWorker.ts) with a
@@ -63,7 +64,7 @@ The package root registers nothing; ops register when the variant imports
   worker's own thread, and never raise a limit without a test of the pathological case.
 - **The arXiv API** goes through `waitForHostSlot` (≥ 3 s apart across all workers); it is the
   only robots.txt exemption.
-- **Only approved documents are fetched.** Agents (MCP) may propose; approve/reject and
+- **Only approved documents are fetched.** Agents (MCP) may propose; approve/reject/withdraw and
   `sources.save` are web-only and need `manage`. Keep it that way: the allowlist is the human's
   trust decision.
 - **Copyright**: snapshots are private to the space. Nothing here serves snapshot text publicly;

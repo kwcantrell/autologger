@@ -33,17 +33,20 @@ export const SEED_SPACE = {
   ],
 };
 
-/** Anthropic's own domains: allowlisted as primary at once. */
+/**
+ * Anthropic's own domains: allowlisted as primary at once, with every subdomain (`*.`: the docs
+ * live on docs., code. and platform.), so an agent's proposal there is approved at once.
+ */
 export const SEED_PRIMARY = [
   {
     kind: 'domain',
-    value: 'anthropic.com',
+    value: '*.anthropic.com',
     trust: 'primary',
     label: 'Anthropic (docs, engineering blog, research, news)',
   },
   {
     kind: 'domain',
-    value: 'claude.com',
+    value: '*.claude.com',
     trust: 'primary',
     label: 'Claude docs and Claude Code docs',
   },

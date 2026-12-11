@@ -92,6 +92,8 @@ export const docs = new Map<
     url: string;
     trust: 'primary' | 'reputable' | 'community';
     snapshots: { id: string; text: string; at: Date }[];
+    /** Not approved any more (documents.withdraw): anchors as `withdrawn`. */
+    withdrawn?: boolean;
   }
 >();
 export const queued: ExportJob[] = [];
@@ -110,6 +112,7 @@ function anchor(ref: DocAnchorRef, course: string): DocAnchor {
   if (!d || d.course !== course) return { status: 'unknown_document', ...none };
   const latest = d.snapshots.at(-1);
   const meta = { title: d.title, url: d.url, trust: d.trust, changedAt: latest?.at ?? null };
+  if (d.withdrawn) return { status: 'withdrawn', snapshotId: null, sectionPath: null, ...meta };
   if (!latest) return { status: 'no_text', snapshotId: null, sectionPath: null, ...meta };
   const at = { snapshotId: latest.id, sectionPath: '1', ...meta };
   if (ref.exact && latest.text.includes(ref.exact)) return { status: 'same', ...at };

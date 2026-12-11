@@ -32,6 +32,12 @@ export interface WikiListItem extends WikiPageSummary {
   citations?: Omit<WikiCitation, 'sessionId'>[];
   /** With `citesSession` and `countOnly`: how many times this page cites that session. */
   citationCount?: number;
+  /**
+   * With `citesDocument` (a variant with document citations): how often this page cites that
+   * document, and the anchors (`claim-N`) of its claims citing it, in claim order.
+   */
+  docCitationCount?: number;
+  docClaims?: string[];
   /** With `find`: the body lines holding it, as raw Markdown (1-based line numbers; first 10). */
   lines?: { line: number; markdown: string }[];
 }
@@ -141,6 +147,8 @@ export type DocCitationStatus =
   | 'stale_snapshot'
   | 'unknown_document'
   | 'no_text'
+  /** The document is not approved (withdrawn by a person, or never approved): no evidence. */
+  | 'withdrawn'
   /** On a team page: document citations need a space's page. */
   | 'team_page';
 
@@ -166,7 +174,7 @@ export interface StudyLint {
     approvedRevision: number | null;
     /** True when approving the current revision would leave it shippable. */
     approvable: boolean;
-    /** The issues approving cannot clear (all but approval and versions). */
+    /** The issues approving cannot clear (all but approval and claims or sources changed since the last approval). */
     blockers: { gate: string; message: string }[];
     /** The newest result of each agent-side gate; `current` = for this revision and newer than its claims. */
     gates: {

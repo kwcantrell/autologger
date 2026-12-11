@@ -697,3 +697,140 @@ describe('review fixes', () => {
     expect(row!.snapshotId).toBe('snap_1');
   });
 });
+
+describe('evidence integrity', () => {
+  const gates = async (agent: Actor, pageId: string) => {
+    for (const gate of ['evals', 'trigger', 'security', 'validation'] as const)
+      await call(agent, 'wiki.recordGate', { pageId, gate, result: 'pass', runId: 'r' }, 'mcp');
+  };
+  const skillOf = async (owner: Actor, title: string) =>
+    (await lint(owner)).skills.find((s) => s.title === title)!;
+
+  it('weak and contested claims hold a skill back; a withdrawn document counts for nothing', async () => {
+    const { owner, agent, page } = await setup();
+    // claim-2 is contested and has one community citation (weak).
+    const contested = await call(
+      agent,
+      'wiki.upsert',
+      {
+        showId: COURSE,
+        kind: 'skill',
+        title: 'Capped retries',
+        bodyMd: skillBody('- Cap retries at five [[Retries#claim-2]].'),
+      },
+      'mcp',
+    );
+    let s = await skillOf(owner, 'Capped retries');
+    expect(s.blockers.map((i) => i.message)).toEqual([
+      expect.stringContaining('[[Retries#claim-2]] is weak'),
+      expect.stringContaining('[[Retries#claim-2]] is contested: name it under "## Notes"'),
+      'evals: no result recorded yet',
+      'trigger: no result recorded yet',
+      'security: no result recorded yet',
+      'validation: no result recorded yet',
+    ]);
+    // Notes may name the claim's page by an alias.
+    await call(agent, 'wiki.patch', { pageId: page.id, aliases: ['Retry policy'] }, 'mcp');
+    await call(
+      agent,
+      'wiki.patch',
+      {
+        pageId: contested.id,
+        edits: [
+          {
+            find: '- Retries add latency: cap the total wait.',
+            replace:
+              '- Retries add latency: cap the total wait.\n- [[Retry policy#claim-2]] is contested: we cap at five.',
+          },
+        ],
+      },
+      'mcp',
+    );
+    s = await skillOf(owner, 'Capped retries');
+    expect(s.issues.filter((i) => i.gate === 'traceability')).toEqual([
+      expect.objectContaining({ message: expect.stringContaining('is weak') }),
+    ]);
+
+    // A clean skill on claim-1, approved; then its document is withdrawn.
+    const skill = await call(
+      agent,
+      'wiki.upsert',
+      { showId: COURSE, kind: 'skill', title: 'Claude retries', bodyMd: skillBody() },
+      'mcp',
+    );
+    await gates(agent, skill.id);
+    await call(owner, 'wiki.approve', { pageId: skill.id, revision: skill.revision });
+    expect((await skillOf(owner, 'Claude retries')).issues).toEqual([]);
+    docs.get('doc_retry')!.withdrawn = true;
+    const l = await lint(owner);
+    expect(l.docCitations.flatMap((p) => p.items.map((i) => [i.docId, i.status]))).toContainEqual([
+      'doc_retry',
+      'withdrawn',
+    ]);
+    expect(l.claims.find((c) => c.title === 'Retries')!.issues).toContainEqual(
+      expect.stringMatching(/^claim-1: needs a primary .*not approved/),
+    );
+    s = l.skills.find((x) => x.title === 'Claude retries')!;
+    expect(s.issues.map((i) => i.gate)).toEqual(['traceability', 'versions']);
+    expect(s.approvable).toBe(false);
+    const dry = await call(owner, 'knowledge.export', {
+      showId: COURSE,
+      version: '1.0.0',
+      dryRun: true,
+    });
+    expect(dry.ok).toBe(false);
+  });
+
+  it('lints crowded, unlinked superseded and contradicted consensus claims', async () => {
+    const { owner, agent, page } = await setup();
+    const cite = '[errors](@doc:doc_retry#"retry with exponential backoff")';
+    await call(
+      agent,
+      'wiki.patch',
+      {
+        pageId: page.id,
+        append: [
+          `- Back off on 429 too — status: consensus; applies: any; checked: ${today}; ${cite} ${cite} ${cite} ${cite}`,
+          `- Retry forever — status: superseded; applies: any; checked: ${today}; ${cite}`,
+          `- Retry twice — status: superseded; applies: any; checked: ${today}; superseded by [[Retries#claim-1]] ${cite}`,
+        ].join('\n'),
+      },
+      'mcp',
+    );
+    await call(
+      agent,
+      'wiki.upsert',
+      {
+        showId: COURSE,
+        kind: 'source',
+        title: 'Retry myths',
+        bodyMd:
+          '## Supports\n- [[Retries#claim-2]] — yes\n## Contradicts\n- [[Retries#claim-1]] — no',
+      },
+      'mcp',
+    );
+    const issues = (await lint(owner)).claims.find((c) => c.title === 'Retries')!.issues;
+    expect(issues).toEqual(
+      expect.arrayContaining([
+        expect.stringMatching(/^claim-1: status consensus, but \[\[Retry myths\]\] lists it/),
+        expect.stringMatching(/^claim-3: 4 citations/),
+        expect.stringMatching(/^claim-4: superseded with no "superseded by/),
+      ]),
+    );
+    expect(issues.join('\n')).not.toMatch(/claim-5|claim-2: status consensus/);
+  });
+
+  it('wiki.list citesDocument lists the citing pages and their claims', async () => {
+    const { owner } = await setup();
+    const res = await call(owner, 'wiki.list', { showId: COURSE, citesDocument: 'doc_blog' });
+    expect(res.total).toBe(1);
+    expect(res.pages[0]).toMatchObject({
+      title: 'Retries',
+      docCitationCount: 1,
+      docClaims: ['claim-2'],
+    });
+    expect((await call(owner, 'wiki.list', { showId: COURSE, citesDocument: 'doc_x' })).total).toBe(
+      0,
+    );
+  });
+});

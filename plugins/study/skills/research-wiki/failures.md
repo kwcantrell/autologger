@@ -25,8 +25,15 @@
   a primary or reputable citation, or two community ones, becomes weak); `stale_snapshot` →
   save the page again; `team_page` → move the passage to a space page and link it;
   `unknown_document` → fix the document id (`documents_list`) or drop the citation; `no_text` →
-  wait for the fetch (`jobs_list`) or retry it with `documents_refetch`, then lint again.
+  wait for the fetch (`jobs_list`) or retry it with `documents_refetch`, then lint again;
+  `withdrawn` → a person withdrew the document (or never approved it): it counts as no evidence —
+  replace the citation with another source's quote (`wiki_list {showId, citesDocument}` lists
+  every page and claim citing it) or drop it; never re-propose it.
 - `study.claims` (malformed, weak, stale): fix the line, strengthen, or leave weak and report.
+  Weak counts the allowlist's tiers as they are now: a source a person downgraded or removed
+  weakens its claims. Also: more than 3 citations → keep the 3 strongest; `superseded` without
+  `superseded by [[Page#claim-M]]` → add the link; `consensus` but a source page lists it under
+  `## Contradicts` → mark it `contested` (or fix the source page if it was wrong).
 - `study.longQuotes`: paraphrase.
 - `study.untranscribedCitations`: cite another source or remove the citation.
 - Recording citations out of range: re-check with `recordings_transcript` `ranges`.

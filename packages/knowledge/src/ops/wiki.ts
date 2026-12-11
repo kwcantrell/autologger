@@ -52,7 +52,14 @@ import {
   wikiRevisions as revisions,
   wikiUploads,
 } from '../schema.ts';
-import { indexStudy, studyLint, studyLintNote } from '../study.ts';
+import {
+  citesDocumentInput,
+  documentCitationsOf,
+  indexStudy,
+  pagesCitingDocument,
+  studyLint,
+  studyLintNote,
+} from '../study.ts';
 import {
   addRevision,
   checkShortCitations,
@@ -107,9 +114,11 @@ variantDescribed(
         find,
         limit = 50,
         offset = 0,
+        ...rest
       },
     ): Promise<WikiList> {
       const layer = await requireLayer(ctx, { showId, teamId }, 'read');
+      const citesDocument = citesDocumentInput(rest);
       const found = find ? await pagesWithLines(ctx, layer, find, kind) : undefined;
       let linking: SQL | undefined;
       if (linksTo) {
@@ -145,6 +154,7 @@ variantDescribed(
             )
           : undefined,
         found ? inArray(pages.id, found.size ? [...found.keys()] : ['']) : undefined,
+        citesDocument ? inArray(pages.id, pagesCitingDocument(ctx.db, citesDocument)) : undefined,
       );
       const [{ total } = { total: 0 }] = await ctx.db
         .select({ total: sql<number>`count(*)::int` })
@@ -159,6 +169,14 @@ variantDescribed(
         .offset(offset);
       let list: WikiListItem[] = await summaries(ctx, rows);
       if (found) list = list.map((p) => ({ ...p, lines: found.get(p.id) ?? [] }));
+      if (citesDocument) {
+        const of = await documentCitationsOf(
+          ctx.db,
+          citesDocument,
+          rows.map((r) => r.id),
+        );
+        list = list.map((p) => ({ ...p, ...of.get(p.id) }));
+      }
       let citationTotal: number | undefined;
       if (citesSession) {
         const [{ n } = { n: 0 }] = await ctx.db

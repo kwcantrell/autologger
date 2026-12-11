@@ -5,10 +5,11 @@
 
 import { createHash } from 'node:crypto';
 import type { DbOrTx } from '@nrvo/kernel';
-import { and, asc, desc, eq, inArray, isNull } from 'drizzle-orm';
+import { and, asc, desc, eq, inArray, isNull, sql } from 'drizzle-orm';
 import { type KnowledgeExtensions, knowledgeExtensions, knowledgeHost } from './config.ts';
 import {
   claimRefs,
+  claimSupport,
   docCitations,
   frontmatter,
   GATES,
@@ -161,6 +162,7 @@ export interface ClaimInfo {
   status: string;
   tags: string[];
   docIds: string[];
+  sourceCites: number;
   checked: string;
   changedAt: Date;
 }
@@ -175,6 +177,7 @@ async function claimsOf(db: DbOrTx, pageIds: string[]): Promise<Map<string, Clai
       status: claims.status,
       tags: claims.tags,
       docIds: claims.docIds,
+      sourceCites: claims.sourceCites,
       checked: claims.checked,
       changedAt: claims.changedAt,
     })
@@ -182,6 +185,21 @@ async function claimsOf(db: DbOrTx, pageIds: string[]): Promise<Map<string, Clai
     .where(inArray(claims.pageId, pageIds));
   return new Map(rows.map((r) => [`${r.pageId}#${r.anchor}`, r]));
 }
+
+/** The trust tier a document counts at as evidence: none when it is not approved (withdrawn). */
+const evidenceTrust = (d: DocAnchor | undefined) =>
+  d && d.status !== 'withdrawn' ? d.trust : null;
+
+/** Whether a claim falls below the evidence rule, given what is known of its documents. */
+const claimIsWeak = (
+  c: { docIds: string[]; sourceCites: number },
+  docs: Map<string, DocAnchor>,
+): boolean =>
+  (c.docIds.length > 0 || c.sourceCites > 0) &&
+  claimSupport(
+    c.docIds.map((d) => evidenceTrust(docs.get(d))),
+    c.sourceCites,
+  ).weak;
 
 /** Trust and change time of documents, per id, from the newest snapshot (host.docAnchors). */
 async function docMeta(
@@ -257,10 +275,53 @@ async function latestApproval(db: DbOrTx, pageId: string) {
   return a ?? null;
 }
 
+// ── wiki.list citesDocument ─────────────────────────────────────────────
+
+/** wiki.list's citesDocument (only a variant's catalog has it; ignored unless document citations are on). */
+export function citesDocumentInput(input: object): string | undefined {
+  const v = (input as { citesDocument?: unknown }).citesDocument;
+  return knowledgeExtensions()?.docCitations && typeof v === 'string' ? v : undefined;
+}
+
+/** The ids of pages citing a document (a subquery for wiki.list; wiki_doc_citations_doc index). */
+export const pagesCitingDocument = (db: DbOrTx, docId: string) =>
+  db.selectDistinct({ id: docCites.fromPageId }).from(docCites).where(eq(docCites.docId, docId));
+
+/** Per page: how often it cites a document, and the anchors of its claims citing it. */
+export async function documentCitationsOf(
+  db: DbOrTx,
+  docId: string,
+  pageIds: string[],
+): Promise<Map<string, { docCitationCount: number; docClaims: string[] }>> {
+  const out = new Map<string, { docCitationCount: number; docClaims: string[] }>();
+  if (!pageIds.length) return out;
+  for (const id of pageIds) out.set(id, { docCitationCount: 0, docClaims: [] });
+  const counts = await db
+    .select({ id: docCites.fromPageId, n: sql<number>`count(*)::int` })
+    .from(docCites)
+    .where(and(eq(docCites.docId, docId), inArray(docCites.fromPageId, pageIds)))
+    .groupBy(docCites.fromPageId);
+  for (const c of counts) out.get(c.id)!.docCitationCount = c.n;
+  const cl = await db
+    .select({ pageId: claims.pageId, anchor: claims.anchor })
+    .from(claims)
+    .where(
+      and(
+        inArray(claims.pageId, pageIds),
+        sql`${claims.docIds} @> ${JSON.stringify([docId])}::jsonb`,
+      ),
+    )
+    .orderBy(asc(claims.pageId), asc(claims.ord));
+  for (const c of cl) out.get(c.pageId)!.docClaims.push(c.anchor);
+  return out;
+}
+
 // ── Skill and agent pages ───────────────────────────────────────────────
 
 export interface SkillReport {
   issues: SkillIssue[] | { gate: string; message: string }[];
+  /** The issues approving the current revision clears (approval, and claims or sources changed since). */
+  clearedByApproval: { gate: string; message: string }[];
   /** The claims the page cites (resolved). */
   cited: ClaimInfo[];
   gates: GateState[];
@@ -280,40 +341,66 @@ export async function skillReport(
 ): Promise<SkillReport> {
   const ext = knowledgeExtensions();
   const sk = skillKindOf(ext, page.kind);
-  if (!sk) return { issues: [], cited: [], gates: [], approvedRevision: null };
+  if (!sk)
+    return { issues: [], clearedByApproval: [], cited: [], gates: [], approvedRevision: null };
   const refs = claimRefs(page.bodyMd);
   const targets = [...new Set(refs.map((r) => byName.get(normTitle(r.target))).filter(Boolean))];
   const known = await claimsOf(db, targets as string[]);
+  // The documents the cited claims cite (trust now, withdrawn or not, when they last changed).
+  const meta = spaceId
+    ? await docMeta(
+        db,
+        spaceId,
+        refs.flatMap((r) => {
+          const id = byName.get(normTitle(r.target));
+          return (id && known.get(`${id}#${r.anchor}`)?.docIds) || [];
+        }),
+      )
+    : new Map<string, DocAnchor>();
   const cited: ClaimInfo[] = [];
-  const issues: { gate: string; message: string }[] = skillIssues(page.bodyMd, sk, (t, a) => {
-    const id = byName.get(normTitle(t));
-    const c = id ? known.get(`${id}#${a}`) : undefined;
-    if (c) cited.push(c);
-    return c ? { status: c.status, tags: c.tags } : null;
-  });
+  const issues: { gate: string; message: string }[] = skillIssues(
+    page.bodyMd,
+    sk,
+    (t, a) => {
+      const id = byName.get(normTitle(t));
+      const c = id ? known.get(`${id}#${a}`) : undefined;
+      if (c) cited.push(c);
+      return c ? { status: c.status, tags: c.tags, weak: claimIsWeak(c, meta) } : null;
+    },
+    // Notes may name a contested claim by an alias or old title of its page.
+    (t) => byName.get(normTitle(t)) ?? normTitle(t),
+  );
+  const clearedByApproval: { gate: string; message: string }[] = [];
+  const clearable = (i: { gate: string; message: string }) => {
+    issues.push(i);
+    clearedByApproval.push(i);
+  };
+  // A cited claim citing a document no longer approved: the skill rests on withdrawn evidence
+  // until the claim is re-sourced (approving again does not clear it).
+  for (const c of cited) {
+    const gone = c.docIds.map((d) => meta.get(d)).find((d) => d?.status === 'withdrawn');
+    if (gone)
+      issues.push({
+        gate: 'versions',
+        message: `a cited claim (${c.anchor}) cites a document that is no longer approved (${gone.title ?? gone.url ?? 'withdrawn'}): replace that citation, then approve again`,
+      });
+  }
   const approval = await latestApproval(db, page.id);
   if (approval) {
     const changedClaim = cited.find((c) => c.changedAt > approval.createdAt);
     if (changedClaim)
-      issues.push({
+      clearable({
         gate: 'versions',
         message: `a cited claim changed after revision ${approval.revision} was approved (${changedClaim.anchor}): re-check and approve again`,
       });
-    if (spaceId) {
-      const meta = await docMeta(
-        db,
-        spaceId,
-        cited.flatMap((c) => c.docIds),
-      );
-      const moved = [...meta.entries()].find(
-        ([, d]) => d.changedAt && d.changedAt > approval.createdAt,
-      );
-      if (moved)
-        issues.push({
-          gate: 'versions',
-          message: `a cited source changed after revision ${approval.revision} was approved (${moved[1].title ?? moved[0]}): re-check and approve again`,
-        });
-    }
+    const moved = [...meta.entries()].find(
+      ([, d]) => d.changedAt && d.changedAt > approval.createdAt,
+    );
+    if (moved)
+      clearable({
+        gate: 'versions',
+        message: `a cited source changed after revision ${approval.revision} was approved (${moved[1].title ?? moved[0]}): re-check and approve again`,
+      });
   }
   const states = await gateStates(db, page, cited);
   for (const g of states) {
@@ -326,13 +413,19 @@ export async function skillReport(
         message: `${g.gate}: stale — run it again on revision ${page.revision} (the page or a claim it cites changed)`,
       });
   }
-  if (!approval) issues.push({ gate: 'approval', message: 'not approved yet' });
+  if (!approval) clearable({ gate: 'approval', message: 'not approved yet' });
   else if (approval.revision !== page.revision)
-    issues.push({
+    clearable({
       gate: 'approval',
       message: `revision ${approval.revision} was approved; the page is now at ${page.revision}`,
     });
-  return { issues, cited, gates: states, approvedRevision: approval?.revision ?? null };
+  return {
+    issues,
+    clearedByApproval,
+    cited,
+    gates: states,
+    approvedRevision: approval?.revision ?? null,
+  };
 }
 
 // ── wiki.lint's study part ─────────────────────────────────────────────
@@ -340,10 +433,9 @@ export async function skillReport(
 /** What wiki.lint's description adds when extensions are on ('' otherwise: AutoLogger). */
 export function studyLintNote(): string {
   if (!knowledgeExtensions()) return '';
-  return ' study (this wiki\'s research extensions): docCitations — document citations ([label](@doc:<docId>#"exact quote"), optionally before="…" after="…") whose quote moved (another section), changed (only a fuzzy match: the wording changed — re-read it), is gone, sits on an older snapshot (stale_snapshot: save the page again), names an unknown document / one with no text yet, or is on a team page (team_page: document citations work only on the pages of a space — move the passage to a space page and link it); claims — ## Claims items with problems: written as `- <claim> — status: consensus|contested|superseded; applies: <versions>; checked: YYYY-MM-DD; tags: cost, latency; [cite](@doc:…)` with an optional {#claim-N} anchor ([[Page#claim-N]] links it), each needing a primary or reputable source or two community ones, flagged when checked long ago or a cited document changed since; skills — skill and agent pages with what stops them shipping: traceability (every exported line outside ## Evals, ## Security review, ## Versions and ## Notes — instructions, text before the first heading, other headings — must end in a [[Page#claim-N]] link to a live, not superseded claim, and a code block there needs one on the line right after it; no other ## sections), versions (no ## Versions, or a cited claim or source changed since approval), privilege (no explicit allowed-tools / tools, comma- or space-separated; Write, Edit, unrestricted Bash, Bash(*) or a wildcard, or a frontmatter key beyond name, description, tools, model and the like — hooks, mcpServers, permissionMode… — not justified under ## Security review with a claim link), copyright (a quote over 50 words or 2 sentences), cost (a cited claim tagged cost or latency with no ## Notes about it), the agent-side gates (evals, trigger, security, validation: missing, failed, or stale — run again and record with wiki_recordGate) and approval (a person approves each revision in the web app); longQuotes — other pages\' quotes over the export limit; untranscribedCitations — citations of sources with no transcript to cite, each with a reason such as "no transcript (recording not approved)": a proposed or rejected recording is never transcribed until a person approves it, so cite another source or remove the citation.';
+  return ' study (this wiki\'s research extensions): docCitations — document citations ([label](@doc:<docId>#"exact quote"), optionally before="…" after="…") whose quote moved (another section), changed (only a fuzzy match: the wording changed — re-read it), is gone, sits on an older snapshot (stale_snapshot: save the page again), names an unknown document / one with no text yet, names a document that is not approved (withdrawn: a person withdrew it, or it was never approved — no evidence; cite another source), or is on a team page (team_page: document citations work only on the pages of a space — move the passage to a space page and link it); claims — ## Claims items with problems: written as `- <claim> — status: consensus|contested|superseded; applies: <versions>; checked: YYYY-MM-DD; tags: cost, latency; [cite](@doc:…)` with an optional {#claim-N} anchor ([[Page#claim-N]] links it), each needing a primary or reputable source or two community ones (at the trust its allowlist entry has now; withdrawn documents count for nothing), flagged when checked long ago or a cited document changed since, when it has more than 3 citations (keep the strongest), when it is superseded without a "superseded by [[Page#claim-M]]" link, or when it is consensus but a page lists it under ## Contradicts; skills — skill and agent pages with what stops them shipping: traceability (every exported line outside ## Evals, ## Security review, ## Versions and ## Notes — instructions, text before the first heading, other headings — must end in a [[Page#claim-N]] link to a live claim that is neither superseded nor weak, every contested claim cited must be named with its link under ## Notes, and a code block there needs one on the line right after it; no other ## sections), versions (no ## Versions; a cited claim cites a document no longer approved; or a cited claim or source changed since approval), privilege (no explicit allowed-tools / tools, comma- or space-separated; Write, Edit, unrestricted Bash, Bash(*) or a wildcard, or a frontmatter key beyond name, description, tools, model and the like — hooks, mcpServers, permissionMode… — not justified under ## Security review with a claim link), copyright (a quote over 50 words or 2 sentences), cost (a cited claim tagged cost or latency with no ## Notes about it), the agent-side gates (evals, trigger, security, validation: missing, failed, or stale — run again and record with wiki_recordGate) and approval (a person approves each revision in the web app); longQuotes — other pages\' quotes over the export limit; untranscribedCitations — citations of sources with no transcript to cite, each with a reason such as "no transcript (recording not approved)": a proposed or rejected recording is never transcribed until a person approves it, so cite another source or remove the citation.';
 }
 
-const TRUSTED = new Set(['primary', 'reputable']);
 const DAY_MS = 86_400_000;
 
 /** wiki.lint's `study` part for a layer's live pages (bodies already read by the lint). */
@@ -462,6 +554,17 @@ export async function studyLint(
   const missingDocs = [...indexed.values()].flatMap((c) => c.docIds).filter((d) => !docInfo.has(d));
   if (spaceId && missingDocs.length)
     for (const [id, a] of await docMeta(db, spaceId, missingDocs)) docInfo.set(id, a);
+  // Claims some page (a source page) lists under `## Contradicts`, keyed `pageId#claim-N`.
+  const contradicted = new Map<string, string[]>();
+  for (const b of bodies)
+    for (const r of claimRefs(sectionLines(b.bodyMd, 'Contradicts').join('\n'))) {
+      const id = byName.get(normTitle(r.target));
+      if (!id) continue;
+      const key = `${id}#${r.anchor}`;
+      const list = contradicted.get(key) ?? [];
+      if (!list.includes(b.title)) list.push(b.title);
+      contradicted.set(key, list);
+    }
   for (const b of bodies) {
     const head = { pageId: b.id, title: b.title, kind: b.kind };
     const items = byPage.get(b.id);
@@ -480,10 +583,21 @@ export async function studyLint(
         out.counts.claims++;
         for (const p of c.problems) issues.push(`${c.anchor}: ${p}`);
         const docs = c.docIds.map((d) => docInfo.get(d));
-        const trusted = docs.filter((d) => d?.trust && TRUSTED.has(d.trust)).length;
-        const community = docs.filter((d) => d?.trust === 'community').length + c.sourceCites;
-        if ((c.docIds.length || c.sourceCites) && !trusted && community < 2)
-          issues.push(`${c.anchor}: needs a primary or reputable source, or two community ones`);
+        if (claimIsWeak(c, docInfo)) {
+          const withdrawn = docs.filter((d) => d?.status === 'withdrawn').length;
+          issues.push(
+            `${c.anchor}: needs a primary or reputable source, or two community ones${
+              withdrawn
+                ? ` (${withdrawn} cited document${withdrawn > 1 ? 's are' : ' is'} not approved: no evidence)`
+                : ''
+            }`,
+          );
+        }
+        const against = c.status === 'consensus' ? contradicted.get(`${b.id}#${c.anchor}`) : null;
+        if (against)
+          issues.push(
+            `${c.anchor}: status consensus, but ${against.map((t) => `[[${t}]]`).join(', ')} list${against.length > 1 ? '' : 's'} it under ## Contradicts: mark it contested (or fix the source page)`,
+          );
         const checked = Date.parse(c.checked);
         if (!Number.isNaN(checked)) {
           if (now.getTime() - checked > staleMs)
@@ -517,10 +631,10 @@ export async function studyLint(
       );
       // Every skill page is listed (approval state included); counts add only its issues.
       {
-        // Approving clears approval and versions issues; everything else blocks it.
-        const blockers = report.issues.filter(
-          (i) => i.gate !== 'approval' && i.gate !== 'versions',
-        );
+        // Approving clears approval issues and claims or sources changed since the last
+        // approval; everything else blocks it.
+        const cleared = new Set(report.clearedByApproval);
+        const blockers = report.issues.filter((i) => !cleared.has(i));
         out.skills.push({
           ...head,
           issues: report.issues,

@@ -320,6 +320,186 @@ describe('research flow', () => {
   });
 });
 
+describe('evidence integrity', () => {
+  it("auto-approves an agent's proposal only on an entry that names it", async () => {
+    const owner = await signUp('scope@example.test');
+    const agent = { ...owner, via: 'mcp' as const, clientName: 'Agent' };
+    const space = await call(owner, 'spaces.create', { name: 'Scopes', code: 'SCP' });
+    await call(owner, 'sources.save', {
+      spaceId: space.id,
+      sources: [
+        { kind: 'domain', value: 'plain.test', trust: 'primary' },
+        { kind: 'domain', value: '*.wild.test', trust: 'reputable' },
+        // A path entry matches its own port only (the fixture server's).
+        {
+          kind: 'domain',
+          value: `hub.test:${new URL(fixtures.url('hub.test', '/')).port}/anthropics`,
+          trust: 'primary',
+        },
+        { kind: 'domain', value: 'low.test', trust: 'community' },
+      ],
+    });
+    const status = async (actor: Actor, host: string, path: string) =>
+      (
+        await call(
+          actor,
+          'documents.propose',
+          { spaceId: space.id, url: fixtures.url(host, path) },
+          actor.via === 'mcp' ? 'mcp' : 'web',
+        )
+      ).document.status;
+    expect(await status(agent, 'plain.test', '/a')).toBe('approved');
+    expect(await status(agent, 'docs.plain.test', '/a')).toBe('proposed');
+    expect(await status(agent, 'docs.wild.test', '/a')).toBe('approved');
+    expect(await status(agent, 'hub.test', '/anthropics/sdk')).toBe('approved');
+    expect(await status(agent, 'hub.test', '/someone/sdk')).toBe('proposed');
+    expect(await status(agent, 'low.test', '/a')).toBe('proposed');
+    // A person adding a URL keeps the module's rule: any match at primary/reputable trust.
+    expect(await status(owner, 'docs.plain.test', '/b')).toBe('approved');
+  });
+
+  it('withdrawing a cited document weakens its claim and blocks the skill; undo restores it', async () => {
+    const owner = await signUp('withdraw@example.test');
+    const agent = { ...owner, via: 'mcp' as const, clientName: 'Agent' };
+    const space = await call(owner, 'spaces.create', { name: 'Withdraw', code: 'WDR' });
+    await call(owner, 'sources.save', {
+      spaceId: space.id,
+      sources: [{ kind: 'domain', value: 'docs.test', trust: 'primary' }],
+    });
+    fixtures.routes.set('docs.test/agents', () => ({
+      headers: { 'content-type': 'text/html; charset=utf-8' },
+      body: ARTICLE,
+    }));
+    const { document } = await call(
+      agent,
+      'documents.propose',
+      { spaceId: space.id, url: fixtures.url('docs.test', '/agents') },
+      'mcp',
+    );
+    await drainJobs();
+    const today = new Date().toISOString().slice(0, 10);
+    const practice = await call(
+      agent,
+      'wiki.upsert',
+      {
+        showId: space.id,
+        kind: 'practice',
+        title: 'Start simple',
+        bodyMd: [
+          '## Summary',
+          'Simple first.',
+          '## Claims',
+          `- Prefer simple composable patterns — status: consensus; applies: any; checked: ${today}; [lab](@doc:${document.id}#"simple, composable patterns rather than complex frameworks")`,
+        ].join('\n'),
+      },
+      'mcp',
+    );
+    const skill = await call(
+      agent,
+      'wiki.upsert',
+      {
+        showId: space.id,
+        kind: 'skill',
+        title: 'Start simple skill',
+        bodyMd: [
+          '---',
+          'name: start-simple',
+          'description: Use when designing an LLM application.',
+          'allowed-tools: Read',
+          '---',
+          '## Instructions',
+          '- Start with the simplest composable pattern [[Start simple#claim-1]].',
+          '## Evals',
+          '- A FAQ bot gets a single prompt.',
+          '## Security review',
+          '- Read only.',
+          '## Versions',
+          '- Any Claude model',
+          '## Notes',
+          '- None.',
+        ].join('\n'),
+      },
+      'mcp',
+    );
+    for (const gate of ['evals', 'trigger', 'security', 'validation'] as const)
+      await call(
+        agent,
+        'wiki.recordGate',
+        { pageId: skill.id, gate, result: 'pass', runId: 'r' },
+        'mcp',
+      );
+    await call(owner, 'wiki.approve', { pageId: skill.id, revision: skill.revision });
+    const lint = async () => (await call(agent, 'wiki.lint', { showId: space.id }, 'mcp')).study;
+    const exportOk = async () =>
+      (await call(owner, 'knowledge.export', { showId: space.id, version: '0.1.0', dryRun: true }))
+        .ok;
+    expect(await exportOk()).toBe(true);
+    const cites = await call(
+      agent,
+      'wiki.list',
+      { showId: space.id, citesDocument: document.id },
+      'mcp',
+    );
+    expect(cites.pages).toEqual([
+      expect.objectContaining({ id: practice.id, docCitationCount: 1, docClaims: ['claim-1'] }),
+    ]);
+
+    // Withdrawing is a person's decision in the web app, with a note.
+    expect(
+      await codeOf(
+        call(agent, 'documents.withdraw', { documentId: document.id, note: 'x' }, 'mcp'),
+      ),
+    ).toBe('not_found');
+    expect(mcpTools().tools.map((t) => t.name)).not.toContain('documents_withdraw');
+    await call(owner, 'documents.withdraw', { documentId: document.id, note: 'Retracted post' });
+    let study = await lint();
+    expect(study.docCitations[0].items[0].status).toBe('withdrawn');
+    expect(study.claims[0].issues[0]).toMatch(/^claim-1: needs a primary or reputable source/);
+    const blocked = study.skills[0];
+    expect(blocked.issues.map((i: { gate: string }) => i.gate)).toEqual([
+      'traceability',
+      'versions',
+    ]);
+    expect(blocked.approvable).toBe(false);
+    expect(await exportOk()).toBe(false);
+    const found = await call(
+      agent,
+      'documents.find',
+      { spaceId: space.id, query: 'composable' },
+      'mcp',
+    );
+    expect(found.hits).toEqual([]);
+
+    // Undo from the change log approves it again: the skill ships again.
+    const [withdrawal] = await call(owner, 'changes.list', { spaceId: space.id });
+    expect(withdrawal.summary).toMatch(/^Withdrew /);
+    await call(owner, 'changes.revert', { changeId: withdrawal.id });
+    study = await lint();
+    expect(study.skills[0].issues).toEqual([]);
+    expect(await exportOk()).toBe(true);
+
+    // Lowering the source's tier weakens the claim at once (read live, not copied at propose).
+    const { sources } = await call(owner, 'sources.list', { spaceId: space.id });
+    await call(owner, 'sources.save', {
+      spaceId: space.id,
+      add: [{ ...sources[0], trust: 'community', label: undefined, notes: undefined }],
+    });
+    study = await lint();
+    expect(study.claims[0].issues[0]).toMatch(/^claim-1: needs a primary or reputable source/);
+    expect(study.skills[0].approvable).toBe(false);
+    const hits = await call(
+      agent,
+      'documents.find',
+      { spaceId: space.id, query: 'composable' },
+      'mcp',
+    );
+    expect(hits.hits[0].trust).toBe('community');
+    await call(owner, 'sources.save', { spaceId: space.id, remove: [sources[0].id] });
+    const listed = await call(owner, 'documents.list', { spaceId: space.id });
+    expect(listed.documents[0].trust).toBeNull();
+  });
+});
+
 describe('GitHub App push', () => {
   it('signs an RS256 app JWT and passes the token to git only through the environment', () => {
     const { privateKey } = generateKeyPairSync('rsa', {
@@ -484,8 +664,8 @@ describe('seed', () => {
     expect(space.proposedSources).toHaveLength(SEED_PROPOSED.length);
     const { sources } = await call(actor, 'sources.list', { spaceId: first.spaceId });
     expect(sources.map((s: { value: string; trust: string }) => [s.value, s.trust])).toEqual([
-      ['anthropic.com', 'primary'],
-      ['claude.com', 'primary'],
+      ['*.anthropic.com', 'primary'],
+      ['*.claude.com', 'primary'],
     ]);
     const { pages } = await call(actor, 'wiki.list', { showId: first.spaceId });
     expect(pages.map((p: { kind: string }) => p.kind)).toEqual(['hub']);

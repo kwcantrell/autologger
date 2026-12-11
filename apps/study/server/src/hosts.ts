@@ -4,7 +4,13 @@
 // exports go to a GitHub App push (or a local bare repository). Imported first by ops/index.ts, so both modules are configured
 // before any op runs.
 
-import { configureDocuments, type DocumentsHost, reanchor } from '@nrvo/documents';
+import {
+  configureDocuments,
+  type DocumentsHost,
+  entryScope,
+  liveTrust,
+  reanchor,
+} from '@nrvo/documents';
 import { docSnapshots, documents } from '@nrvo/documents/schema';
 import { type DbOrTx, jobs, newId, publish, scopeTopic, unavailable } from '@nrvo/kernel';
 import {
@@ -78,7 +84,34 @@ export const studyDocumentsHost: DocumentsHost = {
   },
   storageKey: (spaceId, documentId, snapshotId, ext) =>
     `spaces/${spaceId}/documents/${documentId}/${snapshotId}.${ext}`,
+  approvalPolicy: agentApproval,
 };
+
+/**
+ * Study's approval rule for an agent's (MCP) proposal: approved at once only when a primary or
+ * reputable `domain` entry names the URL explicitly — the entry's own host (example.com or
+ * www.example.com, any path), any subdomain of a `*.example.com` entry, or a page under a path
+ * entry (github.com/anthropics/…). A subdomain of a plain entry (docs.example.com under
+ * example.com) waits for a person: an entry for a shared host must not let agents approve every
+ * site hosted under it. Proposals from the web app (a person) and feeds keep the module's
+ * default (any match at primary/reputable trust; feeds their own rule).
+ */
+async function agentApproval(
+  _ctx: Parameters<NonNullable<DocumentsHost['approvalPolicy']>>[0],
+  c: Parameters<NonNullable<DocumentsHost['approvalPolicy']>>[1],
+): Promise<'approved' | 'proposed' | undefined> {
+  if (c.via !== 'mcp') return undefined;
+  const explicit = c.sources.some((s) => {
+    if (s.kind !== 'domain' || (s.trust !== 'primary' && s.trust !== 'reputable')) return false;
+    const scope = entryScope(c.url, s.value);
+    return scope === 'domain' || scope === 'path';
+  });
+  return explicit ? 'approved' : 'proposed';
+}
+
+/** Not approved (proposed, rejected or withdrawn): its quotes are no evidence. */
+const withdrawnAnchor = (meta: Omit<DocAnchor, 'status' | 'snapshotId' | 'sectionPath'>) =>
+  ({ status: 'withdrawn', snapshotId: null, sectionPath: null, ...meta }) as const;
 
 const noAnchor = {
   snapshotId: null,
@@ -186,9 +219,12 @@ export const studyKnowledgeHost: KnowledgeHost = {
       ? await db
           .select({
             id: documents.id,
+            spaceId: documents.spaceId,
             title: documents.title,
             url: documents.url,
+            sourceId: documents.sourceId,
             trust: documents.trust,
+            status: documents.status,
             latest: documents.latestSnapshotId,
             fetchedAt: docSnapshots.fetchedAt,
             hasText: sql<boolean>`${docSnapshots.text} is not null`,
@@ -198,6 +234,8 @@ export const studyKnowledgeHost: KnowledgeHost = {
           .where(and(eq(documents.spaceId, spaceId), inArray(documents.id, ids)))
       : [];
     const byId = new Map(rows.map((r) => [r.id, r]));
+    // The tier its allowlist entry has now (sources.save may have changed or removed it).
+    const trust = await liveTrust(db, rows);
     const out: DocAnchor[] = [];
     for (const ref of refs) {
       const d = byId.get(ref.docId);
@@ -208,9 +246,13 @@ export const studyKnowledgeHost: KnowledgeHost = {
       const meta = {
         title: d.title,
         url: d.url,
-        trust: d.trust,
+        trust: trust.get(d.id) ?? null,
         changedAt: d.fetchedAt ?? null,
       };
+      if (d.status !== 'approved') {
+        out.push(withdrawnAnchor(meta));
+        continue;
+      }
       if (!d.latest || !d.hasText) {
         out.push({ status: 'no_text', snapshotId: null, sectionPath: null, ...meta });
         continue;

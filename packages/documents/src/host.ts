@@ -25,8 +25,10 @@ export interface ApprovalCandidate {
   spaceId: string;
   url: string;
   host: string;
-  /** The best allowlist entry whose domain matches the URL's host, if any. */
+  /** The most trusted `domain` entry the URL falls under (urls.ts entryScope), if any. */
   source: { id: string; kind: string; trust: TrustTier } | null;
+  /** The space's whole allowlist, for a policy that looks at every entry (e.g. with entryScope). */
+  sources: { id: string; kind: string; value: string; trust: TrustTier }[];
   /** How the proposal arrived ('web', 'mcp', 'feed'). */
   via: string;
 }

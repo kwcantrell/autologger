@@ -12,7 +12,7 @@
 // - doc_extract {snapshotId, documentId}: bytes → text + sections, in a worker thread with a timeout and a
 //   memory cap (extractRun.ts); the newest extracted snapshot becomes the document's latest.
 // - feed_poll {sourceId}: a feed's new items become documents — approved when the feed is
-//   primary/reputable AND the item's host is one of the space's `domain` entries, else proposed —
+//   primary/reputable AND the item's URL falls under one of the space's `domain` entries, else proposed —
 //   and approved ones are queued for fetching. A `changelog` source is one page re-fetched on
 //   every poll. arXiv API requests are spaced ≥ 3 s apart across all spaces and workers
 //   (rateLimit.ts).
@@ -38,7 +38,7 @@ import { type FetchPolicy, FetchRefused, guardedFetch } from './net.ts';
 import { ARXIV_API_HOST, waitForHostSlot } from './rateLimit.ts';
 import { robotsAllows } from './robots.ts';
 import { docSections, docSnapshots, docSources, documents, feedItems } from './schema.ts';
-import { arxivCandidates, arxivId, arxivQueryUrl, hostMatches, normalizeUrl } from './urls.ts';
+import { arxivCandidates, arxivId, arxivQueryUrl, entryMatches, normalizeUrl } from './urls.ts';
 
 export const DOCUMENT_CONTENT_TYPES = [
   'text/html',
@@ -423,7 +423,7 @@ export async function runFeedPoll(payload: { sourceId?: string }): Promise<strin
       .returning();
     if (!fresh) continue;
     // An item off the allowlist's hosts is only proposed, whatever the feed's trust.
-    const onList = domains.some((h) => hostMatches(new URL(url).hostname, h));
+    const onList = sources.some((s) => s.kind === 'domain' && entryMatches(url, s.value));
     const { row, created } = await insertDocument(db, {
       spaceId: source.spaceId,
       teamId: source.teamId,

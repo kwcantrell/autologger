@@ -12,7 +12,8 @@ export type SourceKind =
   | 'changelog'
   | 'youtube_channel';
 export type TrustTier = 'primary' | 'reputable' | 'community';
-export type DocumentStatus = 'proposed' | 'approved' | 'rejected';
+/** `withdrawn`: approved once, then taken back by a person (documents.withdraw); never fetched again. */
+export type DocumentStatus = 'proposed' | 'approved' | 'rejected' | 'withdrawn';
 
 export interface DocSourceInfo {
   id: string;
@@ -35,7 +36,11 @@ export interface DocumentInfo {
   authors: string[];
   publishedAt: string | null;
   status: DocumentStatus;
-  /** Trust tier of the allowlist entry it came through; null for a one-off human approval. */
+  /**
+   * The trust tier it counts at now (documents.ts liveTrust): the most trusted of the allowlist
+   * entry it came through, as that entry is today (a `domain` entry only while it still covers the
+   * URL), and the best `domain` entry covering its URL today; null when none does.
+   */
   trust: TrustTier | null;
   sourceId: string | null;
   note: string | null;

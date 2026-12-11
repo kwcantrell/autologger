@@ -18,6 +18,10 @@ import {
 const KINDS = ['domain', 'rss', 'atom', 'arxiv_query', 'changelog', 'youtube_channel'] as const;
 const TIERS = ['primary', 'reputable', 'community'] as const;
 
+/** A plain domain entry (no `*.`, no path): agents' proposals on its subdomains wait for a person. */
+const plainDomain = (s: { kind: string; value: string }) =>
+  s.kind === 'domain' && !s.value.startsWith('*.') && !s.value.includes('/');
+
 export function SourcesScreen({ space }: { space: Space }) {
   const sources = useOp(qk.sources(space.id), 'sources.list', { spaceId: space.id });
   const manage = space.access === 'manage';
@@ -82,6 +86,40 @@ export function SourcesScreen({ space }: { space: Space }) {
                     <td className="py-2 pr-3">
                       <div className="break-all">{s.value}</div>
                       {s.label && <div className="text-xs text-si-muted">{s.label}</div>}
+                      {plainDomain(s) &&
+                        s.trust !== 'community' &&
+                        !sources.data.sources.some(
+                          (o) => o.kind === 'domain' && o.value === `*.${s.value}`,
+                        ) && (
+                          <div className="flex flex-wrap items-center gap-2 text-xs text-si-muted">
+                            <span>
+                              Agent proposals on its subdomains (docs.{s.value}…) wait for you; add
+                              *.{s.value} to approve them at once.
+                            </span>
+                            {manage && (
+                              <Button
+                                variant="link"
+                                size="inline"
+                                disabled={pending}
+                                onClick={() =>
+                                  edit.mutate({
+                                    spaceId: space.id,
+                                    add: [
+                                      {
+                                        kind: 'domain',
+                                        value: `*.${s.value}`,
+                                        trust: s.trust,
+                                        ...(s.label ? { label: s.label } : {}),
+                                      },
+                                    ],
+                                  })
+                                }
+                              >
+                                Also allow subdomains
+                              </Button>
+                            )}
+                          </div>
+                        )}
                       {s.kind === 'youtube_channel' && s.value.startsWith('@') && (
                         <div className="text-xs text-si-muted">
                           A handle can be given up and re-claimed by another channel: prefer the

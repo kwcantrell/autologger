@@ -533,3 +533,116 @@ describe('review fixes', () => {
     expect(due.filter((d) => d.kind === 'rss')).toHaveLength(2);
   });
 });
+
+describe('withdrawing and live trust', () => {
+  it('withdraws an approved document (web, manage only); decisions follow the status', async () => {
+    const owner = await spaceWithAllowlist();
+    const agent = await makeActor('mcp');
+    grant('spc_1', agent, 'write');
+    const { document } = await call(
+      agent,
+      'documents.propose',
+      {
+        spaceId: 'spc_1',
+        url: srv.url('docs.test', '/agents'),
+      },
+      'mcp',
+    );
+    expect(document.status).toBe('approved');
+    const id = document.id;
+    expect(
+      await codeOf(call(agent, 'documents.withdraw', { documentId: id, note: 'x' }, 'mcp')),
+    ).toBe('not_found');
+    expect(await codeOf(call(agent, 'documents.withdraw', { documentId: id, note: 'x' }))).toBe(
+      'forbidden',
+    );
+    expect(await codeOf(call(owner, 'documents.reject', { documentId: id }))).toBe('bad_request');
+    expect(await codeOf(call(owner, 'documents.approve', { documentId: id }))).toBe('bad_request');
+    const w = await call(owner, 'documents.withdraw', { documentId: id, note: 'unreliable' });
+    expect(w).toMatchObject({ status: 'withdrawn', note: 'unreliable' });
+    expect(await codeOf(call(owner, 'documents.withdraw', { documentId: id, note: 'x' }))).toBe(
+      'bad_request',
+    );
+    // Like a rejected document: owners/admins only, and never fetched again.
+    expect(await codeOf(call(agent, 'documents.read', { documentId: id }, 'mcp'))).toBe(
+      'not_found',
+    );
+    expect(await codeOf(call(agent, 'documents.refetch', { documentId: id }, 'mcp'))).toBe(
+      'bad_request',
+    );
+    const listed = await call(owner, 'documents.list', { spaceId: 'spc_1', status: 'withdrawn' });
+    expect(listed.documents.map((d) => d.id)).toEqual([id]);
+    // Re-approving keeps its snapshots (undo in the change log does the same: Study's tests).
+    expect(await call(owner, 'documents.approve', { documentId: id })).toMatchObject({
+      status: 'approved',
+    });
+  });
+
+  it('counts the most trusted entry covering it: edited, downgraded or removed alike', async () => {
+    const owner = await spaceWithAllowlist();
+    const { document } = await call(owner, 'documents.propose', {
+      spaceId: 'spc_1',
+      url: srv.url('docs.test', '/agents'),
+    });
+    expect(document.trust).toBe('primary');
+    const own = document.sourceId!;
+    const trust = async () =>
+      (await call(owner, 'documents.list', { spaceId: 'spc_1' })).documents[0]!.trust;
+    const save = (input: Omit<OpInput<'sources.save'>, 'spaceId'>) =>
+      call(owner, 'sources.save', { spaceId: 'spc_1', ...input });
+    // Alone: its own entry's tier as it is now, else nothing.
+    await save({ add: [{ id: own, kind: 'domain', value: 'docs.test', trust: 'community' }] });
+    expect(await trust()).toBe('community');
+    // Edited in place so it no longer covers the URL: its tier no longer counts.
+    await save({
+      add: [{ id: own, kind: 'domain', value: 'docs.test/elsewhere', trust: 'primary' }],
+    });
+    expect(await trust()).toBeNull();
+    // With another entry covering it, downgrading and removing its own entry agree.
+    await save({
+      add: [
+        { id: own, kind: 'domain', value: 'docs.test', trust: 'primary' },
+        { kind: 'domain', value: '*.docs.test', trust: 'reputable' },
+      ],
+    });
+    expect(await trust()).toBe('primary');
+    await save({ add: [{ id: own, kind: 'domain', value: 'docs.test', trust: 'community' }] });
+    const downgraded = await trust();
+    await save({ remove: [own] });
+    expect([downgraded, await trust()]).toEqual(['reputable', 'reputable']);
+    // Re-approving a withdrawn document fetches it again.
+    await call(owner, 'documents.withdraw', { documentId: document.id, note: 'x' });
+    queued.length = 0;
+    await call(owner, 'documents.approve', { documentId: document.id });
+    expect(queued.map((j) => j.kind)).toEqual(['doc_fetch']);
+  });
+
+  it('validates path entries and matches them by case-sensitive path and port', async () => {
+    const owner = await spaceWithAllowlist();
+    expect(
+      await codeOf(
+        call(owner, 'sources.save', {
+          spaceId: 'spc_1',
+          add: [{ kind: 'domain', value: '*.docs.test/a', trust: 'primary' }],
+        }),
+      ),
+    ).toBe('bad_request');
+    const port = new URL(srv.url('paths.test', '/')).port;
+    await call(owner, 'sources.save', {
+      spaceId: 'spc_1',
+      add: [{ kind: 'domain', value: `https://paths.test:${port}/Team/`, trust: 'primary' }],
+    });
+    const status = async (path: string) =>
+      (
+        await call(owner, 'documents.propose', {
+          spaceId: 'spc_1',
+          url: srv.url('paths.test', path),
+        })
+      ).document.status;
+    expect([await status('/Team/doc'), await status('/team/doc'), await status('/other')]).toEqual([
+      'approved',
+      'proposed',
+      'proposed',
+    ]);
+  });
+});

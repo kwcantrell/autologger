@@ -35,8 +35,8 @@ npm run seed -w @nrvo/study-server -- --email you@example.com
 ```
 
 Open http://localhost:5183 and sign in with the same email (dev login). The seed creates
-"Building distributed applications with Claude": the seed topic map and hub page, `anthropic.com`
-and `claude.com` on the allowlist as primary, and the other seed sources (the MCP spec, arXiv
+"Building distributed applications with Claude": the seed topic map and hub page, `*.anthropic.com`
+and `*.claude.com` on the allowlist as primary, and the other seed sources (the MCP spec, arXiv
 queries, OWASP, NIST, peer labs) under **Sources → Proposed sources** for you to confirm.
 
 Study shares the dev stack's services by URL only; nothing in it talks to AutoLogger's database.
@@ -197,3 +197,28 @@ production, sign-up is approved (not open) by default, exports reach GitHub only
 `STUDY_EXPORT_OWNERS`, `DEV_LOGIN=1` refuses to start unless the public URL is localhost, and
 superadmins can read and manage every space, personal ones included. The table:
 [study-variant.md → Deployment settings and access](study-variant.md#deployment-settings-and-access-appsstudy).
+
+## Upgrade notes
+
+### Evidence integrity (allowlist scopes, withdrawn documents, stricter skill checks)
+
+No migration. What changes for an existing space:
+
+- **Agents' proposals on subdomains wait for you.** A plain `domain` entry (`anthropic.com`) now
+  approves an agent's proposal at once only on that host (and `www.`); pages on its subdomains
+  (`docs.anthropic.com`, `platform.claude.com`, `code.claude.com`) are `proposed` until a person
+  approves them. To keep the old behaviour for a vendor's own domain, add `*.anthropic.com` (and
+  `*.claude.com`): **Sources** shows a hint on each plain primary/reputable entry with an
+  **Also allow subdomains** button that adds the `*.` entry at the same tier. Path entries
+  (`github.com/anthropics`) approve only pages under that path. Fetching is unchanged.
+- **Trust is read live.** A document counts at the best tier of the allowlist entries covering it
+  now, so lowering or removing an entry weakens the claims citing its documents at once.
+- **Documents can be withdrawn** (Documents → Withdraw, with a note; undo or Approve again
+  restores it). Citations of a withdrawn document count as no evidence: lint lists them, a claim
+  left without enough support is weak, and every skill or agent page citing such a claim gets a
+  `versions` issue that blocks export until the claim is re-sourced. Other pages built on the
+  claim (decisions, questions) are flagged only through the claim's weak status. Releases already
+  pushed are not touched.
+- **Stricter skill checks.** An approved skill or agent page that cites a weak claim, or a
+  contested claim not named under `## Notes`, now blocks its space's export until fixed. Run
+  `wiki_lint` (or open **Skills**) before the next release.

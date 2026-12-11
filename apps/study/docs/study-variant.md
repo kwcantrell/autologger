@@ -199,7 +199,10 @@ Each step is its own PR, reviewed like steps 1–3 of the platform plan.
   step 4. (Settled in step 4: Study generates its own set from the module schemas,
   `apps/study/server/drizzle`; see study.md, Migrations.)
 - **Tables as planned**, plus: `documents.trust` (copied from the allowlist entry it came through;
-  null for a one-off human approval), `note`, `proposed_by/via`, `decided_by/at`,
+  null for a one-off human approval — what the ops, `documents.find` and lint report is the
+  tier **now** (`liveTrust`): the most trusted of the document's own entry as it is today (a
+  `domain` entry only while it still covers the URL) and the best `domain` entry covering the URL
+  today, else null; so downgrading and removing an entry agree), `note`, `proposed_by/via`, `decided_by/at`,
   `latest_snapshot_id`, `fetch_error`; `doc_snapshots.final_url` (after redirects; arXiv's HTML or
   PDF), `extractor`, `extract_error`; `doc_sections.text` (a copy of the range, with a tsvector, for
   `documents.find`). Snapshot text is stored whole in `doc_snapshots.text`; sections are ranges of
@@ -225,8 +228,24 @@ Each step is its own PR, reviewed like steps 1–3 of the platform plan.
   Postgres advisory lock per host plus `documents.host_requests.last_request_at`, on the database
   clock) spaces arXiv API requests ≥ 3 s apart across all spaces and worker processes; a source
   polls at most every 15 min, and `dueFeeds` hands out one `arxiv_query` source per call.
+- **Domain entries** (`urls.ts`): `example.com` (that domain; fetching also reaches its
+  subdomains), `*.example.com` (the domain and every subdomain, explicitly) or a path entry
+  `github.com/anthropics` (pages under that path, at path-segment boundaries, case-sensitive, on
+  that host or www. and its port — the default unless the entry names one, `host:8443/path`; a
+  URL whose path holds `%2F` or `%5C` never matches). `sources.save` normalizes and validates them (a `*.` entry with a path,
+  `..` segments or other characters are a bad request). A path entry does not open its whole host
+  for fetching: its documents reach their own host like any approved document.
+- **Approval of an agent's proposal** (Study's `approvalPolicy`, `hosts.ts`): an MCP
+  `documents.propose` is approved at once only when a primary/reputable `domain` entry names the
+  URL explicitly — the entry's own host (`example.com`, `www.example.com`), any subdomain of a
+  `*.example.com` entry, or a page under a path entry. A subdomain of a plain entry
+  (`docs.example.com` under `example.com`) waits for a person. Proposals from the web app (a
+  person) keep the module default (any match at primary/reputable); feeds keep theirs. The seed
+  allowlists `*.anthropic.com` and `*.claude.com` (the docs live on subdomains); existing spaces
+  keep their plain entries, and the Sources screen offers "Also allow subdomains" on each (see
+  study.md → Upgrade notes).
 - **Feeds.** Items become documents `approved` only when the feed is primary/reputable **and** the
-  item's host is one of the space's `domain` entries; otherwise `proposed`. A `changelog` source is
+  item's URL falls under one of the space's `domain` entries; otherwise `proposed`. A `changelog` source is
   one page re-fetched on every poll (changes show up as new snapshots and in `documents.diff`).
 - **Extraction limits.** Fetched bytes are hostile input. Before parsing: HTML ≤ 5 MB,
   ≤ 150k elements, nesting ≤ 256 (void elements and those with optional end tags not counted;
@@ -242,11 +261,18 @@ Each step is its own PR, reviewed like steps 1–3 of the platform plan.
   queued or running (`DocumentsHost.hasActiveDocumentJob`; both jobs carry `documentId` in their
   payload). When the latest snapshot has no text (its extraction failed), the fetch is
   unconditional and unchanged bytes are extracted again instead of answering "Unchanged".
-- **Ops.** `documents.approve`, `documents.reject` and `sources.save` are **web-only** and need
-  `manage`: the trust decisions stay human. `documents.read` returns the full outline every time
+- **Ops.** `documents.approve`, `documents.reject`, `documents.withdraw` and `sources.save` are
+  **web-only** and need `manage`: the trust decisions stay human. Decisions follow the status:
+  approve anything not approved, reject a proposal, withdraw an approved document (with a
+  required note; status `withdrawn`, never fetched again; re-approving keeps its snapshots). Each
+  is a `document` change with before/after of the decision fields, so undo restores the previous
+  status. Approving (again) queues a fetch. A withdrawn document's citations anchor as
+  `withdrawn` (below): no evidence. Withdrawal reaches skill and agent pages through the claims
+  they cite (weak, plus a `versions` issue); other derived pages (decisions, questions) only
+  through each cited claim's weak status in lint. Releases already pushed are untouched. `documents.read` returns the full outline every time
   and pages section texts by `fromSection` / `nextSection` with a character budget.
   `documents.find` searches the latest snapshot of approved documents (websearch syntax, `«…»`
-  snippets). Rejected documents are readable (`documents.read` / `diff`) only by space managers;
+  snippets). Rejected and withdrawn documents are readable (`documents.read` / `diff`) only by space managers;
   others get `not_found`, as `find` never returns them. `documents.list`'s `query` is a literal
   substring (`%` and `_` escaped). `documents.diff` matches sections by path, then heading, and returns word counts and
   up to three excerpts per changed section.
@@ -302,13 +328,15 @@ real shows, main vs branch).
   all of AutoLogger. A sibling table keeps them as they are. Rows store the selector as written
   plus `snapshot_id`/`section_path` where the quote was found when the page was saved.
 - **Host functions** (all optional; only a variant with the extensions on supplies them):
-  `docAnchors(db, spaceId, refs)` → per quote `{ status: same|moved|changed|gone|unknown_document|no_text,
+  `docAnchors(db, spaceId, refs)` → per quote `{ status: same|moved|changed|gone|unknown_document|no_text|withdrawn,
   snapshotId, sectionPath, title, url, trust, changedAt }` (Study wires it to documents'
-  `resolveQuote` / `reanchor` and the allowlist's trust tier); `pushExport(spaceId, release)`;
+  `resolveQuote` / `reanchor` and the allowlist entry's tier now; any document not approved is
+  `withdrawn`); `pushExport(spaceId, release)`;
   `enqueueExport(db, job)`.
 - **Lint states** (`wiki.lint` → `study.docCitations`): `moved`, `changed`, `gone`,
   `stale_snapshot` (the quote is still there but the page was saved against an older snapshot:
-  save it again), `unknown_document`, `no_text`.
+  save it again), `unknown_document`, `no_text`, `withdrawn` (the document is not approved: its
+  quotes count as no evidence).
 - **Claims.** `## Claims` items in `claimKinds` pages:
   `- <claim> — status: consensus|contested|superseded; applies: <versions>; checked: YYYY-MM-DD;
   tags: cost, latency; [cite](@doc:…) …`, optional `{#claim-N}` anchor (else `claim-<position>`).
@@ -316,11 +344,19 @@ real shows, main vs branch).
   status or applies change. `[[Page#claim-N]]` links the page (with extensions on, link targets
   drop the `#fragment` when resolving; AutoLogger still treats `Page#claim-N` as a title). Lint:
   malformed items, a citation from a primary or reputable source or two community ones
-  (recording citations count as community), `checked` older than `claimStaleDays`, a cited
-  document changed after `checked`.
+  (recording citations count as community; tiers as the allowlist has them now; withdrawn
+  documents count for nothing), `checked` older than `claimStaleDays`, a cited
+  document changed after `checked`, more than 3 citations (reported only), `superseded` without a
+  `superseded by [[Page#claim-M]]` link, and `consensus` while a page lists the claim under its
+  `## Contradicts` section. `wiki.list` `citesDocument` lists the pages citing a document with
+  `docCitationCount` and `docClaims` (the claim anchors citing it).
 - **Skill and agent pages** (`contract/study.ts` `skillIssues`, `study.ts` `skillReport`): the
-  app-side gates — traceability, versions (a `## Versions` section; a cited claim or document
-  changed after the last approval), privilege (`allowed-tools` / `tools` listed; `Write`, `Edit`,
+  app-side gates — traceability (every line traced to a live claim that is neither superseded nor
+  weak by lint's rule; every contested claim cited is named with its link — page title or alias —
+  under `## Notes`; this also blocks the export of pages approved before the rule existed),
+  versions (a `## Versions` section; a cited claim cites a document no longer approved — approving
+  again does not clear it; a cited claim or document changed after the last approval — approving
+  again clears it), privilege (`allowed-tools` / `tools` listed; `Write`, `Edit`,
   `MultiEdit`, `NotebookEdit`, unrestricted `Bash`, `Bash(*)` or a wildcard tool justified in
   `## Security review` with a claim link; `Bash(npm test:*)` is narrow and fine), copyright (no
   quote over 50 words or 2 sentences: doc-citation quotes, blockquotes, quoted text), cost (a

@@ -75,7 +75,7 @@ In `## Claims` of practice, pattern and risk pages, one list item per claim, on 
   Notes). Omit the field otherwise.
 - **Evidence:** at least one `primary` or `reputable` citation, or two `community` ones.
   Recording citations count as community.
-- **At most 3 citations per claim.** The strongest stay: `primary` before `reputable` before
+- **At most 3 citations per claim** (lint reports more). The strongest stay: `primary` before `reputable` before
   `community`, then the newest snapshot. The others remain on their source pages' Supports
   lists (`[[Page#claim-N]]`), so nothing is lost.
 - `checked` = the date you verified the citations against the current snapshot.

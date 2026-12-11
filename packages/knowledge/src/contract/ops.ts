@@ -184,7 +184,11 @@ export function knowledgeOpInputsFor(kinds: readonly string[]): typeof knowledge
   const widen = (s: unknown) => s as z.ZodObject<z.ZodRawShape>;
   return {
     ...knowledgeOpInputs,
-    'wiki.list': widen(knowledgeOpInputs['wiki.list']).safeExtend({ kind: kind.optional() }),
+    // citesDocument: only a variant's catalog has it (wiki.list reads it when docCitations are on).
+    'wiki.list': widen(knowledgeOpInputs['wiki.list']).safeExtend({
+      kind: kind.optional(),
+      citesDocument: id.optional(),
+    }),
     'wiki.upsert': widen(knowledgeOpInputs['wiki.upsert']).safeExtend({ kind }),
   } as unknown as typeof knowledgeOpInputs;
 }
