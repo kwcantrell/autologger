@@ -680,7 +680,7 @@ export const opInputs = {
   // ── change log ────────────────────────────────────────────
   'changes.list': z
     .object({
-      /** null: only show-level changes (wiki pages, event buttons), which belong to no session. */
+      /** null: only show-level changes (wiki pages, event buttons, show settings), which belong to no session. */
       sessionId: id.nullable().optional(),
       showId: id.optional(),
       /** Only the team's own changes (team wiki pages), which belong to no show. */
@@ -708,6 +708,7 @@ export const opInputs = {
           'speaker_voiceprint',
           'stt_run',
           'show_transcription',
+          'show_settings',
           'dashboard',
           'wiki_page',
           'category',

@@ -33,6 +33,7 @@ const ENTITY_LABEL: Record<Change['entity'], string> = {
   speaker_voiceprint: 'voice',
   stt_run: 'transcription',
   show_transcription: 'transcription settings',
+  show_settings: 'show settings',
   dashboard: 'dashboard',
   wiki_page: 'wiki page',
   category: 'category',
