@@ -76,8 +76,9 @@ agent and background command before you end it (or run with
 5. **Page list.** Per chosen hub, its practice, pattern, risk and decision pages. On a first run
    add 3–6 likely practice and risk titles per hub (from the topic and `documents_find`). Each
    page has exactly one hub (pages.md → Hub line). **Create a stub for every claim page on the
-   list that does not exist** (pages.md → Claim page stub): readers only append, and
-   `wiki_upsert` on an existing title overwrites it, so parallel creates would lose claims.
+   list that does not exist** (pages.md → Claim page stub), with `create: true`: readers only
+   append, and `wiki_upsert` on an existing title overwrites it, so parallel creates would lose
+   claims.
 6. Notes folder `<scratchpad>/research-wiki/<spaceId>/`: `plan.md` (hubs, page list with hubs,
    sources chosen and carried over), one `<documentId|recordingId>.md` per reader, and a work
    folder `w-<agent>/` per agent.

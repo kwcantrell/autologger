@@ -71,11 +71,14 @@ and `curl -sfT` uploads.
      hub, claim lines). Never create claim pages.
    - Disagrees with an existing claim: record it under the source page's Contradicts and in
      notes, with both locations. Never change a status.
-     Batch: one `wiki_patch` per page with all its edits.
+     Batch: one `wiki_patch` per page with all its edits, with `strictCitations: true` (on
+     `bad_request` nothing was saved: fix the quotes it lists and patch again; it checks every
+     citation on the page, so when the listed ones are older citations you didn't write, patch
+     without the flag and note them for the synthesizer).
 5. **Source page.** Write it per `pages.md` → Source page, with the `**Snapshot:**` you read and
    Supports/Contradicts linking the claim pages (`→ [[Page]]: <claim>` for lines without anchors
-   yet). Save with `wiki_upsert {showId, kind: "source", title, bodyMd}`, with `baseRevision`
-   when updating. Fix what the result lists (`unresolvedLinks` may be pages not written yet).
+   yet). Save with `wiki_upsert {showId, kind: "source", title, bodyMd}`: with `create: true` for
+   a new source page, with `baseRevision` when updating. Fix what the result lists (`unresolvedLinks` may be pages not written yet).
 6. **Check.** Re-read your source page and one appended line per page with
    `wiki_list {showId, find: "<documentId or recordingId>"}`; every citation you wrote appears.
 7. **Notes** → `<notes>/<documentId|recordingId>.md`: candidate pages (title, kind, hub, why,

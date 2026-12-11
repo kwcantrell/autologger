@@ -154,6 +154,36 @@ export async function indexStudy(db: DbOrTx, pageId: string): Promise<void> {
   if (rows.length) await db.insert(claims).values(rows);
 }
 
+/**
+ * The document citations of a body that wiki.lint would flag, for wiki.upsert / wiki.patch
+ * `strictCitations`: a quote passes only when found word for word (same or moved) in an approved
+ * document of the space. `team_page`: document citations work only on space pages. Empty when
+ * the extension is off.
+ */
+export async function docCitationProblems(
+  db: DbOrTx,
+  spaceId: string | null,
+  bodyMd: string,
+): Promise<{ docId: string; label: string; status: string }[]> {
+  if (!knowledgeExtensions()?.docCitations) return [];
+  const found = docCitations(bodyMd);
+  if (!found.length) return [];
+  const host = knowledgeHost();
+  if (!spaceId || !host.docAnchors)
+    return found.map((c) => ({ docId: c.docId, label: c.label, status: 'team_page' }));
+  const anchors = await host.docAnchors(
+    db,
+    spaceId,
+    found.map((c) => ({ docId: c.docId, exact: c.exact, prefix: c.prefix, suffix: c.suffix })),
+  );
+  return found.flatMap((c, i) => {
+    const status = anchors[i]?.status ?? 'unknown_document';
+    return status === 'same' || status === 'moved'
+      ? []
+      : [{ docId: c.docId, label: c.label, status }];
+  });
+}
+
 // ── Lookups ──────────────────────────────────────────────────────────────
 
 export interface ClaimInfo {
