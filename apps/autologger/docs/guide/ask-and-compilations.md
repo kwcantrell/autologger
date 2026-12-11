@@ -18,8 +18,10 @@ and ask in plain words:
 
 > What has Tom said about pricing across the show?
 
-The [ask skill](/docs/agents/plugins#autologger) searches the show, reads the sessions where
-search misses paraphrases, and answers in chat with a timecode range for every claim. When the
+The [ask skill](/docs/agents/plugins#autologger) searches the show's moments by words and by
+meaning (so a paraphrase still finds the line), reads the sessions the search leaves unresolved,
+and answers in chat with a timecode range for every claim. When nothing answers the question, it
+says so and what it searched. When the
 answer draws on two or more sessions (or you ask it to keep it), it saves a **Question** page in
 the show's wiki, so the knowledge base grows with every question. It checks existing question pages first, so it doesn't answer
 the same question twice.

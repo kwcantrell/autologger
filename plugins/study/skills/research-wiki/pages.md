@@ -75,6 +75,9 @@ In `## Claims` of practice, pattern and risk pages, one list item per claim, on 
   Notes). Omit the field otherwise.
 - **Evidence:** at least one `primary` or `reputable` citation, or two `community` ones.
   Recording citations count as community.
+- **At most 3 citations per claim.** The strongest stay: `primary` before `reputable` before
+  `community`, then the newest snapshot. The others remain on their source pages' Supports
+  lists (`[[Page#claim-N]]`), so nothing is lost.
 - `checked` = the date you verified the citations against the current snapshot.
 - Claims stay under 50 words and 2 sentences (they are quoted in the export's SOURCES.md).
 - A superseded claim keeps its line and anchor and says what replaced it:
@@ -110,7 +113,10 @@ Readers never rewrite a claim page. They:
 - add a claim with `wiki_patch {pageId, append: "<claim line>"}` (Claims is the last section, so
   it lands there), with `status: consensus` and no anchor — the synthesizer sets both;
 - add a citation to an existing claim with `wiki_patch {edits: [{find: <the end of that
-  line>, replace: <it + " [label](@doc:…)">}]}` (get the exact line with `wiki_list {find}`);
+  line>, replace: <it + " [label](@doc:…)">}]}` (get the exact line with `wiki_list {find}`),
+  only while it has fewer than 3 citations. A claim already at 3 gets your citation only on
+  your source page's Supports, plus a note when yours is stronger (see Claim line) so the
+  synthesizer can swap it in;
 - note disagreement in their notes (and the source page's Contradicts), never by changing a
   status;
 - never create pages: a claim whose page is not on the list goes into their notes as a

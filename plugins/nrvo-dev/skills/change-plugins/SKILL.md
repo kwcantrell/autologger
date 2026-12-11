@@ -105,6 +105,15 @@ claude plugin eval plugins/<name> --judge-model sonnet --tag trigger
 claude plugin eval plugins/<name> --tag <skill>        # one skill's cases
 ```
 
+**Behaviour cases** (`<skill>-behaviour-<slug>`, tags `[behaviour, <skill>]`) check what a skill
+does, not whether it fires: `regex` graders for what a rule can decide (a time range, a refusal
+phrase) and `llm` graders with one criterion each. They run against canned MCP answers in
+`evals/mocks/<server>/` (`<tool>.md`, fixtures, `_tools.json` = the real tool list; a case's own
+`mocks/` overrides), never a live server: see `plugins/autologger/evals/ask-behaviour-*`. They
+cost 3 runs a case: `claude plugin eval plugins/<name> --tag behaviour -j 6 --ablation none`.
+Regenerate `_tools.json` when a mocked op changes (`node scripts/mcp-tools-json.ts <tools,…>` in
+`apps/autologger/server`).
+
 Add `--runs 1 -j 6 --ablation none --trust-plugin` for a quick trigger pass; `--case` takes one
 glob (repeating it keeps only the last). The eval sandbox cannot resolve plugin `dependencies`, so
 `nrvo-dev` does not load there and every should-trigger case fails: copy the plugin to a

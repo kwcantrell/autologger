@@ -63,7 +63,9 @@ and `curl -sfT` uploads.
    `same`), or a tight time range for a recording. Note the models, SDKs, API versions and date
    it applies to. Prefer 5–15 strong claims over many weak ones.
 4. **Place each claim.**
-   - Matches an existing claim: add your citation to that line.
+   - Matches an existing claim: add your citation to that line while it has fewer than 3;
+     at 3, list the claim only under your source page's Supports, and note in your notes when
+     yours outranks one of them (primary or reputable over community, or a newer snapshot).
    - Belongs on a listed page: append a new claim line.
    - Belongs on a page not on the list: write it to your notes as a candidate (title, kind,
      hub, claim lines). Never create claim pages.

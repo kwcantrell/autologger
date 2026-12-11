@@ -1,0 +1,5 @@
+// One query per line (lines starting with // are skipped). Replace the ids with your show's.
+// gold: the ranges that answer the query, in seconds from the session start; sessionId, or episode with showId.
+{"id": "free-tier-paraphrase", "query": "why they stopped giving the app away for nothing", "showId": "<showId>", "gold": [{"sessionId": "<sessionId>", "startSec": 752, "endSec": 905}]}
+{"id": "airport-keyword", "query": "missed flight Lisbon alarms", "showId": "<showId>", "gold": [{"episode": "41", "startSec": 612, "endSec": 705}]}
+{"id": "team-wide-theme", "query": "times a guest regretted a pricing change", "teamId": "<teamId>", "gold": [{"sessionId": "<sessionId>", "startSec": 1210, "endSec": 1240}, {"sessionId": "<otherSessionId>", "startSec": 300, "endSec": 360}]}
