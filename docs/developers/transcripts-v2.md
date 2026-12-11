@@ -521,8 +521,10 @@ the TranscriptRun JSON Schema is `packages/transcripts/schema/transcript-run.v1.
   in only when it has a capital after a lower-case letter ("YouTube") or the team's transcripts
   write it capitalized mid-sentence in at least one turn and at least as often as in lower case
   (which must be under 20 turns): "Comedy Store", "Key West", "Zurich" stay. A possessive is
-  checked by its name. Up to 10,000 distinct words are checked, each through the turns'
-  full-text index (a team of 228 sessions builds in about 3 s).
+  checked by its name; stop words count as ordinary. Up to 10,000 distinct words are checked,
+  each through the turns' full-text index, 250 per statement (on the dev teams a 228-session
+  team builds in about 5 s, no statement over 3.4 s). Known limit: stt's own runs count, so a
+  wrong term already boosted (and snapped to a capital) can keep itself in; corrections undo it.
   Corrections:
   a short fix made at least twice whose `heard` is not ordinary for the team (common words, or
   in ≥ 30 turns) nor a vocabulary term. Per job, `sessionTerms` = session terms, show terms,

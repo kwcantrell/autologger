@@ -20,8 +20,9 @@ const MAX_TERM = 50;
 const MAX_CORRECTION_CANDIDATES = 1000;
 /** Latest sessions whose turns are scanned for spoken web addresses (no index for the regex). */
 const URL_SCAN_SESSIONS = 300;
-/** Distinct words checked against the team's speech per build (one indexed lookup each; a big
- * team's guessed terms have a few thousand). Words past the cap are kept unchecked. */
+/** Distinct words (and doubtful terms) checked against the team's speech per build, one indexed
+ * lookup each; a big team's guessed terms have a few thousand. Words past the cap count as not
+ * ordinary; doubtful terms past it are left out. */
 const MAX_CHECKED_WORDS = 10_000;
 /** Each profile query gives up after this long (the job then retries). */
 const PROFILE_STATEMENT_TIMEOUT = '30s';
@@ -312,7 +313,7 @@ export async function buildTeamProfile(db: Db, teamId: string): Promise<SttProfi
     const ws = wordsOf(t.term);
     if (/\p{Ll}\p{Lu}/u.test(t.term)) return false; // "YouTube", "McDonald's"
     if (ws.length && ws.every((w) => ordinary.has(w) || COMMON.has(w))) return true;
-    return !!t.loose && /^[A-Z][a-z']+(-[a-z']+)*$/.test(t.term.trim());
+    return !!t.loose && /^\p{Lu}[\p{Ll}'’]+(-[\p{Ll}'’]+)*$/u.test(t.term.trim());
   };
   const base = (term: string) => term.trim().replace(/['’]s$/, '');
   const named = await capitalizedTerms(
@@ -431,7 +432,8 @@ async function capitalizedTerms(db: Db, teamId: string, terms: string[]): Promis
       select n.t from n cross join lateral (
         select count(*) as low from (
           select 1 from transcripts.transcript_turns x
-          where x.search @@ plainto_tsquery('english', n.t) and x.text ~ n.low_re
+          where n.cap >= 1
+            and x.search @@ plainto_tsquery('english', n.t) and x.text ~ n.low_re
             and x.session_id in ${teamSessions(teamId)}
           limit 20) c) l
       where n.cap >= 1 and n.cap >= l.low and l.low < 20`),

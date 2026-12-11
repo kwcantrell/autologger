@@ -225,13 +225,13 @@ beforeEach(async () => {
   forgetCachedProfiles();
 });
 
-async function seedRecording(sessionId: string) {
+async function seedRecording(sessionId: string, startSec = 0) {
   const id = newId('aud');
   await db.insert(schema.audioSegments).values({
     id,
     sessionId,
     ordinal: 1,
-    startSec: 0,
+    startSec,
     mimeType: 'audio/mpeg',
     origin: 'file',
     objectKey: `sessions/${sessionId}/audio/${id}`,
@@ -678,13 +678,46 @@ describe('profile builder', () => {
       });
     forgetCachedProfiles();
     await handlers.transcribe.run(
-      await transcribeJob(session.id, { segmentId: await seedRecording(session.id) }),
+      await transcribeJob(session.id, { segmentId: await seedRecording(session.id, 100) }),
     );
     const terms = (profilePuts.at(-1)!.body.vocabulary as { term: string }[]).map((t) => t.term);
     expect(terms).toEqual(
       expect.arrayContaining(['Zurich', "Kierkegaard's", 'NASA', 'Comedy Store']),
     );
     for (const t of ['Padding', 'Nail-clipper']) expect(terms).not.toContain(t);
+  });
+
+  it('drops a doubtful term said in lower case more often, keeps a name of ordinary words', async () => {
+    const { session } = await sttStudio();
+    // Four turns (one per recording): "holidays" twice in lower case and once capitalized
+    // mid-sentence; "key" and "west" ordinary, "Key West" only ever written as a name.
+    const texts = [
+      'the holidays were key in the west',
+      'the holidays were key in the west',
+      'we flew to Key West for Holidays',
+      'Holidays. That was a sentence start',
+    ];
+    for (const [i, text] of texts.entries()) {
+      runText = text;
+      const segmentId = await seedRecording(session.id, i * 100); // apart: one turn each
+      await handlers.transcribe.run(await transcribeJob(session.id, { segmentId }));
+    }
+    for (const title of ['Holidays', 'Key West'])
+      await db.insert(schema.topics).values({
+        id: newId('top'),
+        sessionId: session.id,
+        startSec: 0,
+        title,
+        via: 'mcp',
+      });
+    forgetCachedProfiles();
+    runText = undefined;
+    await handlers.transcribe.run(
+      await transcribeJob(session.id, { segmentId: await seedRecording(session.id, 1000) }),
+    );
+    const terms = (profilePuts.at(-1)!.body.vocabulary as { term: string }[]).map((t) => t.term);
+    expect(terms).toContain('Key West');
+    expect(terms).not.toContain('Holidays');
   });
 
   it('reuses a built profile for a few minutes, with corrections checked in one query', async () => {
