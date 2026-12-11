@@ -174,6 +174,10 @@ sources), for questions about the whole space. Title `Theme: <name>`, the name s
 pages are about (not a hub's title). No `**Hub:**` line: a theme can span hubs. Built only from
 its pages' claims; it adds no claims and cites no documents itself.
 
+A **sub-theme** summarises one sub-community of a large community (`wiki_communities {within}`,
+ids `c3.1`, `c3.2`…). It has the same sections, starts with `**Parent:** [[<the community's
+theme title>]]` on its own line, and lists only the sub-community's pages.
+
 ```
 ## Summary
 What this group of pages is about and what its claims say overall, in 3–6 sentences of

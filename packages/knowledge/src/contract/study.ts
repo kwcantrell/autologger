@@ -285,6 +285,11 @@ export function claimRefs(text: string): ClaimRef[] {
 /** A link target without its `#fragment` (`Page#claim-3` → `Page`). */
 export const withoutFragment = (target: string) => target.replace(/#[^#]*$/, '').trim() || target;
 
+/** The parent theme a sub-theme names on its `**Parent:** [[…]]` line, trimmed; null without one. */
+export function themeParentTitle(bodyMd: string): string | null {
+  return /^\*\*Parent:\*\*\s*\[\[([^[\]|#\n]+)/m.exec(bodyMd)?.[1]?.trim() ?? null;
+}
+
 /**
  * The pages a theme page covers: the distinct link targets under its `## Pages` section, as
  * written (a `#fragment` dropped), in order.

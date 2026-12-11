@@ -462,8 +462,18 @@ real shows, main vs branch).
   its pages, hub@10 reached 0.95 but mrr fell to 0.750. The
   research-wiki skill's Themes stage writes them (one `theme-writer` agent per community, at
   most 12 a run, re-reading only added and edited pages for a stale theme) and deletes orphans;
-  the survey answers from fresh themes before starting readers. Themes at several resolutions
-  (a hierarchy) are #563.
+  the survey answers from fresh themes before starting readers.
+- **Sub-themes.** `wiki.communities {within: "c3"}` splits one community's own pages again (its
+  induced subgraph, Louvain at resolution 1 whatever the top level's), as `c3.1`, `c3.2`… with
+  the same fields, fingerprints and filters; `community: "c3.2"` reads one. A sub-theme is a
+  theme page whose `**Parent:** [[…]]` line names the community's theme: `within` matches only
+  those, the top level never does (it counts them per community in `subThemes`, and lists one
+  whose parent is no top-level theme in `orphanThemes`). Nested by construction, unlike calls at
+  two resolutions. The research-wiki Themes stage writes sub-themes for communities of 30
+  pages or more, and the survey reads them when a theme is too broad for the question, before
+  starting a reader. Only this finer level is built (#563): on the pilot space a coarser level
+  would group 9 communities into 4 and save the survey little, since it reads one theme page per
+  community.
 - **Registration.** `ops/study.ts` is imported only by a variant with the extensions on; it also
   exports `wikiGateResultChangeEntity` and `wikiApprovalChangeEntity` for `registerChangeEntity`.
   Migration `0044_knowledge_study` (in AutoLogger's folder, like the other knowledge tables) adds
