@@ -1,0 +1,83 @@
+# Retrieval eval
+
+`apps/study/server/scripts/retrieval-eval.ts` measures how often Study's search tools put the
+pages and passages that answer a question near the top. Run it before and after changing
+`wiki_search` (`packages/knowledge/src/ops/search.ts`) or `documents_find`
+(`packages/documents/src/ops/documents.ts`), and keep a change only when recall does not drop.
+AutoLogger's counterpart, for `search` and `moments_search`, is
+`apps/autologger/docs/developers/retrieval-eval.md`.
+
+It calls the two tools the way agents do (HTTP RPC with a personal access token, so the MCP
+surface):
+
+| System           | Call                                     | Gold           |
+| ---------------- | ---------------------------------------- | -------------- |
+| `wiki-search`    | `wiki.search {showId: spaceId, query}`   | `pages`        |
+| `documents-find` | `documents.find {spaceId, query}`        | `sections`     |
+
+For each it reads the top 20 results and reports, averaged over the queries that have gold for
+it, overall and per query `type`:
+
+- **page@k** (`wiki-search`): the share of the query's gold pages in the top k;
+- **doc@k** and **section@k** (`documents-find`): the share of its gold documents, and of its gold
+  sections, that a top-k hit falls in. A hit is in a section when its path is the gold path or
+  one of that section's parts (`3~2` is part of `3`: long sections are searched in parts);
+- **mrr**: the reciprocal rank of the first gold hit (0 when none is in the top 20),
+
+for k = 1, 3, 5, 10 and 20.
+
+## Query set
+
+One JSON object per line ([example](../server/scripts/retrieval-eval/example.jsonl)):
+
+```json
+{
+  "id": "tools-paraphrase",
+  "type": "paraphrase",
+  "query": "a tool's output keeps flooding the context window, what limits should it have",
+  "spaceId": "spc_…",
+  "pages": ["Designing search tools for agents"],
+  "sections": [{ "url": "https://www.anthropic.com/research/writing-tools-for-agents", "path": "3.4" }]
+}
+```
+
+- `pages`: titles (or aliases) of the wiki pages that answer it, resolved with `wiki.get`.
+- `sections`: the document URL and outline path (`documents_read` shows the outline) of each
+  passage that answers it, resolved with `documents.list`. Titles and URLs, not ids, so one set
+  runs against any database holding the space.
+- At least one of the two. A query without `sections` is left out of `documents-find`'s means,
+  and one without `pages` out of `wiki-search`'s.
+- `type`: mix **paraphrases** (no words in common with the answer: what search by meaning is
+  for), **keyword** questions (names, identifiers, rare words) and **vague** ones. Hold some
+  out: don't tune on the queries you report.
+- Write the gold by reading the pages and documents, not from search results, or the set only
+  measures what search already finds.
+
+Keep real query sets, with their baselines, out of this repo (the private eval-data repository
+holds the one for the RAG space).
+
+## Run
+
+Start Study with the space loaded (see [study.md](study.md)) and get a token for an account that
+can read the space. From `apps/study/server`:
+
+```bash
+export STUDY_TOKEN=…                          # never commit or print it
+node scripts/retrieval-eval.ts --url http://localhost:5183 \
+  --queries ~/evals/space.jsonl --out ~/evals/out-$(date +%F) \
+  --write-baseline ~/evals/space.baseline.json   # the first time
+node scripts/retrieval-eval.ts --url http://localhost:5183 \
+  --queries ~/evals/space.jsonl --out ~/evals/out-after \
+  --baseline ~/evals/space.baseline.json         # after a change
+```
+
+It prints a table per system, writes `report.json` (means and per-query scores) to `--out`, and
+caches every ranking and every resolved title and URL in `<out>/cache.json`: running again with
+the same `--out` re-scores without calling the server (`--refresh` calls it again).
+`--systems wiki-search` runs one system.
+
+With `--baseline` it exits 1 when `page@10` (`wiki-search`) or `doc@10` / `section@10`
+(`documents-find`) falls more than `--max-drop` (default 0.02) below the baseline, and names the
+drops; exit 2 is bad input, a failed call, or a baseline from another query set (it keeps a hash
+of the queries and gold) or without a system the run has. Update the baseline
+(`--write-baseline`) only for a change you mean to keep.
