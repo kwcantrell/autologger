@@ -831,6 +831,85 @@ describe('question pages and citations', () => {
   });
 });
 
+describe('strict wiki writes', () => {
+  it('create: true refuses an existing title or alias and saves nothing; new titles save', async () => {
+    const fx = await studio();
+    const page = await call(fx.owner, 'wiki.upsert', {
+      showId: fx.show.id,
+      kind: 'person',
+      title: 'Dana Lee',
+      bodyMd: 'Host.',
+      aliases: ['Dana'],
+    });
+    for (const title of ['Dana Lee', 'dana']) {
+      const err = await call(asAgent(fx.owner), 'wiki.upsert', {
+        showId: fx.show.id,
+        kind: 'person',
+        title,
+        bodyMd: 'Replaced.',
+        create: true,
+      }).catch((e: Error) => e);
+      expect(err).toMatchObject({ code: 'conflict' });
+      expect((err as Error).message).toContain(page.id);
+    }
+    expect(await call(fx.owner, 'wiki.get', { pageId: page.id })).toMatchObject({
+      revision: 1,
+      bodyMd: 'Host.',
+    });
+    expect(
+      await call(asAgent(fx.owner), 'wiki.upsert', {
+        showId: fx.show.id,
+        kind: 'person',
+        title: 'Sam Roe',
+        bodyMd: 'Guest.',
+        create: true,
+      }),
+    ).toMatchObject({ title: 'Sam Roe', revision: 1 });
+  });
+
+  it('strictCitations refuses bad and double-bracketed citations, saving nothing', async () => {
+    const fx = await studio();
+    const page = await call(fx.owner, 'wiki.upsert', {
+      showId: fx.show.id,
+      kind: 'topic',
+      title: 'Strict topic',
+      bodyMd: 'Start.',
+    });
+    for (const [append, problem] of [
+      ['Said so [here](@ses_gone:1-5).', 'unknown_session'],
+      ['Said so [[00:00:01]](@ses_gone:1-5).', 'double brackets'],
+    ] as const) {
+      const err = await call(asAgent(fx.owner), 'wiki.patch', {
+        pageId: page.id,
+        append,
+        strictCitations: true,
+      }).catch((e: Error) => e);
+      expect(err).toMatchObject({ code: 'bad_request' });
+      expect((err as Error).message).toContain(problem);
+    }
+    await failsWith(
+      call(asAgent(fx.owner), 'wiki.upsert', {
+        showId: fx.show.id,
+        kind: 'topic',
+        title: 'Strict new',
+        bodyMd: 'Said so [here](@ses_gone:1-5).',
+        strictCitations: true,
+      }),
+      'bad_request',
+    );
+    expect(await call(fx.owner, 'wiki.get', { pageId: page.id })).toMatchObject({
+      revision: 1,
+      bodyMd: 'Start.',
+    });
+    // Without the flag the page saves and the problem is only reported.
+    const saved = await call(asAgent(fx.owner), 'wiki.patch', {
+      pageId: page.id,
+      append: 'Said so [here](@ses_gone:1-5).',
+    });
+    expect(saved.badCitations).toEqual([expect.objectContaining({ problem: 'unknown_session' })]);
+  });
+});
+
 describe('wiki edits based on a stale revision', () => {
   async function pageAt2() {
     const fx = await studio();

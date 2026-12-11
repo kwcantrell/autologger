@@ -241,6 +241,108 @@ describe('document citations and claims', () => {
   });
 });
 
+describe('strict writes', () => {
+  it('create: true refuses a page whose title or alias exists, saving nothing', async () => {
+    const { agent, page } = await setup();
+    await call(agent, 'wiki.patch', { pageId: page.id, aliases: ['Retry policy'] }, 'mcp');
+    for (const title of ['Retries', 'retry policy']) {
+      const err = await call(
+        agent,
+        'wiki.upsert',
+        { showId: COURSE, kind: 'practice', title, bodyMd: 'Replaced.', create: true },
+        'mcp',
+      ).catch((e: Error) => e);
+      expect(err).toMatchObject({ code: 'conflict' });
+      expect((err as Error).message).toContain(page.id);
+    }
+    const now = await call(agent, 'wiki.get', { pageId: page.id }, 'mcp');
+    expect(now.revision).toBe(2);
+    expect(now.bodyMd).toBe(practice());
+    expect(
+      await call(
+        agent,
+        'wiki.upsert',
+        { showId: COURSE, kind: 'concept', title: 'Backoff', bodyMd: 'New.', create: true },
+        'mcp',
+      ),
+    ).toMatchObject({ title: 'Backoff', revision: 1 });
+    expect(
+      await codeOf(
+        call(agent, 'wiki.upsert', {
+          showId: COURSE,
+          kind: 'concept',
+          title: 'Backoff 2',
+          bodyMd: 'x',
+          create: true,
+          pageId: page.id,
+        }),
+      ),
+    ).toContain('create: true makes a new page');
+  });
+
+  it('strictCitations refuses quotes not found in an approved document, and passes clean ones', async () => {
+    const { agent, page } = await setup();
+    const bad = '[x](@doc:doc_retry#"retry forever")';
+    for (const p of [
+      call(
+        agent,
+        'wiki.upsert',
+        {
+          showId: COURSE,
+          kind: 'practice',
+          title: 'Strict',
+          bodyMd: `See ${bad}.`,
+          strictCitations: true,
+        },
+        'mcp',
+      ),
+      call(
+        agent,
+        'wiki.patch',
+        { pageId: page.id, append: `See ${bad}.`, strictCitations: true },
+        'mcp',
+      ),
+    ]) {
+      const err = await p.catch((e: Error) => e);
+      expect(err).toMatchObject({ code: 'bad_request' });
+      expect((err as Error).message).toMatch(/nothing was saved.*@doc:doc_retry\): gone/);
+    }
+    expect(await codeOf(call(agent, 'wiki.get', { showId: COURSE, title: 'Strict' }, 'mcp'))).toBe(
+      'not_found',
+    );
+    expect((await call(agent, 'wiki.get', { pageId: page.id }, 'mcp')).revision).toBe(1);
+    // A withdrawn document's quotes are no evidence, even word for word.
+    docs.get('doc_blog')!.withdrawn = true;
+    expect(
+      await codeOf(
+        call(
+          agent,
+          'wiki.patch',
+          {
+            pageId: page.id,
+            edits: [{ find: 'jitter —', replace: 'jitter, always —' }],
+            strictCitations: true,
+          },
+          'mcp',
+        ),
+      ),
+    ).toBe('bad_request');
+    docs.get('doc_blog')!.withdrawn = false;
+    expect(
+      await call(
+        agent,
+        'wiki.patch',
+        {
+          pageId: page.id,
+          edits: [{ find: 'jitter —', replace: 'jitter, always —' }],
+          strictCitations: true,
+        },
+        'mcp',
+      ),
+    ).toMatchObject({ revision: 2 });
+  });
+});
+
 describe('skill pages: gates, approval, export', () => {
   async function skillSetup() {
     const ctx = await setup();

@@ -95,7 +95,8 @@ and marks the other line superseded by it.
 
 The orchestrator creates every claim page on the page list before the Read stage, so readers
 never create pages (`wiki_upsert` on an existing title overwrites it silently: parallel creates
-would lose claims):
+would lose claims). Create each stub with `wiki_upsert {showId, kind, title, bodyMd, create:
+true}`: `conflict` means the page already exists (it names it), so keep that page:
 
 ```
 **Hub:** [[<topic title>]]
@@ -110,10 +111,14 @@ would lose claims):
 
 Readers never rewrite a claim page. They:
 
-- add a claim with `wiki_patch {pageId, append: "<claim line>"}` (Claims is the last section, so
-  it lands there), with `status: consensus` and no anchor — the synthesizer sets both;
+- add a claim with `wiki_patch {pageId, append: "<claim line>", strictCitations: true}` (Claims
+  is the last section, so it lands there), with `status: consensus` and no anchor — the
+  synthesizer sets both. `strictCitations` refuses the edit, saving nothing, when a quote is not
+  word for word in the document: re-copy it from `documents_read` (`documents_locate` should say
+  `same`) and patch again;
 - add a citation to an existing claim with `wiki_patch {edits: [{find: <the end of that
-  line>, replace: <it + " [label](@doc:…)">}]}` (get the exact line with `wiki_list {find}`),
+  line>, replace: <it + " [label](@doc:…)">}], strictCitations: true}` (get the exact line with
+  `wiki_list {find}`),
   only while it has fewer than 3 citations. A claim already at 3 gets your citation only on
   your source page's Supports, plus a note when yours is stronger (see Claim line) so the
   synthesizer can swap it in;
