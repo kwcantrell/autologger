@@ -1,6 +1,7 @@
 """CPU tests for the pure parts of the local pipeline (no models)."""
 
 import numpy as np
+import pytest
 
 from stt.audio import Audio, quiet_regions, split_points
 from stt.backends.asr_nemo import AsrWord, calibrate, collect_alternatives, speech_gaps
@@ -108,3 +109,62 @@ def test_accurate_prompt_and_loop_guardrail():
     assert "omit fillers" in build_prompt("clean", [])
     assert "Context terms" not in build_prompt("clean", [])
     assert cleanup_generation_loops("ha" * 30 + " ok") == "ha ok"
+
+
+def test_accurate_load_can_be_cancelled_and_drops_an_orphaned_load(monkeypatch):
+    """The Nemotron load runs in a thread: a cancelled wait raises at once, the finished load is
+    dropped when no job wants it, and a job that calls load() meanwhile joins the running load.
+    The real load and free are faked (no torch, no weights)."""
+    import threading
+    import time
+
+    from stt.audio import JobCancelled
+    from stt.backends import asr_nemotron
+    from stt.backends.asr_nemotron import NemotronAsr
+
+    monkeypatch.setattr(asr_nemotron, "mem_available_gb", lambda: 500.0)
+    gate = threading.Event()
+    loads = []
+
+    def fake_load(self):
+        loads.append(1)
+        gate.wait(5)
+        self._proc, self._model = object(), object()
+
+    monkeypatch.setattr(NemotronAsr, "_load_now", fake_load)
+    monkeypatch.setattr(NemotronAsr, "_free", staticmethod(lambda: None))
+    m = NemotronAsr("fake")
+
+    def cancel():
+        raise JobCancelled()
+
+    t = time.time()
+    with pytest.raises(JobCancelled):
+        m.load(cancel)
+    assert time.time() - t < 2 and m._loader is not None
+    gate.set()
+    while m._loader is not None:
+        time.sleep(0.01)
+    assert not m.loaded  # nobody wanted it any more
+
+    gate.clear()
+    with pytest.raises(JobCancelled):
+        m.load(cancel)
+    got = []
+    waiter = threading.Thread(target=lambda: got.append(m.load()))  # a new job joins the same load
+    waiter.start()
+    time.sleep(0.1)
+    gate.set()
+    waiter.join(5)
+    assert got and got[0] is not None and m.loaded and len(loads) == 2
+    m.unload()
+    assert not m.loaded
+
+
+def test_accurate_load_refuses_when_memory_is_short(monkeypatch):
+    from stt.backends import asr_nemotron
+    from stt.backends.asr_nemotron import NemotronAsr
+
+    monkeypatch.setattr(asr_nemotron, "mem_available_gb", lambda: 20.0)
+    with pytest.raises(RuntimeError, match="memory available"):
+        NemotronAsr("fake").load()

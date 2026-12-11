@@ -37,7 +37,9 @@ Citations · How links tag moments · Aliases · Audience comments · Formatting
   show and the team wiki and reuse exact titles. `citesSession: <sessionId>` lists the pages
   citing a session, with their ranges. Then `wiki_get` the pages you will change.
 - **Update, don't duplicate.** `wiki_upsert` without `pageId` matches by title or alias, so reuse
-  the existing title. Keep a page's structure and tone; change only what you need. Don't replace a
+  the existing title. When you mean a new page, pass `create: true`: if another writer made a
+  page with that title or alias meanwhile, the call fails with `conflict` naming it (nothing is
+  saved) instead of replacing it — read that page and update it. Keep a page's structure and tone; change only what you need. Don't replace a
   detailed recap with a short one: add to it.
 - **Small edits** with `wiki_patch`: `edits: [{ find, replace }]` (each `find` must match exactly
   once) and/or `append` (needs no `wiki_get`). Aliases alone: `wiki_patch {pageId, aliases}`.
