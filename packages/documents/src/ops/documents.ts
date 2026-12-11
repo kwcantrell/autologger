@@ -286,7 +286,7 @@ defineOp({
   name: 'documents.withdraw',
   description:
     'Withdraw an approved document (space owner/admin, web app only) with a note saying why — it turned out unreliable, off-topic or superseded. It is never fetched again, documents.find leaves it out, and only owners/admins can still read it. ' +
-    'Wiki citations of it stop counting as evidence: wiki.lint reports them (study.docCitations status "withdrawn"), a claim left without enough support is weak, and every skill or agent page citing such a claim gets a versions issue that blocks export until the citation is replaced. Bad request unless the document is approved. Recorded in the change log; undoing it approves the document again.',
+    'Wiki citations of it stop counting as evidence: wiki.lint reports them (study.docCitations status "withdrawn"), every skill or agent page citing a claim that cites it gets a versions issue (approving does not clear it) that blocks export until that citation is replaced, and a claim left without enough support is also weak. Bad request unless the document is approved. Recorded in the change log; undoing it approves the document again.',
   kind: 'write',
   surfaces: HUMAN_ONLY,
   run: (ctx, input) => decide(ctx, input.documentId, 'withdrawn', input.note),
@@ -295,7 +295,7 @@ defineOp({
 defineOp({
   name: 'documents.list',
   description:
-    "List a space's documents, newest first: id, url, title, status (proposed/approved/rejected/withdrawn — withdrawn: approved once, then taken back by a person; never cite it), trust tier of the allowlist entry it came through as that entry is now (null for a one-off approval or when the entry was removed and no other covers it), latestSnapshotId (null until fetched), lastFetchedAt and fetchError. Filter by status or by `query` (case-insensitive, in title or URL); page with limit/offset (total = all matches).",
+    "List a space's documents, newest first: id, url, title, status (proposed/approved/rejected/withdrawn — withdrawn: approved once, then taken back by a person; never cite it), trust: the tier it counts at now, the higher of its own allowlist entry (while that still covers its URL) and the best domain entry covering its URL (null when none does), latestSnapshotId (null until fetched), lastFetchedAt and fetchError. Filter by status or by `query` (case-insensitive, in title or URL); page with limit/offset (total = all matches).",
   kind: 'read',
   surfaces: WRITE_SURFACES,
   async run(ctx, input) {
@@ -402,7 +402,7 @@ defineOp({
   name: 'documents.locate',
   description:
     "Find a cited quote in a document's latest snapshot (the same check wiki_lint runs on @doc citations, for one quote). Pass the quote as `exact` (as written in the citation), optionally `prefix` / `suffix` (a few words around it, to tell repeated phrases apart) and the `sectionPath` it was cited from. " +
-    'Returns status "same" (found word for word, in that section when given), "moved" (word for word in another section), "changed" (only a close match: the source\'s wording changed — re-check the claim) or "gone" (not found, or the document has no extracted text yet: snapshotId null), with the snapshotId searched and, unless gone, the sectionPath and character range [start, end) of the match in that snapshot\'s text. ' +
+    'Returns status "same" (found word for word, in that section when given), "moved" (word for word in another section), "changed" (only a close match: the source\'s wording changed — re-check the claim) or "gone" (not found in the latest snapshot, snapshotId set; or no snapshot yet: snapshotId null), with the snapshotId searched and, unless gone, the sectionPath (possibly a part such as "2.1~2" of a long section; parts of the cited section count as "same") and character range [start, end) of the match in that snapshot\'s text. ' +
     'Read-only; same access as documents.read (rejected and withdrawn documents: space owners/admins only).',
   kind: 'read',
   surfaces: WRITE_SURFACES,
@@ -459,7 +459,7 @@ function relaxedTsQuery(query: string): { words: string[]; tsquery: string } | n
 defineOp({
   name: 'documents.find',
   description:
-    'Full-text search (English stemming; words ANDed, "quoted phrases", -excluded and OR allowed, as web search syntax) over the latest snapshot of every approved document in a space, or one document (documentId); trust (["primary", "reputable"]…) keeps only documents of those trust tiers. A section matches on its own text, its heading, the headings above it and the document title, so "prompt caching pricing" finds the "Pricing" section of a page about prompt caching. Returns sections ranked by relevance (a long section does not outrank a short one just by repeating words; long sections are read in parts of about 3000 characters, paths "2.1", "2.1~2"…): documentId, title, url, trust tier, snapshotId, fetchedAt (when that snapshot was fetched), sectionPath, heading and a snippet with matches marked «…». Sections matching every word come first; when fewer than limit (default 20, max 100) do, sections matching at least half of the words follow them, best first, and relaxedQuery: true says such partial matches were added. Read the whole section with documents.read fromSection.',
+    'Full-text search (English stemming; words ANDed, "quoted phrases", -excluded and OR allowed, as web search syntax) over the latest snapshot of every approved document in a space, or one document (documentId); trust (["primary", "reputable"]…) keeps only documents counting at those tiers now (documents counting at no tier are left out; with a trust filter a page can hold fewer than limit hits). A section matches on its own text, its heading, the headings above it and the document title, so "prompt caching pricing" finds the "Pricing" section of a page about prompt caching. Returns sections ranked by relevance (a long section does not outrank a short one just by repeating words; long sections are read in parts of about 3000 characters, paths "2.1", "2.1~2"…): documentId, title, url, trust tier, snapshotId, fetchedAt (when that snapshot was fetched), sectionPath, heading and a snippet with matches marked «…». Sections matching every word come first; when fewer than limit (default 20, max 100) do, sections matching at least half of the words follow them, best first, and relaxedQuery: true says such partial matches were added. Read the whole section with documents.read fromSection.',
   kind: 'read',
   surfaces: WRITE_SURFACES,
   async run(ctx, input) {
@@ -570,7 +570,7 @@ function wholeSections<T extends { id: string; path: string; heading: string; te
 defineOp({
   name: 'documents.diff',
   description:
-    'What changed in a document between two snapshots, by section (default: the latest snapshot against the one before it; ids from documents.read snapshots). Sections are matched by path, then by heading (a long section\'s parts, "2.1", "2.1~2"…, are compared as one section under its path); each changed section reports words removed/added and up to 3 excerpts ("- old words" / "+ new words"), plus added and removed sections. Use it to update claims and citations after a source changed.',
+    'What changed in a document between two snapshots, by section (default: the latest snapshot against the one before it; ids from documents.read snapshots). Sections are matched by path, then by heading (a long section\'s parts, "2.1", "2.1~2"…, are compared as one section under its path); each changed section reports words removed/added and up to 3 excerpts ("- old words" / "+ new words"), plus added and removed sections. Only snapshots with extracted text count ("the one before it" is the previous one with text); bad request when the document has only one. Also returns unchangedSections. Same access as documents.read (rejected and withdrawn documents: space owners/admins only). Use it to update claims and citations after a source changed.',
   kind: 'read',
   surfaces: WRITE_SURFACES,
   async run(ctx, input) {
@@ -662,7 +662,7 @@ defineOp({
 defineOp({
   name: 'sources.list',
   description:
-    'A space\'s allowlist: what it trusts. kind "domain" (value: a domain such as anthropic.com — pages there and on its subdomains may be fetched; *.anthropic.com says "every subdomain" explicitly; a path entry such as github.com/anthropics covers only pages under that path on that host (its port, case-sensitive path) — and matching pages are approved at once when trust is primary or reputable, within the variant\'s approval rule), "rss"/"atom" (a feed URL), "arxiv_query" (an arXiv API search such as cat:cs.CR AND abs:"prompt injection") or "changelog" (one page re-fetched on every poll); trust "primary" (the vendor\'s own docs and research), "reputable" (peer-reviewed, standards bodies, major labs) or "community". Feeds are polled every pollIntervalMin minutes (lastPolledAt, pollError). Only owners/admins change it, in the web app.',
+    'A space\'s allowlist: what it trusts. kind "domain" (value: a domain such as anthropic.com — pages there and on its subdomains may be fetched; *.anthropic.com says "every subdomain" explicitly; a path entry such as github.com/anthropics covers only pages under that path on that host (its port, case-sensitive path) — and matching pages are approved at once when trust is primary or reputable, within the variant\'s approval rule), "rss"/"atom" (a feed URL), "arxiv_query" (an arXiv API search such as cat:cs.CR AND abs:"prompt injection") "changelog" (one page re-fetched on every poll) or "youtube_channel" (a YouTube channel id or URL: the variant\'s recording imports from it are approved at once at primary or reputable trust; never polled here); trust "primary" (the vendor\'s own docs and research), "reputable" (peer-reviewed, standards bodies, major labs) or "community". Feeds are polled every pollIntervalMin minutes (at least 15; lastPolledAt, pollError). At most 200 entries. Only owners/admins change it, in the web app.',
   kind: 'read',
   surfaces: WRITE_SURFACES,
   async run(ctx, input) {
@@ -679,7 +679,7 @@ defineOp({
 defineOp({
   name: 'sources.save',
   description:
-    "Change a space's allowlist (space owner/admin, web app only), in one of two forms. Replace: `sources` is the whole list — entries with an id are updated, entries without one added, and existing entries left out are removed. Add/remove: `add` adds entries (no id) or updates them (with id) and `remove` lists ids to remove; every other entry stays as it is. Domain entries are stored bare (no scheme, www., port, query or trailing slash) as a domain (anthropic.com), a whole-domain wildcard (*.anthropic.com) or a domain with a path prefix (github.com/anthropics, the path matched case-sensitively at segment boundaries, on the default port unless the entry names one (paths.example:8443/docs), never through an encoded / or \\ (%2F, %5C)); anything else is a bad request. A document counts at the most trusted of its own entry (while that still covers it) and any domain entry covering its URL, so changing an entry's trust or removing it changes what its documents count at in wiki.lint at once. Each added, changed or removed entry is one change in the log. Returns the whole allowlist.",
+    "Change a space's allowlist (space owner/admin, web app only), in one of two forms. Replace: `sources` is the whole list — entries with an id are updated, entries without one added, and existing entries left out are removed. Add/remove: `add` adds entries (no id) or updates them (with id) and `remove` lists ids to remove; every other entry stays as it is. Domain entries are stored bare (no scheme, www., port, query or trailing slash) as a domain (anthropic.com), a whole-domain wildcard (*.anthropic.com) or a domain with a path prefix (github.com/anthropics, the path matched case-sensitively at segment boundaries, on the default port unless the entry names one (paths.example:8443/docs), never through an encoded / or \\ (%2F, %5C)); anything else is a bad request. A document counts at the most trusted of its own entry (while that still covers it) and any domain entry covering its URL, so changing an entry's trust or removing it changes what its documents count at in wiki.lint at once. At most 200 entries (more is a bad request). Each added, changed or removed entry is one change in the log. Returns the whole allowlist.",
   kind: 'write',
   surfaces: HUMAN_ONLY,
   async run(ctx, input) {

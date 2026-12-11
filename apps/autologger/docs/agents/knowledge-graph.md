@@ -157,7 +157,7 @@ about a moose [VAH_0006 00:20:00](/sessions/…?t=1200&to=1260)`. An unlinked na
    the saved page's own review items, so writers fix a page right after saving it.
 2. `graph_entities {showId}` (or `teamId`) lists every person, bit and topic with its `moments`,
    `topics` and `events` counts and the sessions they fall in, in one call: `moments` > 0, the
-   sessions match the notes. `broadNames` lists a title or alias that matches 20% or more of the
+   sessions match the notes. `broadNames` lists a title or alias that matches 20% or more (and at least 10) of the
    graph's topics and events — usually a generic alias: remove it. Use `graph_entity` for one entity in depth
    (`related`, first moments). Names under 3 characters never tag
    (except capitals like "AI"); `wiki_lint` lists them as `untaggableNames`. An entity with 0 moments has no cited block linking it — fix the

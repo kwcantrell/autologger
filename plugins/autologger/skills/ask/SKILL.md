@@ -59,12 +59,15 @@ Pick the route by the question:
   each with `sessionId`, `startSec`, `endSec`, best first. `matchedBy: "meaning"` is a lead, not
   evidence: confirm the moment says what was asked. `relaxedQuery: true` means some hits hold
   only part of the words. Page with `offset: nextOffset` while the top hits still fit. No
-  `byMeaning` in the result (search by meaning is off on this server): add 2–3 phrasings
+  `byMeaning` in the result (search by meaning is off on this server, or the sessions aren't
+  indexed with `media_embed`): add 2–3 phrasings
   (synonyms, how a speaker would say it).
 - **Keyword routes** (1–2 phrasings each, names and key nouns): `search {showId, query, kinds}`
   for logged events, YouTube comments (`kinds: ["comment"]`) and wiki pages; `transcript_find
-  {showId, patterns, wholeWord: true}` for exact words or a name's spellings. While `nextOffset`
-  is not null there are more hits. `topics_list` for sessions with hits: a topic's range often
+  {showId, patterns, wholeWord: true}` for exact words or a name's spellings. While `search`
+  returns a `nextOffset` that is not null there are more hits; `transcript_find` across a show
+  doesn't page (at most 50 lines): when its `total` exceeds `returned`, narrow it to a `sessionId`
+  (and `fromSec`/`toSec`). `topics_list` for sessions with hits: a topic's range often
   bounds the discussion.
 
 Then read context with `transcript_text {sessionId, fromSec: start - 90, toSec: start + 180,
