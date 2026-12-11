@@ -170,15 +170,15 @@ publishes `invalidate transcript`. It must be deterministic: same inputs, same r
 ### Speakers
 
 - `speakers` (`id`, `team_id`, `name`, `wiki_page_id` nullable, `kind`: host | guest | other).
-- `speaker_voiceprints` (`speaker_id`, `embedding`, `model`, `source_session_id`, `consented_by`,
-  `consented_at`). Stored only after someone confirms the person in the UI or via
-  `speakers.confirm` with `enrollVoice: true`. `speakers.forgetVoice` deletes all prints and
-  re-syncs the `~/stt` profile.
+- `speaker_voiceprints` (`speaker_id`, `embedding`, `model`, `source_session_id`, `run_id`,
+  `cluster`, `consented_by`, `consented_at`). Stored only when someone names a cluster with
+  `transcript.edit { speakerLabel, speaker, enrollVoice: true }` (no UI yet).
+  `transcript.forgetVoice` deletes all prints and resends the `~/stt` profile.
 - `session_speakers` (`session_id`, `run_id`, `cluster`, `speaker_id` nullable, `source`:
-  `auto` | `suggested` | `confirmed`, `score`). Auto-apply at `score ≥ 0.85`, suggest at
-  0.65–0.85 (thresholds tuned on real data). Unmatched clusters show as "Speaker A/B".
-- Naming a cluster is an edit: it's recorded, undoable, and enrolls a voiceprint if the person
-  has consented.
+  `auto` | `suggested` | `confirmed`, `score`). Auto-apply at `score ≥ 0.70`, suggest from 0.50
+  (defaults, configurable; not tuned yet). Unmatched clusters show as "Speaker A/B".
+- Naming a cluster is an edit: it's recorded and undoable, and enrolls a voiceprint only with
+  `enrollVoice: true` (the caller consents; undoing the enrollment deletes the print).
 
 Once speakers are linked to wiki person pages, the knowledge graph gets "everything Tom said"
 straight from the data, without agents inferring it.
@@ -219,7 +219,7 @@ AutoLogger builds the profile from show/session key terms, episode titles, wiki 
 (people, bits), proper nouns from corrected transcripts, confirmed voiceprints and promoted edits,
 and PUTs it when any of those change (debounced). Voiceprints from another embedding model than
 `~/stt`'s (`GET /healthz` → `speakerModel`) are skipped. `GET /healthz` also reports
-`matchThresholds` (`auto` 0.70, `suggest` 0.50; configurable, tuned in phase 3): runs carry
+`matchThresholds` (`auto` 0.70, `suggest` 0.50; configurable, not tuned yet): runs carry
 `match` from `suggest` up, and AutoLogger auto-applies from `auto`.
 
 ### Jobs
@@ -312,18 +312,18 @@ the chunk runs; edits made live re-anchor.
 
 ## Ops (MCP surface)
 
-| Op                                                      | Replaces / notes                                                                                                                                                                                                  |
-| ------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `transcript.text`                                       | Same output shape, from turns; speaker names from the registry; `provisional` marker; options `spans: true` (inline `[laughter 2.8s]`), `lowConfidence: true` (mark doubtful words `⟨Ng?⟩`)                       |
-| `transcript.edit`                                       | Replaces `updateSegment(s)`, `mergeSegments`, `splitSegment`, `renameSpeaker`. `edits: [{ atSec \| fromSec,toSec, find?, replace?, text?, speaker? }]`; `find` scoped to the range; one change-log group per call |
-| `transcript.review`                                     | `kind: lowConfidence \| conflicts \| unknownSpeakers \| suggestedSpeakers`: the worklist for cleanup agents                                                                                                       |
-| `transcript.find`                                       | Searches turns; returns `@sec` refs, no ids                                                                                                                                                                       |
-| `transcript.spans`                                      | Non-speech, quality, emotion, cut points over a range, for clips and audio-issue events                                                                                                                           |
-| `transcript.runs`, `transcript.setActiveRun`            | Run history and rollback                                                                                                                                                                                          |
-| `transcript.promote`                                    | Turn an edit (or a find/replace) into team vocabulary/correction → profile sync                                                                                                                                   |
-| `speakers.list/create/update/confirm/merge/forgetVoice` | Team registry; `confirm` names a session cluster and optionally enrolls the voice                                                                                                                                 |
-| `moments.search`                                        | Adds audio windows and span kinds to the blend                                                                                                                                                                    |
-| `media.retranscribe`                                    | New run, never deletes                                                                                                                                                                                            |
+| Op                                           | Replaces / notes                                                                                                                                                                                                  |
+| -------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `transcript.text`                            | Same output shape, from turns; speaker names from the registry; `provisional` marker; options `spans: true` (inline `[laughter 2.8s]`), `lowConfidence: true` (mark doubtful words `⟨Ng?⟩`)                       |
+| `transcript.edit`                            | Replaces `updateSegment(s)`, `mergeSegments`, `splitSegment`, `renameSpeaker`. `edits: [{ atSec \| fromSec,toSec, find?, replace?, text?, speaker? }]`; `find` scoped to the range; one change-log group per call |
+| `transcript.review`                          | `kind: lowConfidence \| conflicts \| unknownSpeakers \| suggestedSpeakers`: the worklist for cleanup agents                                                                                                       |
+| `transcript.find`                            | Searches turns; returns `@sec` refs, no ids                                                                                                                                                                       |
+| `transcript.spans`                           | Non-speech, quality, emotion, cut points over a range, for clips and audio-issue events                                                                                                                           |
+| `transcript.runs`, `transcript.setActiveRun` | Run history and rollback                                                                                                                                                                                          |
+| `transcript.promote`                         | Turn an edit (or a find/replace) into team vocabulary/correction → profile sync                                                                                                                                   |
+| `transcript.forgetVoice`                     | Deletes a team speaker's voiceprints (Study: `recordings.forgetVoice`); enrolling is `transcript.edit` `enrollVoice`                                                                                              |
+| `moments.search`                             | Adds audio windows and span kinds to the blend                                                                                                                                                                    |
+| `media.retranscribe`                         | New run, never deletes                                                                                                                                                                                            |
 
 Clean break: the old ops are removed in the same change that adds `transcript.edit`, and the
 plugins' skills and agents are updated with it (no aliases, so agents never see two ways to do
@@ -365,7 +365,7 @@ seeds from `transcript.spans` (laughter, applause).
    and is independent of the model.
 2. **`~/stt` batch** (`final` jobs, profiles with vocabulary/rules). Deepgram adapter in
    `~/stt` until the model is good enough.
-3. **Speakers registry + voiceprints + auto-ID.**
+3. **Speakers registry + voiceprints + auto-ID.** (Built: see "Phase 3 as built".)
 4. **Near-live chunks.**
 5. **Spans, cut points, energy, audio embeddings** in search and skills; per-team adapters.
 

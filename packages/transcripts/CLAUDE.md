@@ -66,7 +66,8 @@ order).
   `lockTranscript`** (per-session advisory lock), then `resolveTranscript` and
   `publishTranscript`.
 - **Writes are change-logged**: `ctx.record` with before/after (`transcript_edit`,
-  `session_speaker`, `stt_run`); runs are never edited, only activated.
+  `session_speaker`, `stt_run`, `speaker_voiceprint`: never with the embedding, and a forget is
+  never undone); runs are never edited, only activated.
 - **Op descriptions are agent documentation**; MCP tool names are a public API.
 - Erasable TypeScript only; relative imports end in `.ts`. Raw SQL names tables unqualified
   (the variant's search_path includes `transcripts`) or schema-qualified.

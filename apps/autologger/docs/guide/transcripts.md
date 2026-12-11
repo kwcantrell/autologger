@@ -125,7 +125,7 @@ lists words the transcriber was unsure of (`"lowConfidence"`) and voices nobody 
 
 ## Recognising voices
 
-When the self-hosted stt transcriber names a speaker's voice, an agent can also keep that voice,
+When an agent names a voice the self-hosted stt transcriber labelled ("Speaker 2"), it can also keep that voice,
 with the person's consent (a host may agree for a guest): `transcript_edit` with
 `{ speakerLabel: "Speaker 2", speaker: "Dana Kim", enrollVoice: true }`. Later stt
 transcriptions of the team then name Dana by themselves when the voice matches closely (a score

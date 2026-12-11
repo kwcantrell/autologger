@@ -19,6 +19,7 @@ session's changes; the **Changes** page shows a whole show's.
 | Topics                 | Added, edited, replaced and deleted topics.                          |
 | Transcript             | Edited lines, renamed speakers, merges, splits, imports.             |
 | Speakers               | Renamed speakers.                                                    |
+| Voices                 | Enrolled voices (undo deletes it); a forgotten voice is not undone.  |
 | Transcriptions         | Switching to another transcription of a recording.                   |
 | Transcription settings | Key terms and rules taught to the show from a session.               |
 | Recording status       | A recording marked transcribed by an import.                         |

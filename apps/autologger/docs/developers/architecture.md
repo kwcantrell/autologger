@@ -130,7 +130,7 @@ run it from a shell): the random `wup_` id of an unexpired `wiki_uploads` slot, 
 ## Change log, attribution and undo
 
 Writes to session and show content (`events`, `topics`, `transcript_edits`, `session_speakers`,
-the active STT run, `dashboards`, `wiki_pages`, `categories`) call `ctx.record({ entity, id, before, after, sessionId?, showId })` in
+enrolled voiceprints (`speaker_voiceprint`), the active STT run, `dashboards`, `wiki_pages`, `categories`) call `ctx.record({ entity, id, before, after, sessionId?, showId })` in
 the same transaction. Each change row stores the actor, the surface (`via`), the MCP client name,
 the op name and the before/after JSON. `changes.revert` restores `before` (or deletes when
 `before` is null) and is itself recorded. The restore is the kernel's `revertChange`: each entity

@@ -46,8 +46,10 @@ applies corrections word by word after decoding.
 
 ## Speakers (`speakers[]`)
 
-Confirmed voiceprints, each `{v, model}` with the model `~/stt` reports in `/healthz`
-(`speakerModel`). Match thresholds: `matchThresholds` in `/healthz`.
+Enrolled voiceprints (named with consent, newest 20 per team speaker), each `{v, model}` with
+the model `~/stt` reports in `/healthz` (`speakerModel`); a bare string takes the service's own
+model. `id` is the team speaker id, which a run's `match` returns. Match thresholds:
+`matchThresholds` in `/healthz`.
 
 ## Rules (`rules[]`)
 
