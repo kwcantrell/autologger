@@ -49,7 +49,8 @@ Study shares the dev stack's services by URL only; nothing in it talks to AutoLo
 - A space opens on its **Overview**, which shows:
   - totals: pages, claims, quote citations, documents and sources;
   - **Needs you**: proposed documents, skill pages to approve, failed fetches and failing feeds;
-  - topic cards;
+  - topic cards; a space manager edits the topic map from there (**Edit topics**: add, rename,
+    reorder, remove), beside the groups of pages no topic covers;
   - recent activity, summarised per day and per person or agent.
 - The **sidebar** holds the space's sections:
   - Overview and Wiki

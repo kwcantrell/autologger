@@ -306,6 +306,11 @@ export const studyKnowledgeOpInputs = {
       .string()
       .regex(/^c[1-9][0-9]{0,4}$/, 'a community id from wiki_communities, e.g. c3')
       .optional(),
+    /** With community: its fingerprint from that call; a community that changed since answers conflict. */
+    fingerprint: z
+      .string()
+      .regex(/^[0-9a-f]{12}$/, 'a community fingerprint from wiki_communities')
+      .optional(),
     limit: z.number().int().min(1).max(50).default(20),
     offset: z.number().int().min(0).max(10_000).default(0),
   }),
@@ -406,6 +411,11 @@ export interface WikiCommunity {
    * only drops the smallest, last ones).
    */
   id: string;
+  /**
+   * A short hash of its sorted page ids: passed back with `community`, a community whose pages
+   * changed since answers conflict instead of naming different pages under the same id.
+   */
+  fingerprint: string;
   size: number;
   /** From pageOffset, pagesPerCommunity at most. */
   pages: CommunityPage[];
@@ -424,7 +434,7 @@ export interface WikiCommunity {
 }
 
 export interface WikiCommunities {
-  /** Pages in the graph (the space's pages less the main hub and topic hub pages). */
+  /** Pages in the graph (the space's pages less the main hub and the topic hubs: pages its `## Topics` lists or a `**Hub:**` line names). */
   pages: number;
   /** Distinct page pairs joined by a link or a shared source. */
   edges: number;

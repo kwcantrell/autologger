@@ -1344,7 +1344,8 @@ describe('wiki.communities', () => {
     const { agent } = await setup(); // "Retries" cites doc_retry and doc_blog, with no hub line
     const up = (kind: string, title: string, bodyMd: string) =>
       call(agent, 'wiki.upsert', { showId: COURSE, kind, title, bodyMd });
-    await up('hub', 'Course hub', '## Topics\n- [[Reliability]]\n- [[Cost]]');
+    // Evaluation is on the topic map, but no page is filed under it yet.
+    await up('hub', 'Course hub', '## Topics\n- [[Reliability]]\n- [[Cost]]\n- [[Evaluation]]');
     await up('concept', 'Reliability', '### Practices\n- [[Backoff]]\n- [[Timeouts]]');
     await up('concept', 'Cost', '### Practices\n- [[Budgets]]');
     const rel = (t: string, more: string) =>
@@ -1354,7 +1355,8 @@ describe('wiki.communities', () => {
     await rel('Circuit breakers', 'See [[Backoff]] and [[Timeouts]].');
     // A group no hub covers: two hubless pages and one under Cost, tied by links.
     await up('concept', 'Evals', 'See [[Graders]] and [[Budgets]].');
-    await up('concept', 'Graders', 'See [[Budgets]].');
+    await up('concept', 'Graders', 'See [[Budgets]]. Also relevant to [[Evaluation]].');
+    await up('concept', 'Evaluation', 'What to measure.');
     await up('practice', 'Budgets', '**Hub:** [[Cost]]\n\nSee [[Evals]].');
     await up('concept', 'Loner', 'Nothing links here.');
 
@@ -1387,9 +1389,13 @@ describe('wiki.communities', () => {
     expect(big).toMatchObject({ total: 1, small: 1 });
 
     // One community read in parts.
+    const fingerprint = all.communities[0].fingerprint;
+    expect(fingerprint).toMatch(/^[0-9a-f]{12}$/);
+    expect(all.communities[1].fingerprint).not.toBe(fingerprint);
     const first = await call(agent, 'wiki.communities', {
       showId: COURSE,
       community: 'c1',
+      fingerprint,
       pagesPerCommunity: 3,
     });
     expect(first.communities).toHaveLength(1);
@@ -1410,10 +1416,23 @@ describe('wiki.communities', () => {
       'not_found',
     );
 
+    expect(
+      await codeOf(
+        call(agent, 'wiki.communities', { showId: COURSE, fingerprint: 'abcdef012345' }),
+      ),
+    ).toBe('bad_request');
+
     // A page under a hub stays content even when another page names it on its hub line.
     await up('practice', 'Stray', '**Hub:** [[Backoff]]\n\nSee [[Timeouts]].');
     const stray = await call(agent, 'wiki.communities', { showId: COURSE, pagesPerCommunity: 20 });
     expect(stray.pages).toBe(9);
+    // c1 gained a page: its old fingerprint no longer matches.
+    expect(stray.communities[0].fingerprint).not.toBe(fingerprint);
+    expect(
+      await codeOf(
+        call(agent, 'wiki.communities', { showId: COURSE, community: 'c1', fingerprint }),
+      ),
+    ).toBe('conflict');
 
     const stranger = await makeActor('mcp');
     expect(await codeOf(call(stranger, 'wiki.communities', { showId: COURSE }))).toBe('not_found');
