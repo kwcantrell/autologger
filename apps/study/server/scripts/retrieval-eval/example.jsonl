@@ -1,6 +1,7 @@
 // One query per line (lines starting with // are skipped). Replace the space id with yours.
-// pages: titles of the wiki pages that answer it; sections: document URL and outline path (documents_read) that answer it.
+// pages: titles of the wiki pages that answer it; hubs: topic hubs a thematic answer spans; sections: document URL and outline path (documents_read) that answer it.
 // A subsection of a gold path is a hit too; add "subsections": false to a section to accept only the section itself.
 {"id": "tools-paraphrase", "type": "paraphrase", "query": "a tool's output keeps flooding the context window, what limits should it have", "spaceId": "<spaceId>", "pages": ["Designing search tools for agents"], "sections": [{"url": "https://www.anthropic.com/research/writing-tools-for-agents", "path": "3.4"}]}
 {"id": "tools-keyword", "type": "keyword", "query": "search_logs instead of read_logs", "spaceId": "<spaceId>", "pages": ["Designing search tools for agents"], "sections": [{"url": "https://www.anthropic.com/research/writing-tools-for-agents", "path": "3.1", "subsections": false}]}
 {"id": "agentic-vague", "type": "vague", "query": "the thing about starting with short broad searches and then narrowing down", "spaceId": "<spaceId>", "pages": ["Agentic search"]}
+{"id": "ops-thematic", "type": "thematic", "query": "what can go wrong when we run Claude agents in production, and how do we catch it", "spaceId": "<spaceId>", "hubs": ["Reliability: retries, idempotency, rate limits, fallbacks", "Observability and tracing", "Evals and testing", "Deployment and operations"]}

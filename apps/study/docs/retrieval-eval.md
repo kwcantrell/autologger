@@ -26,6 +26,9 @@ it, overall and per query `type`:
   whole branch. A parent of the gold section is not in it;
 - **exact@k** (`documents-find`, shown at 10, not gated): as section@k without subsections, so
   how often the very section named is found;
+- **hub@k** (`wiki-search`, shown at 5, 10 and 20 when the set has `hubs`, not gated): the share
+  of the query's gold topic hubs that a top-k page reaches — the hub page itself or a page whose
+  `**Hub:**` line names it. It measures breadth for thematic questions, whose answer spans hubs;
 - **mrr**: the reciprocal rank of the first gold hit (0 when none is in the top 20),
 
 for k = 1, 3, 5, 10 and 20.
@@ -55,11 +58,16 @@ One JSON object per line ([example](../server/scripts/retrieval-eval/example.jso
   `"subsections": false` when the answer is the section's own text and its subsections are about
   something else, and for a PDF whose outline numbers unnumbered headings by counter ("3" may
   not be the parent of "3.1" there).
+- `hubs`: titles of the topic hubs a **thematic** question's answer spans (questions about the
+  whole space or across topics: "what are the main risks of running agents in production"). List
+  every hub a complete answer needs; `pages` may name a few key pages besides.
 - Lines starting with `//` are skipped (comments).
-- At least one of the two. A query without `sections` is left out of `documents-find`'s means,
+- At least one of `pages`, `hubs` and `sections`. A query without `sections` is left out of `documents-find`'s means,
   and one without `pages` out of `wiki-search`'s.
 - `type`: mix **paraphrases** (no words in common with the answer: what search by meaning is
-  for), **keyword** questions (names, identifiers, rare words) and **vague** ones. Hold some
+  for), **keyword** questions (names, identifiers, rare words), **vague** ones and **thematic**
+  ones (with `hubs`). A low hub@10 on thematic queries says one ranked search can't answer them:
+  agents should use `wiki_communities` and the `study:survey` skill. Hold some
   out: don't tune on the queries you report.
 - Write the gold by reading the pages and documents, not from search results, or the set only
   measures what search already finds.
