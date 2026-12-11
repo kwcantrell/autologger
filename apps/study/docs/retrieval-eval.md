@@ -10,10 +10,10 @@ AutoLogger's counterpart, for `search` and `moments_search`, is
 It calls the two tools the way agents do (HTTP RPC with a personal access token, so the MCP
 surface):
 
-| System           | Call                                     | Gold           |
-| ---------------- | ---------------------------------------- | -------------- |
-| `wiki-search`    | `wiki.search {showId: spaceId, query}`   | `pages`        |
-| `documents-find` | `documents.find {spaceId, query}`        | `sections`     |
+| System           | Call                                   | Gold       |
+| ---------------- | -------------------------------------- | ---------- |
+| `wiki-search`    | `wiki.search {showId: spaceId, query}` | `pages`    |
+| `documents-find` | `documents.find {spaceId, query}`      | `sections` |
 
 For each it reads the top 20 results and reports, averaged over the queries that have gold for
 it, overall and per query `type`:
@@ -37,7 +37,9 @@ One JSON object per line ([example](../server/scripts/retrieval-eval/example.jso
   "query": "a tool's output keeps flooding the context window, what limits should it have",
   "spaceId": "spc_…",
   "pages": ["Designing search tools for agents"],
-  "sections": [{ "url": "https://www.anthropic.com/research/writing-tools-for-agents", "path": "3.4" }]
+  "sections": [
+    { "url": "https://www.anthropic.com/research/writing-tools-for-agents", "path": "3.4" }
+  ]
 }
 ```
 
