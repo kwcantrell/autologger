@@ -10,7 +10,7 @@
 // - Objects under a live session's prefix that no `audio_segments.object_key` / `peaks_key` of
 //   that session points at (an import that crashed between upload and insert, a failed
 
-//   best-effort delete in media.deleteSegment, peaks stored for a segment deleted meanwhile).
+//   best-effort delete in media.delete, peaks stored for a segment deleted meanwhile).
 //   Listing every live session is a full bucket scan, so each run checks at most
 //   MEDIA_SWEEP_LIVE_SESSIONS of them, continuing after the last session the previous run of this
 //   process checked (in id order, wrapping around).

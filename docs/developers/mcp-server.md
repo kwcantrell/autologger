@@ -43,7 +43,7 @@ then `/mcp` → **Authenticate**; a browser window opens on the AutoLogger conse
 1. **Settings → Connectors → Add custom connector**.
 2. Name it “AutoLogger” and enter `https://autologger.example.com/mcp`. Leave the OAuth client
    fields empty — the client registers itself (dynamic client registration).
-3. Click **Connect**. You are sent to AutoLogger; sign in if needed and choose **Allow** on the
+3. Click **Connect**. You are sent to AutoLogger; sign in if needed and choose **Approve** on the
    consent screen. The connector then appears under **Settings › Agents** as a connected app.
 
 Accounts waiting for administrator approval cannot authorise agents.
@@ -91,5 +91,6 @@ With the server running (`DEV_LOGIN=1`):
 cd apps/autologger/server
 node scripts/mcp-smoke.ts http://localhost:18081           # PAT + full OAuth flow
 node scripts/mcp-sdk-client.ts http://localhost:18081 alp_…  # official SDK client
-npx vitest run src/mcp                                     # PKCE / redirect / rotation rules
+npm test -w @autologger/host                               # PKCE / redirect / rotation rules (oauth-core.test.ts)
+npx vitest run src/test/mcp.test.ts                        # AutoLogger's MCP tools
 ```

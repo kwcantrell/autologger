@@ -57,7 +57,8 @@ Transcription runs with Deepgram (`DEEPGRAM_API_KEY`) or with the self-hosted se
   STT_TOKEN=… .venv/bin/python -m stt` (port 8090). See `apps/stt/README.md` for its settings,
   including the accurate model (`STT_ACCURATE_MODEL`, about 66 GB of memory).
 
-Set `STT_URL` (e.g. `http://localhost:8090`) and `STT_TOKEN` for the app and worker. The worker
+Set `STT_URL` (e.g. `http://localhost:8090`) and `STT_TOKEN` for the app and worker (with
+`compose.yaml`, add them to its `x-app-env` block: see Environment below). The worker
 polls job status; the service's signed callbacks are not used yet. The nightly accurate re-run
 window (`STT_RERUN_HOUR`) is in the worker's local time (set its `TZ`).
 
@@ -70,10 +71,7 @@ names that its YouTube comments mention. This goes only to the self-hosted servi
 `STT_URL`, which caches the profile (deleting the team deletes it there); no third party
 receives it. Deepgram shows send only their key terms, as before.
 
-Deploy order for this
-change: run migration 0045 (additive columns and the `stt_profiles` table) before starting the
-new app and worker; Deepgram stays every show's default, so nothing changes until a show picks
-`stt`.
+Deepgram stays every show's default, so nothing changes until a show picks `stt`.
 
 ## Media & worker
 
@@ -82,6 +80,11 @@ URLs, so audio bytes never pass through the app server. Transcription and YouTub
 the **worker** (`apps/autologger/server/src/worker/main.ts`), a second entrypoint of the server codebase.
 
 ### Environment
+
+With `docker compose up` (`compose.yaml`), the app and worker containers get only the variables
+listed in its `x-app-env` block: S3, Deepgram, Google, YouTube cookies and the site settings. To use
+any other variable below (`STT_*`, `EMBED_*`, worker concurrency, the media sweep…), add it to
+`x-app-env` as well (#516).
 
 | Variable                                                | Used by     | Purpose                                                                                                                                                                                                                                                                                                                                                                                                                                    |
 | ------------------------------------------------------- | ----------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
@@ -205,9 +208,9 @@ MinIO is not used: its community container images are no longer published.
 ### Running the worker
 
 ```sh
-npm run dev:worker -w apps/autologger/server     # watch mode, reads ../../.env
+npm run dev:worker -w apps/autologger/server     # watch mode, reads the repo root .env
 # or
-cd apps/autologger/server && node --env-file=../../.env src/worker/main.ts
+cd apps/autologger/server && node --env-file=../../../.env src/worker/main.ts
 ```
 
 Or in Docker, with `yt-dlp` and `ffmpeg` from the image so they need not be installed on the host
@@ -253,9 +256,10 @@ In production: `node src/worker/main.ts` with the same environment as the app (c
   for queued jobs sums `concurrency` over rows seen in the last 45 s (capped at 256 slots, falling
   back to the API's `WORKER_CONCURRENCY` when none is live) and lets each job ahead take the
   earliest slot freed by a running job. A crashed worker's row simply goes stale.
-- **transcribe**: streams the object from S3 to Deepgram, stores the result as an STT run and rebuilds the session's `transcript_turns`
+- **transcribe**: streams the object from S3 to Deepgram (or hands the stt service a presigned URL and polls it), stores the result as an STT run, activates it (re-anchoring edits) and rebuilds the session's `transcript_turns`
   (speaker `Speaker N`, times offset by the segment's `startSec`) and replaces that segment's previous
-  transcript in one transaction. Machine writes are not recorded in the change log.
+  transcript in one transaction. The run itself is not change-logged; the show's transcript rules
+  applied to it are, as worker edits.
   Diarization is requested with `diarize_model=latest` (Deepgram's v2 batch diarizer); the
   deprecated `diarize=true` always ran v1, in use when speakers came back merged or swapped in two-person
   interviews (#169). Deepgram takes no speaker-count hint. An utterance whose words change speaker
@@ -285,7 +289,7 @@ In production: `node src/worker/main.ts` with the same environment as the app (c
   (`--download-sections`, ≤720p, `--force-keyframes-at-cuts`), ffmpeg re-encodes every part to
   1280×720 30 fps H.264 + 48 kHz stereo AAC and concatenates them (`-c copy`, `+faststart`) into
   `shows/<showId>/compilations/<id>.mp4`. Progress ("clip 3/12: downloading") goes to the job and
-  the `compilations` row; changes are published as `compilation_changed` on `show:<id>` (show
+  the `compilations` row; changes are published as `compilation_changed` on `scope:show:<id>` (show
   socket → the web Compilations page; `compilations.get` waitSec). Needs ffmpeg (and ffprobe for
   the measured length) and yt-dlp; a worker without ffmpeg does not claim compile jobs.
   A compilation created with `buildLocally` gets no compile job: the local import helper builds
@@ -307,7 +311,7 @@ In production: `node src/worker/main.ts` with the same environment as the app (c
   rows count only once they are an hour old.
   Under a live session, objects that match no `audio_segments.object_key` / `peaks_key` of that
   session (an import that crashed between upload and insert, a failed best-effort delete in
-  `media.deleteSegment`, peaks stored for a segment deleted meanwhile) are removed once the object
+  `media.delete`, peaks stored for a segment deleted meanwhile) are removed once the object
   itself is older than the grace period. Listing every live session is a full bucket scan, so each
   run checks only `MEDIA_SWEEP_LIVE_SESSIONS` of them, in id order after the last one that worker
   process checked, wrapping around (a restart starts over).

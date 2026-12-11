@@ -16,18 +16,19 @@ drift from the wiki.
 
 ## The model
 
-Everything is a projection of stored data; nothing new is persisted.
+Everything is a projection of stored data; nothing new is persisted (apart from the embedding
+index behind passage moments).
 
-| Graph element                                         | Comes from                                                                                          |
-| ----------------------------------------------------- | --------------------------------------------------------------------------------------------------- |
-| **Show** node                                         | the show                                                                                            |
-| **Episode** nodes                                     | sessions (episode order: episode numbers when every session has one, else episode date; then title) |
-| **Entity** nodes: Person, Bit, Topic, Recap, Question | live wiki pages by kind, with aliases and the first paragraph as summary                            |
-| `PART_OF` episode → show                              | sessions                                                                                            |
-| `RECAP_OF` recap → episode                            | a session page's `sessionId`                                                                        |
-| `LINKS_TO` page → page                                | `[[links]]` resolved through titles and aliases                                                     |
-| `APPEARS_IN` entity → episode (with a count)          | citations about the entity in that episode                                                          |
-| **Moments**                                           | wiki citations, topics, events (and transcript lines when searching)                                |
+| Graph element                                              | Comes from                                                                                          |
+| ---------------------------------------------------------- | --------------------------------------------------------------------------------------------------- |
+| **Show** node                                              | the show                                                                                            |
+| **Episode** nodes                                          | sessions (episode order: episode numbers when every session has one, else episode date; then title) |
+| **Entity** nodes: Person, Bit, Topic, Recap, Question, Hub | live wiki pages by kind, with aliases and the first paragraph as summary                            |
+| `PART_OF` episode → show                                   | sessions                                                                                            |
+| `RECAP_OF` recap → episode                                 | a session page's `sessionId`                                                                        |
+| `LINKS_TO` page → page                                     | `[[links]]` resolved through titles and aliases                                                     |
+| `APPEARS_IN` entity → episode (with a count)               | citations about the entity in that episode                                                          |
+| **Moments**                                                | wiki citations, topics, events (and transcript lines and passages when searching)                   |
 
 ### Moments — the unit of search
 
@@ -48,6 +49,8 @@ the session start), a title, a text saying what happens, and the **entities** it
 - **Event moments** are logged events (category, message; no end). "Note" events (editorial
   notes such as "speakers named by hand") are found by query but never tagged with entities.
 - **Transcript moments** are transcript lines, only when searching (by query or entity name).
+- **Passage moments** are transcript windows found by meaning, only when embeddings are
+  configured (`EMBED_URL`).
 
 Topics, events and transcript lines carry no links, so their entities are found by whole-word,
 case-insensitive matches of page titles and aliases (3+ characters) in their text. Aliases matter:
