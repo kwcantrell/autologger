@@ -90,6 +90,11 @@ export const sttRuns = transcripts.table(
       .notNull()
       .default('done'),
     active: boolean('active').notNull().default(false),
+    /**
+     * When the run last became, or stopped being, its recording's transcript (activateRun,
+     * deactivateRun); null for runs never switched since this column was added (#535).
+     */
+    switchedAt: ts('switched_at'),
     blobKey: text('blob_key'),
     words: jsonb('words').$type<TranscriptRunWords>().notNull(),
     speakers: jsonb('speakers').$type<TranscriptRunSpeaker[]>().notNull().default([]),
