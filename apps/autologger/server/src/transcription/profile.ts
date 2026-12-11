@@ -20,6 +20,10 @@ const MAX_TERM = 50;
 const MAX_CORRECTION_CANDIDATES = 1000;
 /** Latest sessions whose turns are scanned for spoken web addresses (no index for the regex). */
 const URL_SCAN_SESSIONS = 300;
+/** Distinct words (and doubtful terms) checked against the team's speech per build, one indexed
+ * lookup each; a big team's guessed terms have a few thousand. Words past the cap count as not
+ * ordinary; doubtful terms past it are left out. */
+const MAX_CHECKED_WORDS = 10_000;
 /** Each profile query gives up after this long (the job then retries). */
 const PROFILE_STATEMENT_TIMEOUT = '30s';
 /** A built profile is reused this long per team, so a batch of jobs builds it once. */
@@ -49,7 +53,8 @@ const COMMON = new Set(
     'guy guys dude god jesus mom dad monday tuesday wednesday thursday friday saturday sunday january ' +
     'february march april may june july august september october november december english american ' +
     'and but because also how why who whatever anyway honestly look listen dude bro hey hi hello thank ' +
-    'thanks sorry please wow damn shit fuck fucking holy mister mr mrs ms dr doctor sir'
+    'thanks sorry please wow damn shit fuck fucking holy mister mr mrs ms dr doctor sir ' +
+    "i'm i'll i've i'd you're you've we're they're"
   ).split(/\s+/),
 );
 
@@ -210,8 +215,9 @@ export async function buildTeamProfile(db: Db, teamId: string): Promise<SttProfi
   }
 
   // Guessed names (proper nouns in corrections, ad reads, chapter titles, wiki bits/topics) are
-  // checked against the team's own speech before they go in: see `ordinaryWords` below.
-  const guessed: Term[] = [];
+  // checked against the team's own speech before they go in: see `ordinaryWords` below. `loose`
+  // marks the weakest sources (chapter titles, wiki bits and topics), title-cased throughout.
+  const guessed: (Term & { loose?: boolean })[] = [];
 
   // Weight 2: what agents and people corrected: proper nouns and web addresses in edits.
   const edits = rowsOf<{ from_text: string; to_text: string }>(
@@ -270,7 +276,7 @@ export async function buildTeamProfile(db: Db, teamId: string): Promise<SttProfi
   );
   for (const b of bits)
     for (const t of [b.title, ...(b.aliases ?? [])])
-      if (t.split(/\s+/).length <= 3) guessed.push({ term: t, weight: 1 });
+      if (t.split(/\s+/).length <= 3) guessed.push({ term: t, weight: 1, loose: true });
   const chapters = rowsOf<{ title: string }>(
     await db.execute(sql`
       select tp.title from topics tp
@@ -282,21 +288,41 @@ export async function buildTeamProfile(db: Db, teamId: string): Promise<SttProfi
     chapters.map((c) => ` ${c.title}`),
     1,
   ))
-    guessed.push({ term: n, weight: 1 });
+    guessed.push({ term: n, weight: 1, loose: true });
 
-  // A guessed term whose every word the team says in lower case ("News", "Move", "Announcement",
-  // "Watch", "Good News": title-case chapter titles and ad-read notes) is not a name; boosting it
-  // would capitalize ordinary words in every transcript.
+  // A guessed term must look like a name to the team's own transcripts. One whose every word the
+  // team says in lower case ("News", "Move", "Good News": title-case chapter titles and ad-read
+  // notes), or a single plain word from a title-cased source the team rarely says ("Holidays",
+  // "Coughing", "Nail-clipper"), would otherwise be boosted, and stt's name snapping would
+  // capitalize it in every transcript. Such a term goes in only when written like a name (a
+  // capital after a lower-case letter: "YouTube") or when the transcripts capitalize it
+  // mid-sentence at least as often as they write it in lower case ("at the Comedy Store", "flew
+  // to Zurich"; a possessive by its name). An acronym ("NASA") is doubtful only if its letters are
+  // said as a word. On the dev teams this kept names said once or twice (Putin, Zurich) and
+  // multi-word names of ordinary words (Key West, Mint Mobile) and dropped the ordinary words.
   const ordinary = await ordinaryWords(
     db,
     teamId,
     guessed.flatMap((t) => wordsOf(t.term)),
   );
-  for (const t of guessed) {
+  const nameLike = guessed.filter((t) => {
     const ws = wordsOf(t.term);
-    if (ws.length && ws.every((w) => ordinary.has(w) || COMMON.has(w))) continue;
-    terms.push(t);
-  }
+    return !(ws.length && ws.every((w) => COMMON.has(w)));
+  });
+  const doubtful = (t: { term: string; loose?: boolean }) => {
+    const ws = wordsOf(t.term);
+    if (/\p{Ll}\p{Lu}/u.test(t.term)) return false; // "YouTube", "McDonald's"
+    if (ws.length && ws.every((w) => ordinary.has(w) || COMMON.has(w))) return true;
+    return !!t.loose && /^\p{Lu}[\p{Ll}'’]+(-[\p{Ll}'’]+)*$/u.test(t.term.trim());
+  };
+  const base = (term: string) => term.trim().replace(/['’]s$/, '');
+  const named = await capitalizedTerms(
+    db,
+    teamId,
+    nameLike.filter(doubtful).map((t) => base(t.term)),
+  );
+  for (const t of nameLike)
+    if (!doubtful(t) || named.has(base(t.term))) terms.push({ term: t.term, weight: t.weight });
 
   const vocabulary = mergeTerms(terms);
   const known = new Set(vocabulary.map((t) => t.term.toLowerCase()));
@@ -332,28 +358,87 @@ function wordsOf(term: string): string[] {
     .filter((w) => /^[a-z][a-z']{1,40}$/.test(w));
 }
 
+/** Words or terms checked per statement, so a big team's check is several short statements. */
+const CHECK_BATCH = 250;
+
+/** `check` over `items` in batches of CHECK_BATCH, the results merged. */
+async function inBatches(
+  items: string[],
+  check: (batch: string[]) => Promise<string[]>,
+): Promise<Set<string>> {
+  const out = new Set<string>();
+  for (let i = 0; i < items.length; i += CHECK_BATCH)
+    for (const x of await check(items.slice(i, i + CHECK_BATCH))) out.add(x);
+  return out;
+}
+
+/** The team's sessions, as a subquery the turn lookups below filter on (`session_id in …`). */
+const teamSessions = (teamId: string) =>
+  sql`(select se.id from sessions se join shows s on s.id = se.show_id where s.team_id = ${teamId})`;
+
 /**
  * Words the team's transcripts use in lower case in at least 2 turns: ordinary words, not names.
- * One indexed query (the turns' full-text index narrows, a case-sensitive match confirms); words
- * whose full-text query is empty (stop words) are matched by the regex alone.
+ * A few statements (CHECK_BATCH words each); each word is looked up through the turns' full-text index (a case-sensitive match
+ * confirms), so a rare word costs a few index hits, not a scan of the team's turns. Stop words
+ * (an empty full-text query) are ordinary.
  */
 async function ordinaryWords(db: Db, teamId: string, words: string[]): Promise<Set<string>> {
-  const unique = [...new Set(words)].sort().slice(0, 1500);
-  if (!unique.length) return new Set();
-  const rows = rowsOf<{ w: string }>(
-    await db.execute(sql`
-      select w from unnest(string_to_array(${unique.join(',')}, ',')) as w
-      where (
+  const unique = [...new Set(words)].sort().slice(0, MAX_CHECKED_WORDS);
+  return inBatches(unique, async (batch) =>
+    rowsOf<{ w: string }>(
+      await db.execute(sql`
+      select w from unnest(string_to_array(${batch.join(',')}, ',')) as w
+      where numnode(plainto_tsquery('english', w)) = 0 or (
         select count(*) from (
           select 1 from transcripts.transcript_turns t
-          join sessions se on se.id = t.session_id join shows s on s.id = se.show_id
-          where s.team_id = ${teamId}
-            and (numnode(plainto_tsquery('english', w)) = 0
-                 or t.search @@ plainto_tsquery('english', w))
+          where t.search @@ plainto_tsquery('english', w)
             and t.text ~ ('\\m' || w || '\\M')
+            and t.session_id in ${teamSessions(teamId)}
           limit 2) x) >= 2`),
+    ).map((r) => r.w),
   );
-  return new Set(rows.map((r) => r.w));
+}
+
+/**
+ * Terms ("Zurich", "Comedy Store") the team's transcripts write like a name: capitalized as here
+ * and mid-sentence (after a word or a comma, not a full stop) in at least one turn, and in at
+ * least as many turns as they write the term in lower case ("Holidays" has a stray capital or
+ * two among a hundred "holidays"), which must be fewer than 20 ("News" has its "Fox News").
+ * Each count goes through the turns' full-text index and stops at 20.
+ */
+async function capitalizedTerms(db: Db, teamId: string, terms: string[]): Promise<Set<string>> {
+  const unique = [...new Set(terms)].sort().slice(0, MAX_CHECKED_WORDS);
+  const pattern = (t: string) =>
+    t.replace(/[.*+?^${}()|[\]\\]/g, '\\$&').replace(/\s+/g, '[[:space:]]+');
+  const pairs = (batch: string[]) =>
+    batch.map((t) => ({
+      t,
+      cap: `[[:alnum:],;]["”’')]?[[:space:]]+${pattern(t)}\\M`,
+      low: `\\m${pattern(t.toLowerCase())}\\M`,
+    }));
+  // `low` is counted only for terms with a capitalized use (most have none).
+  return inBatches(unique, async (batch) =>
+    rowsOf<{ t: string }>(
+      await db.execute(sql`
+      with n as materialized (
+        select p->>'t' as t, p->>'low' as low_re,
+          (select count(*) from (
+            select 1 from transcripts.transcript_turns x
+            where x.search @@ plainto_tsquery('english', p->>'t') and x.text ~ (p->>'cap')
+              and x.session_id in ${teamSessions(teamId)}
+            limit 20) c) as cap
+        from jsonb_array_elements(${JSON.stringify(pairs(batch))}::jsonb) as p
+        where numnode(plainto_tsquery('english', p->>'t')) > 0)
+      select n.t from n cross join lateral (
+        select count(*) as low from (
+          select 1 from transcripts.transcript_turns x
+          where n.cap >= 1
+            and x.search @@ plainto_tsquery('english', n.t) and x.text ~ n.low_re
+            and x.session_id in ${teamSessions(teamId)}
+          limit 20) c) l
+      where n.cap >= 1 and n.cap >= l.low and l.low < 20`),
+    ).map((r) => r.t),
+  );
 }
 
 /**
@@ -369,8 +454,8 @@ async function ordinaryPhrasesOf(db: Db, teamId: string, phrases: string[]): Pro
       where (
         select count(*) from (
           select 1 from transcripts.transcript_turns t
-          join sessions se on se.id = t.session_id join shows s on s.id = se.show_id
-          where s.team_id = ${teamId} and t.search @@ phraseto_tsquery('english', p)
+          where t.search @@ phraseto_tsquery('english', p)
+            and t.session_id in ${teamSessions(teamId)}
           limit 30) x) >= 30`),
   );
   return new Set(rows.map((r) => r.p));
