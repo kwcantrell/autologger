@@ -99,6 +99,8 @@ const jobs = new Map<string, { req: Record<string, unknown>; polls: number; fail
 let profileVersion = 0;
 let lastProfile = '';
 let staleServed = false;
+/** What the fake service's runs say (default: "Hello from stt <quality> today"). */
+let runText: string | undefined;
 
 function runFor(text: string, quality: string) {
   const words = text.split(' ');
@@ -197,7 +199,7 @@ beforeAll(async () => {
       const run =
         scenario === 'invalid_run'
           ? { schema: 'transcript-run/1', model: 'stt-v1', words: { text: ['a'], start: [0] } }
-          : runFor(`Hello from stt ${quality} today`, quality);
+          : runFor(runText ?? `Hello from stt ${quality} today`, quality);
       objects.set(put, gzipSync(JSON.stringify(run)));
       return send(200, { jobId: st[1], status: 'done', progress: 1, model: 'stt-v1@test' });
     }
@@ -213,6 +215,7 @@ beforeEach(async () => {
   await resetDb();
   scenario = 'ok';
   staleServed = false;
+  runText = undefined;
   profilePuts.length = 0;
   jobRequests.length = 0;
   cancels.length = 0;
@@ -649,6 +652,39 @@ describe('profile builder', () => {
     const terms = (profilePuts.at(-1)!.body.vocabulary as { term: string }[]).map((t) => t.term);
     expect(terms).toContain('Waymo Robotaxi Mishap');
     expect(terms).not.toContain('Today');
+  });
+
+  it('keeps a doubtful chapter term only when the transcripts write it like a name', async () => {
+    const { session } = await sttStudio();
+    // Said once, capitalized mid-sentence: what a transcriber does with a name.
+    runText = 'We flew to Zurich, then Kierkegaard spoke at the Comedy Store';
+    await handlers.transcribe.run(
+      await transcribeJob(session.id, { segmentId: await seedRecording(session.id) }),
+    );
+    for (const title of [
+      'Padding',
+      'Zurich',
+      "Kierkegaard's",
+      'NASA',
+      'Nail-clipper',
+      'Comedy Store',
+    ])
+      await db.insert(schema.topics).values({
+        id: newId('top'),
+        sessionId: session.id,
+        startSec: 0,
+        title,
+        via: 'mcp',
+      });
+    forgetCachedProfiles();
+    await handlers.transcribe.run(
+      await transcribeJob(session.id, { segmentId: await seedRecording(session.id) }),
+    );
+    const terms = (profilePuts.at(-1)!.body.vocabulary as { term: string }[]).map((t) => t.term);
+    expect(terms).toEqual(
+      expect.arrayContaining(['Zurich', "Kierkegaard's", 'NASA', 'Comedy Store']),
+    );
+    for (const t of ['Padding', 'Nail-clipper']) expect(terms).not.toContain(t);
   });
 
   it('reuses a built profile for a few minutes, with corrections checked in one query', async () => {
