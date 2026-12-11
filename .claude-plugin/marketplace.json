@@ -11,7 +11,7 @@
       "name": "autologger",
       "source": "./plugins/autologger",
       "description": "Connect Claude to AutoLogger over MCP and work with your sessions: YouTube/playlist import, transcript cleanup, topics, logged moments, dashboards, show and team wikis, a whole-show knowledge graph, questions answered with timecodes (saved as cited wiki pages on request), clip compilations, session briefs and issue reports. Every change is attributed to you and undoable from the session's Agents tab (wiki and event-button changes from the show's Changes page).",
-      "version": "3.0.7",
+      "version": "3.0.8",
       "category": "productivity",
       "tags": ["autologger", "mcp", "production", "transcripts", "knowledge-base", "clips"]
     },
@@ -19,7 +19,7 @@
       "name": "study",
       "source": "./plugins/study",
       "description": "Run a Study research wiki: triage new sources, read each document or recording into quote-cited claims, synthesize practice, pattern, risk and decision pages per topic hub, lint, and build gated Claude Code skill and agent pages from the claims. Needs the Study MCP server added as `study`.",
-      "version": "1.0.7",
+      "version": "1.0.8",
       "category": "productivity",
       "tags": ["study", "research", "wiki", "skills"]
     },
@@ -27,7 +27,7 @@
       "name": "nrvo-dev",
       "source": "./plugins/nrvo-dev",
       "description": "Build Nrvo and its apps (the kernel, modules, AutoLogger and Study): onboarding and the idea-to-PR workflow, one guide per area of the code (ops, schema, kernel, knowledge, transcripts, media, documents, stt, UI, web, Companion, plugins), the dev stack, architecture-review, browser smoke, visual-review, bug-hunt, UI-design, React and stt-eval agents, hooks that protect generated migrations and secrets and keep follow-ups tracked, and MCP connections to your dev server and shadcn/ui. Depends on the impeccable design plugin and four pinned React skill plugins.",
-      "version": "3.0.3",
+      "version": "3.0.4",
       "category": "development",
       "tags": ["nrvo", "development", "contributing", "drizzle", "react", "shadcn", "stt"],
       "dependencies": [

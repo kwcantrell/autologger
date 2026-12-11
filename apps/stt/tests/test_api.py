@@ -140,3 +140,57 @@ def test_cancel_unknown_and_embed_stub(client):
     assert client.post("/v1/jobs/job_nope/cancel", headers=H).status_code == 404
     r = client.post("/v1/embed", json={"texts": ["crowd erupts"], "space": "audio"}, headers=H)
     assert r.status_code == 501
+
+
+def test_accurate_jobs_have_their_own_lane(tmp_path, monkeypatch, fake_s3):
+    """A fast job finishes while an accurate job is still running (e.g. loading its model)."""
+    import threading
+
+    release = threading.Event()
+
+    class SlowAccurate(FakeBackend):
+        def transcribe(self, audio, ctx):
+            if ctx.quality == "accurate":
+                while not release.wait(0.05):
+                    ctx.check()
+            return super().transcribe(audio, ctx)
+
+    monkeypatch.setattr(jobs_mod, "get_backend", lambda name=None: SlowAccurate())
+    fake_s3.files["/audio.webm"] = (FIXTURES / "dialog3.webm").read_bytes()
+    with TestClient(create_app(Settings(token=TOKEN, data_dir=tmp_path))) as c:
+        slow = c.post("/v1/jobs", json=job_body(fake_s3, quality="accurate",
+                                                result={"putUrl": f"{fake_s3.url}/runs/a.json"}), headers=H).json()
+        assert slow["etaSec"] >= 600
+        fast = c.post("/v1/jobs", json=job_body(fake_s3), headers=H).json()
+        assert fast["etaSec"] < 600  # nothing ahead of it in the fast lane
+        assert wait_status(c, fast["jobId"])["status"] == "done"
+        assert c.get(f"/v1/jobs/{slow['jobId']}", headers=H).json()["status"] == "running"
+        assert c.post(f"/v1/jobs/{slow['jobId']}/cancel", headers=H).status_code == 200
+        assert wait_status(c, slow["jobId"])["status"] == "cancelled"
+
+
+def test_restart_ends_jobs_whose_cancel_was_requested(tmp_path):
+    from stt.store import Store
+
+    st = Store(tmp_path / "stt.sqlite3")
+    keep, _ = st.create_job({"quality": "fast"}, None)
+    stop, _ = st.create_job({"quality": "accurate"}, None)
+    assert st.next_queued("fast") == keep and st.next_queued("fast") is None
+    assert st.next_queued("accurate") == stop
+    assert st.request_cancel(stop) == "running"
+    # the process dies here; on restart:
+    assert st.requeue_interrupted() == (1, [stop])
+    assert st.get_job(keep)["status"] == "queued" and st.get_job(stop)["status"] == "cancelled"
+
+
+def test_accurate_model_defaults_to_the_local_copy(tmp_path, monkeypatch):
+    from stt.config import ACCURATE_HF_ID
+
+    monkeypatch.delenv("STT_ACCURATE_MODEL", raising=False)
+    assert Settings(data_dir=tmp_path).accurate_model == ACCURATE_HF_ID
+    local = tmp_path / "models" / "nemotron-3.5-transcribe"
+    local.mkdir(parents=True)
+    (local / "config.json").write_text("{}")
+    assert Settings(data_dir=tmp_path).accurate_model == str(local)
+    monkeypatch.setenv("STT_ACCURATE_MODEL", "/elsewhere")
+    assert Settings(data_dir=tmp_path).accurate_model == "/elsewhere"

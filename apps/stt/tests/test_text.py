@@ -54,3 +54,33 @@ def test_snap_names_leaves_ordinary_and_initial_words():
 
     words = ws("Like,", "I", "said.", "And", "then", "Theo", "and", "Tom", "left", "like", "that")
     assert [w.text for w in snap_names(words, ["Andy", "Tommy", "Lake Tahoe", "Theo"])] == [w.text for w in words]
+
+
+def test_keyterm_casing_leaves_ordinary_words_alone():
+    # A profile that took sentence starts for names ("Because", "Data") must not title-case them.
+    words = ws("because", "the", "data", "is", "here,", "because", "Claude", "reads", "claude", "data.")
+    out = flag_keyterms(words, ["Because", "Data", "Claude"])
+    assert [w.text for w in out] == ["because", "the", "data", "is", "here,", "because", "Claude", "reads",
+                                     "Claude", "data."]
+    assert not out[0].flags & FLAG_KEYTERM and out[8].flags & FLAG_KEYTERM
+
+
+def test_keyterm_casing_lower_case_and_sentence_case_terms():
+    out = flag_keyterms(ws("Agent", "loops", "and", "cost", "and", "latency"), ["agent", "Cost and latency"])
+    assert [w.text for w in out] == ["Agent", "loops", "and", "cost", "and", "latency"]
+    assert all(w.flags & FLAG_KEYTERM for w in out[:1] + out[3:])
+
+
+def test_snap_phrases_fixes_sound_alike_words_of_multi_word_terms():
+    words = ws("So", "cloud", "code", "and", "Cloud", "Desktop.", "Cloud", "Code", "runs", "in", "the", "cloud")
+    out = adapt(words, {"vocabulary": [{"term": "Claude Desktop"}]}, ["Claude Code"])
+    assert [w.text for w in out] == ["So", "Claude", "Code", "and", "Claude", "Desktop.", "Claude", "Code", "runs",
+                                     "in", "the", "cloud"]
+    assert out[1].flags & FLAG_KEYTERM
+
+
+def test_snap_phrases_needs_an_exact_word_and_a_name():
+    # no exact neighbour, or the differing word is not a name token of the term: unchanged
+    words = ws("loud", "coda", "and", "cost", "and", "patency")
+    out = adapt(words, None, ["Claude Code", "Cost and latency"])
+    assert [w.text for w in out] == ["loud", "coda", "and", "cost", "and", "patency"]
