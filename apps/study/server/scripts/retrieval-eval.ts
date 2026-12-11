@@ -9,10 +9,11 @@
 //     [--systems wiki-search,documents-find] [--refresh]
 //
 // A query line: {"id"?, "query", "spaceId", "type"?, "pages"?: ["<page title>", …],
-// "sections"?: [{"url", "path"}]} with at least one of pages / sections. Page titles are resolved
+// "sections"?: [{"url", "path", "subsections"?}]} with at least one of pages / sections. Page titles are resolved
 // with wiki.get (aliases match too), document URLs with documents.list, so a set works against any
-// database holding the same space. A section hit counts when its path is the gold path or one of
-// its parts ("3" matches "3" and "3~2"). `type` (paraphrase, keyword, vague…) splits the report.
+// database holding the same space. A section hit counts when its path is the gold path, one of its
+// parts or a subsection ("3" matches "3", "3~2" and "3.1"; "subsections": false leaves those out,
+// for a parent whose own text is the answer). `type` (paraphrase, keyword, vague…) splits the report.
 // Results are cached in <out>/cache.json (per server URL, system, space and query): a re-run with
 // the same --out only re-scores; --refresh calls the server again. Exit 1 when a recall@10 of any
 // system falls more than --max-drop below the baseline; exit 2 on bad input, a failed call or a
@@ -31,6 +32,8 @@ type System = (typeof SYSTEMS)[number];
 interface GoldSection {
   url: string;
   path: string;
+  /** False: the gold section's own text is the answer, its subsections are not hits. */
+  subsections?: boolean;
 }
 interface Query {
   id: string;
@@ -107,8 +110,14 @@ for (const [i, l] of readFileSync(args.queries, 'utf8').split('\n').entries()) {
     fail(`${at}: sections must be a list of {url, path}`);
   if (!q.pages?.length && !q.sections?.length) fail(`${at}: needs pages or sections`);
   for (const s of q.sections ?? [])
-    if (!s || typeof s.url !== 'string' || typeof s.path !== 'string' || !s.path)
-      fail(`${at}: each section needs url and path`);
+    if (
+      !s ||
+      typeof s.url !== 'string' ||
+      typeof s.path !== 'string' ||
+      !s.path ||
+      (s.subsections !== undefined && typeof s.subsections !== 'boolean')
+    )
+      fail(`${at}: each section needs url and path (subsections, if given, true or false)`);
   const id = q.id ?? `line${i + 1}`;
   if (queries.some((x) => x.id === id)) fail(`${at}: duplicate id ${id}`);
   queries.push({ ...q, id });
@@ -194,8 +203,17 @@ async function run(system: System, q: Query): Promise<Hit[]> {
 }
 
 /** A section path is the gold one or one of its parts ("3~2" of "3"). */
-const inSection = (path: string | undefined, gold: string) =>
+const isSection = (path: string | undefined, gold: string) =>
   path === gold || (path?.startsWith(`${gold}~`) ?? false);
+
+/**
+ * A section path lies in the gold section: the gold one, one of its parts, or a subsection of it
+ * ("3.1" and "3.1~2" of "3"). A parent section holds only its own intro, its content is in its
+ * subsections, so gold "3" means the whole branch; a parent of the gold section is not in it.
+ */
+const inSection = (path: string | undefined, gold: string, subsections = true) =>
+  isSection(path, gold) ||
+  (subsections && path !== undefined && path.split('~')[0]!.startsWith(`${gold}.`));
 
 /** Reciprocal rank of the first hit that `isGold` accepts (0 when none in the top DEPTH). */
 function rr(hits: Hit[], isGold: (h: Hit) => boolean): number {
@@ -207,7 +225,10 @@ function rr(hits: Hit[], isGold: (h: Hit) => boolean): number {
 function score(
   system: System,
   hits: Hit[],
-  gold: { pages: string[]; sections: { documentId: string; path: string }[] },
+  gold: {
+    pages: string[];
+    sections: { documentId: string; path: string; subsections?: boolean }[];
+  },
 ): Scores | null {
   const out: Scores = {};
   if (system === 'wiki-search') {
@@ -226,11 +247,15 @@ function score(
     out[`doc@${k}`] = docs.filter((d) => top.some((h) => h.id === d)).length / docs.length;
     out[`section@${k}`] =
       gold.sections.filter((s) =>
-        top.some((h) => h.id === s.documentId && inSection(h.path, s.path)),
+        top.some((h) => h.id === s.documentId && inSection(h.path, s.path, s.subsections)),
+      ).length / gold.sections.length;
+    out[`exact@${k}`] =
+      gold.sections.filter((s) =>
+        top.some((h) => h.id === s.documentId && isSection(h.path, s.path)),
       ).length / gold.sections.length;
   }
   out.mrr = rr(hits, (h) =>
-    gold.sections.some((s) => h.id === s.documentId && inSection(h.path, s.path)),
+    gold.sections.some((s) => h.id === s.documentId && inSection(h.path, s.path, s.subsections)),
   );
   return out;
 }
@@ -248,10 +273,17 @@ function add(group: string, scores: Scores) {
 
 const perQuery: Record<string, Record<string, Scores>> = {};
 for (const q of queries) {
-  const gold = { pages: [] as string[], sections: [] as { documentId: string; path: string }[] };
+  const gold = {
+    pages: [] as string[],
+    sections: [] as { documentId: string; path: string; subsections?: boolean }[],
+  };
   for (const t of q.pages ?? []) gold.pages.push(await pageId(q, t));
   for (const s of q.sections ?? [])
-    gold.sections.push({ documentId: await documentId(q, s.url), path: s.path });
+    gold.sections.push({
+      documentId: await documentId(q, s.url),
+      path: s.path,
+      subsections: s.subsections,
+    });
   const row: Record<string, Scores> = {};
   for (const s of systems) {
     const sc = score(s, await run(s, q), gold);
@@ -283,6 +315,7 @@ const columns: Record<System, string[]> = {
   'wiki-search': [...KS.map((k) => `page@${k}`), 'mrr'],
   'documents-find': [
     ...KS.flatMap((k) => [`doc@${k}`, `section@${k}`]).filter((m) => !m.endsWith('@20')),
+    'exact@10',
     'mrr',
   ],
 };

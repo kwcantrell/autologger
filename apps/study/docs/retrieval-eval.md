@@ -20,8 +20,12 @@ it, overall and per query `type`:
 
 - **page@k** (`wiki-search`): the share of the query's gold pages in the top k;
 - **doc@k** and **section@k** (`documents-find`): the share of its gold documents, and of its gold
-  sections, that a top-k hit falls in. A hit is in a section when its path is the gold path or
-  one of that section's parts (`3~2` is part of `3`: long sections are searched in parts);
+  sections, that a top-k hit falls in. A hit is in a section when its path is the gold path, one
+  of that section's parts (`3~2` is part of `3`: long sections are searched in parts) or a
+  subsection of it (`3.1`, `3.1~2`): a parent section holds only its intro, so gold `3` means the
+  whole branch. A parent of the gold section is not in it;
+- **exact@k** (`documents-find`, shown at 10, not gated): as section@k without subsections, so
+  how often the very section named is found;
 - **mrr**: the reciprocal rank of the first gold hit (0 when none is in the top 20),
 
 for k = 1, 3, 5, 10 and 20.
@@ -45,7 +49,9 @@ One JSON object per line ([example](../server/scripts/retrieval-eval/example.jso
 
 - `pages`: titles (or aliases) of the wiki pages that answer it, resolved with `wiki.get`.
 - `sections`: the document URL and outline path (`documents_read` shows the outline) of each
-  passage that answers it, resolved with `documents.list`. Titles and URLs, not ids, so one set
+  passage that answers it (the narrowest section that does: its subsections count as hits too,
+  so a top-level section accepts any passage under it; give `"subsections": false` when the
+  answer is the section's own text and its subsections are about something else), resolved with `documents.list`. Titles and URLs, not ids, so one set
   runs against any database holding the space.
 - Lines starting with `//` are skipped (comments).
 - At least one of the two. A query without `sections` is left out of `documents-find`'s means,
