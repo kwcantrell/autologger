@@ -188,6 +188,22 @@ const stripCitations = (s: string) =>
     .replace(/\[((?:\\.|[^\\[\]\n])*)\]\(\s*\/sessions\/[^)\n]*\)/g, ' ')
     .replace(/\[@[^\s[\]\\]+\]/g, ' ');
 
+/**
+ * The raw Markdown of each `## Claims` item (continuation lines kept), with its anchor numbered
+ * as parseClaims numbers it.
+ */
+export function claimItems(bodyMd: string): { anchor: string; markdown: string }[] {
+  const items: string[] = [];
+  for (const line of sectionLines(bodyMd, 'Claims')) {
+    if (/^\s{0,3}[-*+]\s+/.test(line)) items.push(line);
+    else if (items.length && /^\s+\S/.test(line)) items[items.length - 1] += `\n${line}`;
+  }
+  return items.map((raw, i) => ({
+    anchor: ANCHOR.exec(raw)?.[1] ?? `claim-${i + 1}`,
+    markdown: raw,
+  }));
+}
+
 /** The claims of a page body (empty when it has no `## Claims` section). */
 export function parseClaims(bodyMd: string, pageSessionId?: string | null): ParsedClaim[] {
   const out: ParsedClaim[] = [];

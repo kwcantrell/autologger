@@ -69,8 +69,10 @@ features: `@doc:` quote citations (`wiki_doc_citations`), `## Claims` (`wiki_cla
   `variantDescribed(defineOp({...}))` so a variant's `descriptions` override can replace its text;
   write the module's description in AutoLogger's words and add Study's to
   `apps/study/server/src/knowledgeDescriptions.ts`.
-- **AutoLogger leaves them off and must not change.** Its op catalog (`knowledgeOpInputs`),
-  descriptions, `wiki.lint` output and parsing stay byte-identical: gate new behaviour on
+- **AutoLogger leaves them off and must not change.** Study's extensions never reach its op
+  catalog (`knowledgeOpInputs`), descriptions, `wiki.lint` output or parsing: those change only
+  for module-wide features meant for both apps (as optional inputs or fields, e.g. `wiki.get`
+  `section`), never as a side effect of a Study one. Gate Study behaviour on
   `knowledgeExtensions()` (null when off), add output only under `wiki.lint`'s `study` key, keep
   Study ops in `src/ops/study.ts` or another opt-in file such as `src/ops/search.ts` with its
   inputs outside `knowledgeOpInputs` (`wikiSearchOpInputs`); AutoLogger never imports them.

@@ -469,17 +469,24 @@ export function firstParagraph(bodyMd: string): string {
 /** At most this many backlinks are listed on a page; backlinkCount has the full number. */
 export const BACKLINK_LIMIT = 50;
 
-export async function fullPage(ctx: Ctx, row: PageRow): Promise<WikiPage> {
+export async function fullPage(
+  ctx: Ctx,
+  row: PageRow,
+  opts: { backlinks?: boolean } = {},
+): Promise<WikiPage> {
   const [summary] = await summaries(ctx, [row]);
   const linking = await linkingTo(ctx, row);
   if (!linking) return { ...summary!, bodyMd: row.bodyMd, backlinks: [], backlinkCount: 0 };
   const where = and(live, linking);
-  const backlinks = await ctx.db
-    .select({ id: pages.id, title: pages.title, kind: pages.kind, showId: pages.showId })
-    .from(pages)
-    .where(where)
-    .orderBy(asc(pages.title), asc(pages.id))
-    .limit(BACKLINK_LIMIT);
+  const backlinks =
+    opts.backlinks === false
+      ? []
+      : await ctx.db
+          .select({ id: pages.id, title: pages.title, kind: pages.kind, showId: pages.showId })
+          .from(pages)
+          .where(where)
+          .orderBy(asc(pages.title), asc(pages.id))
+          .limit(BACKLINK_LIMIT);
   const [{ count } = { count: 0 }] = await ctx.db
     .select({ count: sql<number>`count(*)::int` })
     .from(pages)

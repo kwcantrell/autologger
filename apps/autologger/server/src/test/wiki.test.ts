@@ -866,6 +866,122 @@ describe('wiki.list updatedSince', () => {
   });
 });
 
+describe('wiki.get parts of a page', () => {
+  it('returns one section with its subsections, and leaves out the backlinks list on request', async () => {
+    const fx = await studio();
+    const hub = await call(fx.owner, 'wiki.upsert', {
+      showId: fx.show.id,
+      kind: 'hub',
+      title: 'The Show',
+      bodyMd:
+        '## Summary\nA show.\n\n## Bits\n### Running gags\n- [[Dana Lee]] sings.\n\n## Episode guide\n- One.',
+    });
+    await call(fx.owner, 'wiki.upsert', {
+      showId: fx.show.id,
+      kind: 'person',
+      title: 'Dana Lee',
+      bodyMd: 'Host of [[The Show]].',
+    });
+    const bits = await call(fx.owner, 'wiki.get', { pageId: hub.id, section: 'BITS' });
+    expect(bits.bodyMd).toBe('## Bits\n### Running gags\n- [[Dana Lee]] sings.');
+    expect(bits.partial).toEqual({ section: 'Bits', bodyChars: hub.bodyMd.length });
+    const gags = await call(fx.owner, 'wiki.get', {
+      showId: fx.show.id,
+      title: 'The Show',
+      section: 'Bits > Running gags',
+      backlinks: false,
+    });
+    expect(gags).toMatchObject({
+      bodyMd: '### Running gags\n- [[Dana Lee]] sings.',
+      backlinks: [],
+      backlinkCount: 1,
+    });
+    await failsWith(
+      call(fx.owner, 'wiki.get', { pageId: hub.id, section: 'Sponsors' }),
+      'bad_request',
+    );
+  });
+});
+
+describe('strict wiki writes', () => {
+  it('create: true refuses an existing title or alias and saves nothing; new titles save', async () => {
+    const fx = await studio();
+    const page = await call(fx.owner, 'wiki.upsert', {
+      showId: fx.show.id,
+      kind: 'person',
+      title: 'Dana Lee',
+      bodyMd: 'Host.',
+      aliases: ['Dana'],
+    });
+    for (const title of ['Dana Lee', 'dana']) {
+      const err = await call(asAgent(fx.owner), 'wiki.upsert', {
+        showId: fx.show.id,
+        kind: 'person',
+        title,
+        bodyMd: 'Replaced.',
+        create: true,
+      }).catch((e: Error) => e);
+      expect(err).toMatchObject({ code: 'conflict' });
+      expect((err as Error).message).toContain(page.id);
+    }
+    expect(await call(fx.owner, 'wiki.get', { pageId: page.id })).toMatchObject({
+      revision: 1,
+      bodyMd: 'Host.',
+    });
+    expect(
+      await call(asAgent(fx.owner), 'wiki.upsert', {
+        showId: fx.show.id,
+        kind: 'person',
+        title: 'Sam Roe',
+        bodyMd: 'Guest.',
+        create: true,
+      }),
+    ).toMatchObject({ title: 'Sam Roe', revision: 1 });
+  });
+
+  it('strictCitations refuses bad and double-bracketed citations, saving nothing', async () => {
+    const fx = await studio();
+    const page = await call(fx.owner, 'wiki.upsert', {
+      showId: fx.show.id,
+      kind: 'topic',
+      title: 'Strict topic',
+      bodyMd: 'Start.',
+    });
+    for (const [append, problem] of [
+      ['Said so [here](@ses_gone:1-5).', 'unknown_session'],
+      ['Said so [[00:00:01]](@ses_gone:1-5).', 'double brackets'],
+    ] as const) {
+      const err = await call(asAgent(fx.owner), 'wiki.patch', {
+        pageId: page.id,
+        append,
+        strictCitations: true,
+      }).catch((e: Error) => e);
+      expect(err).toMatchObject({ code: 'bad_request' });
+      expect((err as Error).message).toContain(problem);
+    }
+    await failsWith(
+      call(asAgent(fx.owner), 'wiki.upsert', {
+        showId: fx.show.id,
+        kind: 'topic',
+        title: 'Strict new',
+        bodyMd: 'Said so [here](@ses_gone:1-5).',
+        strictCitations: true,
+      }),
+      'bad_request',
+    );
+    expect(await call(fx.owner, 'wiki.get', { pageId: page.id })).toMatchObject({
+      revision: 1,
+      bodyMd: 'Start.',
+    });
+    // Without the flag the page saves and the problem is only reported.
+    const saved = await call(asAgent(fx.owner), 'wiki.patch', {
+      pageId: page.id,
+      append: 'Said so [here](@ses_gone:1-5).',
+    });
+    expect(saved.badCitations).toEqual([expect.objectContaining({ problem: 'unknown_session' })]);
+  });
+});
+
 describe('wiki edits based on a stale revision', () => {
   async function pageAt2() {
     const fx = await studio();

@@ -66,6 +66,10 @@ export const knowledgeOpInputs = {
     showId: id.optional(),
     teamId: id.optional(),
     title: z.string().optional(),
+    /** Only the part under this heading (a trail as wiki.search returns it, or a heading). */
+    section: z.string().trim().min(1).max(500).optional(),
+    /** false: leave out the backlinks list (backlinkCount stays). */
+    backlinks: z.boolean().optional(),
   }),
   'wiki.upsert': z
     .object({
@@ -82,7 +86,14 @@ export const knowledgeOpInputs = {
       sessionId: id.optional(),
       /** The revision the edit started from; a page that moved on since fails with conflict. */
       baseRevision: z.number().int().min(1).optional(),
+      /** Only create: a page with this title or alias in the wiki fails with conflict. */
+      create: z.boolean().optional(),
+      /** Refuse the save when the saved body has citations wiki.lint would flag. */
+      strictCitations: z.boolean().optional(),
       compact,
+    })
+    .refine((v) => !(v.create && (v.pageId !== undefined || v.baseRevision !== undefined)), {
+      message: 'create: true makes a new page: leave out pageId and baseRevision',
     })
     .refine((v) => (v.bodyMd === undefined) !== (v.bodyUploadId === undefined), {
       message:
@@ -112,6 +123,8 @@ export const knowledgeOpInputs = {
       aliases: z.array(z.string().trim().min(1).max(200)).max(50).optional(),
       /** The revision the edit started from; a page that moved on since fails with conflict. */
       baseRevision: z.number().int().min(1).optional(),
+      /** Refuse the save when the saved body has citations wiki.lint would flag. */
+      strictCitations: z.boolean().optional(),
       compact,
     })
     .refine((v) => v.append === undefined || v.appendUploadId === undefined, {
@@ -205,6 +218,14 @@ export function knowledgeOpInputsFor(kinds: readonly string[]): typeof knowledge
       hub: hubInput.optional(),
     }),
     'wiki.upsert': widen(knowledgeOpInputs['wiki.upsert']).safeExtend({ kind }),
+    // claims: only a variant's catalog has it (wiki.get reads it when claims are on).
+    'wiki.get': widen(knowledgeOpInputs['wiki.get']).safeExtend({
+      claims: z
+        .array(z.string().regex(/^claim-\d+$/, 'a claim anchor, e.g. claim-3'))
+        .min(1)
+        .max(50)
+        .optional(),
+    }),
   } as unknown as typeof knowledgeOpInputs;
 }
 
@@ -224,6 +245,35 @@ export const studyKnowledgeOpInputs = {
     /** The page revision you checked (default: the current one). */
     revision: z.number().int().min(1).optional(),
     details: z.string().max(20_000).optional(),
+  }),
+  'wiki.claims': z.object({
+    /** The space whose claims to search. */
+    showId: id,
+    /** Words to find in the claim text or its page title (web search syntax); omit to list. */
+    query: z.string().trim().min(1).max(500).optional(),
+    /** Default consensus and contested: superseded claims only when asked for. */
+    status: z
+      .array(z.enum(['consensus', 'contested', 'superseded']))
+      .min(1)
+      .max(3)
+      .optional(),
+    /** Claims carrying any of these tags (cost, latency…). */
+    tags: z
+      .array(
+        z
+          .string()
+          .trim()
+          .regex(/^[^\s,]{1,40}$/, 'a tag is one word, e.g. cost'),
+      )
+      .min(1)
+      .max(10)
+      .optional(),
+    /** Claims citing this document. */
+    documentId: id.optional(),
+    /** Claims of this page only. */
+    pageId: id.optional(),
+    limit: z.number().int().min(1).max(100).default(20),
+    offset: z.number().int().min(0).max(10_000).default(0),
   }),
   'wiki.approve': z.object({
     pageId: id,
@@ -284,7 +334,28 @@ export interface ExportResult {
   jobId: string | null;
 }
 
+/** One claim found by wiki.claims. */
+export interface ClaimHit {
+  pageId: string;
+  title: string;
+  kind: string;
+  anchor: string;
+  /** `[[Title#claim-N]]`, the link a skill line or another page cites it with. */
+  link: string;
+  text: string;
+  status: string;
+  applies: string;
+  checked: string;
+  tags: string[];
+  docIds: string[];
+  /** Distinct documents plus recording citations on the claim line. */
+  sources: number;
+  /** Relevance to the query (null without one). */
+  rank: number | null;
+}
+
 export interface StudyKnowledgeOpOutputs {
+  'wiki.claims': { claims: ClaimHit[]; nextOffset: number | null };
   'wiki.recordGate': GateRecord;
   'wiki.approve': { pageId: string; revision: number; approvedAt: string };
   'knowledge.export': ExportResult;
