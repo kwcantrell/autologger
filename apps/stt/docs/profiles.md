@@ -62,7 +62,20 @@ Independently of the profile contents, `~/stt` respells words the ASR capitalize
 sound like a vocabulary name but are spelled differently ("Leanne" → "LeeAnn", "Burt" →
 "Bert", "Lee Ann" → "LeeAnn"); see `snap_names` in `src/stt/text.py`. Multi-word terms also
 fix a sound-alike name next to an exact word, in any case ("cloud code" → "Claude Code";
-`snap_phrases`).
+`snap_phrases`). A one-word name the ASR split or hyphenated is joined again when the words
+spell it and either are all capitalized or split where the name's own capitals do ("Data Dog",
+"open claw", "Claude MD" → "Datadog", "OpenClaw", "CLAUDE.md"; not "a good man" → "Goodman";
+`join_compounds`; one-word terms with a capital, 6+ letters, at most one other character and no
+hyphen; never across speakers, channels or a pause over 0.5 s, and never where the words
+spell a multi-word or hyphenated key term as written).
+
+Snapping never turns a common word or a letter into a name: "meter" (METR), "codecs" (Codex), "threats"
+(threads) and "Z editor" (Zed) stay as heard even when the name is a key term, because the same
+word is often meant. A name the ASR turns into a common word needs the term in the profile or
+the job's `sessionTerms` (boosting fixes some: "dangerously skipped permissions" → "dangerously
+skip permissions") or a `soundsLike` the app chooses on purpose. A term that no source of the
+team or space writes never reaches `~/stt` at all (#526: METR, Zed and OpenClaw appear in none
+of the Study pilot's claims, page titles or document titles).
 
 ## Names, not sentence starts
 
