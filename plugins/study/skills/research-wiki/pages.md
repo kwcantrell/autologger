@@ -96,7 +96,7 @@ and marks the other line superseded by it.
 The orchestrator creates every claim page on the page list before the Read stage, so readers
 never create pages (`wiki_upsert` on an existing title overwrites it silently: parallel creates
 would lose claims). Create each stub with `wiki_upsert {showId, kind, title, bodyMd, create:
-true}`: `conflict` means the page already exists (it names it), so keep that page:
+true}`: a `conflict` naming a page means it already exists, so keep that page:
 
 ```
 **Hub:** [[<topic title>]]
@@ -115,7 +115,9 @@ Readers never rewrite a claim page. They:
   is the last section, so it lands there), with `status: consensus` and no anchor — the
   synthesizer sets both. `strictCitations` refuses the edit, saving nothing, when a quote is not
   word for word in the document: re-copy it from `documents_read` (`documents_locate` should say
-  `same`) and patch again;
+  `same` or `moved`) and patch again. It checks every citation on the page, not only yours: when
+  the problems it lists are another reader's older citations, patch without `strictCitations`
+  and note the stale citation for the synthesizer;
 - add a citation to an existing claim with `wiki_patch {edits: [{find: <the end of that
   line>, replace: <it + " [label](@doc:…)">}], strictCitations: true}` (get the exact line with
   `wiki_list {find}`),
