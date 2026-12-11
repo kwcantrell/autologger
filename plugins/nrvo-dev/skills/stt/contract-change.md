@@ -1,7 +1,7 @@
-# Change the AutoLogger ↔ stt contract: the apps/stt half
+# Change the transcripts ↔ stt contract: the apps/stt half
 
 The contract (TranscriptRun format; profiles, jobs, callbacks, error codes, statuses) is shared
-by two programs that deploy separately. Start with AutoLogger's half,
+by two programs that deploy separately. Start with the transcripts module's half,
 [../transcripts-module/transcript-run-contract.md](../transcripts-module/transcript-run-contract.md):
 it holds the compatibility rule (optional additions keep `transcript-run/1`; anything else is
 `transcript-run/2`), the Zod source of truth and the JSON Schema regeneration. This file is the
@@ -25,7 +25,7 @@ Paths are in `apps/stt` unless named otherwise.
    `packages/transcripts/schema/transcript-run.v1.json`), `tests/test_api.py` for API changes,
    `tests/test_deepgram_mapping.py` if the mapping changes.
 7. **Version**: bump `__version__` in `src/stt/__init__.py` (part of `modelVersion`) and name the
-   paired AutoLogger change in the commit message.
+   paired transcripts-module change in the commit message.
 
 ## Verify
 

@@ -5,10 +5,11 @@ order: 60
 description: Run the dev stack, follow the house rules, test your change and open a pull request.
 ---
 
-AutoLogger is open source at [github.com/nrvo-ai/nrvo](https://github.com/nrvo-ai/nrvo).
-Read [Architecture](/docs/developers/architecture) and the repository's
-[CLAUDE.md](https://github.com/nrvo-ai/nrvo/blob/main/CLAUDE.md) first: they hold the
-rules that keep the codebase consistent.
+AutoLogger is open source in the [Nrvo](https://github.com/nrvo-ai/nrvo) monorepo: Nrvo is the
+kernel and shared modules AutoLogger and the other apps are built on. Read the repository's
+[ARCHITECTURE.md](https://github.com/nrvo-ai/nrvo/blob/main/ARCHITECTURE.md) (the platform),
+[CLAUDE.md](https://github.com/nrvo-ai/nrvo/blob/main/CLAUDE.md) (the rules that keep the codebase
+consistent) and [Architecture](/docs/developers/architecture) (AutoLogger) first.
 
 ## Run it locally
 
@@ -35,16 +36,19 @@ work and are not transcribed. More on storage and the worker in [Self-hosting](/
 
 ## House rules
 
-- **One op per capability.** New behaviour is a new op in `apps/autologger/server/src/ops/<domain>.ts`
-  (`defineOp`), with its input schema and output type in `apps/autologger/contract/src/ops.ts`. The web
+- **One op per capability.** New behaviour is a new op (`defineOp`) in the app or module that owns
+  it, with its input schema and output type in that contract (AutoLogger:
+  `apps/autologger/server/src/ops/<domain>.ts` and `apps/autologger/contract/src/ops.ts`). The web
   app, MCP and Companion all call ops; don't add bespoke REST routes.
-- **Authorize inside the op** with `requireShow`, `requireSession` or `requireTeamRole`. Missing
-  access answers `not_found`.
+- **Authorize inside the op** with the app's scope helpers (AutoLogger: `requireShow`,
+  `requireSession` or `requireTeamRole`). Missing access answers `not_found`.
+- **The kernel knows no app nouns** and the packages never import an app; apps never import each
+  other. Code two apps need moves into a package.
 - **Record content writes** with `ctx.record` (before and after) so they can be undone, and
   **publish** realtime messages with `ctx.publish`.
 - **Op descriptions are agent documentation.** Write them for an LLM reading the MCP tool list:
   units, where ids come from, side effects.
-- **The app never calls an LLM.** AI features are MCP tools used by external agents.
+- **Apps never call an LLM.** AI features are MCP tools used by external agents.
 - The server runs on Node's type stripping: erasable TypeScript only (no enums, namespaces or
   parameter properties), and relative imports end in `.ts`.
 - Schema changes: edit the owning `schema.ts` (the app's: `apps/autologger/server/src/db/schema.ts`;
@@ -105,9 +109,12 @@ themselves live in [`plugins/`](https://github.com/nrvo-ai/nrvo/tree/main/plugin
 
 ## Editing these docs
 
-These pages are the Markdown files in the repository's `docs/` folder, built into the web app.
-A page is `docs/<section>/<slug>.md` (sections `guide`, `agents`, `developers`) and is published at
-`/docs/<section>/<slug>` once it starts with front matter:
+These pages are Markdown files built into AutoLogger's web app: AutoLogger's own in
+`apps/autologger/docs/`, and the repository-wide developer pages (this one and
+[Claude Code plugins](/docs/developers/plugins)) in the root `docs/`. A page is
+`<folder>/<section>/<slug>.md` (sections `guide`, `agents`, `developers`) and is published at
+`/docs/<section>/<slug>` once it starts with front matter; two files may not publish the same
+path:
 
 ```yaml
 ---

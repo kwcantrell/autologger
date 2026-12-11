@@ -16,7 +16,7 @@ import { uploadRoutes } from './uploads.ts';
 
 type Env = HostEnv;
 
-/** Where the import helper is downloaded from (docs/developers/import-helper.md). */
+/** Where the import helper is downloaded from (apps/autologger/docs/developers/import-helper.md). */
 export const IMPORTER_ROUTE = '/api/importer/autologger-import.mjs';
 
 /** Extra route groups registered by feature modules (MCP, OAuth). */

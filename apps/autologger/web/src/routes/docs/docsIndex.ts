@@ -1,5 +1,5 @@
-// The documentation's index, built from the front matter of the Markdown files in the repo's docs/
-// folder. Pure and dependency-free: the Vite plugin in vite.config.ts runs it at build time to
+// The documentation's index, built from the front matter of the Markdown files in AutoLogger's
+// docs folder (apps/autologger/docs) and the repository's shared docs/ folder. Pure and dependency-free: the Vite plugin in vite.config.ts runs it at build time to
 // emit `virtual:docs` (page metadata plus one lazy loader per page), and the docs route uses the
 // same helpers for headings, slugs and previous/next. There is no separate nav file: a page is
 // published when it starts with front matter, and the sidebar follows section, order, title.
@@ -13,9 +13,9 @@ export const DOC_SECTIONS = [
 export type DocSectionId = (typeof DOC_SECTIONS)[number]['id'];
 
 export interface DocMeta {
-  /** URL path under /docs: '' for the home page (docs/index.md), else '<section>/<slug>'. */
+  /** URL path under /docs: '' for the home page (apps/autologger/docs/index.md), else '<section>/<slug>'. */
   path: string;
-  /** Source file relative to the repo root, e.g. 'docs/guide/topics.md'. */
+  /** Source file relative to the repo root, e.g. 'apps/autologger/docs/guide/topics.md'. */
   file: string;
   title: string;
   description: string;
@@ -56,14 +56,15 @@ export function parseFrontMatter(
 }
 
 /**
- * The page a docs file publishes, or null when it has no front matter. `file` is relative to the
- * docs folder ('index.md', 'guide/topics.md'). Throws (with the file name) on a page that would
+ * The page a docs file publishes, or null when it has no front matter. `file` is relative to its
+ * docs folder ('index.md', 'guide/topics.md'); `dir` is that folder relative to the repo root
+ * (the page's `file` is `<dir>/<file>`, for edit links). Throws (with the file name) on a page that would
  * be published wrongly: missing title or description, an unknown section folder, a section that
  * does not match the folder, a slug that is not lowercase-with-dashes, or a non-numeric order.
  */
-export function docMetaFromFile(file: string, source: string): DocMeta | null {
+export function docMetaFromFile(file: string, source: string, dir = 'docs'): DocMeta | null {
   const fail = (why: string): never => {
-    throw new Error(`docs/${file}: ${why}`);
+    throw new Error(`${dir}/${file}: ${why}`);
   };
   let fm: ReturnType<typeof parseFrontMatter>;
   try {
@@ -77,7 +78,7 @@ export function docMetaFromFile(file: string, source: string): DocMeta | null {
   if (!data.description) fail('front matter needs a description');
   const order = data.order === undefined || data.order === '' ? DEFAULT_ORDER : Number(data.order);
   if (!Number.isFinite(order)) fail(`order must be a number, got "${data.order}"`);
-  const base = { file: `docs/${file}`, title: data.title, description: data.description, order };
+  const base = { file: `${dir}/${file}`, title: data.title, description: data.description, order };
   if (file === 'index.md') {
     if (data.section) fail('the home page has no section');
     return { ...base, path: '', section: null };

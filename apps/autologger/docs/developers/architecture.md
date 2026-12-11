@@ -5,7 +5,7 @@ order: 50
 description: How AutoLogger fits together — the ops registry behind HTTP, MCP and Companion, the change log and undo, realtime, timecode, media and dashboards.
 ---
 
-This page follows [ARCHITECTURE.md](https://github.com/nrvo-ai/nrvo/blob/main/ARCHITECTURE.md)
+This page follows [apps/autologger/ARCHITECTURE.md](https://github.com/nrvo-ai/nrvo/blob/main/apps/autologger/ARCHITECTURE.md)
 in the repository, which contributors read first. When the two disagree, the repository file wins.
 
 ## The product in one paragraph

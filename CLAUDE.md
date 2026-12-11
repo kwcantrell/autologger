@@ -1,43 +1,59 @@
-# AutoLogger — working notes for agents
+# Nrvo — working notes for agents
 
-Read ARCHITECTURE.md first. Each app lives in one folder: AutoLogger in `apps/autologger/`, Study in
-`apps/study/` (each has its own `CLAUDE.md`); shared code in `packages/`. The rules that keep this
-codebase clean:
+Nrvo is a kernel for building agent-native apps; this monorepo holds the platform and the apps
+built on it. Read ARCHITECTURE.md first. Shared code is in `packages/` (`@nrvo/*`: kernel, host,
+ui and the knowledge, transcripts, media and documents modules). Each app lives in one folder
+with its own `CLAUDE.md`: AutoLogger in `apps/autologger/`, Study in `apps/study/`, the stt
+service in `apps/stt/`. Read the `CLAUDE.md` of the app or package you change. The rules that keep
+this codebase clean:
 
-- **One op per capability.** New behaviour = a new op in `apps/autologger/server/src/ops/<domain>.ts`
-  (`defineOp`) plus its input schema and output type in `apps/autologger/contract/src/ops.ts`. Do not
-  add bespoke REST routes; HTTP RPC, MCP and Companion all dispatch through the registry. The
-  only non-op routes are auth, OAuth, MCP transport, file transfers (exports, wiki body uploads)
-  and WebSockets.
-- **Authorize inside the op** with `requireShow` / `requireSession` / `requireTeamRole`
-  (AutoLogger's wrappers over the kernel's `requireScope`). Missing access answers `not_found`.
-- **`packages/kernel` knows no AutoLogger nouns** and imports nothing from `apps/*` (lint
-  enforces it). AutoLogger plugs in through `apps/autologger/server/src/kernel.ts` and the kernel's
-  `register*` hooks. See `packages/kernel/CLAUDE.md` before changing it.
+- **One op per capability.** New behaviour = a new op (`defineOp`) in the app's or module's ops
+  plus its input schema and output type in that app's or module's contract (AutoLogger:
+  `apps/autologger/server/src/ops/<domain>.ts` and `apps/autologger/contract/src/ops.ts`). Do not
+  add bespoke REST routes; HTTP RPC, MCP and sockets all dispatch through the registry. The only
+  non-op routes are auth, OAuth, MCP transport, file transfers (exports, wiki body uploads) and
+  WebSockets.
+- **Authorize inside the op** with the app's wrappers over the kernel's `requireScope`
+  (AutoLogger: `requireShow` / `requireSession` / `requireTeamRole`; Study: `requireSpace`).
+  Missing access answers `not_found`.
+- **`packages/kernel` knows no app nouns** (no show, session, space, wiki) and imports nothing from
+  `apps/*` (lint enforces it). Apps plug in through `apps/<app>/server/src/kernel.ts` and the
+  kernel's `register*` / `use*` / `configure*` hooks. See `packages/kernel/CLAUDE.md` before
+  changing it.
 - **Record content writes** (`ctx.record`) with before/after snapshots so the change can be
   undone, and **publish** realtime messages with `ctx.publish` (delivered after commit).
 - **Op descriptions are agent documentation.** Write them for an LLM reading the MCP tool list:
-  units, id sources, side effects.
-- **The app never calls an LLM.** AI features are MCP tools used by external agents.
+  units, id sources, side effects. MCP tool names and descriptions are a public API (plugins
+  depend on them).
+- **Apps never call an LLM.** AI features are MCP tools used by external agents.
 - Server code runs on Node type stripping: erasable TypeScript only (no enums, namespaces or
   parameter properties) and relative imports end in `.ts`.
-- Schema changes: edit `apps/autologger/server/src/db/schema.ts` (kernel tables:
-  `packages/kernel/src/schema.ts`; wiki tables: `packages/knowledge/src/schema.ts`; transcript tables:
+- **Schema changes:** edit the schema file of whoever owns the table (kernel:
+  `packages/kernel/src/schema.ts`; wiki: `packages/knowledge/src/schema.ts`; transcripts:
   `packages/transcripts/src/schema.ts`; recordings, comments, compilations:
-  `packages/media/src/schema.ts`), then
-  `npx drizzle-kit generate` in `apps/autologger/server`; a kernel or module schema change also
-  regenerates Study's (`npm run db:generate -w @nrvo/study-server`). `packages/documents`
-  owns its own migrations. Never edit generated migrations.
-- **Modules** (`packages/knowledge`, `packages/transcripts`, `packages/media`, and Study's
-  `packages/documents`) have their own
-  `CLAUDE.md`: read it before changing one. A module imports only `@nrvo/kernel` and reaches
-  AutoLogger's data through its host (`apps/autologger/server/src/knowledge.ts`, `transcripts.ts`,
-  `media.ts`), never its tables. Object storage is `@nrvo/kernel/storage`.
-- **Web UI** shared by variant apps lives in `packages/ui` (design system, theme, feed, wiki and
+  `packages/media/src/schema.ts`; an app's own: its `server/src/db/schema.ts` or
+  `server/src/schema.ts`), then regenerate the migrations of every app that includes it
+  (`npx drizzle-kit generate` in `apps/autologger/server`; `npm run db:generate -w
+  @nrvo/study-server`). `packages/documents` owns its own migrations. Never edit generated
+  migrations.
+- **Modules** (`packages/knowledge`, `packages/transcripts`, `packages/media`,
+  `packages/documents`) have their own `CLAUDE.md`: read it before changing one. A module imports
+  only `@nrvo/kernel` and reaches an app's data through the host the app implements (AutoLogger:
+  `apps/autologger/server/src/knowledge.ts`, `transcripts.ts`, `media.ts`; Study:
+  `apps/study/server/src/hosts.ts`, `recordings.ts`), never its tables. Object storage is
+  `@nrvo/kernel/storage`.
+- **Apps never import each other.** Code two apps need moves into a package (the kernel,
+  `@nrvo/host`, `@nrvo/ui` or a module) in its own commit, with every app's op catalog unchanged
+  and every app's suite passing.
+- **Web UI** shared by the apps lives in `packages/ui` (design system, theme, feed, wiki and
   transcript views; read its `CLAUDE.md`). It never imports `apps/*`: links and URLs come from
-  the app through `UiProvider`. A change there ships to every variant, so keep AutoLogger's
-  screens identical unless the change is meant for them.
-- Tests: ops-level tests against real Postgres in `apps/autologger/server/src/test`. Keep them lean.
+  the app through `UiProvider`. A change there ships to every app, so keep each app's screens
+  identical unless the change is meant for them.
+- Tests: ops-level tests against real Postgres, next to the code they test (AutoLogger's in
+  `apps/autologger/server/src/test`). Keep them lean.
 - `apps/stt` is the Python speech-to-text service (its own `CLAUDE.md`, pyproject and CI job;
-  not an npm workspace). AutoLogger talks to it only through the contract in
+  not an npm workspace). Apps talk to it only through the contract in
   `docs/developers/transcripts-v2.md`; a contract change updates both sides in one PR.
+- Docs live with what they describe: platform and contributor docs in `docs/developers/`, an
+  app's docs in `apps/<app>/docs/` (AutoLogger's are served at `/docs`). Keep README,
+  ARCHITECTURE and CLAUDE.md files true when you change what they describe.

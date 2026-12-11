@@ -32,13 +32,15 @@ waveform, and the Stream Deck page. Change their real look and you update the mo
   those heights.
 - Either way, check the landing page signed out at 1440 and 390 px.
 
-## Docs (`docs/`, served at `/docs`)
+## Docs (`apps/autologger/docs/` and `docs/`, served at `/docs`)
 
-- `docs/guide/<slug>.md` (users), `docs/agents/<slug>.md` (agents and MCP),
-  `docs/developers/<slug>.md` (developers). Front matter: `title`, `section` (= folder), `order`,
-  `description`. Files without front matter aren't published; bad front matter fails the web
-  build (the `virtual:docs` plugin in `apps/autologger/web/vite.config.ts`).
+- `apps/autologger/docs/guide/<slug>.md` (users), `apps/autologger/docs/agents/<slug>.md` (agents
+  and MCP), `apps/autologger/docs/developers/<slug>.md` (AutoLogger developers) and the root
+  `docs/developers/<slug>.md` (platform developers). Front matter: `title`, `section` (= folder),
+  `order`, `description`. Files without front matter aren't published; bad front matter fails the
+  web build (the `virtual:docs` plugin in `apps/autologger/web/vite.config.ts`).
 - Link pages as `/docs/<section>/<slug>`; anchors keep hyphens.
-- Renamed a label, added a setting or changed a flow: update the matching `docs/guide/` page in
-  the same PR. Renaming a slug also means updating `DOC_PAGES` in `src/lib/docsLinks.ts`.
+- Renamed a label, added a setting or changed a flow: update the matching
+  `apps/autologger/docs/guide/` page in the same PR. Renaming a slug also means updating `DOC_PAGES`
+  in `src/lib/docsLinks.ts`.
 - The docs pages reuse the landing header and footer (`routes/landing/chrome.tsx`).

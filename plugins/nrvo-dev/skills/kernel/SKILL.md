@@ -1,6 +1,6 @@
 ---
 name: kernel
-description: Register something new with the AutoLogger kernel (packages/kernel) or change the kernel itself — a scope kind (who may read or write a new kind of thing), a change-log entity (undo for writes to a new table), a job kind (a background job), or a new kernel hook. Use when a module or variant adds a table agents write to, a new thing access is checked against, a new worker job, or when kernel code must change. Not for creating the table itself (use `nrvo-dev:schema-change`) or an ordinary op (use `nrvo-dev:add-op`).
+description: Register something new with the Nrvo kernel (packages/kernel) or change the kernel itself — a scope kind (who may read or write a new kind of thing), a change-log entity (undo for writes to a new table), a job kind (a background job), or a new kernel hook. Use when a module or variant adds a table agents write to, a new thing access is checked against, a new worker job, or when kernel code must change. Not for creating the table itself (use `nrvo-dev:schema-change`) or an ordinary op (use `nrvo-dev:add-op`).
 ---
 
 # Registering with the kernel

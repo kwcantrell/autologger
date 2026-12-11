@@ -3,10 +3,15 @@
 # Optionally run the background worker here too, with yt-dlp + ffmpeg from the image, so they
 # need not be installed on the host (use instead of `npm run dev:worker`; needs `npm install` first):
 #   docker compose -f compose.dev.yaml --profile worker up -d --build
+
+# Pinned so the volumes (autologger_pgdata, autologger_media) keep their names whatever the
+# checkout folder is called.
+name: autologger
+
 services:
   worker:
     profiles: [worker]
-    build: { context: ., target: tools }
+    build: { context: ., dockerfile: apps/autologger/Dockerfile, target: tools }
     # Source (including the host's node_modules; server deps are pure JS) mounted read-only;
     # --watch restarts on edits.
     volumes: [".:/app:ro"]

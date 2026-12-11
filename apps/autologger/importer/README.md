@@ -93,4 +93,4 @@ Exit codes: 0 done, 1 failed (the message says why), 2 usage or configuration er
 fake yt-dlp/ffmpeg scripts and a stub AutoLogger server (`npm test -w @autologger/importer`); they
 never touch the network. Keep its yt-dlp format and ffmpeg arguments in step with
 `packages/media/src/youtube.ts` and `packages/media/src/compilations.ts`. The ops it calls are
-listed in [docs/developers/import-helper.md](../../../docs/developers/import-helper.md).
+listed in [apps/autologger/docs/developers/import-helper.md](../docs/developers/import-helper.md).

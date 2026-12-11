@@ -25,8 +25,10 @@ the existing apps' entries; for a move, rewrite the old paths. Then sweep with `
 
 ## Run and ship
 
-- `compose.<name>.yaml` (own project name, ports, volumes) or the app's services in
-  `compose.dev.yaml` (`working_dir`, bind mounts, build targets).
+- Dev: `compose.<name>.yaml` at the root (own project name, ports, volumes) or the app's
+  services in `compose.dev.yaml` (`working_dir`, bind mounts, build targets).
+- Deploy: `apps/<name>/compose.yaml` (run from the repo root with `-f apps/<name>/compose.yaml`,
+  so its build context is `../..`) and `apps/<name>/Dockerfile`, like AutoLogger's.
 - `Dockerfile`: `COPY <app>/package.json` lines in the deps stage (every workspace!), the web build
   stage, `WEB_DIST`, `WORKDIR`, files the server reads at runtime (e.g. the import helper). Also
   check every **package** the server imports is copied (the AutoLogger image lacked
@@ -41,10 +43,12 @@ the existing apps' entries; for a move, rewrite the old paths. Then sweep with `
 
 ## Agents and docs
 
-- Root `CLAUDE.md`, `ARCHITECTURE.md` (layout table), `README.md`.
-- `docs/developers/*.md` (the docs site at `/docs` publishes files with front matter),
+- Root `README.md` (apps table), `ARCHITECTURE.md` (layout), `CLAUDE.md` (app list, if it
+  names apps). The app's own `README.md`, `ARCHITECTURE.md` and `docs/` stay in `apps/<name>/`.
+- `docs/developers/*.md` (platform docs; AutoLogger's `/docs` site publishes files with front
+  matter from both `apps/autologger/docs/` and `docs/`),
   `docs/developers/platform-modules.md` (module map), user guides that name paths
-  (`docs/ui-inventory.md` is history of the old repo: leave its paths alone).
+  (`apps/autologger/docs/ui-inventory.md` is history of the old repo: leave its paths alone).
 - Every `packages/*/CLAUDE.md` that names the app's files as the host implementation.
   They also quote test paths from the app's folder (`vi.mock('../../../../../packages/…')` from
   `apps/<name>/server/src/test`): one folder deeper is one more `../`. The `audit-docs` skill finds

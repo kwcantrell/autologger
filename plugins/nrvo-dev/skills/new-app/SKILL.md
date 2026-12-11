@@ -1,6 +1,6 @@
 ---
 name: new-app
-description: Create a new app on the AutoLogger platform (a variant like Study, built from the kernel and the media, transcripts, knowledge and documents modules) under apps/<name>/ — server, web, its own database, MCP endpoint, dev stack, tests, CI, docs and plugin skill — or move an existing app into that layout (one folder per app). Use for "start a new app/variant", "make a Student app", "scaffold an app like Study", "move AutoLogger into apps/autologger", or when deciding what a new product on the platform needs. Not for a feature inside an existing app (use `nrvo-dev:add-op` or `nrvo-dev:web-feature`), a new shared module or package (use `nrvo-dev:kernel` and the module skills), or running an app locally (use `nrvo-dev:dev-stack`).
+description: Create a new app on the Nrvo platform (a variant like Study, built from the kernel and the media, transcripts, knowledge and documents modules) under apps/<name>/ — server, web, its own database, MCP endpoint, dev stack, tests, CI, docs and plugin skill — or move an existing app into that layout (one folder per app). Use for "start a new app/variant", "make a Student app", "scaffold an app like Study", "move AutoLogger into apps/autologger", or when deciding what a new product on the platform needs. Not for a feature inside an existing app (use `nrvo-dev:add-op` or `nrvo-dev:web-feature`), a new shared module or package (use `nrvo-dev:kernel` and the module skills), or running an app locally (use `nrvo-dev:dev-stack`).
 argument-hint: "<app name and what it is for> | move <app>"
 ---
 
@@ -13,15 +13,22 @@ owns lives in **one folder**, `apps/<name>/`:
 ```
 apps/<name>/
   CLAUDE.md          working notes for agents: layout, rules, testing (read by every session)
+  README.md          what the app is, how to run and deploy it
+  ARCHITECTURE.md    the app's product decisions, ops domains, what it deliberately leaves out
+  docs/              the app's user, agent and developer guides
+  compose.yaml       (when it deploys) production stack, run from the repo root
+  Dockerfile         (when it deploys) the app's image
   server/            @nrvo/<name>-server — API + worker + migrations + seed (Node type stripping)
   web/               @nrvo/<name>-web — Vite + React on @nrvo/ui with the app's adapter
   contract/          (optional) op inputs/outputs as a package, when clients besides web import them
   <client>/          (optional) app-only clients: a Companion module, an import helper, a CLI
 ```
 
-Shared code stays in `packages/` (kernel, host, ui, the modules) and must not learn the app's
-nouns; `apps/stt` is a shared service. Study (`apps/study`) is the reference app: copy from it,
-not from memory. Read `docs/developers/platform-modules.md` and `apps/study/CLAUDE.md` first.
+Shared code stays in `packages/` (kernel, host, ui, the modules) and must not learn the app's nouns;
+`apps/stt` is a shared service. Study (`apps/study`) is the reference app for server and web: copy
+from it, not from memory. AutoLogger (`apps/autologger`) is the reference for the app's own README,
+ARCHITECTURE, docs, compose file and Dockerfile. Read `docs/developers/platform-modules.md` and
+`apps/study/CLAUDE.md` first.
 
 Two modes — pick one and say which:
 
@@ -72,7 +79,8 @@ region scrolls (`min-h-0 flex-1 overflow-y-auto`), or long pages are cut off. Us
 
 Every place outside the app folder that names an app is listed in
 [touchpoints.md](touchpoints.md): workspaces, Biome import rules, compose file and env example,
-Dockerfile, CI, `.gitignore`, root docs, the docs site, plugin skills and the marketplace. Go
+Dockerfile, CI, `.gitignore`, the root README's apps table and the root ARCHITECTURE's layout,
+the docs site, plugin skills and the marketplace. Go
 through all of it; then `git grep` for the old paths (move) or for a sibling app's name (new) to
 catch what the list missed, and add what you found to touchpoints.md.
 

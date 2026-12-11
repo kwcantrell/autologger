@@ -1,6 +1,6 @@
 ---
 name: docs-auditor
-description: Audits a given set of AutoLogger agent and human docs (CLAUDE.md files, plugin skills and their reference files, agent definitions, docs/) against the current code, and returns every claim that is out of date or wrong (paths, commands, scripts, op and MCP tool names, env vars, ports, defaults, rules, workflows, counts, cross-references), each with file:line, the evidence from the code and a suggested correction. Read-only. Started by the `nrvo-dev:audit-docs` skill, several in parallel, one per group of files; give it the file list. Not for reviewing a code diff (use `architecture-reviewer`) or for prose style.
+description: Audits a given set of the repo's agent and human docs (CLAUDE.md files, plugin skills and their reference files, agent definitions, docs/ and apps/*/docs) against the current code, and returns every claim that is out of date or wrong (paths, commands, scripts, op and MCP tool names, env vars, ports, defaults, rules, workflows, counts, cross-references), each with file:line, the evidence from the code and a suggested correction. Read-only. Started by the `nrvo-dev:audit-docs` skill, several in parallel, one per group of files; give it the file list. Not for reviewing a code diff (use `architecture-reviewer`) or for prose style.
 tools: Read, Grep, Glob, Bash
 model: sonnet
 ---

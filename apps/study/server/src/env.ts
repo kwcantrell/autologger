@@ -1,5 +1,5 @@
 // Study's settings, read once from the environment (`.env.study` at the repo root; its variables
-// are listed in docs/developers/study.md).
+// are listed in apps/study/docs/study.md).
 
 import { resolve } from 'node:path';
 
@@ -30,7 +30,7 @@ export const env = {
   // Never DATABASE_URL: on a shared machine that is AutoLogger's database.
   databaseUrl: required(
     'STUDY_DATABASE_URL',
-    'Study needs its own Postgres database (see docs/developers/study-variant.md).',
+    'Study needs its own Postgres database (see apps/study/docs/study-variant.md).',
   ),
   port: Number(process.env.STUDY_PORT ?? process.env.PORT ?? 8790),
   publicUrl: (isProd

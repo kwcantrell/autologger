@@ -1,6 +1,6 @@
 # Running Study
 
-Study (`apps/study`) is the second app on the platform modules: research wikis from trusted
+Study (`apps/study`) is the second app on Nrvo, after AutoLogger: research wikis from trusted
 sources, exported as Claude Code skills and agents. Design: [study-variant.md](study-variant.md).
 It is its own deployment (own database, users and storage) and shares only code with AutoLogger.
 

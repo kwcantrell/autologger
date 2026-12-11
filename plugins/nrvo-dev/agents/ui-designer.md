@@ -55,7 +55,7 @@ commits are shared with it; its uncommitted changes are not visible to you.
 - Data only through the typed RPC hooks; honest empty and unavailable states; copy in the app's
   plain, short voice.
 - No new dependencies, fonts or colour values without asking. User-facing changes update the
-  matching `docs/guide/` page.
+  matching `apps/autologger/docs/guide/` page.
 
 ## Check in a real browser
 

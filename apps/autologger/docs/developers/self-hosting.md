@@ -8,7 +8,9 @@ description: Run your own AutoLogger with Docker Compose — environment, storag
 ## Deploy
 
 One host, Docker Compose: `app` (API, WebSockets, MCP and the web app), `worker`, `postgres`,
-`s3` (SeaweedFS) and `caddy` (HTTPS).
+`s3` (SeaweedFS) and `caddy` (HTTPS). Run it from the root of a checkout of
+[nrvo-ai/nrvo](https://github.com/nrvo-ai/nrvo): the compose file is `apps/autologger/compose.yaml`
+and `.env` sits at the root.
 
 ```bash
 cat > .env <<EOF
@@ -21,8 +23,14 @@ GOOGLE_CLIENT_SECRET=...
 SUPERADMIN_EMAILS=you@example.com
 DEEPGRAM_API_KEY=...
 EOF
-docker compose up -d --build
+docker compose -f apps/autologger/compose.yaml --env-file .env up -d --build
 ```
+
+The compose project is named `autologger`, so its volumes are `autologger_pgdata`,
+`autologger_media` and `autologger_caddy`. An instance deployed before the compose file moved
+(from a root `compose.yaml`, project named after the checkout folder) keeps its data when that
+folder was called `autologger`; otherwise set `COMPOSE_PROJECT_NAME` in `.env` to the old folder
+name.
 
 Google OAuth redirect URI: `$PUBLIC_URL/auth/google/callback`. The first account to sign in
 becomes the instance admin; later accounts wait for approval unless they were invited to a team or
@@ -58,7 +66,7 @@ Transcription runs with Deepgram (`DEEPGRAM_API_KEY`) or with the self-hosted se
   including the accurate model (`STT_ACCURATE_MODEL`, about 66 GB of memory).
 
 Set `STT_URL` (e.g. `http://localhost:8090`) and `STT_TOKEN` for the app and worker (in `.env`;
-`compose.yaml` passes them through). The worker
+`apps/autologger/compose.yaml` passes them through). The worker
 polls job status; the service's signed callbacks are not used yet. The nightly accurate re-run
 window (`STT_RERUN_HOUR`) is in the worker's local time (set its `TZ`).
 
@@ -81,7 +89,7 @@ the **worker** (`apps/autologger/server/src/worker/main.ts`), a second entrypoin
 
 ### Environment
 
-With `docker compose up` (`compose.yaml`), the app and worker containers get the variables listed
+With Docker Compose (`apps/autologger/compose.yaml`), the app and worker containers get the variables listed
 in its `x-app-env` block from your `.env`: everything below except `PORT`, `WEB_DIST` and
 `IMPORTER_FILE` (set by the image), the tool paths (`YTDLP_PATH`, `FFMPEG_PATH`: the image has
 them) and `DEV_LOGIN` (never in production). An empty value means the default.
@@ -165,9 +173,9 @@ never returned by any op and are not in the change log.
    --skip-download https://www.youtube.com/watch?v=jNQXAC9IVRw`.
 3. Put the file on the server and mount it read-only into **both** the `app` and `worker`
    containers (the app lists playlists and probes the first video before creating sessions), e.g.
-   `./secrets/youtube-cookies.txt:/run/secrets/youtube-cookies.txt:ro`, and set
-   `YTDLP_COOKIES_FILE=/run/secrets/youtube-cookies.txt` (see the commented lines in
-   `compose.yaml`). Restart both.
+   `./secrets/youtube-cookies.txt:/run/secrets/youtube-cookies.txt:ro` (relative to
+   `apps/autologger/`), and set `YTDLP_COOKIES_FILE=/run/secrets/youtube-cookies.txt` (see the
+   commented lines in `apps/autologger/compose.yaml`). Restart both.
 
 yt-dlp rewrites its cookie file on exit, so every run gets its own private copy of the file in a
 temp dir (deleted afterwards); the mounted file is never changed and concurrent jobs don't race.

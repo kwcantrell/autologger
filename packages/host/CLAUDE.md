@@ -4,7 +4,7 @@ The web host every app serves (AutoLogger, Study): human sign-in, session cookie
 the OAuth 2.1 authorization server for MCP clients, the MCP endpoint generated from the ops
 registry, the RPC route, WebSocket routing, security headers and serving the built web app. An
 app configures it once at startup and mounts its routes. Design: `docs/developers/platform-modules.md`
-(module map); the agent-facing endpoints: `docs/developers/mcp-server.md`.
+(module map); the agent-facing endpoints: `apps/autologger/docs/developers/mcp-server.md`.
 
 ## Layout
 

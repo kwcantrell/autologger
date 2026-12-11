@@ -12,9 +12,9 @@ cleanup, chapters, logged moments, dashboards, the show wiki, questions, compila
 A skill is a set of instructions Claude follows when your request matches it, using AutoLogger's
 MCP tools.
 
-The plugins live in the AutoLogger repository, under
-[`plugins/`](https://github.com/nrvo-ai/nrvo/tree/main/plugins); the repository is also
-the marketplace.
+The plugins live in the [Nrvo repository](https://github.com/nrvo-ai/nrvo), which holds
+AutoLogger, under [`plugins/`](https://github.com/nrvo-ai/nrvo/tree/main/plugins); the
+repository is also the marketplace.
 
 ## Install
 
@@ -68,7 +68,7 @@ paraphrases.
 
 ## study
 
-For people running a [Study](https://github.com/nrvo-ai/nrvo/blob/main/docs/developers/study.md) research wiki: the `research-wiki` pipeline
+For people running a [Study](https://github.com/nrvo-ai/nrvo/blob/main/apps/study/docs/study.md) research wiki: the `research-wiki` pipeline
 skill and its source-reader, synthesizer and skill-builder agents. Add the Study MCP server under
 the name `study` first.
 

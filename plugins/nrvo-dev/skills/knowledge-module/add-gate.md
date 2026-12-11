@@ -2,7 +2,7 @@
 
 Gates decide what must be true before `knowledge.export` ships a skill or agent page. They exist
 only with `extensions.skillKinds` on, so AutoLogger is unaffected: keep it that way. Read the
-Study doc (`docs/developers/study-variant.md`, "Export gate" and "Knowledge additions as built")
+Study doc (`apps/study/docs/study-variant.md`, "Export gate" and "Knowledge additions as built")
 first. Paths are in `packages/knowledge`.
 
 Export blocks on any issue of a shipping page. A check that is advice rather than a blocker does

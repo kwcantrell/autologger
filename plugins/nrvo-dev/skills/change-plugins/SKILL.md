@@ -1,10 +1,10 @@
 ---
 name: change-plugins
-description: Change AutoLogger's own Claude Code plugins in this repo (plugins/autologger, plugins/study, plugins/nrvo-dev, .claude-plugin/marketplace.json) — add or edit a skill, agent, hook or MCP config, write trigger evals, validate, bump versions, test locally, bump a pinned external skill. Use when someone wants to change what these plugins do, fix a skill that gave wrong guidance, or asks how plugins are laid out here. Not for using AutoLogger's MCP tools (use the autologger plugin's skills) or reviewing app code (use nrvo-dev:pr-ready).
+description: Change this repo's own Claude Code plugins (plugins/autologger, plugins/study, plugins/nrvo-dev, .claude-plugin/marketplace.json) — add or edit a skill, agent, hook or MCP config, write trigger evals, validate, bump versions, test locally, bump a pinned external skill. Use when someone wants to change what these plugins do, fix a skill that gave wrong guidance, or asks how plugins are laid out here. Not for using AutoLogger's MCP tools (use the autologger plugin's skills) or reviewing app code (use nrvo-dev:pr-ready).
 argument-hint: "<what to add or change>"
 ---
 
-# Author AutoLogger's plugins
+# Author the repo's plugins
 
 The catalogue is `.claude-plugin/marketplace.json`; each plugin is a folder under `plugins/`.
 Read `docs/developers/plugins.md` first: the plugin table, the old→new names and the design
@@ -114,7 +114,7 @@ scratch folder, delete `dependencies` from the copy's `plugin.json`, and evaluat
 
 `hooks/hooks.json` (top-level `"hooks"` key); scripts in `scripts/`, run as
 `node "${CLAUDE_PLUGIN_ROOT}/scripts/x.mjs"`. Exit 2 blocks the tool call with stderr as the
-reason. Keep hooks fast and scoped to AutoLogger checkouts. Test by piping a payload:
+reason. Keep hooks fast and scoped to Nrvo checkouts. Test by piping a payload:
 `echo '{"tool_input":{"file_path":"…"}}' | node plugins/nrvo-dev/scripts/guard-edits.mjs; echo $?`,
 then add the case to `.github/workflows/plugins.yml`.
 
@@ -134,7 +134,7 @@ claude plugin details <name>@nrvo        # token cost of descriptions and bodies
 Bump `version` in both `plugins/<name>/.claude-plugin/plugin.json` and its catalogue entry in the
 same PR (patch: wording; minor: new skill or agent; major: removal or rename), and keep
 `description` and `dependencies` the same in both. Update `docs/developers/plugins.md` when
-layout or names change and `docs/agents/plugins.md` when a user-facing skill changes. CI
+layout or names change and `apps/autologger/docs/agents/plugins.md` when a user-facing skill changes. CI
 (`.github/workflows/plugins.yml`) validates and runs the hook tests. Then follow
 `nrvo-dev:contribute` for the commit (`Plugins: …`) and PR. Users get it with
 `claude plugin update <name>@nrvo`.

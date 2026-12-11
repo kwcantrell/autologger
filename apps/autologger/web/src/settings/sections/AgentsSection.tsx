@@ -258,10 +258,10 @@ export function AgentsSection() {
   );
 }
 
-/** Served by the API without sign-in (docs/developers/import-helper.md). */
+/** Served by the API without sign-in (apps/autologger/docs/developers/import-helper.md). */
 const IMPORTER_PATH = '/api/importer/autologger-import.mjs';
 
-/** The local import helper: download, configuration and example commands (docs/developers/import-helper.md). */
+/** The local import helper: download, configuration and example commands (apps/autologger/docs/developers/import-helper.md). */
 function ImportHelperCard() {
   const { show } = useActive();
   const origin = location.origin;

@@ -29,8 +29,8 @@ A device logs into one show, as you. If you lose access to the show, the device 
 ## Install the module
 
 The module comes as a package file, `autologger-<version>.tgz`. Ask whoever runs your AutoLogger
-server for it, or build it from the AutoLogger repository; see
-[Companion protocol](/docs/developers/companion-protocol).
+server for it, or build it from the AutoLogger source (`apps/autologger/companion` in the Nrvo
+repository); see [Companion protocol](/docs/developers/companion-protocol).
 
 In Companion, open **Modules**, choose **Import module package** and pick the file. A newer version
 imports next to the old one; choose it per connection under **Module Version**.

@@ -20,7 +20,7 @@ these instructions.
    colours, type, radii, spacing), so you judge against the intended look, not your taste. List
    the routes from the router: `apps/autologger/web/src/app/App.tsx` (`/login`, `/oauth/consent`, `/docs`)
    and the route switch in `apps/autologger/web/src/app/AppShell.tsx` (`/`, `/teams`, `/teams/:teamId/wiki`,
-   `/sessions/:id`, `/search`, `/wiki`, `/wiki/:pageId`, `/compilations`, `/changes`, 404). (`docs/ui-inventory.md` is a historical
+   `/sessions/:id`, `/search`, `/wiki`, `/wiki/:pageId`, `/compilations`, `/changes`, 404). (`apps/autologger/docs/ui-inventory.md` is a historical
    rebuild inventory, not the current route table.)
 3. **Screenshots** go under `/tmp/autologger-visual/<YYYY-MM-DD>/`.
 4. **Writes.** This is a look-only review. The one exception: to see empty and populated states
