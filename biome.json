@@ -1,6 +1,14 @@
 {
   "files": {
-    "includes": ["**", "!**/dist", "!**/node_modules", "!**/drizzle", "!**/.claude", "!apps/stt"]
+    "includes": [
+      "**",
+      "!**/dist",
+      "!**/node_modules",
+      "!**/drizzle",
+      "!**/.claude",
+      "!apps/stt",
+      "!**/evals/results"
+    ]
   },
   "formatter": {
     "indentStyle": "space",

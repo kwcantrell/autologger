@@ -41,6 +41,8 @@ jobs:
       - run: npm ci --no-audit --no-fund
       - name: Lint
         run: npm run lint
+      - name: Doc references (paths, links, skills, workspaces in CLAUDE.md, docs and plugins)
+        run: node plugins/autologger-dev/skills/audit-docs/check-refs.mjs
       - name: Typecheck
         run: npm run typecheck
       - name: Tests (server against Postgres, companion, contract, importer)

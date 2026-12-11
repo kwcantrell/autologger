@@ -1,5 +1,7 @@
 # Touchpoints: where the repo names an app
 
+<!-- check-refs: allow apps/server apps/web apps/companion apps/importer -->
+
 Every place outside `apps/<name>/` that has to know about an app. For a new app, add it next to
 the existing apps' entries; for a move, rewrite the old paths. Then sweep with `git grep` (below)
 — this list is a start, not a proof. Add whatever the sweep finds to this file.

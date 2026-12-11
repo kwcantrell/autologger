@@ -148,5 +148,5 @@ validate.
 
 The repo's `.claude/settings.json` allows the routine build, test, lint and generate commands
 (per-workspace typecheck/test, biome, drizzle generate, the stt venv, Study compose). When a new
-skill needs another routine command, add a narrow rule there (`Bash(npm test -w @autologger/x:*)`,
+skill needs another routine command, add a narrow rule there (`Bash(npm test -w @autologger/<package>:*)`,
 never `Bash(*)`) in the same PR, and ask the user before adding it.

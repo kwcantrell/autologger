@@ -94,7 +94,7 @@ tokens with `jiwer.process_words`.
 ## 7. Speakers on fast turns (listen-check gold)
 
 The user's hand-checked clips (`data/listen-check`, read-only, never committed) are the fair
-reference for speaker turns; the agent-corrected transcripts are not (`docs/models.md`, "Fast
+reference for speaker turns; the agent-corrected transcripts are not (`apps/stt/docs/models.md`, "Fast
 turn-taking"). Re-run only diarization on cached words, then score:
 
 ```sh

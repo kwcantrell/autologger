@@ -1,5 +1,7 @@
 # AutoLogger web UI inventory (for the Vite SPA rebuild)
 
+<!-- check-refs: allow packages/dashboard-runtime (a package of the old repo this inventory describes) -->
+
 Source: `/home/autologger/autologger-2/web` (React 19, Tailwind v4, shadcn "base-nova" components on `@base-ui/react`, wouter routing inside one Next `ssr:false` client island, TanStack Query, lucide-react, sonner, cmdk, react-markdown, diff, @tanstack/react-virtual).
 
 Paths below are relative to `web/src/` unless absolute. "COPY" = safe to copy verbatim. "OLD-INTERNAL" = depends on old API hooks / stores / Next and must be re-implemented against the new API. "LEFTOVER/AI" = in-app AI generation or a retired feature; drop or replace in the rebuild (AI generation moves to external agents over MCP; the Assistant tab becomes an "Agents" activity tab).

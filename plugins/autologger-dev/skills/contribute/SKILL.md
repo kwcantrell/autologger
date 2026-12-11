@@ -38,6 +38,7 @@ All in the `autologger-dev` plugin:
 | AutoLogger screens in `apps/autologger/web`, docs pages | `web-feature` skill                                      |
 | Hardware control                                        | `companion-module` skill                                 |
 | A new app on the platform, or an app's folder layout    | `new-app` skill                                          |
+| Out-of-date or wrong CLAUDE.md, skills, agents or docs  | `audit-docs` skill (`docs-auditor` agents)               |
 | These Claude Code plugins                               | `change-plugins` skill                                   |
 | Running AutoLogger or Study locally, seeding            | `dev-stack` skill                                        |
 | Checking an MCP tool as an agent sees it                | `mcp-check` skill                                        |
