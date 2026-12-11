@@ -275,8 +275,11 @@ Each step is its own PR, reviewed like steps 1–3 of the platform plan.
   is a `document` change with before/after of the decision fields, so undo restores the previous
   status. Approving (again) queues a fetch. A withdrawn document's citations anchor as
   `withdrawn` (below): no evidence. Withdrawal reaches skill and agent pages through the claims
-  they cite (weak, plus a `versions` issue); other derived pages (decisions, questions) only
-  through each cited claim's weak status in lint. Releases already pushed are untouched. `documents.read` returns the full outline every time
+  they cite (weak, plus a `versions` issue); every page citing it
+  directly lists it in `sourceChanges` (`wiki.get`, and `wiki.list sourcesChanged: true` as a
+  worklist, computed when read from the citation indexes: `document_withdrawn`, `document_changed`
+  after the page's last save, `transcript_edited` / `retranscribed` for recordings); pages that
+  reach it only through a claim (decisions, questions) see it as that claim's weak status in lint. Releases already pushed are untouched. `documents.read` returns the full outline every time
   and pages section texts by `fromSection` / `nextSection` with a character budget.
   `documents.find` searches the latest snapshot of approved documents (websearch syntax, `«…»`
   snippets), ranked with length normalization (`ts_rank(…, 1)`), filtered by `trust` tiers (the tier each document counts at now), each
@@ -342,7 +345,8 @@ real shows, main vs branch).
   `docAnchors(db, spaceId, refs)` → per quote `{ status: same|moved|changed|gone|unknown_document|no_text|withdrawn,
   snapshotId, sectionPath, title, url, trust, changedAt }` (Study wires it to documents'
   `resolveQuote` / `reanchor` and the allowlist entry's tier now; any document not approved is
-  `withdrawn`); `pushExport(spaceId, release)`;
+  `withdrawn`); `documentStates(db, spaceId, ids)` → status, title, url, changedAt, decidedAt
+  (for `sourceChanges`); `pushExport(spaceId, release)`;
   `enqueueExport(db, job)`.
 - **Lint states** (`wiki.lint` → `study.docCitations`): `moved`, `changed`, `gone`,
   `stale_snapshot` (the quote is still there but the page was saved against an older snapshot:

@@ -108,6 +108,17 @@ export interface KnowledgeHost {
     sources: ReadonlyMap<string, { id: string; title: string; date: string }>,
     sourceIds: string[],
   ): Promise<{ moments: Moment[]; untagged: Set<string> }>;
+  /**
+   * What changed in these sources' transcripts after `since`: edits with their range, and
+   * re-transcriptions (the whole transcript), oldest first. wiki.get / wiki.list report the
+   * citations they touch as sourceChanges. No access check (the caller checked the page's wiki).
+   * Optional: without it pages report no transcript changes.
+   */
+  transcriptChanges?(
+    db: DbOrTx,
+    sourceIds: string[],
+    since: Date,
+  ): Promise<SourceTranscriptChange[]>;
   storage: KnowledgeStorage;
   /** The variant's public base URL, without a trailing slash (JSON-LD `@base`). */
   publicUrl(): string;
@@ -137,8 +148,34 @@ export interface KnowledgeHost {
    * are reported, so nothing is said about another team's sources.
    */
   untranscribedSources?(db: DbOrTx, spaceId: string, ids: string[]): Promise<Map<string, string>>;
+  /**
+   * Status, title and times of documents of this space (extensions.docCitations; other ids are
+   * absent): changedAt = when its text last changed (newest snapshot with new content),
+   * decidedAt = its last approval or withdrawal. wiki.get / wiki.list sourceChanges use it.
+   */
+  documentStates?(db: DbOrTx, spaceId: string, ids: string[]): Promise<Map<string, DocumentState>>;
   /** Queue knowledge.export's job (the variant's job queue); returns its id. */
   enqueueExport?(db: DbOrTx, job: ExportJob): Promise<string>;
+}
+
+/** A change to a source's transcript (see KnowledgeHost.transcriptChanges). */
+export interface SourceTranscriptChange {
+  sourceId: string;
+  /** `edit`: words or a speaker in [startSec, endSec]; `retranscribed`: the whole transcript. */
+  kind: 'edit' | 'retranscribed';
+  startSec: number | null;
+  endSec: number | null;
+  at: Date;
+}
+
+/** See KnowledgeHost.documentStates. */
+export interface DocumentState {
+  /** approved, withdrawn, rejected or proposed: only approved counts as evidence. */
+  status: string;
+  title: string | null;
+  url: string;
+  changedAt: Date | null;
+  decidedAt: Date | null;
 }
 
 /** One document quote to find (see KnowledgeHost.docAnchors). */

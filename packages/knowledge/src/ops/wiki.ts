@@ -52,6 +52,7 @@ import {
   wikiRevisions as revisions,
   wikiUploads,
 } from '../schema.ts';
+import { pageSourceChanges } from '../sourceChanges.ts';
 import {
   citesDocumentInput,
   documentCitationsOf,
@@ -98,7 +99,7 @@ variantDescribed(
       'Wiki pages of a show (people, topics, recurring bits, session recaps, answered questions) — showId from shows_list — or, with teamId instead (from teams_list), of the team\'s shared wiki: people, bits and topics that span its shows, which every show page can [[link]] by title. Sorted by kind then title, as { pages, total, nextOffset }. Paged: limit (default 50, max 200) and offset; while nextOffset is not null, call again with offset = nextOffset. Metadata only by default. Bulk read: include "summary" adds each page\'s first paragraph (headings and metadata lines starting with a bold label like **Show:** skipped, max 400 chars); include "body" adds every page\'s full bodyMd (several KB each; a page of results stops early once its bodies pass about 40000 characters — continue from nextOffset) — narrow it with kind (e.g. "session" for all recaps, "question" for questions already answered — check these before answering one again) and a smaller limit. linksTo (a pageId of this show, from wiki_list / wiki_get) keeps the pages whose [[links]] point to that page: its full backlinks list (wiki_get lists only the first 50). ' +
       "citesSession (a sessionId of any show of the team, from sessions_list — show pages may cite other shows' sessions) keeps the pages that cite that session (any citation form, any page kind) and adds to each page `citations`: [{ startSec, endSec?, label }] in body order, in seconds from the session start, plus `citationTotal`: that session's citations across all matching pages. Use it to see what the wiki already says about a session before answering again or rewriting its recap. " +
       'countOnly: true (with citesSession) gives each page `citationCount` instead of `citations`; with limit 1, `total` (citing pages) and `citationTotal` measure coverage in one small call. ' +
-      'find (text, case-insensitive) keeps the pages with a body line containing it — as written in the raw Markdown or as read (links and citations shown as their labels, as in wiki_lint excerpts and moments_search context) — and adds to each `lines`: [{ line, markdown }], the raw Markdown of those lines (first 10 per page; line = 1-based line number). Use it to get the exact text for a wiki_patch `find` without reading whole pages: copy the part of `markdown` you change.',
+      'find (text, case-insensitive) keeps the pages with a body line containing it — as written in the raw Markdown or as read (links and citations shown as their labels, as in wiki_lint excerpts and moments_search context) — and adds to each `lines`: [{ line, markdown }], the raw Markdown of those lines (first 10 per page; line = 1-based line number). Use it to get the exact text for a wiki_patch `find` without reading whole pages: copy the part of `markdown` you change. sourcesChanged: true keeps the pages citing a session whose transcript was edited or re-transcribed after the page was last saved, each with sourceChanges as in wiki_get — the pages to re-check after transcript fixes.',
     kind: 'read',
     surfaces: ['web', 'mcp'],
     async run(
@@ -112,12 +113,23 @@ variantDescribed(
         citesSession,
         countOnly,
         find,
+        sourcesChanged,
         limit = 50,
         offset = 0,
         ...rest
       },
     ): Promise<WikiList> {
       const layer = await requireLayer(ctx, { showId, teamId }, 'read');
+      const changes = sourcesChanged
+        ? await sourceChangesIn(
+            ctx,
+            layer,
+            await ctx.db
+              .select()
+              .from(pages)
+              .where(and(live, inLayer(layer))),
+          )
+        : undefined;
       const citesDocument = citesDocumentInput(rest);
       const found = find ? await pagesWithLines(ctx, layer, find, kind) : undefined;
       let linking: SQL | undefined;
@@ -155,6 +167,7 @@ variantDescribed(
           : undefined,
         found ? inArray(pages.id, found.size ? [...found.keys()] : ['']) : undefined,
         citesDocument ? inArray(pages.id, pagesCitingDocument(ctx.db, citesDocument)) : undefined,
+        changes ? inArray(pages.id, changes.size ? [...changes.keys()] : ['']) : undefined,
       );
       const [{ total } = { total: 0 }] = await ctx.db
         .select({ total: sql<number>`count(*)::int` })
@@ -169,6 +182,7 @@ variantDescribed(
         .offset(offset);
       let list: WikiListItem[] = await summaries(ctx, rows);
       if (found) list = list.map((p) => ({ ...p, lines: found.get(p.id) ?? [] }));
+      if (changes) list = list.map((p) => ({ ...p, sourceChanges: changes.get(p.id) ?? [] }));
       if (citesDocument) {
         const of = await documentCitationsOf(
           ctx.db,
@@ -284,6 +298,15 @@ async function sessionAudioEnds(
 ): Promise<Map<string, number | null>> {
   if (!ids.length) return new Map();
   return knowledgeHost().sourceEnds(ctx, layer.teamId, ids);
+}
+
+/** The source changes of pages of one wiki, transcript changes kept to sources the actor reads. */
+function sourceChangesIn(ctx: Ctx, layer: Layer, rows: PageRow[]) {
+  return pageSourceChanges(
+    ctx,
+    rows,
+    async (ids) => new Set((await sessionAudioEnds(ctx, layer, ids)).keys()),
+  );
 }
 
 /** A citation `to` at most this far past its session's audio end is clamped to the end on save. */
@@ -894,11 +917,16 @@ variantDescribed(
   defineOp({
     name: 'wiki.get',
     description:
-      'Read a wiki page by pageId, or by showId + title (aliases match too; case and extra spaces are ignored, as in [[links]]; a title the show has no page for finds the team wiki\'s page, just as a [[link]] on a show page does — teamId is then set on the result), or by teamId + title for the team\'s shared wiki. Includes backlinkCount and backlinks (the pages linking here, first 50 by title; when backlinkCount is larger, wiki_list with linksTo = this pageId pages through all of them). To read many pages in one call use wiki_list with include "summary" or "body".',
+      'Read a wiki page by pageId, or by showId + title (aliases match too; case and extra spaces are ignored, as in [[links]]; a title the show has no page for finds the team wiki\'s page, just as a [[link]] on a show page does — teamId is then set on the result), or by teamId + title for the team\'s shared wiki. Includes backlinkCount and backlinks (the pages linking here, first 50 by title; when backlinkCount is larger, wiki_list with linksTo = this pageId pages through all of them). sourceChanges (only when there are some): sessions the page cites whose transcript changed after the page was last saved — [{ kind "transcript_edited" (words or speakers changed in or within 5 s of a cited range; ranges lists the edited ranges, seconds) or "retranscribed" (the whole transcript was replaced), sourceId (the session), at, citations (how many of the page\'s citations of it are touched) }]: re-read those ranges (transcript_text) and fix what the page says, or save it unchanged once checked (a save after the change clears it). To read many pages in one call use wiki_list with include "summary" or "body".',
     kind: 'read',
     surfaces: ['web', 'mcp'],
     async run(ctx, { pageId, showId, teamId, title }) {
-      if (pageId) return fullPage(ctx, await loadPage(ctx, pageId, 'read'));
+      const read = async (row: PageRow) => {
+        const page = await fullPage(ctx, row);
+        const changed = (await sourceChangesIn(ctx, await layerOf(ctx.db, row), [row])).get(row.id);
+        return changed ? { ...page, sourceChanges: changed } : page;
+      };
+      if (pageId) return read(await loadPage(ctx, pageId, 'read'));
       if ((!showId && !teamId) || !title)
         throw badRequest('Give pageId, or showId (or teamId) and title.');
       const layer = await requireLayer(ctx, { showId, teamId }, 'read');
@@ -909,7 +937,7 @@ variantDescribed(
         await requireSpace(ctx, row.showId, 'read').catch(() => {
           throw notFound('Wiki page');
         });
-      return fullPage(ctx, row);
+      return read(row);
     },
   }),
 );

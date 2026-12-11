@@ -302,6 +302,7 @@ AutoLogger as its host. What differs from the plan above, and why:
     sourceRefs(ctx, teamId): Promise<Map<string, string | null>>;       // `@CODE-12:` refs
     sourceText(ctx, teamId, ranges): Promise<Map<number, string>>;      // lint: unheard links
     taggedMoments(ctx, sources, sourceIds): Promise<{ moments; untagged }>; // topics + events
+    transcriptChanges?(db, sourceIds, since): Promise<SourceTranscriptChange[]>; // sourceChanges
     storage: KnowledgeStorage;                            // wiki body uploads
     publicUrl(): string;                                  // JSON-LD @base
   }
