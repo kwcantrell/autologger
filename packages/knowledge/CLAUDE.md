@@ -32,6 +32,7 @@ src/meaning.ts  search by meaning: page sections and chunks (title + heading tra
 src/sourceChanges.ts  pageSourceChanges: what a page's cited sources changed since its last save
                 (wiki.get / wiki.list sourcesChanged), from the citation indexes and the host's
                 transcriptChanges / documentStates
+src/communities.ts  detectCommunities: Louvain plus a connected-parts split, pure (wiki.communities)
 src/cleanup.ts  onSpacesDeleted / onSourcesDeleted (the variant calls them on delete)
 src/ops/        wiki.ts, graph.ts, study.ts (Study only), search.ts (wiki.search: ranked pages
                 with their best section; Study only, AutoLogger's own `search` covers its wiki)
@@ -70,10 +71,11 @@ features: `@doc:` quote citations (`wiki_doc_citations`), `## Claims` (`wiki_cla
 (`wiki_gate_results`), approvals (`wiki_approvals`) and `knowledge.export`. Design and as-built:
 `apps/study/docs/study-variant.md` ("Knowledge additions as built").
 
-- **Op descriptions per variant.** A new `wiki.*` op is registered as
+- **Op descriptions per variant.** A new module-wide `wiki.*` op is registered as
   `variantDescribed(defineOp({...}))` so a variant's `descriptions` override can replace its text;
   write the module's description in AutoLogger's words and add Study's to
-  `apps/study/server/src/knowledgeDescriptions.ts`.
+  `apps/study/server/src/knowledgeDescriptions.ts`. Study-only ops in `src/ops/study.ts`
+  (`wiki.claims`, `wiki.communities`) are written in Study's words and need no override.
 - **AutoLogger leaves them off and must not change.** Study's extensions never reach its op
   catalog (`knowledgeOpInputs`), descriptions, `wiki.lint` output or parsing: those change only
   for module-wide features meant for both apps (as optional inputs or fields, e.g. `wiki.get`
