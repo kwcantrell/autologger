@@ -104,8 +104,10 @@ ranges it rests on (`<session title> 00:12:30–00:15:10`, at most ~3 per senten
 only restates what the cited lines say: no conclusions of your own ("so the tour
 lost money"), no "only", "one", "main" or "favourite" the speaker didn't say, no arithmetic on
 times or figures ("a week later"). Put the range at the end of every sentence, even when the next
-sentence cites the same one. Any other sentence that says what someone said, such as an aside
-about another session, cites its range too.
+sentence cites the same one. Any other sentence that says what someone said cites its range too.
+An aside about another session (a similar story, a mix-up the user may mean) gives that
+session and its range in the same sentence ("Ep 43 00:08:50–00:09:15"); if you have no range for
+it, leave the aside out.
 
 Use only what the ranges say: never fill in from world knowledge about the hosts, guests or
 events. If nothing answers the question, say so plainly, with what you searched (tools, queries,
