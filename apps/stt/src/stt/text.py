@@ -322,10 +322,96 @@ def snap_phrases(words: list[Word], terms: list[str]) -> list[Word]:
     return out
 
 
+# Pieces of a split name further apart than this (seconds) are separate words.
+JOIN_GAP_SEC = 0.5
+
+
+def _pieces(span: list[Word]) -> list[str]:
+    """The letters of each word of a span, as written; a single hyphenated word gives its parts."""
+    texts = span[0].text.split("-") if len(span) == 1 else [w.text for w in span]
+    return [re.sub(r"[^A-Za-z]", "", t) for t in texts]
+
+
+def join_compounds(words: list[Word], terms: list[str]) -> list[Word]:
+    """Respell a one-word name that the ASR split into two or three words, or hyphenated: "Data
+    Dog" → "Datadog", "open claw" / "open-claw" → "OpenClaw", "Claude MD" → "CLAUDE.md".
+
+    Only one-word key terms with a capital letter, at least 6 letters, at most one other character
+    and no hyphen ("Claude-built" would join "that Claude built"). The words' letters must spell
+    the term (any case), each piece with 2+ letters and no punctuation between them, and either
+    every piece is capitalized (the ASR took it for a name) or the pieces split where the term's
+    own capitals do ("open claw" for "OpenClaw"; not "a good man" for "Goodman"). The words must
+    be one speaker's on one channel, at most JOIN_GAP_SEC apart, with no quote or bracket before
+    a later one; a span that spells a multi-word or hyphenated key term as written is kept. The
+    joined word spans the pieces' times and takes their lowest confidence."""
+    kept = {norm(t) for t in terms if " " in t.strip() or "-" in t.strip()}
+    names: dict[str, str] = {}
+    for t in terms:
+        t = t.strip()
+        letters = re.sub(r"[^A-Za-z]", "", t)
+        if (" " not in t and "-" not in t and len(letters) >= 6 and any(c.isupper() for c in t)
+                and len(letters) >= len(t) - 1):
+            names.setdefault(letters.lower(), t)
+    if not names:
+        return words
+
+    def joins(span: list[Word]) -> str | None:
+        if len(span) == 1 and "-" not in span[0].text.strip("-"):
+            return None
+        if any(_TRAIL.search(w.text) for w in span[:-1]) or any(_LEAD.match(w.text) for w in span[1:]):
+            return None
+        if any(w.spk != span[0].spk or w.chan != span[0].chan for w in span[1:]):
+            return None
+        if any(b.start - a.end > JOIN_GAP_SEC for a, b in zip(span, span[1:])):
+            return None
+        if norm(" ".join(w.text for w in span)) in kept or (len(span) == 1 and norm(span[0].text) in kept):
+            return None
+        inner = [_LEAD.sub("", _TRAIL.sub("", w.text)) for w in span]
+        if any(not re.fullmatch(r"[A-Za-z]+(-[A-Za-z]+)*", t) for t in inner):
+            return None
+        pieces = _pieces(span)
+        if len(pieces) < 2 or any(len(p) < 2 for p in pieces):
+            return None
+        term = names.get("".join(pieces).lower())
+        if term is None:
+            return None
+        if all(p[:1].isupper() for p in pieces):
+            return term
+        letters = re.sub(r"[^A-Za-z]", "", term)
+        humps = {k for k in range(1, len(letters)) if letters[k].isupper() and letters[k - 1].islower()}
+        cuts, at = set(), 0
+        for p in pieces[:-1]:
+            at += len(p)
+            cuts.add(at)
+        return term if cuts <= humps else None
+
+    out: list[Word] = []
+    i = 0
+    while i < len(words):
+        hit, term = 0, None
+        for n in (3, 2, 1):
+            if i + n <= len(words) and (term := joins(words[i:i + n])):
+                hit = n
+                break
+        if not hit:
+            out.append(words[i])
+            i += 1
+            continue
+        span = words[i:i + hit]
+        trail = _TRAIL.search(span[-1].text)
+        lead = _LEAD.match(span[0].text)
+        text = (lead.group(0) if lead else "") + term + (trail.group(0) if trail else "")
+        out.append(Word(text, span[0].start, span[-1].end, min(w.conf for w in span), span[0].spk, span[0].chan,
+                        word_flags(text, True)))
+        i += hit
+    return out
+
+
 def adapt(words: list[Word], profile: dict | None, session_terms: list[str] | None) -> list[Word]:
     words, _ = apply_replacements(words, profile_replacements(profile))
     terms = key_terms(profile, session_terms)
     if SNAP_NAMES:
+        words = join_compounds(words, terms)
         words = snap_phrases(words, terms)
         words = snap_names(words, terms)
     return flag_keyterms(words, terms)
