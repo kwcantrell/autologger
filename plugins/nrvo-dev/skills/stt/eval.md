@@ -61,7 +61,11 @@ Markdown table. For many episodes or configurations, load models once and score 
 .venv/bin/python scripts/summarize.py base v2        # word-weighted comparison of tags
 ```
 
-Accurate mode (~66 GB model): run it under a watchdog that kills only your process:
+Accurate mode (~66 GB model): it needs ≥ 72 GB MemAvailable (`STT_ACCURATE_MIN_FREE_GB`), and
+a load has frozen this machine into a reboot despite the watchdog ("Known problem" in
+`apps/stt/docs/models.md`, #525). Ask the user before loading it; then stop other GPU and
+page-cache users and run it under a hard memory limit plus a watchdog that kills only your
+process:
 
 ```sh
 cmd & P=$!; while kill -0 $P 2>/dev/null; do a=$(awk '/MemAvailable/{print int($2/1048576)}' /proc/meminfo); [ $a -lt 10 ] && kill -9 $P; sleep 2; done

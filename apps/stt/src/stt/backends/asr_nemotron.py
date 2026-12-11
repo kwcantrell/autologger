@@ -16,10 +16,11 @@ import logging
 import os
 import re
 import threading
+import time
 
 import numpy as np
 
-from ..audio import Audio, split_points
+from ..audio import Audio, JobCancelled, split_points
 from .asr_nemo import AsrWord
 
 log = logging.getLogger(__name__)
@@ -28,6 +29,21 @@ PIECE_SEC = float(os.environ.get("STT_ACCURATE_PIECE_SEC", "600"))
 BATCH = int(os.environ.get("STT_ACCURATE_BATCH", "4"))
 MAX_CONTEXT_TERMS = 150
 TOKENS_PER_SEC = 6  # generous upper bound for max_new_tokens (fast speech ≈ 4 tokens/s)
+# Memory the load needs free (unified memory: weights ~63 GB in bf16, plus activations). Below it
+# the job fails with a clear message instead of the kernel killing the whole service mid-load.
+MIN_FREE_GB = float(os.environ.get("STT_ACCURATE_MIN_FREE_GB", "72"))
+
+
+def mem_available_gb() -> float | None:
+    """MemAvailable from /proc/meminfo, in GB (None where there is no /proc)."""
+    try:
+        with open("/proc/meminfo") as f:
+            for line in f:
+                if line.startswith("MemAvailable:"):
+                    return int(line.split()[1]) / (1 << 20)
+    except OSError:
+        pass
+    return None
 
 WORDING = {
     "verbatim": "verbatim, including fillers and repetitions",
@@ -61,36 +77,109 @@ class NemotronAsr:
         self._model = None
         self._proc = None
         self._lock = threading.Lock()
+        # The load runs in its own thread so a job waiting on it can be cancelled; a load that
+        # finishes after its job is gone is unloaded again unless a job wants it.
+        self._state = threading.Lock()
+        self._loader: threading.Thread | None = None
+        self._load_error: BaseException | None = None
+        self._wanted = False
 
     @property
     def version(self) -> str:
-        return self.model_name.split("/")[-1]
+        return self.model_name.rstrip("/").split("/")[-1]
 
-    def load(self):
+    @property
+    def loaded(self) -> bool:
+        return self._model is not None
+
+    def _load_now(self) -> None:
+        import torch
+        from transformers import AutoModelForMultimodalLM, AutoProcessor
+
+        free = mem_available_gb()
+        log.info("loading %s (%.0f GB memory available)", self.model_name, free or -1)
+        t = time.time()
+        proc = AutoProcessor.from_pretrained(self.model_name)
+        model = AutoModelForMultimodalLM.from_pretrained(self.model_name, dtype=torch.bfloat16,
+                                                         device_map=self.device)
+        model.eval()
+        log.info("loaded %s in %.0f s (%.0f GB memory available)", self.model_name, time.time() - t,
+                 mem_available_gb() or -1)
+        self._proc, self._model = proc, model
+
+    def _run_loader(self) -> None:
+        try:
+            self._load_now()
+        except BaseException as e:  # noqa: BLE001 - handed to the waiting job
+            log.exception("loading %s failed", self.model_name)
+            self._load_error = e
+        finally:
+            # Decide and drop under one lock, so a job that calls load() meanwhile either gets the
+            # model before it is dropped (and keeps it) or starts a fresh load after.
+            with self._state:
+                self._loader = None
+                drop = not self._wanted and self._model is not None
+                if drop:
+                    self._model = self._proc = None
+            if drop:
+                log.info("unloaded %s: its job is gone", self.model_name)
+                self._free()
+
+    def load(self, check=lambda: None):
+        """Load the model (once), waiting in steps of a second so `check` can cancel the wait.
+        A cancelled wait leaves the load running; it unloads when done if no job wants it."""
+        with self._state:
+            self._wanted = True
+            if self._model is not None:
+                return self._model
+            if self._loader is None:
+                free = mem_available_gb()
+                if free is not None and free < MIN_FREE_GB:
+                    raise RuntimeError(
+                        f"accurate model not loaded: {free:.0f} GB memory available, it needs about "
+                        f"{MIN_FREE_GB:.0f} GB (STT_ACCURATE_MIN_FREE_GB)")
+                self._load_error = None
+                self._loader = threading.Thread(target=self._run_loader, name="nemotron-load", daemon=True)
+                self._loader.start()
+            loader = self._loader
+        while loader.is_alive():
+            try:
+                check()
+            except JobCancelled:
+                with self._state:
+                    self._wanted = False
+                raise
+            loader.join(1.0)
+        if self._load_error is not None:
+            raise RuntimeError(f"loading {self.model_name} failed: {self._load_error}") from self._load_error
         if self._model is None:
-            import torch
-            from transformers import AutoModelForMultimodalLM, AutoProcessor
-
-            self._proc = AutoProcessor.from_pretrained(self.model_name)
-            self._model = AutoModelForMultimodalLM.from_pretrained(
-                self.model_name, dtype=torch.bfloat16, device_map=self.device)
-            self._model.eval()
+            raise RuntimeError(f"loading {self.model_name} failed")
         return self._model
 
     def unload(self) -> None:
+        """Free the weights, or (while a load is running) have the load free them when it ends."""
+        with self._state:
+            self._wanted = False
+            if self._loader is not None:
+                return
+            had = self._model is not None
+            self._model = self._proc = None
+        if had:
+            self._free()
+
+    @staticmethod
+    def _free() -> None:
         import gc
 
         import torch
 
-        self._model = None
-        self._proc = None
         gc.collect()
         torch.cuda.empty_cache()
 
     def transcribe(self, audio: Audio, phrases: list[str], style: str = "verbatim", progress=lambda f: None,
                    check=lambda: None) -> list[AsrWord]:
         with self._lock:
-            self.load()
+            self.load(check)
             cuts = [0.0, *split_points(audio, PIECE_SEC, search_sec=30.0), audio.duration]
             pieces = [(cuts[i], cuts[i + 1]) for i in range(len(cuts) - 1) if cuts[i + 1] - cuts[i] > 0.3]
             prompt = build_prompt(style, phrases)
@@ -99,22 +188,39 @@ class NemotronAsr:
                 check()
                 batch = pieces[k:k + BATCH]
                 xs = [audio.samples[int(s * audio.sr):int(e * audio.sr)] for s, e in batch]
-                for b, ws in enumerate(self._pieces(xs, prompt)):
+                for b, ws in enumerate(self._pieces(xs, prompt, check)):
                     off = batch[b][0]
                     words += [AsrWord(w.text, w.start + off, w.end + off, w.conf) for w in ws]
                 progress(min(1.0, (k + len(batch)) / len(pieces)))
             return words
 
-    def _pieces(self, xs: list[np.ndarray], prompt: str) -> list[list[AsrWord]]:
-        """Transcribe pieces in one batched generate call; word times relative to each piece."""
+    def _pieces(self, xs: list[np.ndarray], prompt: str, check=lambda: None) -> list[list[AsrWord]]:
+        """Transcribe pieces in one batched generate call; word times relative to each piece.
+        `check` runs every few generated tokens, so a cancel stops a batch within a second or so."""
         import torch
+        from transformers import StoppingCriteria, StoppingCriteriaList
 
         m, proc = self._model, self._proc
         inputs = proc.apply_transcription_request(xs, prompt=[prompt] * len(xs)).to(m.device)
         max_new = int(max(len(x) for x in xs) / 16000 * TOKENS_PER_SEC) + 64
+        stop = {"cancelled": False}
+
+        class Cancel(StoppingCriteria):
+            def __call__(self, input_ids, scores, **kw):
+                if input_ids.shape[1] % 16 == 0:
+                    try:
+                        check()
+                    except JobCancelled:
+                        stop["cancelled"] = True
+                return torch.full((input_ids.shape[0],), stop["cancelled"], dtype=torch.bool,
+                                  device=input_ids.device)
+
         with torch.inference_mode():
             out = m.generate(**inputs, max_new_tokens=max_new, do_sample=False,
+                             stopping_criteria=StoppingCriteriaList([Cancel()]),
                              return_word_timestamp_logits=True, output_scores=True)
+        if stop["cancelled"]:
+            raise JobCancelled()
         gen = out.sequences[:, inputs.input_ids.shape[1]:]
         pad = proc.tokenizer.pad_token or ""
         texts = [cleanup_generation_loops(t.replace(pad, "") if pad else t)

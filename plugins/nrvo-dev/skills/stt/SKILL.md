@@ -25,7 +25,7 @@ for dev data, never committing `data/`.
 2. Record the choice and why in `apps/stt/docs/models.md`.
 3. Measure before switching the default: run the evaluation on the previous default and on the
    change (same episodes, same profile), and for diarization changes also the listen-check score.
-4. Bump `__version__` in `src/stt/__init__.py` when output can change (it is part of
+4. Bump `__version__` in `src/stt/__init__.py` and `version` in `pyproject.toml` when output can change (it is part of
    `modelVersion` on every run).
 
 ## Running the evaluation: inline or the agent
