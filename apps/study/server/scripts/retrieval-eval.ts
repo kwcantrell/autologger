@@ -9,7 +9,10 @@
 //     [--systems wiki-search,documents-find] [--refresh]
 //
 // A query line: {"id"?, "query", "spaceId", "type"?, "pages"?: ["<page title>", …],
-// "sections"?: [{"url", "path", "subsections"?}]} with at least one of pages / sections. Page
+// "hubs"?: ["<topic hub title>", …], "sections"?: [{"url", "path", "subsections"?}]} with at least
+// one of pages / hubs / sections. `hubs` is for thematic questions that span the wiki: hub@k is
+// the share of gold hubs reached by a top-k page (the hub page itself or a page whose **Hub:**
+// line names it); not gated. Page and hub
 // titles are resolved with wiki.get (aliases match too), document URLs with documents.list, so a
 // set works against any database holding the same space. A section hit counts when its path is the
 // gold path, one of its parts or a subsection ("3" matches "3", "3~2" and "3.1"; "subsections":
@@ -43,12 +46,15 @@ interface Query {
   spaceId: string;
   type?: string;
   pages?: string[];
+  hubs?: string[];
   sections?: GoldSection[];
 }
 /** One ranked result: a page (wiki-search) or a document section (documents-find). */
 interface Hit {
   id: string;
   path?: string;
+  /** wiki-search: the pageId of the topic hub the page names (null: none, or no such page). */
+  hub?: string | null;
 }
 type Scores = Record<string, number>;
 
@@ -108,9 +114,12 @@ for (const [i, l] of readFileSync(args.queries, 'utf8').split('\n').entries()) {
     (!Array.isArray(q.pages) || q.pages.some((t) => typeof t !== 'string'))
   )
     fail(`${at}: pages must be a list of page titles`);
+  if (q.hubs !== undefined && (!Array.isArray(q.hubs) || q.hubs.some((t) => typeof t !== 'string')))
+    fail(`${at}: hubs must be a list of topic hub titles`);
   if (q.sections !== undefined && !Array.isArray(q.sections))
     fail(`${at}: sections must be a list of {url, path, subsections?}`);
-  if (!q.pages?.length && !q.sections?.length) fail(`${at}: needs pages or sections`);
+  if (!q.pages?.length && !q.hubs?.length && !q.sections?.length)
+    fail(`${at}: needs pages, hubs or sections`);
   for (const s of q.sections ?? [])
     if (
       !s ||
@@ -184,16 +193,23 @@ async function documentId(q: Query, url: string): Promise<string> {
 
 /** The top DEPTH results of one system. */
 async function run(system: System, q: Query): Promise<Hit[]> {
-  const k = key(base, system, q.spaceId, q.query, DEPTH);
+  // wiki-search hits carry their hub since hubs were added: older cached rankings lack it.
+  const k = key(
+    base,
+    system,
+    q.spaceId,
+    q.query,
+    DEPTH,
+    ...(system === 'wiki-search' ? ['hub'] : []),
+  );
   if (!args.refresh && cache.runs[k]) return cache.runs[k];
   let hits: Hit[];
   if (system === 'wiki-search') {
-    const res = await rpc<{ hits: { pageId: string }[] }>('wiki.search', {
-      showId: q.spaceId,
-      query: q.query,
-      limit: DEPTH,
-    });
-    hits = res.hits.map((h) => ({ id: h.pageId }));
+    const res = await rpc<{ hits: { pageId: string; hub: { pageId: string | null } | null }[] }>(
+      'wiki.search',
+      { showId: q.spaceId, query: q.query, limit: DEPTH },
+    );
+    hits = res.hits.map((h) => ({ id: h.pageId, hub: h.hub?.pageId ?? null }));
   } else {
     const res = await rpc<{ hits: { documentId: string; sectionPath: string }[] }>(
       'documents.find',
@@ -224,23 +240,37 @@ function rr(hits: Hit[], isGold: (h: Hit) => boolean): number {
   return i < 0 ? 0 : 1 / (i + 1);
 }
 
-/** Per query: recall@k of gold pages (wiki-search) or of gold documents and sections. */
+/**
+ * Per query: recall@k of gold pages and of gold hubs (wiki-search), or of gold documents and
+ * sections (documents-find).
+ */
 function score(
   system: System,
   hits: Hit[],
   gold: {
     pages: string[];
+    hubs: string[];
     sections: { documentId: string; path: string; subsections?: boolean }[];
   },
 ): Scores | null {
   const out: Scores = {};
   if (system === 'wiki-search') {
-    if (!gold.pages.length) return null;
-    for (const k of KS) {
-      const top = new Set(hits.slice(0, k).map((h) => h.id));
-      out[`page@${k}`] = gold.pages.filter((p) => top.has(p)).length / gold.pages.length;
+    if (!gold.pages.length && !gold.hubs.length) return null;
+    if (gold.pages.length) {
+      for (const k of KS) {
+        const top = new Set(hits.slice(0, k).map((h) => h.id));
+        out[`page@${k}`] = gold.pages.filter((p) => top.has(p)).length / gold.pages.length;
+      }
+      out.mrr = rr(hits, (h) => gold.pages.includes(h.id));
     }
-    out.mrr = rr(hits, (h) => gold.pages.includes(h.id));
+    // A hub is reached by its own page or by a page filed under it.
+    if (gold.hubs.length)
+      for (const k of KS) {
+        const top = hits.slice(0, k);
+        out[`hub@${k}`] =
+          gold.hubs.filter((hub) => top.some((h) => h.id === hub || h.hub === hub)).length /
+          gold.hubs.length;
+      }
     return out;
   }
   if (!gold.sections.length) return null;
@@ -278,9 +308,11 @@ const perQuery: Record<string, Record<string, Scores>> = {};
 for (const q of queries) {
   const gold = {
     pages: [] as string[],
+    hubs: [] as string[],
     sections: [] as { documentId: string; path: string; subsections?: boolean }[],
   };
   for (const t of q.pages ?? []) gold.pages.push(await pageId(q, t));
+  for (const t of q.hubs ?? []) gold.hubs.push(await pageId(q, t));
   for (const s of q.sections ?? [])
     gold.sections.push({
       documentId: await documentId(q, s.url),
@@ -314,8 +346,13 @@ for (const [name, g] of groups) {
   };
 }
 
+const anyHubs = queries.some((q) => q.hubs?.length);
 const columns: Record<System, string[]> = {
-  'wiki-search': [...KS.map((k) => `page@${k}`), 'mrr'],
+  'wiki-search': [
+    ...KS.map((k) => `page@${k}`),
+    'mrr',
+    ...(anyHubs ? ['hub@5', 'hub@10', 'hub@20'] : []),
+  ],
   'documents-find': [
     ...KS.flatMap((k) => [`doc@${k}`, `section@${k}`]).filter((m) => !m.endsWith('@20')),
     'exact@10',
@@ -337,7 +374,7 @@ for (const s of systems) {
       [
         group.padEnd(14),
         String(sc.queries).padStart(4),
-        ...columns[s].map((m) => (sc[m] ?? 0).toFixed(3).padStart(11)),
+        ...columns[s].map((m) => (sc[m] === undefined ? '—' : sc[m].toFixed(3)).padStart(11)),
       ].join(''),
     );
 }
@@ -357,6 +394,8 @@ const querySet = createHash('sha1')
         q.spaceId,
         q.pages,
         q.sections?.map((s) => [s.url, s.path, s.subsections !== false]),
+        // Only when given, so a set without hubs keeps its baseline.
+        ...(q.hubs ? [q.hubs] : []),
       ]),
     ]),
   )

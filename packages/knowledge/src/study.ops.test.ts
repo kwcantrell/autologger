@@ -1338,3 +1338,84 @@ describe('wiki.search', () => {
     );
   });
 });
+
+describe('wiki.communities', () => {
+  it('groups pages by links and shared sources, leaves hubs out and flags uncovered groups', async () => {
+    const { agent } = await setup(); // "Retries" cites doc_retry and doc_blog, with no hub line
+    const up = (kind: string, title: string, bodyMd: string) =>
+      call(agent, 'wiki.upsert', { showId: COURSE, kind, title, bodyMd });
+    await up('hub', 'Course hub', '## Topics\n- [[Reliability]]\n- [[Cost]]');
+    await up('concept', 'Reliability', '### Practices\n- [[Backoff]]\n- [[Timeouts]]');
+    await up('concept', 'Cost', '### Practices\n- [[Budgets]]');
+    const rel = (t: string, more: string) =>
+      up('practice', t, `**Hub:** [[Reliability]]\n\n${more}`);
+    await rel('Backoff', 'See [[Timeouts]]. [e](@doc:doc_retry#"retry with exponential backoff")');
+    await rel('Timeouts', 'See [[Retries#claim-1]].');
+    await rel('Circuit breakers', 'See [[Backoff]] and [[Timeouts]].');
+    // A group no hub covers: two hubless pages and one under Cost, tied by links.
+    await up('concept', 'Evals', 'See [[Graders]] and [[Budgets]].');
+    await up('concept', 'Graders', 'See [[Budgets]].');
+    await up('practice', 'Budgets', '**Hub:** [[Cost]]\n\nSee [[Evals]].');
+    await up('concept', 'Loner', 'Nothing links here.');
+
+    const all = await call(agent, 'wiki.communities', { showId: COURSE }, 'mcp');
+    expect(all).toMatchObject({ pages: 8, isolated: 1, small: 0, total: 2 });
+    const titles = all.communities.map((c: { pages: { title: string }[] }) =>
+      c.pages.map((p) => p.title).sort(),
+    );
+    expect(titles).toEqual([
+      ['Backoff', 'Circuit breakers', 'Retries', 'Timeouts'],
+      ['Budgets', 'Evals', 'Graders'],
+    ]);
+    expect(all.communities[0]).toMatchObject({
+      size: 4,
+      mainHub: { title: 'Reliability', share: 0.75 },
+      covered: true,
+      hubless: 1,
+      documents: [
+        { documentId: 'doc_retry', title: 'Handling API errors', pages: 2 },
+        { documentId: 'doc_blog', title: 'A community post', pages: 1 },
+      ],
+    });
+    expect(all.communities[0].hubs[0].pageId).toBeTruthy();
+    expect(all.communities[1]).toMatchObject({ covered: false, hubless: 2 });
+
+    const open = await call(agent, 'wiki.communities', { showId: COURSE, uncovered: true });
+    expect(open.communities.map((c: { size: number }) => c.size)).toEqual([3]);
+    expect(open.communities[0].id).toBe('c2'); // numbered before the filter
+    const big = await call(agent, 'wiki.communities', { showId: COURSE, minSize: 4 });
+    expect(big).toMatchObject({ total: 1, small: 1 });
+
+    // One community read in parts.
+    const first = await call(agent, 'wiki.communities', {
+      showId: COURSE,
+      community: 'c1',
+      pagesPerCommunity: 3,
+    });
+    expect(first.communities).toHaveLength(1);
+    expect(first.communities[0]).toMatchObject({ id: 'c1', nextPageOffset: 3 });
+    const rest = await call(agent, 'wiki.communities', {
+      showId: COURSE,
+      community: 'c1',
+      pagesPerCommunity: 3,
+      pageOffset: 3,
+    });
+    expect(rest.communities[0].nextPageOffset).toBeNull();
+    expect(
+      [...first.communities[0].pages, ...rest.communities[0].pages]
+        .map((p: { title: string }) => p.title)
+        .sort(),
+    ).toEqual(titles[0]);
+    expect(await codeOf(call(agent, 'wiki.communities', { showId: COURSE, community: 'c9' }))).toBe(
+      'not_found',
+    );
+
+    // A page under a hub stays content even when another page names it on its hub line.
+    await up('practice', 'Stray', '**Hub:** [[Backoff]]\n\nSee [[Timeouts]].');
+    const stray = await call(agent, 'wiki.communities', { showId: COURSE, pagesPerCommunity: 20 });
+    expect(stray.pages).toBe(9);
+
+    const stranger = await makeActor('mcp');
+    expect(await codeOf(call(stranger, 'wiki.communities', { showId: COURSE }))).toBe('not_found');
+  });
+});

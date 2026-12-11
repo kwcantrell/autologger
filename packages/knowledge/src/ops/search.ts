@@ -8,11 +8,10 @@ import { variantDescribed } from '../config.ts';
 import { normTitle, plainText, type WikiSearchHit } from '../contract/index.ts';
 import { type MeaningHit, meaningRank, pageSections } from '../meaning.ts';
 import { wikiPages as pages } from '../schema.ts';
-import { hubCondition, live, requireLayer } from '../wiki.ts';
+import { hubCondition, hubLineTitle, live, requireLayer } from '../wiki.ts';
 
 /** Characters of a section's text ranked and highlighted at most. */
 const SECTION_MAX_CHARS = 20_000;
-const HUB_LINE = /^\*\*Hub:\*\*\s*\[\[([^[\]|#\n]+)/m;
 
 export { pageSections } from '../meaning.ts';
 
@@ -180,7 +179,7 @@ variantDescribed(
 
       // Hubs named on the pages' **Hub:** lines, resolved in the hit's own wiki, then the team's
       // (whatever includeTeam says: it is only a link).
-      const hubTitles = page.map((p) => HUB_LINE.exec(p.bodyMd)?.[1]?.trim() ?? null);
+      const hubTitles = page.map((p) => hubLineTitle(p.bodyMd));
       const norms = [...new Set(hubTitles.flatMap((t) => (t ? [normTitle(t)] : [])))];
       const hubScope = layer.showId ? or(eq(pages.showId, layer.showId), teamPages) : teamPages;
       const hubRows = norms.length
