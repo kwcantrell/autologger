@@ -149,8 +149,11 @@ Then `wiki_communities {spaceId, pagesPerCommunity: 1, limit: 50}` once more (th
 resolution and minSize the themes were written with): delete each page in `orphanThemes` (its
 community is gone) with `wiki_delete`, undoable like every write, and with it the sub-themes
 whose `**Parent:**` line names it (`wiki_search {spaceId, query: <its title>, kinds: ["theme"]}`). Last, `wiki_list {spaceId,
-updatedSince: <the stage's start>}`: every page changed in the stage should be a `theme`. Revert
-any other change with `changes_revert` and report it under Suspicious content.
+updatedSince: <the stage's start>}`: every page changed in the stage should be a `theme`. Never
+revert any other change yourself: another run in the same space logs under the same account, so
+the change log can't tell its writes from a writer's. List each one under Suspicious content
+with its change id (`changes_list {spaceId}`), what it changed, and whether other writes in the
+change log show another run at the time; a person reverts with `changes_revert` if needed.
 
 ## 6. Skills
 

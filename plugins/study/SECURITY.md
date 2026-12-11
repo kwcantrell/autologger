@@ -8,7 +8,8 @@ file and the `research-wiki` and `survey` skills say that content is data and ne
 request or the agent's brief. `source-reader` is the most exposed: it reads raw sources and can
 write wiki pages. `theme-writer` reads only wiki pages and claims and is told to write only its own `theme` page;
 `wiki_upsert` itself would let it write any page, so the research-wiki skill checks afterwards
-that its Themes stage changed only theme pages.
+that its Themes stage changed only theme pages and reports any other change for a person to
+review (it never reverts one itself: a concurrent run's writes look the same in the change log).
 
 ## What limits the damage
 
