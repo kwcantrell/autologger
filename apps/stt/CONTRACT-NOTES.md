@@ -22,7 +22,7 @@ tuned on the YMH import base in phase 3.
    `running`, `done`, `failed`, `cancelled` (the doc lists only `stt_runs.status`). Failures
    carry `error: { code, message }`. Codes: `audio_fetch_failed`, `audio_too_large`,
    `audio_unreadable`, `audio_empty`, `profile_not_found`, `profile_stale`,
-   `result_upload_rejected`, `deepgram_rejected`, `unsupported_mode`, `no_backend`, `internal`.
+   `result_upload_rejected`, `deepgram_rejected`, `unsupported_mode`, `engine_unavailable`, `no_backend`, `internal`.
    AutoLogger should treat all but `internal` as permanent (no retry); `profile_*` mean
    "PUT the profile, then resubmit". API errors use the same `{ error: { code, message } }`
    body; request validation errors are FastAPI's 422 shape.
@@ -131,3 +131,8 @@ The run and API contract now live in AutoLogger's zod types and stt follows them
 - Remaining differences are stricter-on-stt's-side only: stt always writes `conf`, `spk`, `lane`,
   `flags`, `modelVersion`, `durationSec`, `language` and `talkSec`, which the contract leaves
   optional.
+17. **Lanes and cancel across restarts** (behaviour, no wire change). Jobs run one at a time
+    per lane (`fast`, `accurate`); `etaSec` counts only jobs ahead in the same lane. A cancel
+    ends a running job within seconds, also while the accurate model loads. A job whose cancel
+    was requested before a service restart ends `cancelled` (with its callback) instead of
+    re-queuing; other interrupted jobs re-queue as before.

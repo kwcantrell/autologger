@@ -100,7 +100,7 @@ transcriber Study uses). What it needs:
 
 The stt profile (one per space, id = the space id) holds the names in the space's claims, wiki
 titles and aliases and document titles: capitalized words that are not sentence starts and that
-the space does not also write in lower case ("Claude", "Managed Agents", not "Because" or
+the space does not write in lower case at least as often ("Claude", "Managed Agents", not "Because" or
 "Data"), weighted by how often they are mentioned. It is sent only to `STT_URL`.
 
 ## Migrations

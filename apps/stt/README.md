@@ -41,7 +41,7 @@ The first job downloads the models from Hugging Face (~3 GB, cached in
 | `STT_TAGGER_MODEL` | `MIT/ast-finetuned-audioset-10-10-0.4593` | laughter/applause/music |
 | `STT_ENABLE_TAGGER` | `1` | |
 | `STT_BOOST_ALPHA` | `0.5` | key-term boosting strength (fast mode) |
-| `STT_SNAP_NAMES` | `1` | respell capitalized look-alikes of vocabulary names |
+| `STT_SNAP_NAMES` | `1` | respell look-alikes of vocabulary names (capitalized words) and sound-alike names inside multi-word terms (`snap_names`, `snap_phrases`) |
 | `STT_ACCURATE_MODEL` | `<STT_DATA_DIR>/models/nemotron-3.5-transcribe` if present, else `nvidia/NVIDIA-Nemotron-3.5-Transcribe-30B-A4B` | model for `quality: "accurate"` (a local directory or a Hugging Face id) |
 | `STT_ACCURATE_MIN_FREE_GB` | `72` | an accurate job fails instead of loading the model when less memory is available |
 | `STT_ACCURATE_KEEP_LOADED` | `0` | keep the ~66 GB accurate model loaded between jobs |
@@ -58,6 +58,9 @@ docker run --gpus all -p 8090:8090 -e STT_TOKEN=change-me -v stt-data:/data \
 ```
 
 ## API
+
+Jobs run one at a time per lane: `fast` and `accurate` jobs have separate queues, so a long
+accurate job or its model load never delays fast jobs.
 
 ```
 PUT    /v1/profiles/{id}       body: {vocabulary, speakers, corrections, rules} → {version}

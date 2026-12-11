@@ -52,8 +52,8 @@ fix a sound-alike name next to an exact word, in any case ("cloud code" → "Cla
 
 ## Names, not sentence starts
 
-Take capitalized words that are not at a sentence start and that the source text does not also
-write in lower case. A profile that lists "Because", "Build" or "Data" (sentence starts of
+Take capitalized words that are not at a sentence start and that the source text does not
+write in lower case at least as often. A profile that lists "Because", "Build" or "Data" (sentence starts of
 claims or chapter titles) used to title-case those words everywhere; `~/stt` now leaves a
 one-word plain-capitalized term alone where the transcript treats the word as ordinary, but the
 term still takes a boosting slot. Study's builder (`apps/study/server/src/sttProfile.ts`) follows

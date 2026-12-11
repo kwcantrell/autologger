@@ -114,12 +114,16 @@ class NemotronAsr:
             log.exception("loading %s failed", self.model_name)
             self._load_error = e
         finally:
+            # Decide and drop under one lock, so a job that calls load() meanwhile either gets the
+            # model before it is dropped (and keeps it) or starts a fresh load after.
             with self._state:
                 self._loader = None
                 drop = not self._wanted and self._model is not None
+                if drop:
+                    self._model = self._proc = None
             if drop:
-                log.info("unloading %s: its job is gone", self.model_name)
-                self.unload()
+                log.info("unloaded %s: its job is gone", self.model_name)
+                self._free()
 
     def load(self, check=lambda: None):
         """Load the model (once), waiting in steps of a second so `check` can cancel the wait.
@@ -158,12 +162,17 @@ class NemotronAsr:
             self._wanted = False
             if self._loader is not None:
                 return
+            had = self._model is not None
+            self._model = self._proc = None
+        if had:
+            self._free()
+
+    @staticmethod
+    def _free() -> None:
         import gc
 
         import torch
 
-        self._model = None
-        self._proc = None
         gc.collect()
         torch.cuda.empty_cache()
 

@@ -83,6 +83,7 @@ class Worker:
             log.warning("re-queued %d interrupted job(s)", n)
         for jid in cancelled:  # cancel requested before the restart: never run again
             log.info("job %s cancelled (interrupted by a restart)", jid)
+            shutil.rmtree(self.s.work_dir / jid, ignore_errors=True)
             job = self.store.get_job(jid)
             if job:
                 self._callback(job["request"], jid, "cancelled")

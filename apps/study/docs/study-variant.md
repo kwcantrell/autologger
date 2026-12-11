@@ -545,7 +545,7 @@ same as before, and its suite passes).
   transcript rules yet. The profile is one per space (profile id = space id, stored hash in
   `study.stt_profiles`): names in claims, wiki page titles and aliases, and approved documents'
   titles — capitalized runs that are not sentence starts and whose words the space does not
-  write in lower case more often (apps/stt/docs/profiles.md). A title or alias that is itself a
+  write in lower case at least as often (apps/stt/docs/profiles.md). A title or alias that is itself a
   name ("Claude Code") weighs 2; other names 1 to 2 by how often they are mentioned. Per job:
   the recording's key terms (or a one-off list) and the names in its title.
 - **Worker.** `youtube_import` downloads with the media module's yt-dlp (the team's YouTube

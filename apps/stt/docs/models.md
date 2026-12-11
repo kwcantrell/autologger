@@ -11,8 +11,9 @@ CPU, 20 Arm cores (aarch64), CUDA 13 driver. 634 GB free disk. Consequences:
 - PyTorch comes from the `cu130` aarch64 wheels (torch 2.14). CTranslate2 (faster-whisper,
   WhisperX) ships CPU-only wheels for aarch64, so the Whisper fast path is not available here
   without building it from source; NeMo and Transformers run on plain PyTorch and work.
-- Memory is not the constraint (all models together use ~6 GB); other services (Ollama
-  embeddings) share the GPU, so we keep models small and load them once.
+- The fast pipeline's models together use ~6 GB; accurate mode adds a ~66 GB model (see
+  "Accurate mode"). Other services (Ollama embeddings) share the GPU, so we keep the fast
+  models small and load them once.
 
 ## The pipeline (local backend)
 
@@ -34,7 +35,7 @@ ASR
 - **Nemotron 3.5 Transcribe (30B-A4B MoE, Dec 2026)**: prompting with context and vocabulary,
   speaker-attributed output, CTC-aligned word timestamps, 40 languages, up to 1 h per request.
   Strongest candidate for an "accuracy tier" and for vocabulary adaptation by prompt; ~60 GB
-  in bf16 and far slower. Worth an A/B once phase 2 is integrated (it fits in 128 GB).
+  in bf16 and far slower. Built as accurate mode; see "Accurate mode".
 - **Parakeet-TDT 0.6B v3**: multilingual (25 European languages); slightly worse English. Switch
   if non-English shows appear (`STT_ASR_MODEL`).
 - **Whisper large-v3 / turbo** (faster-whisper, WhisperX): good prompting (`initial_prompt`,
@@ -82,8 +83,10 @@ takes ~25-35 min. Diarization, spans and voiceprints run the same shared path.
   (where `scripts/fetch_model.py` puts them) when it exists, else the Hugging Face id, which
   downloads 67 GB.
 - **Load.** The load runs in a thread: a cancel ends the job at once and the finished load is
-  unloaded again. Before loading, the job fails with a clear `internal` error when
-  `MemAvailable` is under `STT_ACCURATE_MIN_FREE_GB` (72). Generation checks for a cancel every
+  unloaded again (the wait checks for a cancel every second). Before loading, the job fails
+  with an `internal` error when `MemAvailable` is under `STT_ACCURATE_MIN_FREE_GB` (72), or,
+  with engine `auto` and a Deepgram key configured, falls back to Deepgram like any local
+  failure. Generation checks for a cancel every
   16 tokens. `python -m stt` enables `faulthandler`, so a native crash prints a stack.
 - **Known problem: the load can take the machine down.** Twice in the Study pilot the service
   died silently ~4 min into loading, and a later load from the local weights froze the whole

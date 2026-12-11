@@ -214,7 +214,8 @@ export async function sessionTermsFor(
     .from(recordings)
     .where(eq(recordings.id, recordingId));
   if (!r) return override ?? [];
-  const { usage } = await spaceText(db, r.spaceId);
+  // The space's word usage tells names from ordinary words in the title (one scan per job).
+  const { usage } = r.title.trim() ? await spaceText(db, r.spaceId) : { usage: wordUsage([]) };
   const seen = new Set<string>();
   return [...(override ?? r.keyTerms), ...namesIn(r.title, usage)]
     .filter((t) => {

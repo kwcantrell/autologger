@@ -24,7 +24,7 @@ Paths are in `apps/stt` unless named otherwise.
    validation through `assert_schema_valid` (`tests/conftest.py`, against the generated
    `packages/transcripts/schema/transcript-run.v1.json`), `tests/test_api.py` for API changes,
    `tests/test_deepgram_mapping.py` if the mapping changes.
-7. **Version**: bump `__version__` in `src/stt/__init__.py` (part of `modelVersion`) and name the
+7. **Version**: bump `__version__` in `src/stt/__init__.py` (part of `modelVersion`) and `version` in `pyproject.toml` and name the
    paired transcripts-module change in the commit message.
 
 ## Verify

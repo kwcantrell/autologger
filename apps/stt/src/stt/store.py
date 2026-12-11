@@ -134,9 +134,11 @@ class Store:
 
     def queued_ahead(self, jid: str) -> int:
         """Jobs before `jid` in its lane, queued or running."""
-        rows = self._q(f"select count(*) from jobs j, jobs me where me.id=? and j.status in ('queued','running') "
-                       f"and j.created_at < me.created_at and {_LANE_SQL.replace('request', 'j.request')} = "
-                       f"{_LANE_SQL.replace('request', 'me.request')}", (jid,))
+        job = self.get_job(jid)
+        if not job:
+            return 0
+        rows = self._q(f"select count(*) from jobs where status in ('queued','running') and created_at < ? "
+                       f"and {_LANE_SQL} = ?", (job["createdAt"], lane_of(job["request"])))
         return int(rows[0][0])
 
     def update_job(self, jid: str, **fields: Any) -> None:

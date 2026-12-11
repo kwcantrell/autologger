@@ -253,6 +253,9 @@ POST /v1/jobs/{jobId}/cancel
 ```
 
 - **Statuses**: `queued`, `running`, `done`, `failed`, `cancelled`.
+- **Queueing**: jobs run one at a time per lane (`fast`, `accurate`); `etaSec` counts only jobs
+  ahead in the same lane. A cancel ends a running job within seconds (also during the accurate
+  model load); a job whose cancel was requested before a service restart ends `cancelled`.
 - **Error codes** (`error.code`): `audio_fetch_failed`, `audio_too_large`, `audio_unreadable`,
   `audio_empty`, `profile_not_found`, `profile_stale`, `result_upload_rejected`,
   `deepgram_rejected`, `unsupported_mode`, `engine_unavailable`, `no_backend`, `internal`. All
