@@ -45,8 +45,8 @@ which split both search and the graph.
 ## 3. Per session — one read
 
 One agent per few sessions; each reads the whole transcript **once** (`transcript_text`
-`{format: "compact", stampEverySec: 0}`, ~30-minute pages, no `ids` — every `@seconds` stamp is a
-segment ref the transcript edit tools accept, e.g. `segmentId: "@183.4"` with the `sessionId`) and
+`{format: "compact", stampEverySec: 0}`, ~30-minute pages — every `@seconds` stamp is a ref
+`transcript_edit` accepts as `at`, e.g. `{sessionId, edits: [{at: "@183.4", find, replace}]}`) and
 then, from that read:
 
 1. **Cleans** it (the `transcript-cleanup` skill): speakers per the roster, misheard names,

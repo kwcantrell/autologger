@@ -1,4 +1,5 @@
-// Study's settings, read once from the environment (see .env.study.example at the repo root).
+// Study's settings, read once from the environment (`.env.study` at the repo root; its variables
+// are listed in docs/developers/study.md).
 
 import { resolve } from 'node:path';
 

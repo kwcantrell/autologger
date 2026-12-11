@@ -41,11 +41,15 @@ jobs:
       - run: npm ci --no-audit --no-fund
       - name: Lint
         run: npm run lint
+      - name: Doc references (paths, links, skills, workspaces in CLAUDE.md, docs and plugins)
+        run: node plugins/autologger-dev/skills/audit-docs/check-refs.mjs
       - name: Typecheck
         run: npm run typecheck
       - name: Tests (server against Postgres, companion, contract, importer)
         run: npm test
       - name: Build web
         run: npm run build -w @autologger/web
+      - name: Build Study web (shares packages/ui)
+        run: npm run build -w @autologger/study-web
       - name: Build Companion module
         run: npm run build -w companion-module-autologger

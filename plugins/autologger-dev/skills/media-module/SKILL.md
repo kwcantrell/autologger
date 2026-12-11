@@ -10,7 +10,8 @@ Read `packages/media/CLAUDE.md` first (vocabulary, the host and delete rules, ke
 test mocks). Recordings are media's (`audio_segments`); the op that creates them and the job
 that downloads them are AutoLogger's (`apps/autologger/server/src/ops/media.ts`,
 `apps/autologger/server/src/worker/handlers.ts`), because they also touch sessions and jobs. Study has its
-own import ops (`apps/study/server/src/recordings.ts`); an import path for Study goes there.
+own import ops (`apps/study/server/src/ops/recordings.ts`, jobs in `recordingJobs.ts`); an import
+path for Study goes there.
 
 ## Steps
 

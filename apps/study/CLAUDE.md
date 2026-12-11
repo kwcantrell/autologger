@@ -48,7 +48,9 @@ Agent workflows live in the repo's plugins: the research-wiki skill and its agen
 - Ops: authorize with `requireSpace` (missing access → not_found), record writes with before/after
   snapshots, descriptions written for an agent.
 - Schema: edit `server/src/schema.ts` (or a module's schema), then `npm run db:generate -w
-  @autologger/study-server`. Never edit generated migrations.
+  @autologger/study-server`. A kernel or shared-module schema change also regenerates AutoLogger's
+  (`npx drizzle-kit generate` in `apps/autologger/server`); the documents module has its own
+  migrations (`packages/documents/drizzle`). Never edit generated migrations.
 - Erasable TypeScript only on the server; relative imports end in `.ts`.
 
 ## Testing

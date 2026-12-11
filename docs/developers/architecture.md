@@ -12,7 +12,7 @@ in the repository, which contributors read first. When the two disagree, the rep
 
 Operators log events against running timecode during a live session (hotkeys 1–9, transport,
 Bitfocus Companion hardware). Audio is recorded or imported (local file, YouTube) and transcribed
-by Deepgram. **The app itself never calls an LLM.** External agents (Claude Code, claude.ai,
+by Deepgram or the self-hosted stt service (`apps/stt`), chosen per show. **The app itself never calls an LLM.** External agents (Claude Code, claude.ai,
 Claude Desktop, any MCP client) connect over MCP and create topics, events, dashboards and wiki
 pages, acting as the user who authorised them. Every agent write applies immediately, is recorded
 in the change log, and can be undone from the session's **Agents** tab.
@@ -30,7 +30,7 @@ in the change log, and can be undone from the session's **Agents** tab.
 | Auth (Companion)   | Device tokens created in Settings, bound to a user and a show                                                                         |
 | Tenancy            | Teams → shows → sessions. Team roles `owner` / `admin` / `member`; members reach shows only through grants; owners and admins see all |
 | Media              | S3-compatible object storage (SeaweedFS in compose) through presigned URLs                                                            |
-| Transcription      | Deepgram pre-recorded (batch), run by the worker                                                                                      |
+| Transcription      | Deepgram pre-recorded (batch) or self-hosted `apps/stt`, per show, run by the worker                                                  |
 | Jobs               | A Postgres `jobs` table, claimed with `FOR UPDATE SKIP LOCKED`                                                                        |
 | Realtime           | An in-process bus plus Postgres `LISTEN/NOTIFY`, so worker writes reach WebSocket clients                                             |
 | Deploy             | Docker Compose on one host: `app`, `worker`, `postgres`, `s3` (SeaweedFS), `caddy`                                                    |
@@ -46,6 +46,12 @@ packages/knowledge  the knowledge module (see Platform modules): wiki pages, rev
                     uploads, citations, lint and the knowledge graph, with its tables in the
                     `knowledge` Postgres schema; reaches sessions, transcripts and storage
                     only through its host, which apps/autologger/server/src/knowledge.ts implements
+packages/host       the HTTP shell every app shares: sign-in, OAuth authorization server,
+                    tokens, the MCP endpoint, RPC mounting, WebSocket routing, web serving
+packages/transcripts the transcripts module: STT runs, edits, the read model, speakers, the stt
+                    client and jobs, with its tables in the `transcripts` schema
+packages/media      the media module: recordings, uploads, YouTube import, waveforms, comments,
+                    compilations, with its tables in the `media` schema
 packages/documents  the documents module (see Platform modules and the Study variant): a
                     space's trusted sources, documents and their dated snapshots, extracted
                     sections, feeds and quote anchors, with its own migrations; not used by
@@ -57,18 +63,21 @@ apps/autologger/contract   Zod schemas + types shared by server, web and compani
                     entities, op inputs, dashboard spec, WS messages, timecode math
 apps/autologger/server         HTTP/WS/MCP server and the worker (same codebase, two entrypoints): the
                     AutoLogger variant; src/kernel.ts plugs it into the kernel
-  src/db            Drizzle schema (re-exports the kernel's and the knowledge module's
-                    tables), client, migrations
+  src/db            Drizzle schema (re-exports the kernel's and the knowledge, transcripts and
+                    media modules' tables), client, migrations
   src/knowledge.ts  AutoLogger as host of the knowledge module (shows, sessions, topics,
                     events, wiki uploads in S3)
   src/core          AutoLogger authorization (team/show/session scopes) and realtime messages
-  src/ops           one file per domain: teams, shows, sessions, events, transport,
-                    transcript, topics, dashboards, moments, media, search, changes, admin,
-                    tokens; wiki.* and graph.* come from @autologger/knowledge
+  src/ops           one file per domain: teams, shows, sessions (incl. transport), events,
+                    topics, dashboards, moments, media, comments, compilations, companion,
+                    search, changes, admin, tokens; wiki.* and graph.* come from
+                    @autologger/knowledge, transcript.* from @autologger/transcripts
   src/http          Hono app: auth routes, /api/rpc/:op, exports, static SPA
   src/ws            session WebSocket + companion WebSocket
-  src/mcp           MCP server (tools generated from the ops registry) + OAuth AS
-  src/worker        job runner: transcribe, youtube import, waveforms, compilations
+  src/mcp           AutoLogger's MCP configuration (instructions, prompts) for
+                    @autologger/host's MCP endpoint and OAuth authorization server
+  src/worker        job runner: transcribe, youtube import, waveforms, compilations, YouTube
+                    comments, embeddings; media sweep, nightly stt re-runs
 apps/autologger/web            the SPA (this documentation is part of it, from docs/), built on
                     @autologger/ui
 apps/autologger/companion      Bitfocus Companion module (WebSocket client)
@@ -98,7 +107,8 @@ export const createEvent = defineOp({
   its description and JSON Schema straight from the op. See [MCP server](/docs/developers/mcp-server).
 - **Companion WebSocket**: ops with `'companion'` in `surfaces`. See
   [Companion protocol](/docs/developers/companion-protocol).
-- `ctx` carries `actor` (`{ userId, via: 'web'|'mcp'|'companion'|'worker', clientName, tokenId }`),
+- `ctx` carries `actor` (`{ user: { id, email, name, isSuperadmin, status }, via:
+  'web'|'mcp'|'companion'|'worker'|'system', clientName, tokenId, device }`),
   `db` (the transaction), `record()` (change-log writer), `publish()` (realtime, flushed after
   commit) and `afterCommit()` (best-effort slow cleanup such as S3 deletes).
 - Long-poll ops (`jobs.list` with `waitSec`) listen on the realtime bus, wait after commit without
@@ -107,8 +117,8 @@ export const createEvent = defineOp({
   'read'|'write')` and `requireSession(ctx, sessionId, 'read'|'write')`: AutoLogger's wrappers
   over the kernel's `requireScope`, which dispatches to the scope kinds (team, show, session)
   registered in `src/core/authz.ts`. Missing access answers `not_found`.
-- Errors: `bad_request`, `unauthenticated`, `forbidden`, `not_found`, `conflict`, `unavailable`;
-  HTTP maps them to 400/401/403/404/409/503.
+- Errors: `bad_request`, `unauthenticated`, `forbidden`, `not_found`, `conflict`, `unavailable`,
+  `internal`; HTTP maps them to 400/401/403/404/409/503/500.
 
 There are no other REST routes for features. The only non-op routes are sign-in, OAuth, the MCP
 transport, file transfers (exports, wiki body uploads at `PUT /api/wiki-uploads/<uploadId>`), the
@@ -156,7 +166,8 @@ client keeps a clock of its own.
 2. A local file import is the same flow with one segment.
 3. YouTube import: `media.importYoutube` enqueues a job; the worker runs `yt-dlp`, uploads to S3,
    then transcribes.
-4. The worker's `transcribe` job streams the object from S3 to Deepgram (`nova-3`, diarized),
+4. The worker's `transcribe` job streams the object from S3 to Deepgram (`nova-3`, diarized), or
+   hands the stt service presigned URLs and polls it,
    stores the result as an immutable STT run and makes it the recording's active run (the
    transcripts module, `packages/transcripts`: edits are re-anchored and the read model,
    `transcript_turns`, rebuilt).
@@ -171,7 +182,7 @@ comment and compilation code; the ops and jobs above are AutoLogger's and call i
 is kernel infrastructure (`@autologger/kernel/storage`); recordings are deleted only through
 the module's `deleteRecordings`, which tells AutoLogger so it removes their transcripts.
 
-Without `DEEPGRAM_API_KEY` or S3 settings those ops answer `unavailable` and the UI says so.
+Without a transcriber (`DEEPGRAM_API_KEY` or `STT_URL`) or S3 settings those ops answer `unavailable` and the UI says so.
 Configuration, the worker and the job queue are in [Self-hosting](/docs/developers/self-hosting).
 
 ## MCP

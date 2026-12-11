@@ -31,7 +31,8 @@ these instructions.
 
 For each page — the signed-out landing page and `/login`, then every app route (home, a session
 with each tab, search, wiki list and a page, the team wiki, compilations, changes, teams, `/docs`
-and a docs page, a 404) —
+and a docs page, a 404, and every Settings section: open Settings from the rail; `/teams` opens
+only Members) —
 at **1440×900, 1024×768 and 390×844**:
 
 1. Load it, wait for data (and for charts to finish animating), take a full-page screenshot and

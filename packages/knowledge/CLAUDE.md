@@ -21,15 +21,15 @@ Step-by-step recipes (page kinds, citation syntax, export gates): the
 ```
 src/contract/   wire types, op schemas (knowledgeOpInputs), page/citation parsing — web-safe,
                 zod only; @autologger/contract re-exports it
-src/schema.ts   the five tables, pgSchema('knowledge'); FKs point down only (kernel tables)
+src/schema.ts   nine tables (five core, four for Study's extensions), pgSchema('knowledge'); FKs point down only (kernel tables)
 src/host.ts     KnowledgeHost: everything the module needs from its variant
 src/config.ts   configureKnowledge(host, config): scope kinds, page layouts, labels
 src/wiki.ts     layers, names and link resolution, link/citation indexes, page reads
 src/graph.ts    loadKnowledge (the graph of a space or team) and entity helpers
 src/moments.ts  MomentProvider: what the variant's moment search builds on
 src/cleanup.ts  onSpacesDeleted / onSourcesDeleted (the variant calls them on delete)
-src/ops/        wiki.ts, graph.ts — defineOp; registered by importing
-                `@autologger/knowledge/ops/wiki` / `/ops/graph`
+src/ops/        wiki.ts, graph.ts, study.ts (Study only) — defineOp; registered by importing
+                `@autologger/knowledge/ops/wiki` / `/ops/graph` / `/ops/study`
 ```
 
 The package root (`@autologger/knowledge`) registers nothing on import; tables are at
@@ -39,7 +39,7 @@ The package root (`@autologger/knowledge`) registers nothing on import; tables a
 
 - **Import only `@autologger/kernel`, your own files and libraries.** Never `apps/*`,
   `@autologger/contract` or another module (Biome `noRestrictedImports` enforces it).
-- **Anything outside the five tables goes through `knowledgeHost()`**: spaces, sources, audio
+- **Anything outside the module's tables goes through `knowledgeHost()`**: spaces, sources, audio
   ends, transcript text, topics/events, object storage, the public URL. Host functions take
   plain ids and return plain values (process-ready). Need something new? Add a host function,
   implement it in the variant (`apps/autologger/server/src/knowledge.ts`), and add it to the fake host test.
@@ -51,8 +51,8 @@ The package root (`@autologger/knowledge`) registers nothing on import; tables a
 - **Op descriptions are agent documentation** (units, id sources, side effects). MCP tool names
   are a public API: never rename an op.
 - Erasable TypeScript only; relative imports end in `.ts`.
-- Schema changes: edit `src/schema.ts`, then `npx drizzle-kit generate` in `apps/autologger/server` (the
-  variant owns the migrations folder). Moving tables between schemas prompts interactively
+- Schema changes: edit `src/schema.ts`, then `npx drizzle-kit generate` in `apps/autologger/server` and `apps/study/server`
+  (each app owns its migrations folder). Moving tables between schemas prompts interactively
   ("renamed from public"); never edit generated migrations.
 
 ## Variant extensions (Study)
@@ -79,7 +79,8 @@ features: `@doc:` quote citations (`wiki_doc_citations`), `## Claims` (`wiki_cla
 ## Testing
 
 - `npm test -w @autologger/knowledge`: parsing (contract) and the module against a **fake host**
-  (`src/host.test.ts`, a course/lecture variant). No database.
+  (`src/host.test.ts`, a course/lecture variant); the Study extension tests in the same run need
+  Postgres (below).
 - The ops run against real Postgres in `apps/autologger/server/src/test` (wiki, teamWiki, graph, kg*,
   scopeRows): use your own test database (`TEST_DATABASE_URL`).
 - The Study extensions run against real Postgres here too (`src/study.ops.test.ts`, harness

@@ -60,7 +60,8 @@ commits are shared with it; its uncommitted changes are not visible to you.
 ## Check in a real browser
 
 Run your own Vite from the worktree on a free port against the user's dev API
-(`npm run dev -w @autologger/web -- --port <port>`; see `autologger-dev:dev-stack`), and follow
+(`API_URL=http://localhost:<the user's PORT> npm run dev -w @autologger/web -- --port <port>`, PORT
+from the main checkout's `.env`, default 18081; see `autologger-dev:dev-stack`), and follow
 `${CLAUDE_PLUGIN_ROOT}/references/qa-sandbox.md` for the browser session, sign-in and test data,
 with your own localhost Vite as the target and prefix `design` / `Design`. For each screen you
 touched: 1440×900, 1024×768 and 390×844; every state (loading, empty, error, read-only, many items,

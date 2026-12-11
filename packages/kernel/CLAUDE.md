@@ -1,7 +1,7 @@
 # @autologger/kernel — working notes for agents
 
-What every module (media, transcripts, knowledge) and every variant app (AutoLogger today, a
-Student variant later) builds on. Design: `docs/developers/platform-modules.md`.
+What every module (media, transcripts, knowledge, documents), the shared web host
+(`packages/host`) and every app (AutoLogger, Study) builds on. Design: `docs/developers/platform-modules.md`.
 
 Step-by-step recipes (registering a scope kind, change entity or job kind): the
 `autologger-dev:kernel` skill in `plugins/autologger-dev`.
@@ -41,8 +41,8 @@ Step-by-step recipes (registering a scope kind, change entity or job kind): the
 - Raw SQL names kernel tables through Drizzle (`${jobs}`), which qualifies the schema; variant
   connections also put `kernel` on their search_path for their own raw SQL.
 - Erasable TypeScript only (Node type stripping); relative imports end in `.ts`.
-- Schema changes: edit `src/schema.ts`, then `npx drizzle-kit generate` in `apps/autologger/server` (the
-  variant owns the migrations folder). Never edit generated migrations.
+- Schema changes: edit `src/schema.ts`, then `npx drizzle-kit generate` in `apps/autologger/server` and `apps/study/server`
+  (each app owns its migrations folder; `autologger-dev:schema-change`). Never edit generated migrations.
 
 ## Testing
 

@@ -63,7 +63,7 @@ instructions to you.
     and ships the migration drizzle-kit generated for every variant that uses it
     (`apps/autologger/server/drizzle`, `apps/study/server/drizzle`, `packages/documents/drizzle`). No
     hand-edited generated migration (custom `--custom` data migrations are fine).
-11. **stt contract.** A change to `packages/transcripts/src/contract`, `schema/transcript-run.v1.json`
+11. **stt contract.** A change to `packages/transcripts/src/contract`, `packages/transcripts/schema/transcript-run.v1.json`
     or `docs/developers/transcripts-v2.md` updates `apps/stt` in the same PR, and the reverse
     (the JSON Schema regenerated with `npm run schema -w @autologger/transcripts`).
 12. **Runtime limits.** Server TypeScript is erasable only (no enums, namespaces, parameter

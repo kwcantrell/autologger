@@ -29,8 +29,9 @@ The worker needs `yt-dlp` on the host for YouTube import. To skip installing it,
 Docker instead: `docker compose -f compose.dev.yaml --profile worker up -d --build`.
 
 Open `http://localhost:5173` and sign in. The first account becomes the instance admin.
-Transcription needs a `DEEPGRAM_API_KEY` in `.env`; without one, uploads still work and are not
-transcribed. More on storage and the worker in [Self-hosting](/docs/developers/self-hosting).
+Transcription needs `DEEPGRAM_API_KEY` in `.env`, or `STT_URL`/`STT_TOKEN` for the self-hosted stt
+service (`docker compose -f compose.dev.yaml --profile stt up -d`); without either, uploads still
+work and are not transcribed. More on storage and the worker in [Self-hosting](/docs/developers/self-hosting).
 
 ## House rules
 
@@ -46,8 +47,10 @@ transcribed. More on storage and the worker in [Self-hosting](/docs/developers/s
 - **The app never calls an LLM.** AI features are MCP tools used by external agents.
 - The server runs on Node's type stripping: erasable TypeScript only (no enums, namespaces or
   parameter properties), and relative imports end in `.ts`.
-- Schema changes: edit `apps/autologger/server/src/db/schema.ts`, then run `npx drizzle-kit generate` in
-  `apps/autologger/server`. Never edit generated migrations.
+- Schema changes: edit the owning `schema.ts` (the app's: `apps/autologger/server/src/db/schema.ts`;
+  the kernel's or a module's: `packages/<name>/src/schema.ts`), then run `npx drizzle-kit generate`
+  in `apps/autologger/server`, and also in `apps/study/server` for kernel and module tables. Never
+  edit generated migrations.
 - UI keeps the established look: see `apps/autologger/web/DESIGN.md` and the shared design system in
   `packages/ui` (its `CLAUDE.md`). The primitives are shadcn/ui components on Base UI (style
   `base-nova`, Tailwind v4); `packages/ui/components.json` describes that setup, so the shadcn

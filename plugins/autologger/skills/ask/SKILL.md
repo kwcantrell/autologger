@@ -46,12 +46,12 @@ Pick the route by the question:
   transcript, in score order, until you have as many as asked. No comments? Say
   `media_importComments` can fetch them, and go on with the other routes.
 - **Logged events** ("which sessions had an audio issue"): `search {kinds: ["event"], query:
-  <button name>}` (hits carry session title and date); `events_list {sessionId, categoryIds}` for
+  <button name>}` (session titles and dates are in the result's `sessions`); `events_list {sessionId, categoryIds}` for
   one session's detail.
 - **Anything said**: `search {showId, query}` with 3–5 phrasings (names, key nouns, synonyms, how
   a speaker would say it); add `kinds: ["comment"]` to include comments. Hits carry `sessionId`,
-  `atSec`, `endSec` (null for events and wiki). Exactly `limit` hits (default 30) means more:
-  page with `offset`. `topics_list` for sessions with hits: a topic's range often bounds the
+  `atSec`, `endSec` (null for events and wiki). While `nextOffset` is not null there are more hits: call again with
+  `offset: nextOffset` (a page can stop before `limit`). `topics_list` for sessions with hits: a topic's range often bounds the
   discussion and its summary catches paraphrases. For exact words use `transcript_find {showId,
   patterns, wholeWord: true}`.
 

@@ -23,6 +23,7 @@ Use the **Audio** menu in the session's tab row:
 | Import from YouTube… | Downloads the audio of one video in the background.                          |
 | Audio segments       | Lists the session's audio with each segment's status.                        |
 | Key terms…           | Names the transcriber listens for in this session.                           |
+| Import transcript…   | Loads an SRT, WebVTT or JSON transcript; see below.                          |
 
 You can also record: choose **Record audio** while timecode rolls. Recording follows the session
 clock and stops when timecode stops. Each recording, file or import is one **audio segment** and
@@ -61,8 +62,9 @@ can turn up in other episodes.
 | Characters in total | 1000 per list |
 
 Key terms apply to transcriptions that run after you save them. To use them on audio already
-transcribed, choose **Save & re-transcribe** in the Key terms dialog. Re-transcribing replaces the
-machine transcript, and manual edits to it are lost.
+transcribed, choose **Save & re-transcribe** in the Key terms dialog. The new transcription replaces
+the machine transcript; your corrections are re-applied where their words are found again (see
+below).
 
 ## Choose the transcriber
 

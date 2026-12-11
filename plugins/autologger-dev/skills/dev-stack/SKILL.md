@@ -13,14 +13,14 @@ Never stop or restart servers you did not start in this session unless the user 
 
 ## AutoLogger
 
-| Piece                  | Where                                                                | Started by                                                                                                                                                                                                    |
-| ---------------------- | -------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Postgres 17 + pgvector | `localhost:54329` (db `autologger`; tests use `autologger_test`)     | `docker compose -f compose.dev.yaml up -d`                                                                                                                                                                    |
-| S3 (SeaweedFS)         | `localhost:9000`, key `autologger` / `autologger-secret`             | same                                                                                                                                                                                                          |
-| API + WS + MCP         | `localhost:${PORT}` from `.env` (default 18081)                      | `npm run dev:server`                                                                                                                                                                                          |
-| Worker                 | —                                                                    | `npm run dev:worker -w @autologger/server` (needs `yt-dlp` and `ffmpeg` on PATH), **or** in Docker with both included: `docker compose -f compose.dev.yaml --profile worker up -d --build` (one or the other) |
-| Web (Vite)             | `localhost:5173`, proxies `/api`, `/auth`, `/oauth/*`, `/mcp`, `/ws` | `npm run dev:web`                                                                                                                                                                                             |
-| stt (optional, GPU)    | `localhost:8090`                                                     | `docker compose -f compose.dev.yaml --profile stt up -d --build`, or from its venv: `cd apps/stt && .tools/bin/uv sync && .venv/bin/python -m stt`                                                            |
+| Piece                  | Where                                                                                                               | Started by                                                                                                                                                                                                    |
+| ---------------------- | ------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Postgres 17 + pgvector | `localhost:54329` (db `autologger`; tests use `autologger_test`)                                                    | `docker compose -f compose.dev.yaml up -d`                                                                                                                                                                    |
+| S3 (SeaweedFS)         | `localhost:9000`, key `autologger` / `autologger-secret`                                                            | same                                                                                                                                                                                                          |
+| API + WS + MCP         | `localhost:${PORT}` from `.env` (18081 in `.env.example`, which Vite proxies to; the server's own fallback is 8080) | `npm run dev:server`                                                                                                                                                                                          |
+| Worker                 | —                                                                                                                   | `npm run dev:worker -w @autologger/server` (needs `yt-dlp` and `ffmpeg` on PATH), **or** in Docker with both included: `docker compose -f compose.dev.yaml --profile worker up -d --build` (one or the other) |
+| Web (Vite)             | `localhost:5173`, proxies `/api`, `/auth`, `/oauth/*`, `/mcp`, `/ws`                                                | `npm run dev:web`                                                                                                                                                                                             |
+| stt (optional, GPU)    | `localhost:8090`                                                                                                    | `docker compose -f compose.dev.yaml --profile stt up -d --build`, or from its venv: `cd apps/stt && .tools/bin/uv sync && .venv/bin/python -m stt`                                                            |
 
 `.env` at the repo root (copy `.env.example`; agents never edit it — tell the user which variable
 to set). `PUBLIC_URL` is the Vite origin in dev (`http://localhost:5173`) so OAuth redirects and
@@ -44,7 +44,7 @@ MCP discovery go through the proxy. Transcription needs `DEEPGRAM_API_KEY`, or `
 
 Check ports 54329, 9000, `${PORT}` and 5173; `curl -s localhost:${PORT}/healthz`; and
 `/api/capabilities`, which shows what is on: `storage`, `transcription` (Deepgram), `stt`,
-`youtube` (needs storage and yt-dlp), `googleAuth`, `devLogin`. Report each as up or down with the
+`youtube` (YOUTUBE_IMPORT on and storage configured; it doesn't check that yt-dlp is on PATH), `googleAuth`, `devLogin`. Report each as up or down with the
 error.
 
 ### seed

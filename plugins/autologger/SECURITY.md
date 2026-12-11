@@ -12,8 +12,10 @@ request. YouTube comments are the most exposed input: anyone can write one, and 
 
 - The plugin's only tools are the AutoLogger MCP server's, acting as the signed-in user with that
   user's access. It cannot delete sessions or shows, change members, or read other teams.
-- Every write is attributed to the user plus the client name and can be undone from the session's
-  Agents tab or the show's Changes page.
+- Every write is attributed to the user plus the client name. Content writes (events, topics,
+  transcript edits, dashboards, wiki pages, event buttons, show rules set with `transcript_promote`)
+  can be undone from the session's Agents tab or the show's Changes page. Show settings
+  (`shows_update`), new sessions, media imports and the YouTube sign-in cannot.
 - YouTube cookies are sent with `media_setYoutubeCookies` only after the user agrees
   (`import-videos/youtube-sign-in.md`).
 - `import-files` touches local files only through shell commands (`stat`, `curl -T` to the

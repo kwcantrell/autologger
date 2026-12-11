@@ -13,12 +13,15 @@ postgres and s3: `docker compose -f compose.dev.yaml up -d postgres s3` in the r
 
 - Raw Deepgram baselines: team `YMH-import-base` (`team_g4m2qc1534jc3d`), 6 shows × 3 episodes.
 - Cleaner references: other teams' copies of the same episodes where
-  `transcript_segments.edited` is true (agents fixed text and speaker names). Find them by title:
+  `transcript_segments.edited` is true (agents fixed text and speaker names before transcripts v2;
+  later fixes are rows in `transcripts.transcript_edits`, so an episode corrected since won't show
+  here). Find them by title (tables live in the `kernel`, `transcripts` and `media` schemas, which
+  a plain psql session doesn't search):
 
 ```sql
 select tm.name, s.id, s.title, count(*) filter (where t.edited) edited, count(distinct t.speaker) spk
-from transcript_segments t join sessions s on s.id = t.session_id join shows sh on sh.id = s.show_id
-join teams tm on tm.id = sh.team_id where s.title like 'Tom Talks - Ep18%' group by 1,2,3 order by 4 desc;
+from transcripts.transcript_segments t join sessions s on s.id = t.session_id join shows sh on sh.id = s.show_id
+join kernel.teams tm on tm.id = sh.team_id where s.title like 'Tom Talks - Ep18%' group by 1,2,3 order by 4 desc;
 ```
 
 Pick a spread: a 2-speaker interview, 2-3 host banter, a crowded episode (4+ speakers, clips).
@@ -94,7 +97,7 @@ tokens with `jiwer.process_words`.
 ## 7. Speakers on fast turns (listen-check gold)
 
 The user's hand-checked clips (`data/listen-check`, read-only, never committed) are the fair
-reference for speaker turns; the agent-corrected transcripts are not (`docs/models.md`, "Fast
+reference for speaker turns; the agent-corrected transcripts are not (`apps/stt/docs/models.md`, "Fast
 turn-taking"). Re-run only diarization on cached words, then score:
 
 ```sh
