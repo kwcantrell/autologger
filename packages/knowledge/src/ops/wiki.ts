@@ -57,6 +57,7 @@ import {
 } from '../schema.ts';
 import {
   citesDocumentInput,
+  docCitationProblems,
   documentCitationsOf,
   indexStudy,
   pagesCitingDocument,
@@ -1100,6 +1101,35 @@ async function readUpload(
   return { text, key };
 }
 
+/**
+ * wiki.upsert / wiki.patch `strictCitations`: refuse a save whose stored body has citations
+ * wiki.lint would flag (source ranges, double-bracketed citations and, in a variant with document
+ * citations, quotes not found in an approved document). Throwing rolls the whole save back.
+ */
+async function refuseBadCitations(
+  ctx: Ctx,
+  row: PageRow,
+  cited: Pick<WikiSavedCitations, 'badCitations' | 'brokenCitations'>,
+): Promise<void> {
+  const range = (c: { startSec: number; endSec?: number | null }) =>
+    c.endSec != null ? `${c.startSec}-${c.endSec}` : `${c.startSec}`;
+  const problems = [
+    ...cited.badCitations.map((c) => `[${c.label}](@${c.sessionId}:${range(c)}): ${c.problem}`),
+    ...(cited.brokenCitations ?? []).map(
+      (b) => `${b}: written in double brackets, saves no citation`,
+    ),
+    ...(await docCitationProblems(ctx.db, row.showId, row.bodyMd)).map(
+      (d) => `[${d.label}](@doc:${d.docId}): ${d.status}`,
+    ),
+  ];
+  if (!problems.length) return;
+  const shown = problems.slice(0, 10).join('; ');
+  const more = problems.length > 10 ? ` (and ${problems.length - 10} more)` : '';
+  throw badRequest(
+    `strictCitations: nothing was saved. ${problems.length} citation${problems.length === 1 ? '' : 's'} would be flagged by wiki_lint: ${shown}${more}. Fix ${problems.length === 1 ? 'it' : 'them'} and save again (problems are as wiki_lint describes them), or leave out strictCitations to save now and fix afterwards.`,
+  );
+}
+
 /** Remove a body upload once its save went through; a leftover is swept later. */
 async function dropUpload(ctx: Ctx, key: string | undefined) {
   if (!key) return;
@@ -1116,7 +1146,7 @@ variantDescribed(
     description:
       'Create or update a wiki page in a show wiki (showId) or in the team\'s shared wiki (teamId, from teams_list; every team member can edit it). Use the team wiki for people, recurring bits and topics that appear in several shows of the team: a [[link]] on any show page reaches a team page by title or alias unless that show has its own page of that name. A team page, or a page of another show of the team, can also [[link]] a show page (a hub, recap or bit) by its title or alias when exactly one of the team\'s shows has a page of that name (and, for a show page, neither its own show nor the team wiki has one). Team pages can\'t be recaps (kind "session") and have no sessionId, so cite with the long or @<sessionId>: forms. Any page — show or team — may cite sessions of any show of the team (e.g. a guest\'s page in one show citing their appearance on another; such citations are moments of the citing show\'s graph too); a session outside the team, or of a show you can\'t read, is reported as unknown_session. Either way, a session can also be named by its show\'s code and episode number instead of its id: `[label](@HH-28:3173-3228)` (code from shows_list, episode from sessions_list) is rewritten on save to `@<sessionId>:3173-3228` when exactly one session of the team\'s shows has that code and episode (otherwise it is reported as unknown_session) — so a later wiki_patch `find` must use the stored id. Creating a show page whose title is a team page\'s fails with conflict (edit the team page instead, or move it with wiki_move). Without pageId, a page with the same title (or alias) in that wiki is updated (keeping its title), otherwise a new one is created; pass pageId to rename. bodyMd is raw Markdown, stored as sent (except the citation clamping below): write real newlines and quotes, not JSON escapes like \\n or \\". For a long body you drafted in a local file, pass bodyUploadId (from wiki_createUpload, after PUTting the file) instead of bodyMd so you do not resend it inline. Link pages with [[Title]] or [[Title|label]]. Kind "session" = a recap tied to sessionId; a session has at most one recap: creating a second one (another title, or another page moved onto that session) fails with conflict naming the existing recap — update that one. Kind "hub" = the show\'s main page (format, hosts, sponsors, episode guide): show wikis only, at most one per show (a second fails with conflict naming the first). Kind "question" = an answered question: title = the question as asked (e.g. "When did Dana talk about her dog?"), bodyMd = the answer with a citation for every claim. ' +
       "Citations (prefer them to bare timecodes on every page kind) link a range of a session: [label](/sessions/<sessionId>?t=<startSec>&to=<endSec>), seconds from the session start (the @seconds of transcript_text), `to` optional and greater than t, e.g. [Dana on the dog](/sessions/ses_abc?t=754.2&to=811). The range must end within the session's audio (audioSeconds in sessions_get / sessions_list); a `to` up to 5 s past the end is clamped to it on save. The web shows a chip that plays the range. Short forms save tokens and work the same: on a page with a sessionId (every recap) [label](@<startSec>-<endSec>) or [@<startSec>-<endSec>] (no label) cite that session; on any page [label](@<sessionId>:<startSec>-<endSec>) or [@<sessionId>:<startSec>-<endSec>]; -<endSec> is optional. A sessionless short form on a page without a sessionId is a bad_request. " +
-      'Every save keeps a revision; to change a few sentences use wiki_patch instead of resending the body. baseRevision (optional; `revision` from wiki_get / wiki_list): when the page has moved on since (another save, or an undo) the call fails with conflict naming the current revision and who changed it, and nothing is saved — re-read, redo the edit, retry. Send it when rewriting a page you read earlier so a concurrent human edit is not overwritten; without it the last write wins. ' +
+      'Every save keeps a revision; to change a few sentences use wiki_patch instead of resending the body. baseRevision (optional; `revision` from wiki_get / wiki_list): when the page has moved on since (another save, or an undo) the call fails with conflict naming the current revision and who changed it, and nothing is saved — re-read, redo the edit, retry. Send it when rewriting a page you read earlier so a concurrent human edit is not overwritten; without it the last write wins. create: true (optional; not with pageId or baseRevision) only creates: when the wiki already has a page with that title or alias the call fails with conflict naming it, and nothing is saved — pass it whenever you mean a new page, so a page another agent made in parallel is never silently replaced. strictCitations: true (optional) refuses the save when the saved body has a citation wiki_lint would flag (a badCitations or brokenCitations item): bad_request lists each one and nothing is saved; without it the page is saved and the problems are only reported. ' +
       'Returns the saved page with body and backlinks, but agents get only { id, title, kind, revision, unresolvedLinks, citationCount, badCitations, clampedCitations, relabeledCitations } by default (compact; pass compact: false for the page), unresolvedLinks = [[link]] targets matching no page title or alias yet (create those pages or fix the links). Both shapes include citationCount (citations in the saved body, repeats counted); badCitations, the citations wiki_lint would flag, in body order: [{ sessionId, startSec, endSec?, label, problem }], problem "unknown_session" | "bad_range" | "past_end" | "label_mismatch" (see wiki_lint; the page is saved anyway, fix with wiki_patch; a `to`-less citation past the audio end is reported as past_end, not clamped); and clampedCitations: [{ sessionId, startSec, endSec (stored), sentEndSec, label }] — when not empty the stored body differs from what you sent, so a later wiki_patch `find` must use the stored `to`; and relabeledCitations: [{ sessionId, startSec, endSec?, label (stored), sentLabel }] — a citation whose label starts with a timecode (HH:MM:SS, or a range; an episode may come first, e.g. "YBT 28 · 1:12:27") that is more than a second off its range gets that timecode rewritten to the range on save (the rest of the label is kept), so you never need to fix label_mismatch yourself; a later `find` must use the stored label; and episodeRefs (only when the body named sessions as `@CODE-EP:`): [{ ref, sessionId }], each ref once — the body stores `@<sessionId>:` there; and brokenCitations (only when there are some): citations written in double brackets, e.g. `[[00:00:11]](@ses_…:11-20)`, which save NO citation (the [[…]] reads as a page link) — fix each to `[00:00:11](@ses_…:11-20)` with wiki_patch. and the page\'s own review items, as wiki_lint lists them: reviewItems (how many in all; 0 means the page was checked and has none) and, each only when the page has some, proseSeconds (excerpts where raw seconds are written in prose), wideCitations (citations over 180 s outside tables), toolWords (words like "transcript" or "labelled as" in prose), layout (where the page departs from its kind\'s fixed sections, as wiki_lint layout describes), tagWarnings { count, blocks: [{ excerpt, links, reason }] } and unheardLinks { count, items: [{ excerpt, sessionId, startSec, endSec?, links }] }, the first 5 of each — so you can fix a page right after saving it, without linting the whole wiki. unresolvedLinks is a snapshot at the moment of the save (pages other writers are saving in parallel may still be listed); run wiki_lint at the end as the final check. To change only a page\'s aliases, use wiki_patch { pageId, aliases }.',
     kind: 'write',
     surfaces: ['web', 'mcp'],
@@ -1167,6 +1197,10 @@ variantDescribed(
           found.showId
             ? 'That page belongs to another show (move it with wiki_move).'
             : 'That page is in the team wiki: pass teamId (or move it with wiki_move).',
+        );
+      if (found && input.create)
+        throw conflict(
+          `create: a page ${found.titleNorm === normTitle(input.title) ? 'titled' : 'with the alias'} “${input.title}” already exists in this wiki: “${found.title}” (pageId ${found.id}, revision ${found.revision}). Nothing was saved. To change it, read it and save with pageId and baseRevision (or use wiki_patch); to make a separate page, pick another title.`,
         );
       if (!found && input.baseRevision !== undefined)
         throw conflict(
@@ -1275,6 +1309,7 @@ variantDescribed(
         relabeled,
         clamp.episodeRefs,
       );
+      if (input.strictCitations) await refuseBadCitations(ctx, row, cited);
       const review = await pageReview(ctx, layer, row);
       await dropUpload(ctx, upload?.key);
       if (input.compact)
@@ -1358,12 +1393,21 @@ variantDescribed(
   defineOp({
     name: 'wiki.patch',
     description:
-      "Fix part of a wiki page without resending its body (pageId from wiki_list / wiki_get; no need to read the page first to append). edits: [{ find, replace, all? }] are exact, case-sensitive replacements applied in order; each `find` must occur exactly once at that point (otherwise bad_request saying how often it matched, with the stored form when the find names a session by episode ref; add surrounding text to make it unique), and nothing is saved unless every edit applies. all: true replaces every occurrence instead (at least one), except those inside [[links]] and inside the labels of links and citations (`[label](…)`; their targets are replaced), which it leaves alone — e.g. to link every mention at once (find `Dana Lee`, replace `[[Dana Lee]]`: an existing [[Dana Lee]] or [[Dana Lee's Podcast]] is not touched). To get a line's exact raw Markdown for a find, use wiki_list with `find` (its `lines`) instead of reading the whole page. aliases (optional) replaces the page's aliases without touching the body ([] removes them all; it may be the only thing passed). append (optional) adds Markdown on a new line at the end; appendUploadId (from wiki_createUpload, after PUTting the file) appends a long section from a file instead. Citations and their short forms are as in wiki_upsert; a citation `to` up to 5 s past its session's audio end is clamped (anywhere in the saved body) and listed in clampedCitations, so a `to=` in a later `find` must match the stored end. Saved as one new revision, undoable from the change log. baseRevision (optional, as in wiki_upsert): if the page has moved on since, conflict and nothing is saved; without it the edits apply to whatever the page holds now. Labels starting with a timecode that is off their range are rewritten to it, as in wiki_upsert. Returns the page summary without the body, plus citationCount, badCitations, clampedCitations, relabeledCitations, episodeRefs and the page's review items (reviewItems, proseSeconds, layout, tagWarnings, unheardLinks, as in wiki_upsert); agents get only { id, title, kind, revision, unresolvedLinks, citationCount, badCitations, clampedCitations, relabeledCitations } by default, like wiki_upsert (pass compact: false for the summary), unresolvedLinks = [[link]] targets in the saved body matching no page yet.",
+      "Fix part of a wiki page without resending its body (pageId from wiki_list / wiki_get; no need to read the page first to append). edits: [{ find, replace, all? }] are exact, case-sensitive replacements applied in order; each `find` must occur exactly once at that point (otherwise bad_request saying how often it matched, with the stored form when the find names a session by episode ref; add surrounding text to make it unique), and nothing is saved unless every edit applies. all: true replaces every occurrence instead (at least one), except those inside [[links]] and inside the labels of links and citations (`[label](…)`; their targets are replaced), which it leaves alone — e.g. to link every mention at once (find `Dana Lee`, replace `[[Dana Lee]]`: an existing [[Dana Lee]] or [[Dana Lee's Podcast]] is not touched). To get a line's exact raw Markdown for a find, use wiki_list with `find` (its `lines`) instead of reading the whole page. aliases (optional) replaces the page's aliases without touching the body ([] removes them all; it may be the only thing passed). append (optional) adds Markdown on a new line at the end; appendUploadId (from wiki_createUpload, after PUTting the file) appends a long section from a file instead. Citations and their short forms are as in wiki_upsert; a citation `to` up to 5 s past its session's audio end is clamped (anywhere in the saved body) and listed in clampedCitations, so a `to=` in a later `find` must match the stored end. Saved as one new revision, undoable from the change log. baseRevision (optional, as in wiki_upsert): if the page has moved on since, conflict and nothing is saved; without it the edits apply to whatever the page holds now. strictCitations: true (optional, as in wiki_upsert) refuses the save, listing them, when the patched body has a citation wiki_lint would flag — including ones already on the page, so fix those too or leave the flag out. Labels starting with a timecode that is off their range are rewritten to it, as in wiki_upsert. Returns the page summary without the body, plus citationCount, badCitations, clampedCitations, relabeledCitations, episodeRefs and the page's review items (reviewItems, proseSeconds, layout, tagWarnings, unheardLinks, as in wiki_upsert); agents get only { id, title, kind, revision, unresolvedLinks, citationCount, badCitations, clampedCitations, relabeledCitations } by default, like wiki_upsert (pass compact: false for the summary), unresolvedLinks = [[link]] targets in the saved body matching no page yet.",
     kind: 'write',
     surfaces: ['web', 'mcp'],
     async run(
       ctx,
-      { pageId, edits, append: appendMd, appendUploadId, aliases, baseRevision, compact },
+      {
+        pageId,
+        edits,
+        append: appendMd,
+        appendUploadId,
+        aliases,
+        baseRevision,
+        strictCitations,
+        compact,
+      },
     ) {
       const row = await lockAtRevision(ctx, await loadPage(ctx, pageId, 'write'), baseRevision);
       const layer = await layerOf(ctx.db, row);
@@ -1435,6 +1479,7 @@ variantDescribed(
         relabel.relabeled,
         clamp.episodeRefs,
       );
+      if (strictCitations) await refuseBadCitations(ctx, after, cited);
       const review = await pageReview(ctx, layer, after);
       await dropUpload(ctx, upload?.key);
       if (compact)

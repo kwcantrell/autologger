@@ -73,7 +73,14 @@ export const knowledgeOpInputs = {
       sessionId: id.optional(),
       /** The revision the edit started from; a page that moved on since fails with conflict. */
       baseRevision: z.number().int().min(1).optional(),
+      /** Only create: a page with this title or alias in the wiki fails with conflict. */
+      create: z.boolean().optional(),
+      /** Refuse the save when the saved body has citations wiki.lint would flag. */
+      strictCitations: z.boolean().optional(),
       compact,
+    })
+    .refine((v) => !(v.create && (v.pageId !== undefined || v.baseRevision !== undefined)), {
+      message: 'create: true makes a new page: leave out pageId and baseRevision',
     })
     .refine((v) => (v.bodyMd === undefined) !== (v.bodyUploadId === undefined), {
       message:
@@ -103,6 +110,8 @@ export const knowledgeOpInputs = {
       aliases: z.array(z.string().trim().min(1).max(200)).max(50).optional(),
       /** The revision the edit started from; a page that moved on since fails with conflict. */
       baseRevision: z.number().int().min(1).optional(),
+      /** Refuse the save when the saved body has citations wiki.lint would flag. */
+      strictCitations: z.boolean().optional(),
       compact,
     })
     .refine((v) => v.append === undefined || v.appendUploadId === undefined, {
