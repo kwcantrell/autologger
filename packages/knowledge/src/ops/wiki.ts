@@ -897,7 +897,7 @@ variantDescribed(
   defineOp({
     name: 'wiki.get',
     description:
-      'Read a wiki page by pageId, or by showId + title (aliases match too; case and extra spaces are ignored, as in [[links]]; a title the show has no page for finds the team wiki\'s page, just as a [[link]] on a show page does — teamId is then set on the result), or by teamId + title for the team\'s shared wiki. Includes backlinkCount and backlinks (the pages linking here, first 50 by title; when backlinkCount is larger, wiki_list with linksTo = this pageId pages through all of them); backlinks: false leaves the list out (backlinkCount stays). section (optional) returns only the part of the body under one heading, its subsections included: a heading trail as wiki_search\'s `section` gives it ("Episode guide", "Bits > Running gags") or a heading\'s own text, case ignored; bodyMd then holds that part and `partial` { section, bodyChars } says so — never save a partial body back with wiki_upsert (use wiki_patch). A heading that matches nothing or several is bad_request listing the page\'s headings. To read many pages in one call use wiki_list with include "summary" or "body".',
+      'Read a wiki page by pageId, or by showId + title (aliases match too; case and extra spaces are ignored, as in [[links]]; a title the show has no page for finds the team wiki\'s page, just as a [[link]] on a show page does — teamId is then set on the result), or by teamId + title for the team\'s shared wiki. Includes backlinkCount and backlinks (the pages linking here, first 50 by title; when backlinkCount is larger, wiki_list with linksTo = this pageId pages through all of them); backlinks: false leaves the list out (backlinkCount stays). section (optional) returns only the part of the body under one heading, its subsections included: a heading trail as wiki_search\'s `section` gives it ("Episode guide", "Bits > Running gags") or a heading\'s own text, case ignored (# headings only); bodyMd then holds that part and `partial` { section, bodyChars } says so — never save a partial body back with wiki_upsert (use wiki_patch). A heading that matches nothing or several is bad_request listing the page\'s headings. To read many pages in one call use wiki_list with include "summary" or "body".',
     kind: 'read',
     surfaces: ['web', 'mcp'],
     async run(ctx, input) {
@@ -936,12 +936,16 @@ function pageExcerpt(page: WikiPage, want: { section?: string; claims?: string[]
     const ex = sectionExcerpt(body, want.section);
     if (ex.trail === null) {
       const list = ex.matches.slice(0, 40).join('; ');
+      // Several headings with the very same trail: no section argument tells them apart.
+      const twins = new Set(ex.matches).size < ex.matches.length;
       throw badRequest(
-        ex.ambiguous
-          ? `“${want.section}” matches several headings on “${page.title}”: ${list}. Pass the whole trail (headings joined by " > ").`
-          : ex.matches.length
-            ? `“${page.title}” has no heading “${want.section}”. Its headings: ${list}${ex.matches.length > 40 ? '…' : ''}.`
-            : `“${page.title}” has no headings; read it without section.`,
+        ex.ambiguous && twins
+          ? `“${page.title}” has several headings “${ex.matches[0]}” with the same trail; read the page without section, or find the lines with wiki_list find.`
+          : ex.ambiguous
+            ? `“${want.section}” matches several headings on “${page.title}”: ${list}. Pass the whole trail (headings joined by " > ").`
+            : ex.matches.length
+              ? `“${page.title}” has no heading “${want.section}”. Its headings: ${list}${ex.matches.length > 40 ? '…' : ''}.`
+              : `“${page.title}” has no headings; read it without section.`,
       );
     }
     return {
@@ -954,7 +958,7 @@ function pageExcerpt(page: WikiPage, want: { section?: string; claims?: string[]
     const items = claimItems(body);
     const byAnchor = new Map(items.map((c) => [c.anchor, c.markdown]));
     const found = [...new Set(want.claims)].filter((a) => byAnchor.has(a));
-    const missing = want.claims.filter((a) => !byAnchor.has(a));
+    const missing = [...new Set(want.claims)].filter((a) => !byAnchor.has(a));
     if (!found.length)
       throw badRequest(
         items.length

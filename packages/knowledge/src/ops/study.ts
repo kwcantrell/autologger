@@ -91,6 +91,7 @@ defineOp({
         asc(pages.title),
         asc(claims.ord),
         asc(claims.anchor),
+        asc(pages.id),
       )
       .limit(input.limit + 1)
       .offset(input.offset);

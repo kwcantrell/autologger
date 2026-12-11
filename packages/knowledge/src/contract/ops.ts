@@ -234,7 +234,16 @@ export const studyKnowledgeOpInputs = {
       .max(3)
       .optional(),
     /** Claims carrying any of these tags (cost, latency…). */
-    tags: z.array(z.string().trim().min(1).max(40)).min(1).max(10).optional(),
+    tags: z
+      .array(
+        z
+          .string()
+          .trim()
+          .regex(/^[^\s,]{1,40}$/, 'a tag is one word, e.g. cost'),
+      )
+      .min(1)
+      .max(10)
+      .optional(),
     /** Claims citing this document. */
     documentId: id.optional(),
     /** Claims of this page only. */
