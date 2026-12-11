@@ -338,7 +338,13 @@ export interface TranscriptOpOutputs {
     }[];
   };
   'transcript.runs': TranscriptRunInfo[];
-  'transcript.forgetVoice': { speaker: string; forgotten: number };
+  'transcript.forgetVoice': {
+    speaker: string;
+    /** Voiceprints deleted. */
+    forgotten: number;
+    /** Transcription speakers (run clusters) whose stored voice vector was erased. */
+    erased: number;
+  };
   'transcript.setActiveRun': {
     run: TranscriptRunInfo;
     previousRunId: string | null;

@@ -579,11 +579,18 @@ differs from "Speakers" above, this wins:
   `bad_request`. A speaker keeps its newest 50 prints; the profile sends the newest 20 per
   speaker as `{ v, model }`. No `speakers.confirm` / `speakers.*` ops.
 - **Forgetting**: `transcript.forgetVoice { sessionId, speaker }` (Study:
-  `recordings.forgetVoice`) deletes every print of that team speaker and resends the team's
-  profiles after commit (host `voiceprintsChanged`; AutoLogger reads prints fresh on every sync,
-  so no worker's cached profile brings a voice back). Deleting a speaker or the team cascades.
-- **Change log** (`speaker_voiceprint`): an enrollment undoes by deleting the print; a forget is
-  never undone (a voice comes back only with a new consent). Snapshots never hold the embedding.
+  `recordings.forgetVoice`) deletes every print of that team speaker, erases `embedding` from
+  the stored run clusters enrolled for or named that speaker (so no copy in Postgres can enroll
+  the voice again; the service's original run JSON in object storage keeps its vectors until
+  the run is deleted), and resends the team's profiles after commit (host `voiceprintsChanged`;
+  AutoLogger reads prints fresh on every sync, so no worker's cached profile brings a voice
+  back). Matches to a speaker with no prints left are ignored (a run made with an older
+  profile). Deleting a speaker or the team cascades.
+- **Who**: anyone who may edit a session of the team may enroll or forget (the consent decision
+  above: a host may consent for a guest; the print records who did).
+- **Change log** (`speaker_voiceprint`): an enrollment undoes by deleting the print (and
+  resending the profile); undoing only the rename keeps the print. A forget is never undone (a
+  voice comes back only with a new consent). Snapshots never hold the embedding.
 - **Matching**: when a run becomes active (`activateRun`), after the previous run's names are
   carried over, each still-unnamed cluster the service matched to a voice of the source's own
   team is mapped in `session_speakers`: score ≥ `auto` → source `auto` (named), `suggest`–`auto`

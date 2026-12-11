@@ -63,7 +63,7 @@ import {
 } from './schema.ts';
 import { parseTranscript } from './transcriptImport.ts';
 import { iso, toTranscriptTurn } from './turns.ts';
-import { enrollVoices, voiceprintSnapshot } from './voiceprints.ts';
+import { enrollVoices, eraseRunVoices, voiceprintSnapshot } from './voiceprints.ts';
 
 /** A transcript op's name, parsed input and result, from the module's own contract. */
 export type TranscriptOpName = keyof typeof transcriptOpInputs;
@@ -1156,7 +1156,6 @@ export const transcriptEditOp = transcriptOp({
                 after: voiceprintSnapshot(p),
               });
             enrolled += prints.length;
-            transcriptsHost().voiceprintsChanged?.(ctx, session.teamId);
           }
         }
         // Words given that label by edits (or, in a range, every word with it): relabel them.
@@ -1256,6 +1255,7 @@ export const transcriptEditOp = transcriptOp({
             .orderBy(asc(ts.startSec))
         ).map(toTranscriptLine)
       : [];
+    if (enrolled) transcriptsHost().voiceprintsChanged?.(ctx, session.teamId);
     if (compact)
       return {
         edits: writer.rows.length,
@@ -1270,7 +1270,7 @@ export const transcriptEditOp = transcriptOp({
 export const transcriptForgetVoiceOp = transcriptOp({
   name: 'transcript.forgetVoice',
   description:
-    "Delete every enrolled voiceprint of a team speaker (biometric data: when the person asks, or a voice was enrolled by mistake), and take them out of the team's transcription profile. `sessionId`: any session of the team (it names the team); `speaker`: the person's name as transcripts show it. Names already in transcripts stay; future transcriptions no longer recognise the voice. Cannot be undone: to recognise the voice again, name the speaker with transcript_edit { speakerLabel, speaker, enrollVoice: true }. Returns `{ speaker, forgotten }` (prints deleted; 0 when there were none).",
+    "Delete every enrolled voiceprint of a team speaker (biometric data: when the person asks, or a voice was enrolled by mistake), take them out of the team's transcription profile, and erase their voice from stored transcriptions (the voice vectors of the speakers named them). Anyone who may edit a session of the team may do it. `sessionId`: any session of the team (it names the team); `speaker`: the person's name as transcripts show it. Names already in transcripts stay; future transcriptions no longer recognise the voice. Cannot be undone: to recognise the voice again, name the speaker with transcript_edit { speakerLabel, speaker, enrollVoice: true }. Returns `{ speaker, forgotten, erased }` (prints deleted, transcription speakers whose voice was erased; 0 when there were none).",
   kind: 'write',
   surfaces: ['web', 'mcp'],
   async run(ctx, { sessionId, speaker }) {
@@ -1297,8 +1297,9 @@ export const transcriptForgetVoiceOp = transcriptOp({
         before: voiceprintSnapshot(p),
         after: null,
       });
+    const erased = await eraseRunVoices(ctx.db, sp.id, gone);
     if (gone.length) transcriptsHost().voiceprintsChanged?.(ctx, session.teamId);
-    return { speaker: sp.name, forgotten: gone.length };
+    return { speaker: sp.name, forgotten: gone.length, erased };
   },
 });
 

@@ -11,6 +11,7 @@ import {
   recordRevert,
 } from '@nrvo/kernel';
 import { and, eq, gt, sql } from 'drizzle-orm';
+import { transcriptsHost } from './config.ts';
 import { lockTranscript } from './lock.ts';
 import { resolveTranscript } from './resolve.ts';
 import { activateRun, deactivateRun } from './runs.ts';
@@ -162,6 +163,9 @@ export const transcriptChangeEntities: Record<
         .delete(speakerVoiceprints)
         .where(eq(speakerVoiceprints.id, c.entityId))
         .returning();
+      // The enrollment was a mistake: take the voice out of the service's profile now.
+      const source = gone ? await transcriptsHost().source(ctx.db, gone.sourceSessionId) : null;
+      if (source) transcriptsHost().voiceprintsChanged?.(ctx, source.teamId);
       return recordRevert(ctx, c, {
         before: gone ? voiceprintSnapshot(gone) : null,
         after: null,

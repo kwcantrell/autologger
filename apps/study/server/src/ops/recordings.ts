@@ -719,6 +719,8 @@ function studyWords(text: string, phrases: [string, string][] = []): string {
     .replaceAll('transcript.edit', 'recordings_editTranscript')
     .replaceAll('transcript_review', 'recordings_reviewTranscript')
     .replaceAll('transcript_forgetVoice', 'recordings_forgetVoice')
+    .replaceAll('a host of the show agrees for a guest', 'someone of the team agrees for a guest')
+    .replaceAll('may edit a session of the team', 'may edit a recording of the team')
     .replaceAll('transcript_find', 'recordings_findInTranscript')
     .replaceAll('transcript.find', 'recordings_findInTranscript')
     .replaceAll('media_retranscribe', 'recordings_retranscribe')

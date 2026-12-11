@@ -26,7 +26,7 @@ import {
 } from '../transcription/profile.ts';
 import { handlers } from '../worker/handlers.ts';
 import { dueReruns, inRerunWindow } from '../worker/rerun.ts';
-import { call, failsWith, resetDb, setupDb, studio } from './harness.ts';
+import { call, failsWith, makeUser, resetDb, setupDb, studio } from './harness.ts';
 
 // Storage in memory: the fake service "PUTs" its result here.
 const objects = new Map<string, Uint8Array>();
@@ -716,8 +716,26 @@ describe('voiceprints', () => {
     const puts = profilePuts.length;
     expect(
       await call(owner, 'transcript.forgetVoice', { sessionId: session.id, speaker: 'dana kim' }),
-    ).toEqual({ speaker: 'Dana Kim', forgotten: 1 });
+    ).toEqual({ speaker: 'Dana Kim', forgotten: 1, erased: 2 });
     expect(await db.select().from(schema.speakerVoiceprints)).toHaveLength(0);
+    // The voice is gone from the stored runs too (the enrolled cluster and the one named Dana);
+    // the other team's speaker keeps its vector.
+    const runs = await db.select({ speakers: schema.sttRuns.speakers }).from(schema.sttRuns);
+    expect(runs.flatMap((r) => r.speakers.filter((x) => x.embedding))).toEqual([
+      expect.objectContaining({
+        cluster: 1,
+        match: expect.objectContaining({ speakerId: 'spk_other_team' }),
+      }),
+    ]);
+    // A run finished with the old profile no longer names Dana.
+    const fourth = await call(owner, 'sessions.create', { showId: show.id });
+    runSpeakers = [{ cluster: 0, talkSec: 5, match: { speakerId: dana, score: 0.95 } }];
+    await handlers.transcribe.run(
+      await transcribeJob(fourth.id, { segmentId: await seedRecording(fourth.id) }),
+    );
+    expect((await call(owner, 'transcript.get', { sessionId: fourth.id }))[0]!.speaker).toBe(
+      'Speaker 1',
+    );
     await vi.waitFor(() => expect(profilePuts.length).toBe(puts + 1));
     expect((profilePuts.at(-1)!.body as unknown as { speakers: unknown[] }).speakers).toEqual([]);
     const [forgot] = await db
@@ -730,8 +748,9 @@ describe('voiceprints', () => {
     await failsWith(call(owner, 'changes.revert', { changeId: forgot!.id }), 'conflict');
   });
 
-  it('undoes an enrollment, and refuses one without a voice or a person', async () => {
+  it('undoes an enrollment, and refuses one without a voice, a person or access', async () => {
     const { owner, session } = await sttStudio();
+    const stranger = await makeUser('voice-stranger@example.com');
     await handlers.transcribe.run(
       await transcribeJob(session.id, { segmentId: await seedRecording(session.id) }),
     );
@@ -754,10 +773,16 @@ describe('voiceprints', () => {
       }),
       'bad_request',
     );
-    await call(owner, 'transcript.edit', {
-      sessionId: session.id,
-      edits: [{ speakerLabel: 'Speaker 1', speaker: 'Dana Kim', enrollVoice: true }],
-    });
+    const enroll = { speakerLabel: 'Speaker 1', speaker: 'Dana Kim', enrollVoice: true };
+    await failsWith(
+      call(stranger, 'transcript.edit', { sessionId: session.id, edits: [enroll] }),
+      'not_found',
+    );
+    await call(owner, 'transcript.edit', { sessionId: session.id, edits: [enroll] });
+    await failsWith(
+      call(stranger, 'transcript.forgetVoice', { sessionId: session.id, speaker: 'Dana Kim' }),
+      'not_found',
+    );
     const [enrolled] = await db
       .select()
       .from(schema.changes)

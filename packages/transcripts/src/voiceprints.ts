@@ -85,10 +85,8 @@ export async function enrollVoices(
     await db.delete(speakerVoiceprints).where(
       and(
         eq(speakerVoiceprints.speakerId, o.speakerId),
-        notInArray(
-          speakerVoiceprints.id,
-          keep.map((k) => k.id),
-        ),
+        // The prints this call stored always stay (they share one consent time).
+        notInArray(speakerVoiceprints.id, [...keep.map((k) => k.id), ...out.map((p) => p.id)]),
       ),
     );
   }
@@ -141,11 +139,14 @@ export async function applyVoiceMatches(db: DbOrTx, run: RunRow): Promise<number
   const source = await transcriptsHost().source(db, run.sessionId);
   if (!source) return 0;
   const ids = [...new Set(matched.map((s) => s.match!.speakerId))];
+  // Speakers of this team that still have a voice: a service that ran with an older profile
+  // must not name someone whose voice was forgotten since.
   const ours = new Set(
     (
       await db
-        .select({ id: speakers.id })
+        .selectDistinct({ id: speakers.id })
         .from(speakers)
+        .innerJoin(speakerVoiceprints, eq(speakerVoiceprints.speakerId, speakers.id))
         .where(and(inArray(speakers.id, ids), eq(speakers.teamId, source.teamId)))
     ).map((r) => r.id),
   );
@@ -173,6 +174,45 @@ export async function applyVoiceMatches(db: DbOrTx, run: RunRow): Promise<number
     takenClusters.add(s.cluster);
     takenSpeakers.add(speakerId);
     n++;
+  }
+  return n;
+}
+
+/**
+ * Forget a speaker's voice in stored runs too: drop `embedding` from every run cluster that was
+ * enrolled for them or is named them (session_speakers), so no copy in the database can enroll
+ * it again. Returns the clusters cleared. (The service's original run JSON in object storage
+ * keeps its vectors until the run is deleted.)
+ */
+export async function eraseRunVoices(
+  db: DbOrTx,
+  speakerId: string,
+  enrolled: { runId: string | null; cluster: number | null }[],
+): Promise<number> {
+  const named = await db
+    .select({ runId: sessionSpeakers.runId, cluster: sessionSpeakers.cluster })
+    .from(sessionSpeakers)
+    .where(eq(sessionSpeakers.speakerId, speakerId));
+  const byRun = new Map<string, Set<number>>();
+  for (const c of [...enrolled, ...named])
+    if (c.runId && c.cluster !== null)
+      byRun.set(c.runId, (byRun.get(c.runId) ?? new Set()).add(c.cluster));
+  let n = 0;
+  for (const [runId, clusters] of byRun) {
+    const [run] = await db
+      .select({ speakers: sttRuns.speakers })
+      .from(sttRuns)
+      .where(eq(sttRuns.id, runId));
+    if (!run) continue;
+    let changed = false;
+    const next = run.speakers.map((s) => {
+      if (!clusters.has(s.cluster) || s.embedding === undefined) return s;
+      changed = true;
+      n++;
+      const { embedding: _, ...rest } = s;
+      return rest;
+    });
+    if (changed) await db.update(sttRuns).set({ speakers: next }).where(eq(sttRuns.id, runId));
   }
   return n;
 }
