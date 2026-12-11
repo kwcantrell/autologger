@@ -27,6 +27,8 @@ src/config.ts   configureKnowledge(host, config): scope kinds, page layouts, lab
 src/wiki.ts     layers, names and link resolution, link/citation indexes, page reads
 src/graph.ts    loadKnowledge (the graph of a space or team) and entity helpers
 src/moments.ts  MomentProvider: what the variant's moment search builds on
+src/meaning.ts  search by meaning: page sections and chunks (title + heading trail in front),
+                vectors in the kernel's text_vectors, meaningRank (wiki.search), embedWikiBacklog
 src/sourceChanges.ts  pageSourceChanges: what a page's cited sources changed since its last save
                 (wiki.get / wiki.list sourcesChanged), from the citation indexes and the host's
                 transcriptChanges / documentStates

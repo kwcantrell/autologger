@@ -3,7 +3,13 @@
 // downloads and stt transcriptions, recordingJobs.ts). Several jobs at once (STUDY_WORKER_CONCURRENCY),
 // recording jobs only in their own slots (STUDY_TRANSCRIBE_SLOTS). Run it beside main.ts.
 
-import { dueFeeds, runDocExtract, runDocFetch, runFeedPoll } from '@nrvo/documents';
+import {
+  dueFeeds,
+  embedDocSections,
+  runDocExtract,
+  runDocFetch,
+  runFeedPoll,
+} from '@nrvo/documents';
 import {
   claimJob,
   completeJob,
@@ -14,7 +20,7 @@ import {
   recoverStuckJobs,
   releaseJob,
 } from '@nrvo/kernel';
-import type { ExportJob } from '@nrvo/knowledge';
+import { type ExportJob, embedWikiBacklog } from '@nrvo/knowledge';
 import { runKnowledgeExport } from '@nrvo/knowledge/ops/study';
 import { and, eq, inArray, sql } from 'drizzle-orm';
 import { db, sqlClient } from './db.ts';
@@ -167,6 +173,25 @@ export async function scheduleFeeds(): Promise<number> {
   return queued;
 }
 
+/**
+ * Search by meaning: embed document sections and wiki chunks that have no vector yet, a batch per
+ * tick (a fetch embeds its own sections at once; this catches up older ones and wiki edits).
+ * Never more than one pass at a time; off without EMBED_URL.
+ */
+let embedding = false;
+function embedBacklog(): void {
+  if (embedding) return;
+  embedding = true;
+  (async () => {
+    await embedDocSections(db, { max: 256 });
+    await embedWikiBacklog(db, 256);
+  })()
+    .catch((e) => console.error('embedding backlog failed', e))
+    .finally(() => {
+      embedding = false;
+    });
+}
+
 async function main(): Promise<void> {
   await runMigrations();
   await import('./ops/index.ts');
@@ -192,6 +217,7 @@ async function main(): Promise<void> {
     if (now - lastFeeds > env.feedTickSec * 1000) {
       lastFeeds = now;
       await scheduleFeeds().catch((e) => console.error('feed scheduling failed', e));
+      embedBacklog();
     }
     await slots.fill().catch((e) => console.error('claim failed', e));
     await new Promise<void>((resolve) => {

@@ -284,7 +284,11 @@ Each step is its own PR, reviewed like steps 1–3 of the platform plan.
   `documents.find` searches the latest snapshot of approved documents (websearch syntax, `«…»`
   snippets), ranked with length normalization (`ts_rank(…, 1)`), filtered by `trust` tiers (the tier each document counts at now), each
   hit with its snapshot's `fetchedAt`; when fewer than `limit` sections match every word, sections
-  matching at least half of them follow and `relaxedQuery: true` says so.
+  matching at least half of them follow and `relaxedQuery: true` says so. With `EMBED_URL`,
+  `documents.find` and `wiki.search` also rank by meaning (sections and wiki chunks embedded with
+  their title and heading trail into the kernel's `text_vectors`; documents at extraction and
+  both in the worker's backlog pass) and fuse the two rankings by reciprocal rank, each hit
+  saying `matchedBy`; `meaning: false` searches words only.
   `wiki.search` (knowledge module, `ops/search.ts`, registered by Study only) ranks wiki pages
   and names the best-matching section, a snippet and the page's `**Hub:**`. `wiki.claims`
   (`ops/study.ts`) searches the claim index (`wiki_claims`) one claim at a time, by words, status

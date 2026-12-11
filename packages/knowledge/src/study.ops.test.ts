@@ -5,9 +5,18 @@
 
 import { execFileSync } from 'node:child_process';
 import { mkdtempSync, rmSync } from 'node:fs';
+import { createServer, type Server } from 'node:http';
+import type { AddressInfo } from 'node:net';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { type Actor, changes, executeOp, type OpName, type Surface } from '@nrvo/kernel';
+import {
+  type Actor,
+  changes,
+  configureEmbeddings,
+  executeOp,
+  type OpName,
+  type Surface,
+} from '@nrvo/kernel';
 import { and, desc, eq, sql } from 'drizzle-orm';
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import {
@@ -23,6 +32,7 @@ import {
 } from '../test/db.ts';
 import { longQuotes, type StudyLint } from './contract/index.ts';
 import { gitPushExport } from './exportGit.ts';
+import { embedWikiBacklog } from './meaning.ts';
 import { wikiClaims, wikiDocCitations } from './schema.ts';
 import { buildExport } from './study.ts';
 import { wikiNames } from './wiki.ts';
@@ -238,6 +248,111 @@ describe('document citations and claims', () => {
         ),
       ),
     ).toContain('invalid_value');
+  });
+});
+
+describe('wiki.search by meaning', () => {
+  // A fake embedding endpoint: words of a synonym group share one heavy dimension, other words
+  // hash into the rest, the instruction before "Query:" is ignored. Enough to test fusion.
+  const GROUPS = [
+    ['retry', 'retries', 'again', 'backoff', 'jitter'],
+    ['cost', 'money', 'price', 'spend'],
+  ];
+  const vec = (text: string) => {
+    const t = text.includes('Query:') ? text.slice(text.indexOf('Query:') + 6) : text;
+    const v = new Array<number>(2560).fill(0);
+    for (const w of t.toLowerCase().match(/[a-z]+/g) ?? []) {
+      const g = GROUPS.findIndex((gr) => gr.includes(w));
+      if (g >= 0) v[g]! += 5;
+      else v[10 + ([...w].reduce((h, c) => (h * 31 + c.charCodeAt(0)) % 2500, 7) % 2500)]! += 1;
+    }
+    return v;
+  };
+  let server: Server;
+  beforeAll(async () => {
+    server = createServer((req, res) => {
+      let body = '';
+      req.on('data', (c) => {
+        body += c;
+      });
+      req.on('end', () => {
+        const { input } = JSON.parse(body) as { input: string[] };
+        res.setHeader('content-type', 'application/json');
+        res.end(JSON.stringify({ data: input.map((t, index) => ({ index, embedding: vec(t) })) }));
+      });
+    });
+    await new Promise<void>((r) => server.listen(0, '127.0.0.1', r));
+    const { port } = server.address() as AddressInfo;
+    configureEmbeddings(() => ({ url: `http://127.0.0.1:${port}`, apiKey: null, model: 'fake' }));
+  });
+  afterAll(() => {
+    configureEmbeddings(() => null);
+    server.close();
+  });
+
+  it('finds a page worded differently from the query, and fuses it with word matches', async () => {
+    const { agent, page } = await setup();
+    await call(agent, 'wiki.upsert', {
+      showId: COURSE,
+      kind: 'risk',
+      title: 'Bill shock',
+      bodyMd: '## Summary\nUnbounded loops spend a lot of money.',
+    });
+    const paraphrase = await call(
+      agent,
+      'wiki.search',
+      { showId: COURSE, query: 'try it again later' },
+      'mcp',
+    );
+    expect(paraphrase.byMeaning).toBe(true);
+    expect(paraphrase.hits[0]).toMatchObject({ pageId: page.id, matchedBy: 'meaning' });
+    expect(paraphrase.hits.map((h: { title: string }) => h.title)).not.toContain('Bill shock');
+    const both = await call(
+      agent,
+      'wiki.search',
+      { showId: COURSE, query: 'jitter backoff' },
+      'mcp',
+    );
+    expect(both.hits[0]).toMatchObject({ pageId: page.id, matchedBy: 'both', section: 'Claims' });
+    const words = await call(
+      agent,
+      'wiki.search',
+      { showId: COURSE, query: 'try it again later', meaning: false },
+      'mcp',
+    );
+    expect(words).toMatchObject({ hits: [], byMeaning: false });
+    // hub and updatedSince narrow the meaning hits too.
+    for (const narrow of [{ hub: 'Elsewhere' }, { updatedSince: '2999-01-01' }])
+      expect(
+        (
+          await call(
+            agent,
+            'wiki.search',
+            { showId: COURSE, query: 'try it again later', ...narrow },
+            'mcp',
+          )
+        ).hits,
+      ).toEqual([]);
+    // Vectors are kept: the backlog pass finds nothing left to embed.
+    expect(await embedWikiBacklog(db as never)).toBe(0);
+  });
+
+  it('falls back to words when the embedding endpoint fails', async () => {
+    const { agent, page } = await setup();
+    configureEmbeddings(() => ({ url: 'http://127.0.0.1:9', apiKey: null, model: 'down' }));
+    try {
+      const r = await call(
+        agent,
+        'wiki.search',
+        { showId: COURSE, query: 'jitter backoff' },
+        'mcp',
+      );
+      expect(r.byMeaning).toBe(false);
+      expect(r.hits[0]).toMatchObject({ pageId: page.id, matchedBy: 'words' });
+    } finally {
+      const { port } = server.address() as AddressInfo;
+      configureEmbeddings(() => ({ url: `http://127.0.0.1:${port}`, apiKey: null, model: 'fake' }));
+    }
   });
 });
 

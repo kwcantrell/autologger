@@ -97,7 +97,9 @@ export function setupKernel(db: Db, sqlClient: Sql): void {
         job: { status: job.status, kind: job.kind },
       });
   });
-  configureEmbeddings(() => null);
+  configureEmbeddings(() =>
+    env.embed.url ? { url: env.embed.url, apiKey: env.embed.apiKey, model: env.embed.model } : null,
+  );
   // Object storage (raw document bytes, wiki uploads): off until S3 is configured.
   configureStorage(() =>
     storageConfigured

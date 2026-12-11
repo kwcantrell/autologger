@@ -46,6 +46,8 @@ src/feeds.ts    RSS / Atom / arXiv API parsing (fast-xml-parser)
 src/sections.ts basePath / PART_SEPARATOR: a long section's parts (pure, no deps)
 src/anchors.ts  findQuote / makeSelector (pure), resolveQuote / reanchor (db)
 src/jobs.ts     runDocFetch / runDocExtract / runFeedPoll / dueFeeds — the variant's worker calls them
+src/meaning.ts  search by meaning: sections embedded (title + heading trail in front) into the
+                kernel's text_vectors at extraction and by embedDocSections' backlog pass
 src/documents.ts helpers (no side effects);  src/ops/documents.ts  documents.* and sources.* ops
 src/changes.ts  documentChangeEntities for the variant to register
 ```

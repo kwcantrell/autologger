@@ -11,6 +11,7 @@ export * from './extractRun.ts';
 export * from './feeds.ts';
 export type * from './host.ts';
 export * from './jobs.ts';
+export * from './meaning.ts';
 export * from './migrate.ts';
 export * from './net.ts';
 export * from './rateLimit.ts';
