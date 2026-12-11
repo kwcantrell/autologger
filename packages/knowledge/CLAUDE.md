@@ -28,8 +28,10 @@ src/wiki.ts     layers, names and link resolution, link/citation indexes, page r
 src/graph.ts    loadKnowledge (the graph of a space or team) and entity helpers
 src/moments.ts  MomentProvider: what the variant's moment search builds on
 src/cleanup.ts  onSpacesDeleted / onSourcesDeleted (the variant calls them on delete)
-src/ops/        wiki.ts, graph.ts, study.ts (Study only) — defineOp; registered by importing
-                `@nrvo/knowledge/ops/wiki` / `/ops/graph` / `/ops/study`
+src/ops/        wiki.ts, graph.ts, study.ts (Study only), search.ts (wiki.search: ranked pages
+                with their best section; Study only, AutoLogger's own `search` covers its wiki)
+                — defineOp; registered by importing `@nrvo/knowledge/ops/wiki` / `/ops/graph` /
+                `/ops/study` / `/ops/search`
 ```
 
 The package root (`@nrvo/knowledge`) registers nothing on import; tables are at
@@ -70,8 +72,9 @@ features: `@doc:` quote citations (`wiki_doc_citations`), `## Claims` (`wiki_cla
 - **AutoLogger leaves them off and must not change.** Its op catalog (`knowledgeOpInputs`),
   descriptions, `wiki.lint` output and parsing stay byte-identical: gate new behaviour on
   `knowledgeExtensions()` (null when off), add output only under `wiki.lint`'s `study` key, keep
-  Study ops in `src/ops/study.ts` (AutoLogger never imports it). `apps/autologger/server/src/test/
-  knowledgeStudyOff.test.ts` guards this; diff `listOps` against main for any change here.
+  Study ops in `src/ops/study.ts` or another opt-in file such as `src/ops/search.ts` with its
+  inputs outside `knowledgeOpInputs` (`wikiSearchOpInputs`); AutoLogger never imports them.
+  `apps/autologger/server/src/test/knowledgeStudyOff.test.ts` guards this; diff `listOps` against main for any change here.
 - Parsing and the app-side checks are pure (`src/contract/study.ts`); indexes, lint, gate
   currency and the export tree are in `src/study.ts`; documents are reached only through the
   optional host functions `docAnchors`, `pushExport`, `enqueueExport`.

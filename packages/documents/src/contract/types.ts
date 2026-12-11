@@ -119,6 +119,17 @@ export interface DocumentFindHit {
   heading: string;
   /** Matching words marked with «…». */
   snippet: string;
+  /** When the snapshot searched was fetched (ISO 8601): how current the passage is. */
+  fetchedAt: string;
+}
+
+export interface DocumentFindResult {
+  hits: DocumentFindHit[];
+  /**
+   * True when sections matching only some of the words (at least half) were added after the
+   * sections matching all of them, because fewer than `limit` matched all.
+   */
+  relaxedQuery?: true;
 }
 
 export interface SectionDiff {

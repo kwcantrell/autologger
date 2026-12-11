@@ -10,6 +10,8 @@ import {
   knowledgeOpInputsFor,
   type StudyKnowledgeOpOutputs,
   studyKnowledgeOpInputs,
+  type WikiSearchOpOutputs,
+  wikiSearchOpInputs,
 } from '@nrvo/knowledge/contract';
 import { z } from 'zod';
 import {
@@ -155,6 +157,7 @@ export const studyOpInputs = {
   ...documentOpInputs,
   ...knowledgeOpInputsFor(STUDY_KINDS),
   ...studyKnowledgeOpInputs,
+  ...wikiSearchOpInputs,
 };
 
 export interface Space {
@@ -256,6 +259,7 @@ export type StudyOpOutputs = StudyOwnOpOutputs &
   RecordingOpOutputs &
   DocumentOpOutputs &
   KnowledgeOpOutputs &
-  StudyKnowledgeOpOutputs;
+  StudyKnowledgeOpOutputs &
+  WikiSearchOpOutputs;
 export type StudyCompactOpOutputs = KnowledgeCompactOpOutputs & RecordingCompactOpOutputs;
 export type StudyOpName = keyof typeof studyOpInputs;

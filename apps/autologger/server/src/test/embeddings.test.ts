@@ -6,7 +6,7 @@ import { eq } from 'drizzle-orm';
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { db, schema } from '../db/client.ts';
 import { env } from '../env.ts';
-import { buildWindows } from '../media/embeddings.ts';
+import { buildWindows, textHash } from '../media/embeddings.ts';
 import { call, failsWith, makeUser, resetDb, seedSegments, setupDb, studio } from './harness.ts';
 
 // Embeddings on, against a fake OpenAI-compatible endpoint (no GPU, no network).
@@ -14,7 +14,7 @@ vi.mock('../env.ts', async (orig) => {
   const mod = await orig<typeof import('../env.ts')>();
   return { ...mod, embeddingsConfigured: true };
 });
-const { runEmbed } = await import('../worker/embed.ts');
+const { runEmbed, staleEmbeddedSessions } = await import('../worker/embed.ts');
 const { EMBED_DIMS } = await import('../db/schema.ts');
 
 /**
@@ -51,6 +51,8 @@ function fakeVector(input: string): number[] {
 }
 
 let server: Server;
+/** Every text the fake endpoint was asked to embed. */
+const embedded: string[] = [];
 beforeAll(async () => {
   await setupDb();
   server = createServer((req, res) => {
@@ -58,6 +60,7 @@ beforeAll(async () => {
     req.on('data', (d) => (body += d));
     req.on('end', () => {
       const { input } = JSON.parse(body) as { input: string[] };
+      embedded.push(...input);
       res.setHeader('content-type', 'application/json');
       res.end(
         JSON.stringify({
@@ -124,6 +127,108 @@ describe('search by meaning', () => {
     expect(windows[0]).toMatchObject({ startSec: 0, endSec: 60, text: 'A: one two\nB: three' });
     // A long gap: the window starting at 30 s holds only "three"; the one at 120 s only "four".
     expect(windows.map((w) => w.text)).toEqual(['A: one two\nB: three', 'B: three', 'A: four']);
+  });
+
+  it('heads each window with its show, session and chapter, embedded and hashed but not stored', () => {
+    const seg = (startSec: number, text: string) => ({
+      startSec,
+      endSec: startSec + 10,
+      speaker: 'A',
+      text,
+    });
+    const context = {
+      show: 'Late Night',
+      sessionTitle: 'Episode 12',
+      date: '2026-11-01',
+      topics: [
+        { startSec: 0, endSec: null, title: 'Cold open', summary: 'Tom tells the airport story.' },
+        { startSec: 100, endSec: 200, title: 'Mailbag', summary: 'x'.repeat(300) },
+      ],
+    };
+    const [first, , last] = buildWindows(
+      [seg(0, 'one'), seg(50, 'two'), seg(150, 'three')],
+      'm',
+      context,
+    );
+    expect(first!.text).toBe('A: one two');
+    expect(first!.header).toBe(
+      'Late Night — Episode 12 (2026-11-01)\nTopic: Cold open — Tom tells the airport story.',
+    );
+    expect(first!.input).toBe(`${first!.header}\n\n${first!.text}`);
+    expect(first!.hash).toBe(textHash('m', first!.input));
+    // A long summary is left out; the bare window hashes differently.
+    expect(last!.header).toBe('Late Night — Episode 12 (2026-11-01)\nTopic: Mailbag');
+    expect(buildWindows([seg(0, 'one')], 'm')[0]!.hash).not.toBe(
+      buildWindows([seg(0, 'one')], 'm', context)[0]!.hash,
+    );
+  });
+
+  it('re-embeds the windows a chapter edit changes, once edits are quiet', async () => {
+    const { session, show } = await indexedSession();
+    await db.update(schema.jobs).set({ status: 'done' });
+    // The transcript was last edited an hour ago (past the quiet period), as embedded.
+    const hourAgo = new Date(Date.now() - 3_600_000);
+    await db.update(schema.transcriptTurns).set({ updatedAt: hourAgo });
+    await db.update(schema.sessionEmbeddings).set({ transcriptAt: hourAgo });
+    const windows = await db
+      .select()
+      .from(schema.transcriptWindows)
+      .where(eq(schema.transcriptWindows.sessionId, session.id));
+    expect(windows[0]!.text.startsWith('Tom: Welcome back')).toBe(true);
+    expect(embedded).toContainEqual(expect.stringContaining(`${show.name} — ${session.title}`));
+    expect(await staleEmbeddedSessions()).not.toContain(session.id);
+
+    const [topic] = await db
+      .insert(schema.topics)
+      .values({
+        id: newId('top'),
+        sessionId: session.id,
+        startSec: 790,
+        durationSec: 60,
+        title: 'Taser league',
+        via: 'web',
+      })
+      .returning();
+    // Just edited: wait for the quiet period.
+    expect(await staleEmbeddedSessions()).not.toContain(session.id);
+    await db
+      .update(schema.topics)
+      .set({ updatedAt: hourAgo })
+      .where(eq(schema.topics.id, topic!.id));
+    expect(await staleEmbeddedSessions()).toContain(session.id);
+
+    // The sweep queues it at low priority; a user asking for it lifts the waiting job.
+    const { enqueueEmbedJob } = await import('../media/jobs.ts');
+    const job = (await enqueueEmbedJob(db, session.id, null, { sweep: true }))!;
+    expect(job.payload).toEqual({ sweep: true });
+    expect(await staleEmbeddedSessions()).not.toContain(session.id);
+    expect(await enqueueEmbedJob(db, session.id, null)).toBeNull();
+    const [lifted] = await db.select().from(schema.jobs).where(eq(schema.jobs.id, job.id));
+    expect(lifted!.payload).toEqual({});
+
+    embedded.length = 0;
+    const note = await runEmbed(job);
+    // Only the windows under the new chapter are sent again, with it in their header.
+    const resent = Number(/\((\d+) embedded\)/.exec(note)![1]);
+    expect(resent).toBeGreaterThan(0);
+    expect(resent).toBeLessThan(windows.length);
+    expect(embedded.filter((t) => t.includes('Topic: Taser league'))).toHaveLength(resent);
+    await db.update(schema.jobs).set({ status: 'done' });
+    expect(await staleEmbeddedSessions()).not.toContain(session.id);
+    // A team speaker's new name is a header-context change too.
+    const [sp] = await db
+      .insert(schema.speakers)
+      .values({ id: newId('spk'), teamId: show.teamId, name: 'Samuel' })
+      .returning();
+    await db
+      .update(schema.transcriptTurns)
+      .set({ speakerId: sp!.id })
+      .where(eq(schema.transcriptTurns.speaker, 'Sam'));
+    await runEmbed(job);
+    await db.update(schema.jobs).set({ status: 'done' });
+    expect(await staleEmbeddedSessions()).not.toContain(session.id);
+    await db.update(schema.speakers).set({ name: 'Sammy' }).where(eq(schema.speakers.id, sp!.id));
+    expect(await staleEmbeddedSessions()).toContain(session.id);
   });
 
   it('indexes a session, places a comment without a timestamp, and finds paraphrases', async () => {

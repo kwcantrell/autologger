@@ -158,8 +158,20 @@ export const docSections = documentsSchema.table(
     end: integer('end').notNull(),
     page: integer('page'),
     text: text('text').notNull(),
+    /**
+     * The headings from the top of the document down to this one, joined with " > " (the outline
+     * trail), for search context; null on sections extracted before it existed and not backfilled.
+     */
+    headingPath: text('heading_path'),
+    /** The document's title when extracted (the snapshot's, else the document's), for search. */
+    docTitle: text('doc_title'),
+    /**
+     * Search vector with context: the section's heading and the document title weigh most (A), the
+     * heading trail next (B), the text least (D) — so "prompt caching pricing" finds a "Pricing"
+     * section of the prompt caching page. Rank with length normalization (documents.find).
+     */
     search: tsvector('search').generatedAlwaysAs(
-      sql`to_tsvector('english', coalesce(heading,'') || ' ' || coalesce(text,''))`,
+      sql`setweight(to_tsvector('english', coalesce(heading,'') || ' ' || coalesce(doc_title,'')), 'A') || setweight(to_tsvector('english', coalesce(heading_path,'')), 'B') || to_tsvector('english', coalesce(text,''))`,
     ),
   },
   (t) => [

@@ -145,6 +145,14 @@ async function saveExtraction(snapshotId: string, bytes: Uint8Array): Promise<st
       .where(eq(docSnapshots.id, snapshotId));
     throw new PermanentError(`No extractor for ${snap.contentType}`);
   }
+  // Sections carry the document's title for search when the page itself has none.
+  const [owner] = extracted.title
+    ? []
+    : await db
+        .select({ title: documents.title })
+        .from(documents)
+        .where(eq(documents.id, snap.documentId));
+  const docTitle = owner?.title ?? null;
   const doc = await db.transaction(async (tx) => {
     await tx.delete(docSections).where(eq(docSections.snapshotId, snapshotId));
     if (extracted.sections.length)
@@ -160,6 +168,8 @@ async function saveExtraction(snapshotId: string, bytes: Uint8Array): Promise<st
           end: s.end,
           page: s.page,
           text: extracted.text.slice(s.start, s.end),
+          headingPath: s.trail.join(' > ').slice(0, 2000),
+          docTitle: (extracted.title ?? docTitle)?.slice(0, 500) ?? null,
         })),
       );
     await tx

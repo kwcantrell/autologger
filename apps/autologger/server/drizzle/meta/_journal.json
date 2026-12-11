@@ -323,6 +323,13 @@
       "when": 1796888731440,
       "tag": "0045_stt_integration",
       "breakpoints": true
+    },
+    {
+      "idx": 46,
+      "version": "7",
+      "when": 1796967756467,
+      "tag": "0046_embed_context_key",
+      "breakpoints": true
     }
   ]
 }

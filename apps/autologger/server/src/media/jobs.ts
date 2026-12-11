@@ -3,7 +3,7 @@
 // soon as the enqueuing transaction commits.
 
 import { newId } from '@nrvo/kernel';
-import { and, inArray, sql } from 'drizzle-orm';
+import { and, eq, inArray, sql } from 'drizzle-orm';
 import { type DbOrTx, schema } from '../db/client.ts';
 import { env } from '../env.ts';
 import { JOB_KINDS } from '../kernel.ts';
@@ -52,12 +52,14 @@ export type JobSpec =
   | {
       /**
        * Embed a session's transcript windows and comments, and match comments without a
-       * timestamp to the transcript (worker/embed.ts). Needs EMBED_URL.
+       * timestamp to the transcript (worker/embed.ts). Needs EMBED_URL. `sweep`: queued by the
+       * worker's stale check (a re-embed after edits or a header change), claimed after every
+       * other job but waveforms, so new transcripts and user requests embed first.
        */
       kind: 'embed';
       sessionId: string;
       actorId: string | null;
-      payload: Record<string, never>;
+      payload: { sweep?: true };
     }
   | {
       /** Waveform peaks of one audio segment (media/waveform.ts). */
@@ -156,15 +158,17 @@ export async function enqueueCommentsJob(
 /**
  * Queue an embed job for a session unless one is already queued there (a running one may have
  * read the transcript before the latest edit, so it does not count). Returns the new job, or
- * null when one was already waiting.
+ * null when one was already waiting. `sweep` (the worker's stale check) queues it at low
+ * priority; any other caller lifts a waiting sweep job to normal priority.
  */
 export async function enqueueEmbedJob(
   tx: DbOrTx,
   sessionId: string,
   actorId: string | null,
+  opts: { sweep?: boolean } = {},
 ): Promise<JobRow | null> {
   const [waiting] = await tx
-    .select({ id: schema.jobs.id })
+    .select({ id: schema.jobs.id, payload: schema.jobs.payload })
     .from(schema.jobs)
     .where(
       and(
@@ -173,8 +177,20 @@ export async function enqueueEmbedJob(
         sql`${schema.jobs.status} = 'queued'`,
       ),
     );
-  if (waiting) return null;
-  return enqueueJob(tx, { kind: 'embed', sessionId, actorId, payload: {} });
+  if (waiting) {
+    if (!opts.sweep && (waiting.payload as { sweep?: true }).sweep)
+      await tx
+        .update(schema.jobs)
+        .set({ payload: {}, updatedAt: new Date() })
+        .where(eq(schema.jobs.id, waiting.id));
+    return null;
+  }
+  return enqueueJob(tx, {
+    kind: 'embed',
+    sessionId,
+    actorId,
+    payload: opts.sweep ? { sweep: true } : {},
+  });
 }
 
 const { jobs } = schema;

@@ -59,7 +59,8 @@ hosts and wires them together.
 - **Ops** (MCP): `documents.propose` (agent suggests a URL; needs approval unless its domain is
   allowlisted at `primary`/`reputable`), `documents.approve` / `reject` (human, web),
   `documents.list`, `documents.read` (by section, paged like `transcript.text`, with the snapshot
-  id), `documents.find` (full text across a space), `documents.diff` (what changed between two
+  id), `documents.find` (ranked full text across a space, optionally by trust tier),
+  `documents.diff` (what changed between two
   snapshots, by section), `documents.refetch` (retry a failed fetch or extraction),
   `documents.note` (agents triage proposals: a note for the reviewer and a topic hint; change
   entity `document_triage`, so undoing it never touches a decision),
@@ -205,7 +206,13 @@ Each step is its own PR, reviewed like steps 1–3 of the platform plan.
   today, else null; so downgrading and removing an entry agree), `note`, `proposed_by/via`, `decided_by/at`,
   `latest_snapshot_id`, `fetch_error`; `doc_snapshots.final_url` (after redirects; arXiv's HTML or
   PDF), `extractor`, `extract_error`; `doc_sections.text` (a copy of the range, with a tsvector, for
-  `documents.find`). Snapshot text is stored whole in `doc_snapshots.text`; sections are ranges of
+  `documents.find`), `heading_path` (the heading trail, "Guide > Setup") and `doc_title`: the
+  tsvector weighs the section heading and document title A, the trail B and the text D, so a
+  section is found by the context it sits in (migrations 0003–0005; 0005 backfills older rows from
+  their numbered paths). Since extractor `documents/2` a section longer than 3000 characters is
+  split into parts at paragraph, then sentence boundaries, keeping heading and trail: paths "2.1",
+  "2.1~2", "2.1~3" (`src/sections.ts`). Older snapshots keep their sections; quote anchors and
+  `documents.diff` treat a section's parts as one section, so citations made before stay `same`. Snapshot text is stored whole in `doc_snapshots.text`; sections are ranges of
   it. Raw bytes go to kernel storage when it is configured; without storage the text is extracted
   at once and no bytes are kept.
 - **Jobs** are plain handlers the variant's worker calls: `runDocFetch`, `runDocExtract`,
@@ -272,9 +279,13 @@ Each step is its own PR, reviewed like steps 1–3 of the platform plan.
   through each cited claim's weak status in lint. Releases already pushed are untouched. `documents.read` returns the full outline every time
   and pages section texts by `fromSection` / `nextSection` with a character budget.
   `documents.find` searches the latest snapshot of approved documents (websearch syntax, `«…»`
-  snippets). Rejected and withdrawn documents are readable (`documents.read` / `diff`) only by space managers;
+  snippets), ranked with length normalization (`ts_rank(…, 1)`), filtered by `trust` tiers (the tier each document counts at now), each
+  hit with its snapshot's `fetchedAt`; when fewer than `limit` sections match every word, sections
+  matching at least half of them follow and `relaxedQuery: true` says so.
+  `wiki.search` (knowledge module, `ops/search.ts`, registered by Study only) ranks wiki pages
+  and names the best-matching section, a snippet and the page's `**Hub:**`. Rejected and withdrawn documents are readable (`documents.read` / `diff`) only by space managers;
   others get `not_found`, as `find` never returns them. `documents.list`'s `query` is a literal
-  substring (`%` and `_` escaped). `documents.diff` matches sections by path, then heading, and returns word counts and
+  substring (`%` and `_` escaped). `documents.diff` matches sections by path (parts joined), then heading, and returns word counts and
   up to three excerpts per changed section.
 - **Anchors.** The plan said "the same matching as transcript re-anchoring". The generic part
   (normalized tokens, word distance, token diff) moved into the kernel (`packages/kernel/src/text.ts`),

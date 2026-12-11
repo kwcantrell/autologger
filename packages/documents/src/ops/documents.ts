@@ -12,7 +12,7 @@ import {
   notFound,
   snapshot,
 } from '@nrvo/kernel';
-import { and, asc, count, desc, eq, ilike, inArray, or, sql } from 'drizzle-orm';
+import { and, asc, count, desc, eq, ilike, inArray, notInArray, or, sql } from 'drizzle-orm';
 import { reanchor } from '../anchors.ts';
 import {
   DOCUMENT_DECISION_FIELDS,
@@ -36,6 +36,7 @@ import {
   toSourceInfo,
 } from '../documents.ts';
 import { docSections, docSnapshots, docSources, documents } from '../schema.ts';
+import { basePath } from '../sections.ts';
 import { hostOf, normalizeUrl } from '../urls.ts';
 
 const host = documentsHost;
@@ -360,6 +361,9 @@ defineOp({
     let from = 0;
     if (input.fromSection) {
       from = rows.findIndex((r) => r.path === input.fromSection);
+      // A part path from before a refetch ("2.1~3" when the section now has two parts): read
+      // from the start of its section.
+      if (from < 0) from = rows.findIndex((r) => r.path === basePath(input.fromSection!));
       if (from < 0) throw badRequest(`No section ${input.fromSection} in this snapshot.`);
     }
     const sections: SectionText[] = [];
@@ -428,56 +432,145 @@ defineOp({
   },
 });
 
+/** The query's words: letters (with their combining marks) and digits. */
+const queryWords = (query: string) => query.match(/[\p{L}\p{M}\p{N}]+/gu) ?? [];
+
+/**
+ * The query for the relaxed pass: every word of `query` OR-ed, none of its excluded terms
+ * (`-word`, `-"a phrase"`), as a to_tsquery string of letters and digits only (always valid
+ * syntax); null when fewer than two words would be OR-ed.
+ */
+function relaxedTsQuery(query: string): { words: string[]; tsquery: string } | null {
+  const excluded: string[] = [];
+  const positive = query.replace(/(^|\s)-("[^"]*"|\S+)/g, (_m, space: string, term: string) => {
+    const words = queryWords(term);
+    if (words.length) excluded.push(`!(${words.join(' <-> ')})`);
+    return space;
+  });
+  const words = queryWords(positive.replace(/\bor\b/gi, ' '));
+  if (words.length < 2) return null;
+  const or = `(${words.join(' | ')})`;
+  return {
+    words: [...new Set(words.map((w) => w.toLowerCase()))],
+    tsquery: excluded.length ? `${or} & ${excluded.join(' & ')}` : or,
+  };
+}
+
 defineOp({
   name: 'documents.find',
   description:
-    'Full-text search (English stemming; words ANDed, "quoted phrases" and OR allowed, as web search syntax) over the latest snapshot of every approved document in a space, or one document (documentId). Returns sections ranked by relevance: documentId, title, url, trust tier, snapshotId, sectionPath, heading and a snippet with matches marked «…». Read the whole section with documents.read fromSection.',
+    'Full-text search (English stemming; words ANDed, "quoted phrases", -excluded and OR allowed, as web search syntax) over the latest snapshot of every approved document in a space, or one document (documentId); trust (["primary", "reputable"]…) keeps only documents of those trust tiers. A section matches on its own text, its heading, the headings above it and the document title, so "prompt caching pricing" finds the "Pricing" section of a page about prompt caching. Returns sections ranked by relevance (a long section does not outrank a short one just by repeating words; long sections are read in parts of about 3000 characters, paths "2.1", "2.1~2"…): documentId, title, url, trust tier, snapshotId, fetchedAt (when that snapshot was fetched), sectionPath, heading and a snippet with matches marked «…». Sections matching every word come first; when fewer than limit (default 20, max 100) do, sections matching at least half of the words follow them, best first, and relaxedQuery: true says such partial matches were added. Read the whole section with documents.read fromSection.',
   kind: 'read',
   surfaces: WRITE_SURFACES,
   async run(ctx, input) {
     await host().requireSpace(ctx, input.spaceId, 'read');
-    const q = sql`websearch_to_tsquery('english', ${input.query})`;
-    const rows = await ctx.db
-      .select({
-        documentId: documents.id,
-        title: documents.title,
-        url: documents.url,
-        trust: documents.trust,
-        sourceId: documents.sourceId,
-        snapshotId: docSections.snapshotId,
-        sectionPath: docSections.path,
-        heading: docSections.heading,
-        snippet: sql<string>`ts_headline('english', ${docSections.text}, ${q}, 'StartSel=«,StopSel=»,MaxWords=40,MinWords=15,MaxFragments=2')`,
-      })
-      .from(docSections)
-      .innerJoin(documents, eq(documents.latestSnapshotId, docSections.snapshotId))
-      .where(
-        and(
-          eq(documents.spaceId, input.spaceId),
-          eq(documents.status, 'approved'),
-          input.documentId ? eq(documents.id, input.documentId) : undefined,
-          sql`${docSections.search} @@ ${q}`,
-        ),
-      )
-      .orderBy(sql`ts_rank(${docSections.search}, ${q}) desc`, asc(docSections.ordinal))
-      .limit(input.limit);
-    // The trust each document counts at now (documents.ts liveTrust), not the tier copied at propose.
-    const live = await liveTrust(
-      ctx.db,
-      rows.map((r) => ({ ...r, id: r.documentId, spaceId: input.spaceId })),
-    );
-    return {
-      hits: rows.map(({ sourceId: _, ...h }) => ({ ...h, trust: live.get(h.documentId) ?? null })),
+    const search = async (
+      q: ReturnType<typeof sql>,
+      opts: { minWords?: string[]; not?: string[] },
+    ) => {
+      // The relaxed pass counts the query's words a section holds (a word, not each lexeme of a
+      // compound like "e-mail"); stop words count for neither side.
+      const list = opts.minWords
+        ? sql`(select w from jsonb_array_elements_text(${JSON.stringify(opts.minWords)}::jsonb) w
+            where numnode(plainto_tsquery('english', w)) > 0)`
+        : null;
+      const words = list
+        ? sql`(select count(*) from ${list} lw(w) where ${docSections.search} @@ plainto_tsquery('english', lw.w))`
+        : null;
+      const need = list ? sql`${words} * 2 >= (select count(*) from ${list} lw(w))` : undefined;
+      return (
+        ctx.db
+          .select({
+            id: docSections.id,
+            documentId: documents.id,
+            title: documents.title,
+            url: documents.url,
+            trust: documents.trust,
+            sourceId: documents.sourceId,
+            snapshotId: docSections.snapshotId,
+            fetchedAt: docSnapshots.fetchedAt,
+            sectionPath: docSections.path,
+            heading: docSections.heading,
+            snippet: sql<string>`ts_headline('english', ${docSections.text}, ${q}, 'StartSel=«,StopSel=»,MaxWords=40,MinWords=15,MaxFragments=2')`,
+          })
+          .from(docSections)
+          .innerJoin(documents, eq(documents.latestSnapshotId, docSections.snapshotId))
+          .innerJoin(docSnapshots, eq(docSnapshots.id, docSections.snapshotId))
+          .where(
+            and(
+              eq(documents.spaceId, input.spaceId),
+              eq(documents.status, 'approved'),
+              input.documentId ? eq(documents.id, input.documentId) : undefined,
+              opts.not?.length ? notInArray(docSections.id, opts.not) : undefined,
+              sql`${docSections.search} @@ ${q}`,
+              need,
+            ),
+          )
+          // Normalization 1 divides by 1 + log(length): a long section can't win on word count alone.
+          .orderBy(
+            // The relaxed pass: sections holding more of the words first.
+            ...(words ? [sql`${words} desc`] : []),
+            sql`ts_rank(${docSections.search}, ${q}, 1) desc`,
+            asc(docSections.ordinal),
+            asc(docSections.id),
+          )
+          .limit(fetchLimit)
+      );
     };
+    // `trust` filters on the tier each document counts at now (liveTrust), which SQL can't see, so
+    // a filtered search reads more rows and keeps the first `limit` that pass.
+    const fetchLimit = input.trust ? input.limit * 4 : input.limit;
+    const live = async (rows: Awaited<ReturnType<typeof search>>) => {
+      const tiers = await liveTrust(
+        ctx.db,
+        rows.map((r) => ({ ...r, id: r.documentId, spaceId: input.spaceId })),
+      );
+      return rows
+        .map((r) => ({ ...r, trust: tiers.get(r.documentId) ?? null }))
+        .filter((r) => !input.trust || (r.trust !== null && input.trust.includes(r.trust)))
+        .slice(0, input.limit);
+    };
+    const full = await live(await search(sql`websearch_to_tsquery('english', ${input.query})`, {}));
+    let partial: typeof full = [];
+    const relaxed = full.length < input.limit ? relaxedTsQuery(input.query) : null;
+    if (relaxed) {
+      partial = (
+        await live(
+          await search(sql`to_tsquery('english', ${relaxed.tsquery})`, {
+            minWords: relaxed.words,
+            not: full.map((h) => h.id),
+          }),
+        )
+      ).slice(0, input.limit - full.length);
+    }
+    const hits = [...full, ...partial].map(({ id: _id, sourceId: _s, fetchedAt, ...h }) => ({
+      ...h,
+      fetchedAt: fetchedAt.toISOString(),
+    }));
+    return partial.length ? { hits, relaxedQuery: true as const } : { hits };
   },
 });
 
 const MAX_EXCERPTS = 3;
 
+/** Sections (in order) with the parts of a split section joined back into one, under its base path. */
+function wholeSections<T extends { id: string; path: string; heading: string; text: string }>(
+  rows: T[],
+): T[] {
+  const out: T[] = [];
+  for (const r of rows) {
+    const last = out.at(-1);
+    const base = basePath(r.path);
+    if (last && base !== r.path && basePath(last.path) === base) last.text += r.text;
+    else out.push({ ...r, path: base });
+  }
+  return out;
+}
+
 defineOp({
   name: 'documents.diff',
   description:
-    'What changed in a document between two snapshots, by section (default: the latest snapshot against the one before it; ids from documents.read snapshots). Sections are matched by path, then by heading; each changed section reports words removed/added and up to 3 excerpts ("- old words" / "+ new words"), plus added and removed sections. Use it to update claims and citations after a source changed.',
+    'What changed in a document between two snapshots, by section (default: the latest snapshot against the one before it; ids from documents.read snapshots). Sections are matched by path, then by heading (a long section\'s parts, "2.1", "2.1~2"…, are compared as one section under its path); each changed section reports words removed/added and up to 3 excerpts ("- old words" / "+ new words"), plus added and removed sections. Use it to update claims and citations after a source changed.',
   kind: 'read',
   surfaces: WRITE_SURFACES,
   async run(ctx, input) {
@@ -499,8 +592,10 @@ defineOp({
       .from(docSections)
       .where(inArray(docSections.snapshotId, [fromId, toId]))
       .orderBy(asc(docSections.ordinal));
-    const before = rows.filter((r) => r.snapshotId === fromId);
-    const after = rows.filter((r) => r.snapshotId === toId);
+    // A long section's parts ("2.1", "2.1~2"…) are compared as one section: cut points move
+    // when a paragraph is added, and older snapshots have the section unsplit.
+    const before = wholeSections(rows.filter((r) => r.snapshotId === fromId));
+    const after = wholeSections(rows.filter((r) => r.snapshotId === toId));
     const matched = new Set<string>();
     const out: SectionDiff[] = [];
     let unchanged = 0;

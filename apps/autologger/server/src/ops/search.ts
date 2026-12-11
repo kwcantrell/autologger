@@ -9,10 +9,26 @@ import {
   requireTeamRole,
 } from '../core/authz.ts';
 
+/** Reciprocal rank fusion constant: how fast a kind's later hits fall behind its first ones. */
+const RRF_K = 60;
+/**
+ * Which kind goes first among hits at the same position in their kinds' lists (a tie-break only:
+ * a weight on the score would let one kind with many matches, such as session titles, fill a
+ * whole page before the best line or event).
+ */
+const KIND_ORDER: SearchHit['kind'][] = [
+  'session',
+  'topic',
+  'wiki',
+  'event',
+  'transcript',
+  'comment',
+];
+
 defineOp({
   name: 'search',
   description:
-    'Full-text search across everything you can access: events, transcript lines, topics, wiki pages (team wiki pages too: showId null, teamId set, showName the team\'s name) and sessions. YouTube comments (media_importComments) are searched only when kinds includes "comment": a comment hit\'s id is YouTube\'s comment id (as in comments_list; unique within a session, so the same video imported into two sessions gives two hits with the same id — tell them apart by sessionId), atSec its first video timestamp (null when it has none), title says who wrote it and its likes; comments_list has more filters and hotspots. Narrow by team (teamId from teams_list: its shows and team wiki — without it, every team you belong to is searched), show (its team\'s wiki pages included), session or kinds. Hits carry sessionId and atSec so you can jump to the moment (transcript lines and topics also endSec, where they end; null otherwise), plus sessionTitle and sessionDate (episode date, or creation time) to tell sessions apart. Words are matched by English stem ("wonderful" also finds "wonder", "Wonders"), and a phrase in quotes only needs its words in order, not the exact text; for an exact word or phrase in transcripts use transcript_find (substring, or regex \\m…\\M for whole words). Common words (stop words: "just", "what", "it", "is"…) are ignored: a query made only of them matches nothing, and the compact result says so in `note`. Hits come best match first, in a stable order; limit defaults to 30 (max 500), so getting exactly `limit` hits means there may be more — narrow by show, session, kinds or more words, raise the limit, or ask for the next page with offset (the number of hits already read). Agents get a compact result by default: `{ hits: [{ kind, id, sessionId, atSec, endSec, title, snippet }], sessions: { <sessionId>: { title, date, show } }, nextOffset }` — fields that would be null are left out, wiki hits carry showId (or teamId and teamName for a team wiki page), snippets are about 15 words, and a page stops early when it reaches about 24000 characters (continue with offset = nextOffset, null when there are no more hits); pass `compact: false` for full hits with session and show fields on each.',
+    'Full-text search across everything you can access: events, transcript lines, topics, wiki pages (team wiki pages too: showId null, teamId set, showName the team\'s name) and sessions. YouTube comments (media_importComments) are searched only when kinds includes "comment": a comment hit\'s id is YouTube\'s comment id (as in comments_list; unique within a session, so the same video imported into two sessions gives two hits with the same id — tell them apart by sessionId), atSec its first video timestamp (null when it has none), title says who wrote it and its likes; comments_list has more filters and hotspots. Narrow by team (teamId from teams_list: its shows and team wiki — without it, every team you belong to is searched), show (its team\'s wiki pages included), session or kinds. Hits carry sessionId and atSec so you can jump to the moment (transcript lines and topics also endSec, where they end; null otherwise), plus sessionTitle and sessionDate (episode date, or creation time) to tell sessions apart. Words are matched by English stem ("wonderful" also finds "wonder", "Wonders"), and a phrase in quotes only needs its words in order, not the exact text; for an exact word or phrase in transcripts use transcript_find (substring, or regex \\m…\\M for whole words). Common words (stop words: "just", "what", "it", "is"…) are ignored: a query made only of them matches nothing, and the compact result says so in `note`. Hits come best match first, in a stable order (each kind is ranked on its own and the lists are interleaved, so the best events, lines, topics, pages and sessions all come early); limit defaults to 30 (max 500), so getting exactly `limit` hits means there may be more — narrow by show, session, kinds or more words, raise the limit, or ask for the next page with offset (the number of hits already read). Agents get a compact result by default: `{ hits: [{ kind, id, sessionId, atSec, endSec, title, snippet }], sessions: { <sessionId>: { title, date, show } }, nextOffset }` — fields that would be null are left out, wiki hits carry showId (or teamId and teamName for a team wiki page), snippets are about 15 words, and a page stops early when it reaches about 24000 characters (continue with offset = nextOffset, null when there are no more hits); pass `compact: false` for full hits with session and show fields on each.',
   kind: 'read',
   surfaces: ['web', 'mcp'],
   async run(ctx, { query, teamId, showId, sessionId, kinds, limit, offset, compact }) {
@@ -65,19 +81,19 @@ defineOp({
         where t.search @@ ${q} and ${scope(sql`s.show_id`, sql`t.session_id`)}`);
     if (want.has('topic'))
       parts.push(sql`select 'topic', p.id, p.session_id, s.show_id, s.title, ${sessionDate}, sh.name,
-        p.title, ${hl(sql`p.title || ' — ' || p.summary`)}, p.start_sec, case when p.duration_sec > 0 then p.start_sec + p.duration_sec end, ts_rank(p.search, ${q}) * 1.5, null::text
+        p.title, ${hl(sql`p.title || ' — ' || p.summary`)}, p.start_sec, case when p.duration_sec > 0 then p.start_sec + p.duration_sec end, ts_rank(p.search, ${q}), null::text
         from topics p join sessions s on s.id = p.session_id join shows sh on sh.id = s.show_id
         where p.search @@ ${q} and ${scope(sql`s.show_id`, sql`p.session_id`)}`);
     if (want.has('wiki'))
       // A compact result lists a recap's session in `sessions`, so it needs its title.
       parts.push(sql`select 'wiki', w.id, w.session_id, w.show_id,
         ${compact ? sql`(select title from sessions where id = w.session_id)` : sql`null`}, null, sh.name,
-        w.title, ${hl(sql`w.body_md`)}, null::float, null::float, ts_rank(w.search, ${q}) * 1.5, null::text
+        w.title, ${hl(sql`w.body_md`)}, null::float, null::float, ts_rank(w.search, ${q}), null::text
         from wiki_pages w join shows sh on sh.id = w.show_id
         where w.deleted_at is null and w.search @@ ${q} and ${scope(sql`w.show_id`, sql`w.session_id`)}`);
     if (want.has('wiki') && !sessionId)
       parts.push(sql`select 'wiki', w.id, null, null, null, null, t.name,
-        w.title, ${hl(sql`w.body_md`)}, null::float, null::float, ts_rank(w.search, ${q}) * 1.5, w.team_id
+        w.title, ${hl(sql`w.body_md`)}, null::float, null::float, ts_rank(w.search, ${q}), w.team_id
         from wiki_pages w join teams t on t.id = w.team_id
         where w.show_id is null and w.deleted_at is null and w.search @@ ${q}
           and ${memberTeamCondition(ctx, sql`w.team_id`)}
@@ -85,7 +101,7 @@ defineOp({
           ${teamId ? sql`and w.team_id = ${teamId}` : sql``}`);
     if (want.has('session'))
       parts.push(sql`select 'session', s.id, s.id, s.show_id, s.title, ${sessionDate}, sh.name,
-        s.title, ${hl(sql`s.title || ' ' || s.notes`)}, null::float, null::float, ts_rank(s.search, ${q}) * 2, null::text
+        s.title, ${hl(sql`s.title || ' ' || s.notes`)}, null::float, null::float, ts_rank(s.search, ${q}), null::text
         from sessions s join shows sh on sh.id = s.show_id
         where s.search @@ ${q} and ${scope(sql`s.show_id`, sql`s.id`)}`);
     if (want.has('comment'))
@@ -93,17 +109,28 @@ defineOp({
         case when c.by_uploader then 'Comment by the uploader' else 'YouTube comment' end || ' (' || c.like_count || case when c.like_count = 1 then ' like)' else ' likes)' end,
         ${hl(sql`c.text`)},
         (select min(a.start_sec) from youtube_comment_anchors a where a.comment_row_id = c.id),
-        null::float, ts_rank(c.search, ${q}) * 0.5, null::text
+        null::float, ts_rank(c.search, ${q}), null::text
         from youtube_comments c join sessions s on s.id = c.session_id join shows sh on sh.id = s.show_id
         where c.search @@ ${q} and ${scope(sql`s.show_id`, sql`c.session_id`)}`);
     if (parts.length === 0) return compact ? { hits: [], sessions: {}, nextOffset: null } : [];
 
     const union = sql.join(parts, sql` union all `);
+    // Reciprocal rank fusion: each kind is ranked on its own (ts_rank is not comparable across
+    // kinds: a short event and a long wiki page score on different scales), then a hit scores
+    // 1 / (RRF_K + its position in its kind): the kinds' lists are interleaved, best of each first,
+    // with KIND_ORDER breaking ties between hits at the same position.
+    const kindOrder = sql.raw(
+      `case kind ${KIND_ORDER.map((k, i) => `when '${k}' then ${i}`).join(' ')} else ${KIND_ORDER.length} end`,
+    );
     const rows = await ctx.db.execute<HitRow & { rank: number }>(
       // Name the columns here: a union takes its names from its first part, which varies with `kinds`.
-      // Ties in rank are common, so kind and id break them: pages taken with offset never overlap.
-      sql`select * from (${union}) hits(kind, id, session_id, show_id, session_title, session_date,
-        show_name, title, snippet, at_sec, end_sec, rank, team_id) order by rank desc, kind, id
+      // Ties are common, so kind, id and session break them: pages taken with offset never overlap.
+      sql`select ranked.*, 1.0::float / (${RRF_K} + kind_pos) as rank from (
+          select hits.*, row_number() over (partition by kind
+            order by text_rank desc, id, session_id) as kind_pos
+          from (${union}) hits(kind, id, session_id, show_id, session_title, session_date,
+            show_name, title, snippet, at_sec, end_sec, text_rank, team_id)) ranked
+        order by kind_pos, ${kindOrder}, id, session_id
         limit ${limit + 1} offset ${offset}`,
     );
     const more = rows.length > limit;

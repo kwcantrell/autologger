@@ -260,8 +260,8 @@ export const transcriptWindows = pgTable(
 
 /**
  * A session's embedding state (embed job): what the windows and comment matches were built
- * from. The worker re-embeds a session whose transcript or comments changed after this (only
- * sessions embedded before; media.embed starts one).
+ * from. The worker re-embeds a session whose transcript, comments or window context changed after
+ * this (only sessions embedded before; media.embed starts one).
  */
 export const sessionEmbeddings = pgTable('session_embeddings', {
   sessionId: text('session_id')
@@ -272,6 +272,14 @@ export const sessionEmbeddings = pgTable('session_embeddings', {
   transcriptAt: ts('transcript_at'),
   /** The comment fetch the comment vectors and matches come from. */
   commentsAt: ts('comments_at'),
+  /**
+   * Fingerprint of the window headers' metadata (show, session title and date, level-1 topics,
+   * speaker names; worker/embed.ts contextKeySql); null before headers existed, so those
+   * sessions re-embed once.
+   */
+  contextKey: text('context_key'),
+  /** The team speakers the embedded transcript names: the stale check keys on their names. */
+  speakerIds: text('speaker_ids').array(),
   windows: integer('windows').notNull().default(0),
   comments: integer('comments').notNull().default(0),
   /** Comments without a timestamp matched to a window (`meaning` anchors). */

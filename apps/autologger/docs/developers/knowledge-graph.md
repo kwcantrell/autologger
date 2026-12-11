@@ -50,7 +50,13 @@ the session start), a title, a text saying what happens, and the **entities** it
   notes such as "speakers named by hand") are found by query but never tagged with entities.
 - **Transcript moments** are transcript lines, only when searching (by query or entity name).
 - **Passage moments** are transcript windows found by meaning, only when embeddings are
-  configured (`EMBED_URL`).
+  configured (`EMBED_URL`). Each window is embedded with a short header from the session's
+  metadata — show name, session title and date, the level-1 topic covering it (with its summary
+  when under 200 characters) — and speaker names as the team's speakers are named now; the header
+  is part of the window's hash but not of its stored text. The worker re-embeds a session when
+  that metadata changes (`session_embeddings.context_key`), once transcript and topic edits have
+  been quiet for two minutes, at low priority (after imports and transcriptions); only windows
+  whose header or text changed are sent again.
 
 Topics, events and transcript lines carry no links, so their entities are found by whole-word,
 case-insensitive matches of page titles and aliases (3+ characters) in their text. Aliases matter:

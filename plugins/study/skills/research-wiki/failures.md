@@ -7,7 +7,10 @@
   instead of reading pages.
 - `documents_read` returns the whole outline every time. Read sections in pages of up to
   `maxChars: 60000` (default 40000, max 100000), following `nextSection`. Don't re-read; use
-  `documents_find` for targeted lookups.
+  `documents_find` for targeted lookups (`trust: ["primary", "reputable"]` for evidence that
+  carries a claim alone; `relaxedQuery: true` means some hits match only half the words).
+- Before writing a page, `wiki_search {showId, query}` finds the pages (and the section) that
+  already cover the subject, with each page's hub: extend those instead of adding a near-duplicate.
 - `recordings_transcript` pages stop at `maxChars` (default 40000): follow `nextFromSec`.
   `ranges` (up to 20, each ≤ 1800 s) checks several cited stretches in one call.
 - `wiki_patch` takes many `edits` in one call, applied atomically. Prefer it to re-sending a

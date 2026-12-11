@@ -13,7 +13,8 @@
     "./schema": "./src/schema.ts",
     "./ops/wiki": "./src/ops/wiki.ts",
     "./ops/graph": "./src/ops/graph.ts",
-    "./ops/study": "./src/ops/study.ts"
+    "./ops/study": "./src/ops/study.ts",
+    "./ops/search": "./src/ops/search.ts"
   },
   "scripts": {
     "typecheck": "tsc -p .",

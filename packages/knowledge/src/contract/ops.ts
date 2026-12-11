@@ -302,3 +302,43 @@ export interface KnowledgeCompactOpOutputs {
   'wiki.patch': CompactWikiPage;
   'wiki.move': CompactWikiPage;
 }
+
+// ── Ranked wiki search: registered only by a variant that imports ops/search.ts (Study) ──
+
+export const wikiSearchOpInputs = {
+  'wiki.search': z
+    .object({
+      /** A space's wiki (with its team's shared wiki unless includeTeam is false). */
+      showId: id.optional(),
+      /** Or the team's shared wiki alone. */
+      teamId: id.optional(),
+      query: z.string().trim().min(1).max(500),
+      /** Only pages of these kinds. */
+      kinds: z.array(z.string().min(1).max(40)).min(1).max(20).optional(),
+      includeTeam: z.boolean().default(true),
+      limit: z.number().int().min(1).max(50).default(10),
+      offset: z.number().int().min(0).max(10_000).default(0),
+    })
+    .refine((v) => Boolean(v.showId) !== Boolean(v.teamId), 'Give showId or teamId, not both.'),
+} as const;
+
+export interface WikiSearchHit {
+  pageId: string;
+  title: string;
+  kind: string;
+  /** The space whose wiki holds the page; null for a team wiki page (teamId set). */
+  showId: string | null;
+  teamId: string | null;
+  /** Headings down to the best-matching part of the page ("Claims", "Setup > Keys"); null: before any heading. */
+  section: string | null;
+  /** The best-matching passage as read (links and citations as their labels), matches marked «…». */
+  snippet: string;
+  /** The topic hub the page names on its `**Hub:** [[…]]` line (pageId null when no page has that title). */
+  hub: { title: string; pageId: string | null } | null;
+  /** Relevance (higher is better), comparable within one result only. */
+  rank: number;
+}
+
+export interface WikiSearchOpOutputs {
+  'wiki.search': { hits: WikiSearchHit[]; nextOffset: number | null };
+}

@@ -110,12 +110,13 @@ export function setupKernel(db: Db, sqlClient: Sql): void {
         where r.kind = 'transcribe' and r.status = 'running' and r.payload->>'rerun' = 'true'
       ) >= ${env.stt.rerunConcurrency})`,
     // Waveform jobs last (cosmetic; they never hold up imports or transcriptions), nightly
-    // re-runs just before them (background upgrades yield to anything a user asked for), then
+    // re-runs just before them (background upgrades yield to anything a user asked for), sweep
+    // re-embeds before those (worker/embed.ts staleEmbeddedSessions), then
     // run_after, then transcriptions before other kinds, then created_at, then id. A follow-up
     // transcription is queued with run_after = its import's created_at (enqueueJob `after`), so
     // it takes its parent's place; the kind tie-break keeps it ahead of sibling imports inserted
     // in the same transaction (identical now() timestamps). id makes the order total.
-    orderBy: sql`(q.kind = 'waveform'), (q.kind = 'transcribe' and coalesce(q.payload->>'rerun', '') = 'true'), q.run_after, (q.kind = 'transcribe') desc, q.created_at, q.id`,
+    orderBy: sql`(q.kind = 'waveform'), (q.kind = 'transcribe' and coalesce(q.payload->>'rerun', '') = 'true'), (q.kind = 'embed' and coalesce(q.payload->>'sweep', '') = 'true'), q.run_after, (q.kind = 'transcribe') desc, q.created_at, q.id`,
   });
 }
 
