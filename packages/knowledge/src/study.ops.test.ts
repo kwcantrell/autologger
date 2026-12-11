@@ -311,6 +311,8 @@ describe('strict writes', () => {
       'not_found',
     );
     expect((await call(agent, 'wiki.get', { pageId: page.id }, 'mcp')).revision).toBe(1);
+    // A refused save leaves nothing behind: no change-log entry besides setup's create.
+    expect(await db.select().from(changes)).toHaveLength(1);
     // A withdrawn document's quotes are no evidence, even word for word.
     docs.get('doc_blog')!.withdrawn = true;
     expect(
