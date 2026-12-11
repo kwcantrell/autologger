@@ -1,4 +1,4 @@
-import { Button, Card } from '@autologger/ui';
+import { Button, Card } from '@nrvo/ui';
 import { ArrowRight, Plus } from 'lucide-react';
 import { Link } from 'wouter';
 import { useSessions } from '@/api/queries';

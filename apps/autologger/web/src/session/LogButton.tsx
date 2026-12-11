@@ -1,7 +1,7 @@
 // One logging-strip button face: hotkey, category swatch and label. Presentational (props in,
 // markup out) so the landing page mock renders the same button as CategoryStrip.
 
-import { Button, Kbd } from '@autologger/ui';
+import { Button, Kbd } from '@nrvo/ui';
 import type { ComponentProps, CSSProperties, ReactNode } from 'react';
 
 const CAT_TILE =

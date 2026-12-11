@@ -1,16 +1,7 @@
 // Dashboards tab: the session's agent-authored dashboards, rendered from their declarative spec.
 
 import type { Dashboard } from '@autologger/contract';
-import {
-  Alert,
-  AlertDescription,
-  Badge,
-  Button,
-  cn,
-  Tabs,
-  TabsList,
-  TabsTrigger,
-} from '@autologger/ui';
+import { Alert, AlertDescription, Badge, Button, cn, Tabs, TabsList, TabsTrigger } from '@nrvo/ui';
 import {
   FEED_EMPTY,
   FeedShell,
@@ -18,8 +9,8 @@ import {
   IconPencil,
   IconTrash,
   ToolbarCaption,
-} from '@autologger/ui/feed';
-import { showToast, Tooltip, useConfirm, useTextPrompt } from '@autologger/ui/patterns';
+} from '@nrvo/ui/feed';
+import { showToast, Tooltip, useConfirm, useTextPrompt } from '@nrvo/ui/patterns';
 import { Braces, TriangleAlert } from 'lucide-react';
 import { memo, useState } from 'react';
 import { useDashboards } from '@/api/queries';

@@ -1,6 +1,6 @@
-// @autologger/documents: document sources for a variant (papers, blog posts, docs pages). The
+// @nrvo/documents: document sources for a variant (papers, blog posts, docs pages). The
 // package root registers nothing on import; the ops register when the variant imports
-// `@autologger/documents/ops/documents`.
+// `@nrvo/documents/ops/documents`.
 
 export * from './anchors.ts';
 export * from './changes.ts';

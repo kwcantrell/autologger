@@ -1,7 +1,7 @@
 // `[[Title]]` resolution as the server does it (case-insensitive, titles before aliases, a page's
 // own wiki before its team's), as a pure function of the page lists the variant has loaded.
 
-import { normTitle } from '@autologger/knowledge/contract';
+import { normTitle } from '@nrvo/knowledge/contract';
 import type { ResolvedPage, WikiResolver } from './shared';
 
 /** What resolution needs of a page: its id, title and aliases. */

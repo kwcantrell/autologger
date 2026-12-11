@@ -1,7 +1,7 @@
 // The one-time move of pre-v2 transcripts (segments + change-log history) to runs + edits.
 
-import { newId } from '@autologger/kernel';
-import { migrateAll } from '@autologger/transcripts';
+import { newId } from '@nrvo/kernel';
+import { migrateAll } from '@nrvo/transcripts';
 import { eq, sql } from 'drizzle-orm';
 import { beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { db, schema } from '../db/client.ts';

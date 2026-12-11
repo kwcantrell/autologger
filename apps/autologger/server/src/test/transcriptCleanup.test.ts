@@ -2,13 +2,13 @@
 // (modules point down only): deleting a session, show, team or recording must delete their
 // transcript rows as the cascades did.
 
-import { newId } from '@autologger/kernel';
+import { newId } from '@nrvo/kernel';
 import {
   sttRuns,
   transcriptEdits,
   transcriptSegments,
   transcriptTurns,
-} from '@autologger/transcripts/schema';
+} from '@nrvo/transcripts/schema';
 import { eq, inArray } from 'drizzle-orm';
 import { beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { db, schema } from '../db/client.ts';

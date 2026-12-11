@@ -1,5 +1,5 @@
 // The Study extension ops: agent-side gate results, human approval of skill/agent page revisions,
-// and the plugin export. Registered by importing `@autologger/knowledge/ops/study` — only a
+// and the plugin export. Registered by importing `@nrvo/knowledge/ops/study` — only a
 // variant that turns the extensions on does (AutoLogger never imports this file). The variant
 // also registers wikiGateResultChangeEntity and wikiApprovalChangeEntity for undo, and runs
 // runKnowledgeExport for the export job.
@@ -14,7 +14,7 @@ import {
   notFound,
   snapshot,
   unavailable,
-} from '@autologger/kernel';
+} from '@nrvo/kernel';
 import { and, count, eq, gt, sql } from 'drizzle-orm';
 
 import { knowledgeExtensions, knowledgeHost } from '../config.ts';

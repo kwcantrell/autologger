@@ -2,12 +2,12 @@
 // trust and transcription status (proposed ones wait for a manager), and a recording's page with
 // an audio player and its transcript (the shared SegmentRow), opened at a cited moment (?t=).
 
-import type { RecordingSummary, Space } from '@autologger/study-server/contract';
-import type { TranscriptTurn } from '@autologger/transcripts/contract';
-import { Badge, Button, Input, Spinner } from '@autologger/ui';
-import { FeedShell, FeedTable } from '@autologger/ui/feed';
-import { showToast, useTextPrompt } from '@autologger/ui/patterns';
-import { SEGMENT_COLUMNS, SegmentRow } from '@autologger/ui/transcript';
+import type { RecordingSummary, Space } from '@nrvo/study-server/contract';
+import type { TranscriptTurn } from '@nrvo/transcripts/contract';
+import { Badge, Button, Input, Spinner } from '@nrvo/ui';
+import { FeedShell, FeedTable } from '@nrvo/ui/feed';
+import { showToast, useTextPrompt } from '@nrvo/ui/patterns';
+import { SEGMENT_COLUMNS, SegmentRow } from '@nrvo/ui/transcript';
 import { useQueryClient } from '@tanstack/react-query';
 import { type FormEvent, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Link, useSearchParams } from 'wouter';

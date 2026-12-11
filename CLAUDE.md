@@ -26,13 +26,13 @@ codebase clean:
   `packages/transcripts/src/schema.ts`; recordings, comments, compilations:
   `packages/media/src/schema.ts`), then
   `npx drizzle-kit generate` in `apps/autologger/server`; a kernel or module schema change also
-  regenerates Study's (`npm run db:generate -w @autologger/study-server`). `packages/documents`
+  regenerates Study's (`npm run db:generate -w @nrvo/study-server`). `packages/documents`
   owns its own migrations. Never edit generated migrations.
 - **Modules** (`packages/knowledge`, `packages/transcripts`, `packages/media`, and Study's
   `packages/documents`) have their own
-  `CLAUDE.md`: read it before changing one. A module imports only `@autologger/kernel` and reaches
+  `CLAUDE.md`: read it before changing one. A module imports only `@nrvo/kernel` and reaches
   AutoLogger's data through its host (`apps/autologger/server/src/knowledge.ts`, `transcripts.ts`,
-  `media.ts`), never its tables. Object storage is `@autologger/kernel/storage`.
+  `media.ts`), never its tables. Object storage is `@nrvo/kernel/storage`.
 - **Web UI** shared by variant apps lives in `packages/ui` (design system, theme, feed, wiki and
   transcript views; read its `CLAUDE.md`). It never imports `apps/*`: links and URLs come from
   the app through `UiProvider`. A change there ships to every variant, so keep AutoLogger's

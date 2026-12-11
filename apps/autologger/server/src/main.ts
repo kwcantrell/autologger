@@ -1,7 +1,7 @@
 import type { Server } from 'node:http';
-import { attachWebSockets } from '@autologger/host/ws';
-import { backfillWikiLinks } from '@autologger/knowledge';
 import { serve } from '@hono/node-server';
+import { attachWebSockets } from '@nrvo/host/ws';
+import { backfillWikiLinks } from '@nrvo/knowledge';
 import { listenForRemote } from './core/bus.ts';
 import { db } from './db/client.ts';
 import { runMigrations } from './db/migrate.ts';

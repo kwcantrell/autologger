@@ -12,7 +12,7 @@ import {
   TableCell,
   TableRow,
   TOUCH_HIT,
-} from '@autologger/ui';
+} from '@nrvo/ui';
 import {
   ChangedElsewhere,
   type Column,
@@ -26,8 +26,8 @@ import {
   JUMP_COLUMN,
   JumpButton,
   useServerDraft,
-} from '@autologger/ui/feed';
-import { showToast, Tooltip } from '@autologger/ui/patterns';
+} from '@nrvo/ui/feed';
+import { showToast, Tooltip } from '@nrvo/ui/patterns';
 import { Trash2 } from 'lucide-react';
 import { eventSec, formatFrames, parseTimecode } from '@/lib/timecode';
 import { formatWallUtcYmdHms } from '@/shared/utils/timecode';

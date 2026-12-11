@@ -2,7 +2,7 @@
 // and the landing page mock renders the same row with sample data.
 
 import type { OpInput, Topic } from '@autologger/contract';
-import { Badge, Button, cn, Input, TableCell, TableRow, Textarea, TOUCH_HIT } from '@autologger/ui';
+import { Badge, Button, cn, Input, TableCell, TableRow, Textarea, TOUCH_HIT } from '@nrvo/ui';
 import {
   ChangedElsewhere,
   type Column,
@@ -17,8 +17,8 @@ import {
   JumpButton,
   type ServerDraft,
   useServerDraft,
-} from '@autologger/ui/feed';
-import { Tooltip } from '@autologger/ui/patterns';
+} from '@nrvo/ui/feed';
+import { Tooltip } from '@nrvo/ui/patterns';
 import { Trash2 } from 'lucide-react';
 import { fmtSec } from '@/lib/timecode';
 

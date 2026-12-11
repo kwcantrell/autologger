@@ -1,5 +1,5 @@
-export * from '@autologger/knowledge/contract';
-export * from '@autologger/transcripts/contract';
+export * from '@nrvo/knowledge/contract';
+export * from '@nrvo/transcripts/contract';
 export * from './dashboard.ts';
 export * from './entities.ts';
 export * from './issues.ts';

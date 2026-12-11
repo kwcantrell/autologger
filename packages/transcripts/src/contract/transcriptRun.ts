@@ -5,7 +5,7 @@
 // All times are seconds from the start of the submitted audio (AutoLogger adds the recording's
 // session start). Large arrays are columnar: index i of every `words` array is one word.
 // `schema/transcript-run.v1.json` is generated from this file (`npm run schema -w
-// @autologger/transcripts`); the transcription service validates its output against it.
+// @nrvo/transcripts`); the transcription service validates its output against it.
 
 import { z } from 'zod';
 

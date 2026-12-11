@@ -1,8 +1,8 @@
 // Browser recording: one MediaStream, a MediaRecorder rolled over every SEGMENT_SEC so each
 // segment is a standalone playable file, each handed to the upload queue with its session time.
 
-import { createStore } from '@autologger/ui';
-import { showToast } from '@autologger/ui/patterns';
+import { createStore } from '@nrvo/ui';
+import { showToast } from '@nrvo/ui/patterns';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { enqueueUpload } from './uploads';
 

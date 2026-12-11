@@ -7,8 +7,8 @@ import {
   type TranscriptJob,
   transportElapsed,
 } from '@autologger/contract';
-import { badRequest, type Ctx, conflict, defineOp, newId, snapshot } from '@autologger/kernel';
-import { deletePrefix } from '@autologger/kernel/storage';
+import { badRequest, type Ctx, conflict, defineOp, newId, snapshot } from '@nrvo/kernel';
+import { deletePrefix } from '@nrvo/kernel/storage';
 import { and, asc, desc, eq, inArray, isNotNull, isNull, type SQL, sql } from 'drizzle-orm';
 import {
   readableShowCondition,

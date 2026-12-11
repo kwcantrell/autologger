@@ -19,8 +19,8 @@ import {
   SelectTrigger,
   SelectValue,
   Spinner,
-} from '@autologger/ui';
-import { LoadErrorAlert, Tooltip } from '@autologger/ui/patterns';
+} from '@nrvo/ui';
+import { LoadErrorAlert, Tooltip } from '@nrvo/ui/patterns';
 import { BookOpenIcon, FilmIcon, SearchIcon } from 'lucide-react';
 import { type ReactNode, useEffect, useId, useMemo, useState } from 'react';
 import { Link, useLocation, useSearch as useLocationSearch } from 'wouter';

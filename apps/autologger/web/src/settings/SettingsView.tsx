@@ -3,8 +3,8 @@
 // Instance); each section mounts on first visit and stays mounted, so drafts survive switching.
 // Closing or switching away from a dirty section asks "Discard changes?".
 
-import { Badge, Button, cn, Tabs, TabsContent, TabsList, TabsTrigger } from '@autologger/ui';
-import { isOverlayOpen, useConfirm, useIsMobile } from '@autologger/ui/patterns';
+import { Badge, Button, cn, Tabs, TabsContent, TabsList, TabsTrigger } from '@nrvo/ui';
+import { isOverlayOpen, useConfirm, useIsMobile } from '@nrvo/ui/patterns';
 import { ChevronLeftIcon } from 'lucide-react';
 import {
   type ComponentType,

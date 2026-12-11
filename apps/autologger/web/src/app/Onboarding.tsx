@@ -1,13 +1,4 @@
-import {
-  Alert,
-  AlertDescription,
-  Button,
-  Card,
-  Field,
-  FieldLabel,
-  Input,
-  Spinner,
-} from '@autologger/ui';
+import { Alert, AlertDescription, Button, Card, Field, FieldLabel, Input, Spinner } from '@nrvo/ui';
 import { useQueryClient } from '@tanstack/react-query';
 import { type FormEvent, useState } from 'react';
 import { qk } from '@/api/queries';

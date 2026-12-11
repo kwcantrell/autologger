@@ -33,8 +33,8 @@ import {
   Spinner,
   ToggleGroup,
   ToggleGroupItem,
-} from '@autologger/ui';
-import { showToast, Tooltip, useConfirm } from '@autologger/ui/patterns';
+} from '@nrvo/ui';
+import { showToast, Tooltip, useConfirm } from '@nrvo/ui/patterns';
 import { useQueryClient } from '@tanstack/react-query';
 import { PlusIcon, TvIcon, XIcon } from 'lucide-react';
 import { type CSSProperties, Fragment, useState } from 'react';

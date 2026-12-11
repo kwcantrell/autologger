@@ -101,7 +101,7 @@ export function useUi(): UiAdapter {
   if (import.meta.env?.DEV && !warned) {
     warned = true;
     console.warn(
-      '@autologger/ui: a view rendered without UiProvider, so links are plain <a> and URLs are the defaults. Wrap the app in <UiRoot adapter={…}>.',
+      '@nrvo/ui: a view rendered without UiProvider, so links are plain <a> and URLs are the defaults. Wrap the app in <UiRoot adapter={…}>.',
     );
   }
   return defaultUiAdapter;

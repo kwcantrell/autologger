@@ -1,9 +1,9 @@
 // The MCP server: stateless Streamable HTTP at POST /mcp. Tools are generated from the ops
 // registry (every op exposed on the 'mcp' surface), so adding an op adds a tool. The endpoint
-// itself is @autologger/host's; this file is AutoLogger's configuration of it.
+// itself is @nrvo/host's; this file is AutoLogger's configuration of it.
 
 import { DashboardQuery, EntityId, opInputs, ValueFormat, WidgetData } from '@autologger/contract';
-import { configureMcp } from '@autologger/host';
+import { configureMcp } from '@nrvo/host';
 import { PROMPTS } from './prompts.ts';
 
 export const SERVER_INSTRUCTIONS = `AutoLogger is a logging tool for live productions (podcasts, shoots, streams). Operators log timecoded events during a session; audio is transcribed. You act as the user who connected you, with their access.
@@ -51,4 +51,4 @@ export {
   mcpServerVersion,
   mcpTools,
   toolName,
-} from '@autologger/host';
+} from '@nrvo/host';

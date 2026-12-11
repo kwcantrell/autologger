@@ -1,15 +1,7 @@
-// The wiki.* ops. Registered when the variant imports `@autologger/knowledge/ops/wiki`;
+// The wiki.* ops. Registered when the variant imports `@nrvo/knowledge/ops/wiki`;
 // page helpers are in ../wiki.ts, everything outside the module goes through the host.
 
-import {
-  badRequest,
-  type Ctx,
-  conflict,
-  defineOp,
-  newId,
-  notFound,
-  snapshot,
-} from '@autologger/kernel';
+import { badRequest, type Ctx, conflict, defineOp, newId, notFound, snapshot } from '@nrvo/kernel';
 import {
   and,
   asc,

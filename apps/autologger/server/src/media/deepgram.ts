@@ -11,7 +11,7 @@ import {
   type TranscriptWord,
   WORD_FLAGS,
 } from '@autologger/contract';
-import { PermanentError } from '@autologger/kernel';
+import { PermanentError } from '@nrvo/kernel';
 
 const DEEPGRAM_LISTEN = 'https://api.deepgram.com/v1/listen';
 

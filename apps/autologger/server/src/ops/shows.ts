@@ -1,6 +1,6 @@
 import type { Category, Show, ShowAccess } from '@autologger/contract';
-import { type Ctx, defineOp, newId, snapshot } from '@autologger/kernel';
-import { checkRules } from '@autologger/transcripts';
+import { type Ctx, defineOp, newId, snapshot } from '@nrvo/kernel';
+import { checkRules } from '@nrvo/transcripts';
 import { and, asc, eq, notInArray, type SQL, sql } from 'drizzle-orm';
 import {
   readableShowCondition,

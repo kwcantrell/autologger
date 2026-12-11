@@ -14,8 +14,8 @@ import {
   NativeSelect,
   NativeSelectOption,
   Textarea,
-} from '@autologger/ui';
-import { Dialog, DialogActions, showToast, useConfirm } from '@autologger/ui/patterns';
+} from '@nrvo/ui';
+import { Dialog, DialogActions, showToast, useConfirm } from '@nrvo/ui/patterns';
 import { InfoIcon, TagsIcon } from 'lucide-react';
 import { type FormEvent, useState } from 'react';
 import { useCapabilities, useJobs, useMedia } from '@/api/queries';

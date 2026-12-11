@@ -1,7 +1,7 @@
 import { normTitle, wikiLinkTargets } from '@autologger/contract';
-import type { Actor } from '@autologger/kernel';
-import { newId } from '@autologger/kernel';
-import { backfillWikiLinks, wikiNames } from '@autologger/knowledge';
+import type { Actor } from '@nrvo/kernel';
+import { newId } from '@nrvo/kernel';
+import { backfillWikiLinks, wikiNames } from '@nrvo/knowledge';
 import { asc, eq } from 'drizzle-orm';
 import { beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { db, schema } from '../db/client.ts';

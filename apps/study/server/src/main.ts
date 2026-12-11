@@ -1,7 +1,8 @@
 // Study's API server: migrate, register the ops, serve HTTP.
-import { listenForRemote } from '@autologger/kernel';
-import { backfillWikiLinks } from '@autologger/knowledge';
+
 import { serve } from '@hono/node-server';
+import { listenForRemote } from '@nrvo/kernel';
+import { backfillWikiLinks } from '@nrvo/knowledge';
 import { createApp } from './app.ts';
 import { db } from './db.ts';
 import { env } from './env.ts';

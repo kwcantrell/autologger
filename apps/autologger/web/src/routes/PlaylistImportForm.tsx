@@ -13,8 +13,8 @@ import {
   Input,
   ToggleGroup,
   ToggleGroupItem,
-} from '@autologger/ui';
-import { DialogActions, showToast } from '@autologger/ui/patterns';
+} from '@nrvo/ui';
+import { DialogActions, showToast } from '@nrvo/ui/patterns';
 import { type FormEvent, useEffect, useState } from 'react';
 import { qk, useCapabilities, useOpMutation } from '@/api/queries';
 import { errorMessage } from '@/api/rpc';

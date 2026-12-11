@@ -4,8 +4,8 @@
 // viewport. Keep heavy imports (react-markdown, charts) out of this file.
 
 import type { SessionEvent } from '@autologger/contract';
-import { Badge, cn } from '@autologger/ui';
-import { FeedTable } from '@autologger/ui/feed';
+import { Badge, cn } from '@nrvo/ui';
+import { FeedTable } from '@nrvo/ui/feed';
 import type { CSSProperties, ReactNode } from 'react';
 import { LogButton } from '@/session/LogButton';
 import { EventRow, eventColumns } from '@/session/tabs/EventRow';

@@ -1,4 +1,4 @@
-import { Button, Card } from '@autologger/ui';
+import { Button, Card } from '@nrvo/ui';
 import { useQueryClient } from '@tanstack/react-query';
 import { lazy, Suspense, useEffect } from 'react';
 import { Redirect, useLocation } from 'wouter';

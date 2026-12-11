@@ -1,4 +1,4 @@
-import { Card } from '@autologger/ui';
+import { Card } from '@nrvo/ui';
 import type { ReactNode } from 'react';
 
 // AppLoadingSkeleton (nextjs-frontend-migration, task 2.3; design D9.1)

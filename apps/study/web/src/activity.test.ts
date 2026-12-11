@@ -1,4 +1,4 @@
-import type { ChangeSummary } from '@autologger/study-server/contract';
+import type { ChangeSummary } from '@nrvo/study-server/contract';
 import { describe, expect, it } from 'vitest';
 import { dayLabel, summariseActivity } from './activity.ts';
 

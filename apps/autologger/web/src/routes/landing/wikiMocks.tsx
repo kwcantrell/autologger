@@ -3,12 +3,7 @@
 // when one of these rows nears the viewport.
 
 import type { Compilation } from '@autologger/contract';
-import {
-  BacklinksSection,
-  WikiMarkdown,
-  WikiPageHeader,
-  type WikiResolver,
-} from '@autologger/ui/wiki';
+import { BacklinksSection, WikiMarkdown, WikiPageHeader, type WikiResolver } from '@nrvo/ui/wiki';
 import { CompilationCard } from '@/routes/compilations/CompilationCard';
 
 import { HOST, MOCK_AT, MockFrame, noop, TC } from './heroMock';

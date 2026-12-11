@@ -15,8 +15,8 @@ import {
   SheetHeader,
   SheetTitle,
   SheetTrigger,
-} from '@autologger/ui';
-import { LoadErrorAlert } from '@autologger/ui/patterns';
+} from '@nrvo/ui';
+import { LoadErrorAlert } from '@nrvo/ui/patterns';
 import { useQuery } from '@tanstack/react-query';
 import { ArrowLeft, ArrowRight, Menu, Pencil } from 'lucide-react';
 import { type ReactNode, useEffect, useMemo, useRef, useState } from 'react';

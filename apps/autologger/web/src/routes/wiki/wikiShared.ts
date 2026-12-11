@@ -1,7 +1,7 @@
 // Wiki labels, formatting, link resolution and the write hooks shared by the wiki screens.
 
 import { normTitle, type WikiPageSummary, wikiCitations } from '@autologger/contract';
-import { buildResolver, type SessionTitle, type WikiResolver } from '@autologger/ui/wiki';
+import { buildResolver, type SessionTitle, type WikiResolver } from '@nrvo/ui/wiki';
 import { useMemo } from 'react';
 import {
   qk,

@@ -6,7 +6,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { gzipSync } from 'node:zlib';
 import type { TranscriptRule } from '@autologger/contract';
-import { newId, PermanentError, setProgress } from '@autologger/kernel';
+import { newId, PermanentError, setProgress } from '@nrvo/kernel';
 import {
   deleteObject,
   getObjectStream,
@@ -14,7 +14,7 @@ import {
   putObjectBody,
   putObjectFromFile,
   requireStorage,
-} from '@autologger/kernel/storage';
+} from '@nrvo/kernel/storage';
 import {
   type ClipSource,
   commentsUnchanged,
@@ -39,7 +39,7 @@ import {
   videoCommentCount,
   YoutubeAuthError,
   youtubeCookiesForShow,
-} from '@autologger/media';
+} from '@nrvo/media';
 import {
   describeRuleCounts,
   isUniqueViolation,
@@ -48,8 +48,8 @@ import {
   runSttJob,
   type SttClient,
   storeTranscribedRun,
-} from '@autologger/transcripts';
-import type { TranscriptRun } from '@autologger/transcripts/contract';
+} from '@nrvo/transcripts';
+import type { TranscriptRun } from '@nrvo/transcripts/contract';
 import { and, eq, inArray, isNull, sql } from 'drizzle-orm';
 import { changeMessage, publish } from '../core/bus.ts';
 import { db, schema } from '../db/client.ts';

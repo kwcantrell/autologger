@@ -1,7 +1,7 @@
 // One labelled, copyable value (ConnectCard's MCP URL and Claude Code lines). Presentational:
 // the copy action is a callback, so the landing page's Agents mock renders the same markup.
 
-import { Button } from '@autologger/ui';
+import { Button } from '@nrvo/ui';
 import { Copy } from 'lucide-react';
 
 export function CopyRow({

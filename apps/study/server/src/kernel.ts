@@ -7,8 +7,8 @@ import {
   publish,
   scopeTopic,
   useJobAnnouncer,
-} from '@autologger/kernel';
-import { configureStorage } from '@autologger/kernel/storage';
+} from '@nrvo/kernel';
+import { configureStorage } from '@nrvo/kernel/storage';
 import type { Sql } from 'postgres';
 import { type StudyCompactOpOutputs, type StudyOpOutputs, studyOpInputs } from './contract.ts';
 import type { Db } from './db.ts';
@@ -62,7 +62,7 @@ export type StudyBusMessage = {
   job?: JobAnnouncement;
 };
 
-declare module '@autologger/kernel' {
+declare module '@nrvo/kernel' {
   interface Names {
     changeEntity: ChangeEntity;
     jobKind: JobKind;

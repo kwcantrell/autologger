@@ -1,7 +1,7 @@
 // Connect an agent: the MCP URL and personal access tokens (create, copy once, revoke).
 
-import { Button, Input } from '@autologger/ui';
-import { useConfirm } from '@autologger/ui/patterns';
+import { Button, Input } from '@nrvo/ui';
+import { useConfirm } from '@nrvo/ui/patterns';
 import { type FormEvent, useState } from 'react';
 import { qk, useOp, useWrite } from '../api.ts';
 import { ErrorText, LabeledField, LoadError, Loading, Muted, when } from '../parts.tsx';

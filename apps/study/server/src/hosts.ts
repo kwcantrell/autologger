@@ -4,16 +4,16 @@
 // exports go to a GitHub App push (or a local bare repository). Imported first by ops/index.ts, so both modules are configured
 // before any op runs.
 
-import { configureDocuments, type DocumentsHost, reanchor } from '@autologger/documents';
-import { docSnapshots, documents } from '@autologger/documents/schema';
-import { type DbOrTx, jobs, newId, publish, scopeTopic, unavailable } from '@autologger/kernel';
+import { configureDocuments, type DocumentsHost, reanchor } from '@nrvo/documents';
+import { docSnapshots, documents } from '@nrvo/documents/schema';
+import { type DbOrTx, jobs, newId, publish, scopeTopic, unavailable } from '@nrvo/kernel';
 import {
   configureKnowledge,
   type DocAnchor,
   type KnowledgeHost,
   SKILL_SECTIONS,
-} from '@autologger/knowledge';
-import { rangeTexts } from '@autologger/transcripts';
+} from '@nrvo/knowledge';
+import { rangeTexts } from '@nrvo/transcripts';
 import { and, eq, inArray, sql } from 'drizzle-orm';
 import { STUDY_KINDS } from './contract.ts';
 import { env } from './env.ts';

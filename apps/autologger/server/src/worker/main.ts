@@ -12,8 +12,8 @@ import {
   recoverStuckJobs,
   releaseJob,
   removeWorker,
-} from '@autologger/kernel';
-import { migrateAll, summarize } from '@autologger/transcripts';
+} from '@nrvo/kernel';
+import { migrateAll, summarize } from '@nrvo/transcripts';
 import { eq } from 'drizzle-orm';
 import { db, schema, sqlClient } from '../db/client.ts';
 import { waitForMigrations } from '../db/migrate.ts';
@@ -32,8 +32,8 @@ import { sweepMedia } from './sweep.ts';
 // Configures the transcripts module (its host) before any job uses it.
 import '../transcripts.ts';
 import '../media.ts';
-import { ensureBucket } from '@autologger/kernel/storage';
-import { ffmpegAvailable } from '@autologger/media';
+import { ensureBucket } from '@nrvo/kernel/storage';
+import { ffmpegAvailable } from '@nrvo/media';
 
 const CONCURRENCY = env.workerConcurrency;
 const POLL_MS = 5000;

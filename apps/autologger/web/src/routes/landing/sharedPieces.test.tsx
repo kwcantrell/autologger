@@ -3,8 +3,8 @@
 // mocks stay decorative.
 
 import type { Compilation, PlaylistImport, Widget } from '@autologger/contract';
-import { UiProvider } from '@autologger/ui';
-import { BacklinksSection, WikiPageHeader } from '@autologger/ui/wiki';
+import { UiProvider } from '@nrvo/ui';
+import { BacklinksSection, WikiPageHeader } from '@nrvo/ui/wiki';
 import type { ReactNode } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { describe, expect, it } from 'vitest';

@@ -3,8 +3,8 @@
 // plain ids: the variant calls onSpacesDeleted / onSourcesDeleted (cleanup.ts) when it deletes
 // them, as the dropped cascades did.
 
-import { teams, users } from '@autologger/kernel';
-import type { Via } from '@autologger/kernel/contract';
+import { teams, users } from '@nrvo/kernel';
+import type { Via } from '@nrvo/kernel/contract';
 import { sql } from 'drizzle-orm';
 import {
   check,

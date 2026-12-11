@@ -1,4 +1,4 @@
-// @autologger/knowledge/contract: the knowledge module's wire types — wiki page and citation
+// @nrvo/knowledge/contract: the knowledge module's wire types — wiki page and citation
 // parsing, entity types and op schemas. Web-safe (zod only); @autologger/contract re-exports it.
 
 export * from './knowledge.ts';

@@ -11,10 +11,10 @@ import {
   publish,
   scopeTopic,
   setProgress,
-} from '@autologger/kernel';
-import { deleteObject, putObjectFromFile, requireStorage } from '@autologger/kernel/storage';
-import { downloadAudio, nextSegmentSlot, youtubeCookiesForShow } from '@autologger/media';
-import { audioSegments } from '@autologger/media/schema';
+} from '@nrvo/kernel';
+import { deleteObject, putObjectFromFile, requireStorage } from '@nrvo/kernel/storage';
+import { downloadAudio, nextSegmentSlot, youtubeCookiesForShow } from '@nrvo/media';
+import { audioSegments } from '@nrvo/media/schema';
 import {
   createSttClient,
   isUniqueViolation,
@@ -23,8 +23,8 @@ import {
   type SttJobState,
   storeTranscribedRun,
   sttPollDelayMs,
-} from '@autologger/transcripts';
-import { sttRuns } from '@autologger/transcripts/schema';
+} from '@nrvo/transcripts';
+import { sttRuns } from '@nrvo/transcripts/schema';
 import { eq, sql } from 'drizzle-orm';
 import { db } from './db.ts';
 import { env, sttConfigured } from './env.ts';

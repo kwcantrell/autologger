@@ -1,7 +1,7 @@
 // The space's change log summarised for its overview: per day, per person or agent, what kind of
 // work they did ("edited 23 pages, recorded 17 gate results") and the pages they touched most.
 
-import type { ChangeSummary } from '@autologger/study-server/contract';
+import type { ChangeSummary } from '@nrvo/study-server/contract';
 
 export interface ActivityGroup {
   /** Calendar day, local time (YYYY-MM-DD). */

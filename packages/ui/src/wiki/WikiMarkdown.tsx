@@ -20,7 +20,7 @@ import {
   docCitations,
   shortCitationRef,
   WIKI_LINK,
-} from '@autologger/knowledge/contract';
+} from '@nrvo/knowledge/contract';
 import { FileTextIcon, PlayIcon } from 'lucide-react';
 import type { ReactNode } from 'react';
 import Markdown, { type Components, type Options, type UrlTransform } from 'react-markdown';

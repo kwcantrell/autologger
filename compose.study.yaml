@@ -2,14 +2,14 @@
 #   docker compose -f compose.study.yaml --env-file .env.study up -d
 # Its own Postgres (port 54339) and S3 bucket (port 9010); it shares the dev stack's stt service
 # and embedding endpoint by URL. Run the server, worker and web app from the repo (npm run
-# dev/worker -w @autologger/study-server, npm run dev -w @autologger/study-web) or uncomment the
+# dev/worker -w @nrvo/study-server, npm run dev -w @nrvo/study-web) or uncomment the
 # app services below once you build an image.
 name: study
 services:
   postgres:
     # postgres:17 with pgvector, the same image AutoLogger's compose builds (deploy/postgres).
     build: deploy/postgres
-    image: autologger-postgres:17-pgvector
+    image: nrvo-postgres:17-pgvector
     environment:
       POSTGRES_USER: study
       POSTGRES_PASSWORD: ${STUDY_POSTGRES_PASSWORD:-study}

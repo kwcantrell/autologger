@@ -2,8 +2,8 @@
 // without a timestamp matched to the window they describe (`meaning` anchors). Incremental: an
 // unchanged window or an already embedded comment is not sent again.
 
-import { newId, setProgress } from '@autologger/kernel';
-import { ensureMigrated, sessionTurns } from '@autologger/transcripts';
+import { newId, setProgress } from '@nrvo/kernel';
+import { ensureMigrated, sessionTurns } from '@nrvo/transcripts';
 import { and, eq, inArray, isNull, or, sql } from 'drizzle-orm';
 import { db, schema } from '../db/client.ts';
 import { env } from '../env.ts';

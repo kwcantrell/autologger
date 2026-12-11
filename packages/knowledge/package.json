@@ -1,5 +1,5 @@
 {
-  "name": "@autologger/knowledge",
+  "name": "@nrvo/knowledge",
   "version": "3.0.0",
   "private": true,
   "type": "module",
@@ -20,7 +20,7 @@
     "test": "vitest run --passWithNoTests"
   },
   "dependencies": {
-    "@autologger/kernel": "*",
+    "@nrvo/kernel": "*",
     "drizzle-orm": "^0.45.0",
     "zod": "^4.1.0"
   },

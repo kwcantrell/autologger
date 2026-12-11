@@ -3,16 +3,16 @@
 // screens), and what it connects to: the pages it links, the documents it cites and the pages
 // linking here. Everything comes from wiki.get and the space's page and document lists.
 
-import type { Space } from '@autologger/study-server/contract';
-import { STUDY_KIND_LABEL, type StudyKind } from '@autologger/study-server/kinds';
-import { Collapsible, CollapsibleContent, CollapsibleSummary, cn } from '@autologger/ui';
+import type { Space } from '@nrvo/study-server/contract';
+import { STUDY_KIND_LABEL, type StudyKind } from '@nrvo/study-server/kinds';
+import { Collapsible, CollapsibleContent, CollapsibleSummary, cn } from '@nrvo/ui';
 import {
   BacklinksSection,
   type DocTitle,
   WikiMarkdown,
   WikiPageHeader,
   type WikiResolver,
-} from '@autologger/ui/wiki';
+} from '@nrvo/ui/wiki';
 import { ChevronRight } from 'lucide-react';
 import { type RefObject, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { Link } from 'wouter';

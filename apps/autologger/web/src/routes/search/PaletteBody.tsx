@@ -9,7 +9,7 @@ import {
   CommandList,
   CommandSeparator,
   Spinner,
-} from '@autologger/ui';
+} from '@nrvo/ui';
 import { BookOpenIcon, SearchIcon } from 'lucide-react';
 import { type ReactNode, useEffect, useRef, useState } from 'react';
 import { useLocation } from 'wouter';

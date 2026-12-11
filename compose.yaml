@@ -85,7 +85,7 @@ services:
   postgres:
     # postgres:17-alpine plus pgvector (deploy/postgres/Dockerfile).
     build: deploy/postgres
-    image: autologger-postgres:17-pgvector
+    image: nrvo-postgres:17-pgvector
     restart: unless-stopped
     environment:
       POSTGRES_USER: autologger

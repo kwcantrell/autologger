@@ -5,8 +5,8 @@
 // link to the Compilations page.
 
 import type { Job, Session } from '@autologger/contract';
-import { Badge, Button, cn, Spinner } from '@autologger/ui';
-import { Dialog, showToast, Tooltip } from '@autologger/ui/patterns';
+import { Badge, Button, cn, Spinner } from '@nrvo/ui';
+import { Dialog, showToast, Tooltip } from '@nrvo/ui/patterns';
 import { CheckIcon, Loader2Icon, RefreshCwIcon, TriangleAlertIcon } from 'lucide-react';
 import { useState } from 'react';
 import { qk, useCapabilities, useOpMutation, useRetryCompilation } from '@/api/queries';

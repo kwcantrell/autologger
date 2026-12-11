@@ -18,8 +18,8 @@ import {
   TabsContent,
   TabsList,
   TabsTrigger,
-} from '@autologger/ui';
-import { LoadErrorAlert, Tooltip } from '@autologger/ui/patterns';
+} from '@nrvo/ui';
+import { LoadErrorAlert, Tooltip } from '@nrvo/ui/patterns';
 import { HistoryIcon, LibraryIcon, PlusIcon, SearchIcon } from 'lucide-react';
 import { type ReactNode, useMemo, useState } from 'react';
 import { Link } from 'wouter';

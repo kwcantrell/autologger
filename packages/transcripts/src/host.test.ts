@@ -2,7 +2,7 @@
 // (sources are lectures of courses) proves the module asks its host for everything outside its
 // own tables.
 
-import type { Ctx } from '@autologger/kernel';
+import type { Ctx } from '@nrvo/kernel';
 import { describe, expect, it } from 'vitest';
 import { deleteRecordingTranscripts, deleteSourceTranscripts } from './cleanup.ts';
 import { configureTranscripts, transcriptsHost } from './config.ts';

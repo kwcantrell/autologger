@@ -45,7 +45,7 @@ jobs:
           node-version: 24
       - name: Test the migration and env guard
         run: |
-          guard=plugins/autologger-dev/scripts/guard-edits.mjs
+          guard=plugins/nrvo-dev/scripts/guard-edits.mjs
           repo=$(mktemp -d)
           mkdir -p "$repo/apps/autologger/server/src/db" "$repo/apps/autologger/server/drizzle/meta" \
             "$repo/packages/documents/drizzle/meta" "$repo/packages/documents/src" \
@@ -81,7 +81,7 @@ jobs:
           echo "guard hook ok"
       - name: Test the agent branch guard
         run: |
-          guard=plugins/autologger-dev/scripts/guard-edits.mjs
+          guard=plugins/nrvo-dev/scripts/guard-edits.mjs
           repo=$(mktemp -d)
           mkdir -p "$repo/apps/autologger/server/src/db" "$repo/apps/autologger/web"
           touch "$repo/apps/autologger/server/src/db/schema.ts"
@@ -93,21 +93,21 @@ jobs:
             echo "$payload" | node "$guard" 2>/dev/null || code=$?
             if [ "$code" != "$1" ]; then echo "expected exit $1 for agent '$2' on $(git -C "$repo" branch --show-current), got $code"; exit 1; fi
           }
-          expect 2 "autologger-dev:react-expert"
-          expect 2 "autologger-dev:ui-designer"
+          expect 2 "nrvo-dev:react-expert"
+          expect 2 "nrvo-dev:ui-designer"
           expect 2 "react-expert"
           expect 0 ""
-          expect 0 "autologger-dev:architecture-reviewer"
+          expect 0 "nrvo-dev:architecture-reviewer"
           expect 0 "other-plugin:react-expert"
           git -C "$repo" switch -q -c react/x
-          expect 0 "autologger-dev:react-expert"
+          expect 0 "nrvo-dev:react-expert"
           echo "branch guard ok"
       - name: Test the follow-ups hook
         run: |
-          hook=plugins/autologger-dev/scripts/check-follow-ups.mjs
+          hook=plugins/nrvo-dev/scripts/check-follow-ups.mjs
           repo=$(mktemp -d)
           git -C "$repo" init -q
-          git -C "$repo" remote add origin https://github.com/kwcantrell/autologger.git
+          git -C "$repo" remote add origin https://github.com/nrvo-ai/nrvo.git
           other=$(mktemp -d)
           git -C "$other" init -q
           git -C "$other" remote add origin https://github.com/example/other.git
@@ -121,5 +121,5 @@ jobs:
           expect 0 "$repo" $'## Follow-ups\n- #12 tidy the dialog\n'
           expect 0 "$repo" $'## Follow-ups\nNone\n'
           expect 0 "$repo" $'## What\nno follow-ups section\n'
-          expect 0 "$other" $'## Follow-ups\n- untracked but not an AutoLogger repo\n'
+          expect 0 "$other" $'## Follow-ups\n- untracked but not the Nrvo repo\n'
           echo "follow-ups hook ok"

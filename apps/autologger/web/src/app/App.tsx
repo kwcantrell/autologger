@@ -1,4 +1,4 @@
-import { UiRoot } from '@autologger/ui';
+import { UiRoot } from '@nrvo/ui';
 import { lazy, Suspense } from 'react';
 import { Route, Switch } from 'wouter';
 import { GATE_PAGE, LoadingVideo } from '@/components/RouteState';

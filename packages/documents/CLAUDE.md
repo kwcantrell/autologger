@@ -1,4 +1,4 @@
-# @autologger/documents — working notes for agents
+# @nrvo/documents — working notes for agents
 
 The documents module: a space's **allowlist** of trusted sources (domains and feeds), its
 **documents** (proposed → approved/rejected by a human), dated **snapshots** of their extracted
@@ -9,8 +9,8 @@ re-fetches. Designs: `docs/developers/study-variant.md` (why, and "Documents as 
 AutoLogger does not use this module; the Study app (`apps/study`) does (`apps/study/server/src/hosts.ts`,
 `worker.ts`).
 
-Step-by-step recipes (extractors, source kinds): the `autologger-dev:documents-module` skill in
-`plugins/autologger-dev`.
+Step-by-step recipes (extractors, source kinds): the `nrvo-dev:documents-module` skill in
+`plugins/nrvo-dev`.
 
 ## Vocabulary
 
@@ -46,11 +46,11 @@ src/changes.ts  documentChangeEntities for the variant to register
 ```
 
 The package root registers nothing; ops register when the variant imports
-`@autologger/documents/ops/documents`.
+`@nrvo/documents/ops/documents`.
 
 ## Rules
 
-- **Import only `@autologger/kernel`, your own files and libraries** (Biome enforces it). Never
+- **Import only `@nrvo/kernel`, your own files and libraries** (Biome enforces it). Never
   `apps/*`, `@autologger/contract` or another module.
 - **Every outbound request goes through `guardedFetch`** with the space's allowlist as
   `allowHost` and robots.txt checked in `onHop` (every hop, redirects included; jobs.ts
@@ -77,9 +77,9 @@ The package root registers nothing; ops register when the variant imports
 
 ## Testing
 
-- `npm test -w @autologger/documents`. Pure tests need nothing; `src/ops.test.ts` needs Postgres
+- `npm test -w @nrvo/documents`. Pure tests need nothing; `src/ops.test.ts` needs Postgres
   (`TEST_DATABASE_URL`, your own database — it applies apps/autologger/server's migration SQL for the kernel
   tables, then this module's). No internet: `test/server.ts` is a local fixture server reached
   through a fake resolver (`*.test` → 127.0.0.1) with `fixtureOnly` as the address rule.
-- `npm run smoke -w @autologger/documents -- <scratch db url>`: opt-in live fetch of a few real
+- `npm run smoke -w @nrvo/documents -- <scratch db url>`: opt-in live fetch of a few real
   public pages (not in CI). Keep request volume tiny.

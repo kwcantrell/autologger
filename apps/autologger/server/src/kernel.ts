@@ -13,8 +13,8 @@ import {
   scopeTopic,
   useClaimPolicy,
   useJobAnnouncer,
-} from '@autologger/kernel';
-import { configureStorage } from '@autologger/kernel/storage';
+} from '@nrvo/kernel';
+import { configureStorage } from '@nrvo/kernel/storage';
 import { sql } from 'drizzle-orm';
 import type { Sql } from 'postgres';
 import { type BusMessage, changeMessage, publish, slimMessage } from './core/bus.ts';
@@ -33,7 +33,7 @@ export const JOB_KINDS = [
 ] as const;
 export type JobKind = (typeof JOB_KINDS)[number];
 
-declare module '@autologger/kernel' {
+declare module '@nrvo/kernel' {
   interface Names {
     changeEntity: ChangeEntity;
     jobKind: JobKind;

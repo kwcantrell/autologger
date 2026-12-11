@@ -1,12 +1,12 @@
-// `npm run seed -w @autologger/study-server -- --email you@example.com`: create the first space,
+// `npm run seed -w @nrvo/study-server -- --email you@example.com`: create the first space,
 // "Building distributed applications with Claude", in that person's personal team (signing them
 // up if needed): the seed topic map and hub page, Anthropic's own domains on the allowlist as
 // primary, and every other seed source proposed for a person to confirm in the web app.
 // Idempotent: a second run finds the space by its code and only fills what is missing.
 
 import { parseArgs } from 'node:util';
-import { upsertUser } from '@autologger/host';
-import { type Actor, executeOp } from '@autologger/kernel';
+import { upsertUser } from '@nrvo/host';
+import { type Actor, executeOp } from '@nrvo/kernel';
 import { createApp } from './app.ts';
 import type { ProposedSource } from './contract.ts';
 import { sqlClient } from './db.ts';
@@ -214,7 +214,7 @@ if (import.meta.url === `file://${process.argv[1]}`) {
     options: { email: { type: 'string' }, name: { type: 'string' } },
   });
   if (!values.email) {
-    console.error('Usage: npm run seed -w @autologger/study-server -- --email you@example.com');
+    console.error('Usage: npm run seed -w @nrvo/study-server -- --email you@example.com');
     process.exit(1);
   }
   const r = await seed(values.email, values.name ?? '');

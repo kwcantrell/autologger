@@ -1,5 +1,5 @@
 {
-  "name": "@autologger/study-server",
+  "name": "@nrvo/study-server",
   "version": "0.1.0",
   "private": true,
   "type": "module",
@@ -20,12 +20,12 @@
     "test": "vitest run"
   },
   "dependencies": {
-    "@autologger/documents": "*",
-    "@autologger/host": "*",
-    "@autologger/kernel": "*",
-    "@autologger/knowledge": "*",
-    "@autologger/media": "*",
-    "@autologger/transcripts": "*",
+    "@nrvo/documents": "*",
+    "@nrvo/host": "*",
+    "@nrvo/kernel": "*",
+    "@nrvo/knowledge": "*",
+    "@nrvo/media": "*",
+    "@nrvo/transcripts": "*",
     "@hono/node-server": "^1.19.0",
     "drizzle-orm": "^0.45.0",
     "hono": "^4.10.0",

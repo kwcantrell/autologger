@@ -13,20 +13,22 @@ A skill is a set of instructions Claude follows when your request matches it, us
 MCP tools.
 
 The plugins live in the AutoLogger repository, under
-[`plugins/`](https://github.com/kwcantrell/autologger/tree/main/plugins); the repository is also
+[`plugins/`](https://github.com/nrvo-ai/nrvo/tree/main/plugins); the repository is also
 the marketplace.
 
 ## Install
 
 ```sh
-claude plugin marketplace add kwcantrell/autologger
-claude plugin install autologger@autologger
+claude plugin marketplace add nrvo-ai/nrvo
+claude plugin install autologger@nrvo
 ```
 
 Inside Claude Code the same works with `/plugin marketplace add …` and `/plugin install …`.
 
-If you installed from the old `kwcantrell/autologger-marketplace` repository, remove it first
-(`claude plugin marketplace remove autologger`) and add the new one. The `autologger-ask` plugin is
+The marketplace was renamed from `autologger` to `nrvo` when the repository moved to
+`nrvo-ai/nrvo`. If you added it earlier as `autologger` (from `kwcantrell/autologger` or the older
+`kwcantrell/autologger-marketplace`), remove it first (`claude plugin marketplace remove autologger`)
+and add the new one; plugins are now installed as `<plugin>@nrvo`. The `autologger-ask` plugin is
 now part of `autologger`.
 
 When you install `autologger`, Claude Code asks for your **AutoLogger URL**: your server's address
@@ -66,13 +68,13 @@ paraphrases.
 
 ## study
 
-For people running a [Study](https://github.com/kwcantrell/autologger/blob/main/docs/developers/study.md) research wiki: the `research-wiki` pipeline
+For people running a [Study](https://github.com/nrvo-ai/nrvo/blob/main/docs/developers/study.md) research wiki: the `research-wiki` pipeline
 skill and its source-reader, synthesizer and skill-builder agents. Add the Study MCP server under
 the name `study` first.
 
 ## Plugins for contributors
 
-`autologger-dev` is for people changing AutoLogger itself: a guided first tour, the pull request
+`nrvo-dev` is for people changing AutoLogger itself: a guided first tour, the pull request
 workflow, a guide for each area of the code, review, QA and design agents, and guard hooks. See
 [Contributing](/docs/developers/contributing).
 

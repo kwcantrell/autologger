@@ -1,6 +1,6 @@
 # AutoLogger
 
-[![CI](https://github.com/kwcantrell/autologger/actions/workflows/ci.yml/badge.svg)](https://github.com/kwcantrell/autologger/actions/workflows/ci.yml)
+[![CI](https://github.com/nrvo-ai/nrvo/actions/workflows/ci.yml/badge.svg)](https://github.com/nrvo-ai/nrvo/actions/workflows/ci.yml)
 
 Session-logging workspace for production teams. Operators log events against running timecode
 (hotkeys 1–9, transport, Bitfocus Companion hardware), record or import audio, and get Deepgram
@@ -13,7 +13,7 @@ See [ARCHITECTURE.md](ARCHITECTURE.md) for how it fits together.
 ## Quick start (development)
 
 ```bash
-git clone https://github.com/kwcantrell/autologger.git && cd autologger
+git clone https://github.com/nrvo-ai/nrvo.git && cd nrvo
 docker compose -f compose.dev.yaml up -d   # Postgres :54329, S3 (SeaweedFS) :9000
 cp .env.example .env                       # DEV_LOGIN=1 lets you sign in with any email
 npm install
@@ -95,23 +95,23 @@ wiki and knowledge graph, questions, clip compilations, session briefs), install
 plugin. This repository is its marketplace ([`plugins/`](plugins/)):
 
 ```bash
-claude plugin marketplace add kwcantrell/autologger
-claude plugin install autologger@autologger
+claude plugin marketplace add nrvo-ai/nrvo
+claude plugin install autologger@nrvo
 ```
 
 ## Contributing
 
 Read [CLAUDE.md](CLAUDE.md) and [ARCHITECTURE.md](ARCHITECTURE.md) first. With Claude Code, the
-`autologger-dev` plugin walks you through it (this repo's `.claude/settings.json` offers it when
+`nrvo-dev` plugin walks you through it (this repo's `.claude/settings.json` offers it when
 you open the repo):
 
 ```bash
-claude plugin marketplace add kwcantrell/autologger
-claude plugin marketplace add pbakaus/impeccable         # design plugin autologger-dev depends on
-claude plugin install autologger-dev@autologger          # onboarding, workflow, a guide per code area, review/QA/design agents, guard hooks
+claude plugin marketplace add nrvo-ai/nrvo
+claude plugin marketplace add pbakaus/impeccable         # design plugin nrvo-dev depends on
+claude plugin install nrvo-dev@nrvo                      # onboarding, workflow, a guide per code area, review/QA/design agents, guard hooks
 ```
 
-Then run `/autologger-dev:start-here`. To change the plugins themselves, see
+Then run `/nrvo-dev:start-here`. To change the plugins themselves, see
 [docs/developers/plugins.md](docs/developers/plugins.md). Pull requests run lint, typecheck, tests against
 Postgres and the web and Companion builds in CI.
 

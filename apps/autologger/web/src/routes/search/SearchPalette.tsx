@@ -10,8 +10,8 @@ import {
   KbdGroup,
   Spinner,
   useStore,
-} from '@autologger/ui';
-import { isOverlayOpen, Tooltip } from '@autologger/ui/patterns';
+} from '@nrvo/ui';
+import { isOverlayOpen, Tooltip } from '@nrvo/ui/patterns';
 import { SearchIcon } from 'lucide-react';
 import { lazy, Suspense, useEffect } from 'react';
 import { paletteOpen } from '@/app/uiState';

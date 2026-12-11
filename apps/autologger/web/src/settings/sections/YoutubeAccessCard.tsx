@@ -14,8 +14,8 @@ import {
   FieldSeparator,
   Spinner,
   Textarea,
-} from '@autologger/ui';
-import { showToast, useConfirm } from '@autologger/ui/patterns';
+} from '@nrvo/ui';
+import { showToast, useConfirm } from '@nrvo/ui/patterns';
 import { CircleCheckIcon, TriangleAlertIcon, UploadIcon } from 'lucide-react';
 import { useRef, useState } from 'react';
 import { qk, useCapabilities, useOpMutation, useOpQuery } from '@/api/queries';

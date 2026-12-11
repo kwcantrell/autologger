@@ -1,8 +1,8 @@
 // Data the wiki views take as props: the `[[link]]` resolver (the space's pages, then its team's
 // shared wiki, as the server resolves them) and document titles for `@doc:` citations.
 
-import type { Space } from '@autologger/study-server/contract';
-import { buildResolver, type DocTitle, type WikiResolver } from '@autologger/ui/wiki';
+import type { Space } from '@nrvo/study-server/contract';
+import { buildResolver, type DocTitle, type WikiResolver } from '@nrvo/ui/wiki';
 import { useMemo } from 'react';
 import { qk, useOp, useTeamWikiPages, useWikiPages } from './api.ts';
 

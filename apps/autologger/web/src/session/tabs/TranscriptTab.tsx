@@ -1,8 +1,8 @@
 import type { Session, TranscriptTurn } from '@autologger/contract';
-import { Badge, Button, Spinner } from '@autologger/ui';
-import { FeedShell, FeedTable, ToolbarCaption } from '@autologger/ui/feed';
-import { showToast, useTextPrompt } from '@autologger/ui/patterns';
-import { SEGMENT_COLUMNS, SegmentRow } from '@autologger/ui/transcript';
+import { Badge, Button, Spinner } from '@nrvo/ui';
+import { FeedShell, FeedTable, ToolbarCaption } from '@nrvo/ui/feed';
+import { showToast, useTextPrompt } from '@nrvo/ui/patterns';
+import { SEGMENT_COLUMNS, SegmentRow } from '@nrvo/ui/transcript';
 import { FileUpIcon } from 'lucide-react';
 import { memo, useCallback, useMemo, useState, useSyncExternalStore } from 'react';
 import { useJobs, useMedia, useTranscript } from '@/api/queries';

@@ -1,13 +1,5 @@
-import {
-  Button,
-  Card,
-  CardContent,
-  FieldGroup,
-  FieldSeparator,
-  Input,
-  Spinner,
-} from '@autologger/ui';
-import { showToast } from '@autologger/ui/patterns';
+import { Button, Card, CardContent, FieldGroup, FieldSeparator, Input, Spinner } from '@nrvo/ui';
+import { showToast } from '@nrvo/ui/patterns';
 import { useState } from 'react';
 import { qk, useMe, useOpMutation } from '@/api/queries';
 import { auth, errorMessage } from '@/api/rpc';

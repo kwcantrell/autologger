@@ -12,7 +12,7 @@ import {
   type ScopeCtx,
   teamMembers,
   teams,
-} from '@autologger/kernel';
+} from '@nrvo/kernel';
 import { and, eq } from 'drizzle-orm';
 import { recordings, spaces } from './schema.ts';
 

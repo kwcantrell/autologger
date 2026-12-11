@@ -2,8 +2,8 @@
 // outline as a table of contents, and the quote a citation points at highlighted.
 // URL: /documents/<id>?from=<section>&quote=…&prefix=…&suffix=… (all optional).
 
-import type { Space } from '@autologger/study-server/contract';
-import { Button } from '@autologger/ui';
+import type { Space } from '@nrvo/study-server/contract';
+import { Button } from '@nrvo/ui';
 import { keepPreviousData, useInfiniteQuery } from '@tanstack/react-query';
 import { type RefObject, useEffect, useMemo, useRef } from 'react';
 import { Link, useSearchParams } from 'wouter';

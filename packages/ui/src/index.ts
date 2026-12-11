@@ -1,5 +1,5 @@
 // The design system: shadcn-style primitives on Base UI, plus `cn`. The theme is
-// `@autologger/ui/styles.css`; app-level patterns are `@autologger/ui/patterns`.
+// `@nrvo/ui/styles.css`; app-level patterns are `@nrvo/ui/patterns`.
 export * from './lib/citationUrl';
 export * from './lib/store';
 export * from './lib/utils';

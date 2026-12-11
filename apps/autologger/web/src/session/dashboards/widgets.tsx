@@ -2,7 +2,7 @@
 // a number; nothing from a spec is executed.
 
 import type { DashboardRows, ValueFormat, Widget } from '@autologger/contract';
-import { Skeleton } from '@autologger/ui';
+import { Skeleton } from '@nrvo/ui';
 import { TriangleAlert } from 'lucide-react';
 import type { ReactNode } from 'react';
 import {

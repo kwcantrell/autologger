@@ -4,7 +4,7 @@
 // **source** is a session (a timeline recordings are placed on) and a **space** is a show. Every
 // function takes plain ids (process-ready): no Drizzle rows of the variant's tables cross over.
 
-import type { DbOrTx } from '@autologger/kernel';
+import type { DbOrTx } from '@nrvo/kernel';
 
 /** How a source got its media, as the variant records it (AutoLogger: sessions.source_kind). */
 export type SourceMediaKind = 'recorded' | 'file' | 'youtube';

@@ -2,8 +2,8 @@
 // server errors are shown inline too.
 
 import { type Dashboard, DashboardSpec, formatIssues } from '@autologger/contract';
-import { Alert, AlertDescription, Button, Textarea } from '@autologger/ui';
-import { Dialog, DialogActions, showToast } from '@autologger/ui/patterns';
+import { Alert, AlertDescription, Button, Textarea } from '@nrvo/ui';
+import { Dialog, DialogActions, showToast } from '@nrvo/ui/patterns';
 import { useMemo, useState } from 'react';
 import { errorMessage } from '@/api/rpc';
 import { useSessionMutation } from '@/api/session/writes';

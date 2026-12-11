@@ -2,8 +2,8 @@
 // (packages/transcripts/src/stt.ts) with this server's STT_URL and STT_TOKEN. AutoLogger polls job
 // status; it does not receive the service's callbacks (see transcripts-v2.md, phase 2).
 
-import { unavailable } from '@autologger/kernel';
-import { createSttClient } from '@autologger/transcripts';
+import { unavailable } from '@nrvo/kernel';
+import { createSttClient } from '@nrvo/transcripts';
 import { env, sttConfigured } from '../env.ts';
 
 export {
@@ -11,7 +11,7 @@ export {
   scrubSecrets,
   sttPollDelayMs,
   sttRetryable,
-} from '@autologger/transcripts';
+} from '@nrvo/transcripts';
 
 /** Ops that pick the stt engine: fail with `unavailable` when this server has no stt service. */
 export function requireStt(): void {

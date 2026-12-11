@@ -13,8 +13,8 @@ import {
   CollapsibleContent,
   CollapsibleSummary,
   Spinner,
-} from '@autologger/ui';
-import { Tooltip } from '@autologger/ui/patterns';
+} from '@nrvo/ui';
+import { Tooltip } from '@nrvo/ui/patterns';
 import { DownloadIcon, LaptopIcon, RefreshCwIcon, Trash2Icon } from 'lucide-react';
 import type { ReactNode } from 'react';
 import { Link } from 'wouter';

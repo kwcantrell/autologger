@@ -3,7 +3,7 @@
 // details › YouTube access, the usual fix), or import from your own computer with the local
 // import helper (Settings › Agents). Shown under such errors in the import dialogs and jobs list.
 
-import { Button } from '@autologger/ui';
+import { Button } from '@nrvo/ui';
 import {
   IMPORT_HELPER_ANCHOR,
   openSettingsAt,

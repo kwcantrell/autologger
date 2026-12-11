@@ -14,8 +14,8 @@ import {
   FieldGroup,
   FieldSeparator,
   Input,
-} from '@autologger/ui';
-import { showToast, useConfirm } from '@autologger/ui/patterns';
+} from '@nrvo/ui';
+import { showToast, useConfirm } from '@nrvo/ui/patterns';
 import { useQueryClient } from '@tanstack/react-query';
 import { ChevronDownIcon } from 'lucide-react';
 import { useState } from 'react';

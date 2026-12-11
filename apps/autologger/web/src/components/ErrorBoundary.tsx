@@ -1,4 +1,4 @@
-import { Button } from '@autologger/ui';
+import { Button } from '@nrvo/ui';
 import { Component, type ReactNode } from 'react';
 import { RouteState } from './RouteState';
 

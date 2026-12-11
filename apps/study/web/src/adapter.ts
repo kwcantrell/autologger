@@ -1,10 +1,10 @@
-// Study's adapter for the shared views in @autologger/ui. The module adapter holds what doesn't
+// Study's adapter for the shared views in @nrvo/ui. The module adapter holds what doesn't
 // depend on a space (wouter links, kind labels); SpaceLayout nests a UiProvider with the space's
 // URLs (useSpaceUi), memoized on the space id: wiki pages, documents and recordings, so a
 // recording citation `[label](@rec_…:t-to)` opens the recording at that moment.
 
-import { STUDY_KIND_LABEL, type StudyKind } from '@autologger/study-server/kinds';
-import type { DocRef, UiAdapter } from '@autologger/ui';
+import { STUDY_KIND_LABEL, type StudyKind } from '@nrvo/study-server/kinds';
+import type { DocRef, UiAdapter } from '@nrvo/ui';
 import { useMemo } from 'react';
 import { Link } from 'wouter';
 

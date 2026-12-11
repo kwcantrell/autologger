@@ -75,7 +75,7 @@ What every module needs, with AutoLogger's nouns removed:
   Missing access still answers `not_found`.
 - **Ops registry.** `defineOp` takes a module-namespaced name (`knowledge.wiki.upsert` →
   MCP tool `wiki_upsert` by the variant's naming map). Each module ships its op inputs/outputs in
-  its own contract entry (`@autologger/knowledge/contract`); the variant composes the
+  its own contract entry (`@nrvo/knowledge/contract`); the variant composes the
   registry and the typed RPC client from the modules it uses, so `OpName` becomes a union the
   variant builds, not one hand-kept file.
 - **Change log.** `ctx.record({ module, entity, id, scope, before, after })`; `entity` is a
@@ -107,9 +107,9 @@ packages/<module>/
 ```
 
 A module's workflows (add a page kind, add an extractor, …) live as one skill per module in the
-`autologger-dev` plugin (`plugins/autologger-dev/skills/<module>-module/`, e.g.
-`autologger-dev:knowledge-module`), with a recipe file per task; agents live in
-`plugins/autologger-dev/agents/` only if one clearly earns its place. See
+`nrvo-dev` plugin (`plugins/nrvo-dev/skills/<module>-module/`, e.g.
+`nrvo-dev:knowledge-module`), with a recipe file per task; agents live in
+`plugins/nrvo-dev/agents/` only if one clearly earns its place. See
 [plugins.md](plugins.md).
 
 **Process-ready rules** (what keeps "move to its own service" a deployment change):
@@ -280,7 +280,7 @@ from the plan above, and why:
 `packages/knowledge` holds the wiki and the knowledge graph; `apps/autologger/server/src/knowledge.ts` is
 AutoLogger as its host. What differs from the plan above, and why:
 
-- **Entry points.** `@autologger/knowledge` (config, host types, loadKnowledge and helpers,
+- **Entry points.** `@nrvo/knowledge` (config, host types, loadKnowledge and helpers,
   cleanup, MomentProvider; registers nothing), `/contract` (web-safe, re-exported by
   `@autologger/contract`), `/schema` (tables — their names clash with contract functions such as
   `wikiCitations`), and `/ops/wiki` and `/ops/graph`, which register the ops when imported. The
@@ -321,7 +321,7 @@ AutoLogger as its host. What differs from the plan above, and why:
 - **Page kinds are still one fixed list** (`WikiKind`, the op schema enums, the column's
   TypeScript enum). What the config supplies is each kind's **layout** (`layout`, checked by
   `layoutIssues`) and the scope kinds. Variant-defined kinds need op schemas built from config
-  — a later step, when the Student variant exists to say what it needs (`autologger-dev:knowledge-module`, recipe `add-page-kind.md`).
+  — a later step, when the Student variant exists to say what it needs (`nrvo-dev:knowledge-module`, recipe `add-page-kind.md`).
 - **Columns keep AutoLogger's names** (`show_id`, `session_id`, also in `SourceInfo.showId`):
   renaming them is a data migration and an MCP wire change.
 - **Foreign keys to shows and sessions are gone** (migration 0037). `deleteScopeRows` calls the
@@ -355,12 +355,12 @@ AutoLogger as its host. What differs from the plan above, and why:
 `packages/transcripts` holds transcripts v2; `apps/autologger/server/src/transcripts.ts` is AutoLogger as
 its host. What differs from the plan above, and why:
 
-- **Entry points** as in knowledge: `@autologger/transcripts` (core, runs, resolve, edits, lock,
+- **Entry points** as in knowledge: `@nrvo/transcripts` (core, runs, resolve, edits, lock,
   legacy migration, rules, imports, reads, cleanup, undo definitions, config and host types;
   registers nothing), `/contract` (op schemas and outputs, transcript entities, rules, key-term
   limits, TranscriptRun; re-exported by `@autologger/contract`), `/schema` (the eight tables),
   `/ops/transcript` (registers the ops) and `/schema/transcript-run.v1.json` (moved here from
-  apps/autologger/contract; `npm run schema -w @autologger/transcripts`).
+  apps/autologger/contract; `npm run schema -w @nrvo/transcripts`).
 - **Host** (`src/host.ts`), the module's real reads and writes outside its tables:
 
   ```ts
@@ -434,11 +434,11 @@ its host. What differs from the plan above, and why:
 `packages/media` holds recordings, YouTube download and sign-in, comments and compilations;
 `apps/autologger/server/src/media.ts` is AutoLogger as its host. What differs from the plan above, and why:
 
-- **Object storage moved to the kernel** (`@autologger/kernel/storage`: the S3 client, presign,
+- **Object storage moved to the kernel** (`@nrvo/kernel/storage`: the S3 client, presign,
   multipart, get/put/delete/list, `configureStorage`). Every module stores objects (media
   recordings, transcript run blobs, wiki body uploads), so storage is infrastructure like jobs
   and embeddings, not media's. A separate entry point keeps it out of the kernel root and gives
-  tests one specifier to mock (`vi.mock('@autologger/kernel/storage')`). **Key layout** stays with
+  tests one specifier to mock (`vi.mock('@nrvo/kernel/storage')`). **Key layout** stays with
   its owners: media's `keys.ts` (`recordingKeyFor`, `peaksKeyFor`, `compilationKeyFor`) and
   AutoLogger's `storageKeys.ts` (the `sessions/<id>/` and `shows/<id>/` prefixes its deletes and
   the sweep remove, wiki upload keys). Stored keys did not change. `UploadPart`/`UploadTarget`
@@ -511,7 +511,7 @@ A research or Student variant wants papers and posts beside recordings. As a sib
 
 - **Its own tables and key layout**: documents (URL, title, authors, published date, license,
   fetched content hash), their text in sections with character offsets, and the stored original
-  (PDF/HTML) under the variant's source prefix through `@autologger/kernel/storage`.
+  (PDF/HTML) under the variant's source prefix through `@nrvo/kernel/storage`.
 - **From the host**: the same three shapes as media — which space and team a source belongs to,
   access via kernel scopes, and a "documents deleted" hook the variant forwards.
 - **Knowledge citations** need a second citation kind: today a citation is a time range of a
@@ -540,4 +540,4 @@ built".
 
 - ~~Rename `apps/server` + `apps/web`?~~ Decided 2026-12-10: each app owns one folder. AutoLogger is
   `apps/autologger/{server,web,contract,companion,importer}`, like `apps/study`, and platform code
-  moved to `packages/` (the `autologger-dev:new-app` skill).
+  moved to `packages/` (the `nrvo-dev:new-app` skill).

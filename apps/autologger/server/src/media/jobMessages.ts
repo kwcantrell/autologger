@@ -2,7 +2,7 @@
 // access, so the kernel setup (src/kernel.ts) can announce queue changes with it.
 
 import type { Job } from '@autologger/contract';
-import type { JobRow } from '@autologger/kernel';
+import type { JobRow } from '@nrvo/kernel';
 
 export function toJob(r: JobRow): Job {
   const payload = r.payload as {

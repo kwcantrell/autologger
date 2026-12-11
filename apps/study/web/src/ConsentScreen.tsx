@@ -3,7 +3,7 @@
 // the decision to the host's consent API and follows its redirect back to the client. The Gate
 // around the routes signs the user in first (and keeps this URL).
 
-import { Button, Card, CardContent, CardHeader, CardTitle } from '@autologger/ui';
+import { Button, Card, CardContent, CardHeader, CardTitle } from '@nrvo/ui';
 import { useQuery } from '@tanstack/react-query';
 import { type ReactNode, useState } from 'react';
 import { errorMessage, qk, RpcError, useOp } from './api.ts';

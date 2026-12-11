@@ -2,7 +2,7 @@
 // query key factory (qk) and the TanStack Query hooks the screens use. Writes invalidate only the
 // entities they change.
 
-import type { StudyOpName, StudyOpOutputs, studyOpInputs } from '@autologger/study-server/contract';
+import type { StudyOpName, StudyOpOutputs, studyOpInputs } from '@nrvo/study-server/contract';
 import {
   QueryClient,
   type QueryKey,

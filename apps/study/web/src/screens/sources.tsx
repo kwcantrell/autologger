@@ -1,7 +1,7 @@
 // The space's allowlist (sources documents are fetched from) and the sources agents proposed.
 
-import type { Space } from '@autologger/study-server/contract';
-import { Badge, Button, Input, NativeSelect, NativeSelectOption } from '@autologger/ui';
+import type { Space } from '@nrvo/study-server/contract';
+import { Badge, Button, Input, NativeSelect, NativeSelectOption } from '@nrvo/ui';
 import { type FormEvent, useState } from 'react';
 import { qk, useOp, useWrite } from '../api.ts';
 import {

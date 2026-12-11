@@ -14,7 +14,7 @@ import {
   shortCapsName,
   taggableName,
 } from '@autologger/contract';
-import { type Ctx, defineOp, fitCompact, notFound } from '@autologger/kernel';
+import { type Ctx, defineOp, fitCompact, notFound } from '@nrvo/kernel';
 import {
   type Knowledge,
   loadKnowledge,
@@ -22,7 +22,7 @@ import {
   nameMatcher,
   resolveEntities,
   words,
-} from '@autologger/knowledge';
+} from '@nrvo/knowledge';
 import { and, asc, eq, inArray, sql } from 'drizzle-orm';
 import { requireSession, requireShow } from '../core/authz.ts';
 import { db, schema } from '../db/client.ts';

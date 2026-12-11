@@ -4,7 +4,7 @@
 // tables (shows, sessions, events…) never exist here.
 
 import { fileURLToPath } from 'node:url';
-import { migrateDocuments } from '@autologger/documents';
+import { migrateDocuments } from '@nrvo/documents';
 import { drizzle } from 'drizzle-orm/postgres-js';
 import { migrate } from 'drizzle-orm/postgres-js/migrator';
 import postgres from 'postgres';

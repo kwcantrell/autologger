@@ -7,8 +7,8 @@
 // the switch. Show pages can move to the team wiki and team pages into a show (wiki.move).
 
 import type { WikiPage } from '@autologger/contract';
-import { Alert, AlertDescription, AlertTitle, Button, Spinner } from '@autologger/ui';
-import { LoadErrorAlert, showToast, Tooltip, useConfirm } from '@autologger/ui/patterns';
+import { Alert, AlertDescription, AlertTitle, Button, Spinner } from '@nrvo/ui';
+import { LoadErrorAlert, showToast, Tooltip, useConfirm } from '@nrvo/ui/patterns';
 import {
   BacklinksSection,
   WikiConflictNotice,
@@ -17,7 +17,7 @@ import {
   WikiKeptText,
   WikiMarkdown,
   WikiPageHeader,
-} from '@autologger/ui/wiki';
+} from '@nrvo/ui/wiki';
 import {
   ArrowLeftIcon,
   ArrowRightLeftIcon,

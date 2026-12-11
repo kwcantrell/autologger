@@ -9,8 +9,8 @@ import {
   WIKI_LINK,
   wikiLinkTargets,
   withoutFragment,
-} from '@autologger/knowledge/contract';
-import type { WikiResolver } from '@autologger/ui/wiki';
+} from '@nrvo/knowledge/contract';
+import type { WikiResolver } from '@nrvo/ui/wiki';
 
 export interface PageFacts {
   claims: number;

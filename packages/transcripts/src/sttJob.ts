@@ -6,13 +6,13 @@
 // status), the profile and the session terms. See transcripts-v2.md, "Phase 2 as built".
 
 import { gunzipSync } from 'node:zlib';
-import { type Db, newId, PermanentError, type Tx } from '@autologger/kernel';
+import { type Db, newId, PermanentError, type Tx } from '@nrvo/kernel';
 import {
   deleteObject,
   getObjectBytes,
   presignServerGet,
   presignServerPut,
-} from '@autologger/kernel/storage';
+} from '@nrvo/kernel/storage';
 import { SttJobRequest, type SttJobStatus } from './contract/sttApi.ts';
 import type { TranscriptRule } from './contract/transcriptRules.ts';
 import { TranscriptRun } from './contract/transcriptRun.ts';

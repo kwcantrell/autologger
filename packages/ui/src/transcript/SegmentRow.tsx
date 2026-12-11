@@ -1,7 +1,7 @@
 // One transcript row (a speaker turn) in the feed table. Presentational: the variant owns the
 // data, saving and playback and passes callbacks in; landing-page mocks render it with samples.
 
-import type { TranscriptTurn } from '@autologger/transcripts/contract';
+import type { TranscriptTurn } from '@nrvo/transcripts/contract';
 import { PencilIcon } from 'lucide-react';
 import { memo, useEffect, useRef, useState } from 'react';
 import {

@@ -1,4 +1,4 @@
-# @autologger/transcripts — working notes for agents
+# @nrvo/transcripts — working notes for agents
 
 The transcripts module (transcripts v2): immutable STT **runs**, a time-anchored **edit layer**,
 the derived **read model** (turns, spans), team **speakers**, the one-time legacy migration,
@@ -7,7 +7,7 @@ transcript rules and imports, and the `transcript.*` ops. Designs:
 the module boundary). Same shape as `packages/knowledge`.
 
 Step-by-step recipes (edit and review kinds, the TranscriptRun / stt contract): the
-`autologger-dev:transcripts-module` skill in `plugins/autologger-dev`.
+`nrvo-dev:transcripts-module` skill in `plugins/nrvo-dev`.
 
 ## Vocabulary
 
@@ -46,13 +46,13 @@ src/sttProfile.ts  mergeTerms, profileHash (the variant builds the profile's con
 ```
 
 The package root registers nothing on import; the ops register when the variant imports
-`@autologger/transcripts/ops/transcript` (apps/autologger/server registers them last, keeping the MCP tool
+`@nrvo/transcripts/ops/transcript` (apps/autologger/server registers them last, keeping the MCP tool
 order).
 
 ## Rules
 
-- **Import only `@autologger/kernel`, your own files and libraries.** Never `apps/*`,
-  `@autologger/contract`, `@autologger/knowledge` or another module (Biome enforces it). The
+- **Import only `@nrvo/kernel`, your own files and libraries.** Never `apps/*`,
+  `@autologger/contract`, `@nrvo/knowledge` or another module (Biome enforces it). The
   variant links modules (e.g. a speaker's wiki page) through its hosts.
 - **Anything outside the eight tables goes through `transcriptsHost()`**: source/space access,
   recording offsets, show transcription settings, import checks, realtime, embedding timestamps.
@@ -71,7 +71,7 @@ order).
 
 ## Testing
 
-- `npm test -w @autologger/transcripts`: core, words, rules, the TranscriptRun schema and the
+- `npm test -w @nrvo/transcripts`: core, words, rules, the TranscriptRun schema and the
   module against a fake host. No database.
 - Ops against real Postgres: `apps/autologger/server/src/test` (transcriptV2, transcriptRules,
   transcriptImport, migrateTranscriptsV2, transcriptCleanup, …) with your own

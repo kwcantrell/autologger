@@ -15,7 +15,7 @@ import {
   registerScopeKind,
   revertChange,
   users,
-} from '@autologger/kernel';
+} from '@nrvo/kernel';
 import { eq, sql } from 'drizzle-orm';
 import { drizzle } from 'drizzle-orm/postgres-js';
 import { migrate } from 'drizzle-orm/postgres-js/migrator';

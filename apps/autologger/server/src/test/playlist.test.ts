@@ -19,8 +19,8 @@ vi.mock('../env.ts', async (orig) => {
     env: { ...mod.env, youtubeEnabled: true },
   };
 });
-vi.mock('@autologger/kernel/storage', async (orig) => ({
-  ...(await orig<typeof import('@autologger/kernel/storage')>()),
+vi.mock('@nrvo/kernel/storage', async (orig) => ({
+  ...(await orig<typeof import('@nrvo/kernel/storage')>()),
   putObjectFromFile: async () => 1234,
 }));
 vi.mock('../../../../../packages/media/src/youtube.ts', async (orig) => ({

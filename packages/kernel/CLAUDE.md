@@ -1,10 +1,10 @@
-# @autologger/kernel — working notes for agents
+# @nrvo/kernel — working notes for agents
 
 What every module (media, transcripts, knowledge, documents), the shared web host
 (`packages/host`) and every app (AutoLogger, Study) builds on. Design: `docs/developers/platform-modules.md`.
 
 Step-by-step recipes (registering a scope kind, change entity or job kind): the
-`autologger-dev:kernel` skill in `plugins/autologger-dev`.
+`nrvo-dev:kernel` skill in `plugins/nrvo-dev`.
 
 ## What the kernel is (and isn't)
 
@@ -12,7 +12,7 @@ Step-by-step recipes (registering a scope kind, change entity or job kind): the
   writer and undo registry (`registerChangeEntity`, `revertChange`), scopes and authorization
   hooks (`registerScopeKind`, `requireScope`), the realtime bus (`publish`, `subscribe`,
   `scopeTopic`), the job queue (`claimJob` and friends, `useClaimPolicy`), the embedding client
-  (`embed`), the migration runner (`@autologger/kernel/migrate`: `runMigrationsLocked`,
+  (`embed`), the migration runner (`@nrvo/kernel/migrate`: `runMigrationsLocked`,
   `pendingMigrations`, `waitForMigrations`; the variant passes its folder and lock key), and the kernel tables in the `kernel` Postgres schema (`src/schema.ts`).
 - **Isn't:** anything that names a product noun (show, session, course, wiki). Those live in
   modules and variants and reach the kernel through hooks. If you need one here, add a hook.
@@ -22,7 +22,7 @@ Step-by-step recipes (registering a scope kind, change entity or job kind): the
 ## How a variant plugs in
 
 - **Types:** augment `Register` (op inputs/outputs, db, bus messages, device) and `Names`
-  (change entities, job kinds) with `declare module '@autologger/kernel'`. Example:
+  (change entities, job kinds) with `declare module '@nrvo/kernel'`. Example:
   `apps/autologger/server/src/kernel.ts`. `Names` is separate because the kernel tables' types use it and
   `Register.db` uses the tables; folding it into Register makes the types circular.
 - **Runtime:** `configureKernel({ db, sqlClient, opInputs, changeHint, busSlimmer })` once
@@ -42,10 +42,10 @@ Step-by-step recipes (registering a scope kind, change entity or job kind): the
   connections also put `kernel` on their search_path for their own raw SQL.
 - Erasable TypeScript only (Node type stripping); relative imports end in `.ts`.
 - Schema changes: edit `src/schema.ts`, then `npx drizzle-kit generate` in `apps/autologger/server` and `apps/study/server`
-  (each app owns its migrations folder; `autologger-dev:schema-change`). Never edit generated migrations.
+  (each app owns its migrations folder; `nrvo-dev:schema-change`). Never edit generated migrations.
 
 ## Testing
 
-- `npm test -w @autologger/kernel`: kernel hooks against a fake host (no database). Add a test
+- `npm test -w @nrvo/kernel`: kernel hooks against a fake host (no database). Add a test
   here when you add a hook.
 - The variant's ops tests (`apps/autologger/server/src/test`) exercise the kernel against real Postgres.

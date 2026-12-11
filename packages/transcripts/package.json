@@ -1,5 +1,5 @@
 {
-  "name": "@autologger/transcripts",
+  "name": "@nrvo/transcripts",
   "version": "3.0.0",
   "private": true,
   "type": "module",
@@ -17,7 +17,7 @@
     "schema": "node scripts/schema.ts"
   },
   "dependencies": {
-    "@autologger/kernel": "*",
+    "@nrvo/kernel": "*",
     "drizzle-orm": "^0.45.0",
     "zod": "^4.1.0"
   }

@@ -44,7 +44,7 @@ node autologger-import.mjs files <folder | manifest.csv> --show <showId> [--para
 Needs yt-dlp (and ffmpeg + ffprobe for `compile`; neither for `files`) on the user's computer; it says how to install
 them when they are missing. `--cookies-from-browser <browser>` / `--cookies <file>` are passed to
 yt-dlp; `--dry-run` changes nothing; re-running a command resumes. All options:
-[apps/autologger/importer/README.md](https://github.com/kwcantrell/autologger/blob/main/apps/autologger/importer/README.md).
+[apps/autologger/importer/README.md](https://github.com/nrvo-ai/nrvo/blob/main/apps/autologger/importer/README.md).
 
 ## What it calls
 

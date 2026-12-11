@@ -1,7 +1,7 @@
 // The documents ops and jobs against real Postgres, a fake host and a local fixture server.
 
 import { readFileSync } from 'node:fs';
-import { type Actor, executeOp, type OpInput, type OpName, type Surface } from '@autologger/kernel';
+import { type Actor, executeOp, type OpInput, type OpName, type Surface } from '@nrvo/kernel';
 import { eq } from 'drizzle-orm';
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import {

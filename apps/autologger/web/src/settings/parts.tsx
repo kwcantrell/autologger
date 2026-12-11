@@ -26,8 +26,8 @@ import {
   Spinner,
   ToggleGroup,
   ToggleGroupItem,
-} from '@autologger/ui';
-import { Dialog, DialogActions, showToast } from '@autologger/ui/patterns';
+} from '@nrvo/ui';
+import { Dialog, DialogActions, showToast } from '@nrvo/ui/patterns';
 import { CopyIcon, LockIcon, TriangleAlertIcon } from 'lucide-react';
 import type { ReactNode } from 'react';
 

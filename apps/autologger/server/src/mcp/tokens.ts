@@ -1,4 +1,4 @@
-// Agent tokens (personal access tokens, OAuth access/refresh tokens): @autologger/host's.
+// Agent tokens (personal access tokens, OAuth access/refresh tokens): @nrvo/host's.
 export {
   ACCESS_PREFIX,
   type ApiTokenRow,
@@ -12,4 +12,4 @@ export {
   revokeGrant,
   rotateRefreshToken,
   type TokenPair,
-} from '@autologger/host';
+} from '@nrvo/host';

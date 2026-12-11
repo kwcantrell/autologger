@@ -11,8 +11,8 @@ import {
   notFound,
   requireScope,
   users,
-} from '@autologger/kernel';
-import type { UserRef } from '@autologger/kernel/contract';
+} from '@nrvo/kernel';
+import type { UserRef } from '@nrvo/kernel/contract';
 import { and, asc, desc, eq, inArray, isNull, ne, or, type SQL, sql } from 'drizzle-orm';
 import { knowledgeConfig, knowledgeExtensions, knowledgeHost } from './config.ts';
 import {

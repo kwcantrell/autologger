@@ -20,8 +20,8 @@ import {
   FieldLabel,
   Input,
   useStore,
-} from '@autologger/ui';
-import { Dialog, DialogActions, showToast, Tooltip, useConfirm } from '@autologger/ui/patterns';
+} from '@nrvo/ui';
+import { Dialog, DialogActions, showToast, Tooltip, useConfirm } from '@nrvo/ui/patterns';
 import {
   AudioLinesIcon,
   FileAudioIcon,

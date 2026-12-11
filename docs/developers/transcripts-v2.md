@@ -451,7 +451,7 @@ Since platform step 3 the code lives in `packages/transcripts` (docs/developers/
 "Step 3 as built"): its tables are in the `transcripts` Postgres schema, it reaches sessions,
 shows and audio segments only through `TranscriptsHost` (apps/autologger/server/src/transcripts.ts), and
 the TranscriptRun JSON Schema is `packages/transcripts/schema/transcript-run.v1.json`
-(`npm run schema -w @autologger/transcripts`).
+(`npm run schema -w @nrvo/transcripts`).
 
 ## Phase 2 as built (AutoLogger → apps/stt)
 

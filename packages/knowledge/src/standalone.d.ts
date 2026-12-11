@@ -11,7 +11,7 @@ import type {
   studyKnowledgeOpInputs,
 } from './contract/ops.ts';
 
-declare module '@autologger/kernel' {
+declare module '@nrvo/kernel' {
   interface Register {
     inputs: typeof knowledgeOpInputs & typeof studyKnowledgeOpInputs;
     outputs: KnowledgeOpOutputs & StudyKnowledgeOpOutputs;

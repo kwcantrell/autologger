@@ -8,8 +8,8 @@ vi.hoisted(() => {
   process.env.S3_ENDPOINT = 'http://127.0.0.1:9';
 });
 const deleted = vi.hoisted(() => [] as string[]);
-vi.mock('@autologger/kernel/storage', async (importOriginal) => ({
-  ...(await importOriginal<typeof import('@autologger/kernel/storage')>()),
+vi.mock('@nrvo/kernel/storage', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('@nrvo/kernel/storage')>()),
   deletePrefix: async (prefix: string) => {
     deleted.push(prefix);
     return 1;

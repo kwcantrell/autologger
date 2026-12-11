@@ -1,9 +1,9 @@
 // Study's own ops: your account and teams, spaces, agent tokens, a space's change log and jobs.
 // The documents and knowledge modules register the rest (ops/index.ts).
 
-import { normalizeSourceValue } from '@autologger/documents';
-import { docSources } from '@autologger/documents/schema';
-import { mintPat } from '@autologger/host';
+import { normalizeSourceValue } from '@nrvo/documents';
+import { docSources } from '@nrvo/documents/schema';
+import { mintPat } from '@nrvo/host';
 import {
   apiTokens,
   badRequest,
@@ -25,7 +25,7 @@ import {
   teamMembers,
   teams,
   users,
-} from '@autologger/kernel';
+} from '@nrvo/kernel';
 import { and, desc, eq, inArray, isNull, not, sql } from 'drizzle-orm';
 import type { JobSummary, Space, TeamSummary } from '../contract.ts';
 import { checkExportTarget } from '../github.ts';

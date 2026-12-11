@@ -9,7 +9,7 @@ import {
   transportElapsed,
   transportFrames,
 } from '@autologger/contract';
-import { createStore, type Store, useStore } from '@autologger/ui';
+import { createStore, type Store, useStore } from '@nrvo/ui';
 import { useEffect, useState } from 'react';
 
 export { FRAME_RATES, formatFrames, parseTimecode, secondsToClock } from '@autologger/contract';

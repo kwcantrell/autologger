@@ -18,8 +18,8 @@ import {
   SelectTrigger,
   SelectValue,
   Spinner,
-} from '@autologger/ui';
-import { Dialog, DialogActions } from '@autologger/ui/patterns';
+} from '@nrvo/ui';
+import { Dialog, DialogActions } from '@nrvo/ui/patterns';
 import { type FormEvent, useId, useState } from 'react';
 import { Link, useLocation } from 'wouter';
 import { useSessions, type WikiScope } from '@/api/queries';

@@ -2,13 +2,7 @@
 // with the kernel (registerChangeEntity), adding what its clients refetch afterwards; this file
 // owns everything that touches the module's tables.
 
-import {
-  type ChangeEntityDef,
-  type ChangeRow,
-  type Ctx,
-  changes,
-  conflict,
-} from '@autologger/kernel';
+import { type ChangeEntityDef, type ChangeRow, type Ctx, changes, conflict } from '@nrvo/kernel';
 import { and, eq, gt, sql } from 'drizzle-orm';
 import { lockTranscript } from './lock.ts';
 import { resolveTranscript } from './resolve.ts';

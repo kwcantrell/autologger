@@ -13,20 +13,20 @@ separate `kwcantrell/autologger-marketplace` repository and the nested `.claude/
 used to sit in `apps/*` and `packages/*`.
 
 ```sh
-claude plugin marketplace add kwcantrell/autologger
-claude plugin install autologger@autologger        # producers and operators
-claude plugin install autologger-dev@autologger    # contributors
+claude plugin marketplace add nrvo-ai/nrvo
+claude plugin install autologger@nrvo              # producers and operators
+claude plugin install nrvo-dev@nrvo                # contributors
 ```
 
 ## Plugins
 
-| Plugin           | For                                  | Holds                                                                                                                                                            |
-| ---------------- | ------------------------------------ | ---------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `autologger`     | People who use AutoLogger            | The MCP connection; import, transcript, topics, moments, dashboards, wiki, knowledge graph, ask, clips, briefs, issues                                           |
-| `study`          | People who run a Study research wiki | The research-wiki pipeline and its reader, synthesizer and skill-builder agents (add the Study MCP server as `study`; the agents name its tools `mcp__study__*`) |
-| `autologger-dev` | Anyone changing this repository      | Onboarding, the idea-to-PR workflow, one guide per area of the code, review, QA, design and stt-eval agents, guard hooks, dev and shadcn MCP                     |
+| Plugin       | For                                  | Holds                                                                                                                                                            |
+| ------------ | ------------------------------------ | ---------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `autologger` | People who use AutoLogger            | The MCP connection; import, transcript, topics, moments, dashboards, wiki, knowledge graph, ask, clips, briefs, issues                                           |
+| `study`      | People who run a Study research wiki | The research-wiki pipeline and its reader, synthesizer and skill-builder agents (add the Study MCP server as `study`; the agents name its tools `mcp__study__*`) |
+| `nrvo-dev`   | Anyone changing this repository      | Onboarding, the idea-to-PR workflow, one guide per area of the code, review, QA, design and stt-eval agents, guard hooks, dev and shadcn MCP                     |
 
-`autologger-dev` depends on the `impeccable` design plugin (its own marketplace) and four pinned
+`nrvo-dev` depends on the `impeccable` design plugin (its own marketplace) and four pinned
 React skill plugins (`react-best-practices`, `composition-patterns`, `react-view-transitions`,
 `react-expert`), which stay catalogue entries pointing at a fixed upstream commit.
 
@@ -38,23 +38,23 @@ React skill plugins (`react-best-practices`, `composition-patterns`, `react-view
 | `autologger-ask:compile-clips`, `autologger-ask` agent `session-scan`                  | `autologger:compile-clips`, `autologger` agent `session-scan`                                                             |
 | `autologger:detailed-wiki`                                                             | `autologger:knowledge-graph` (level `recaps`)                                                                             |
 | `autologger:show-wiki` wiki rules (layout, citations, aliases)                         | `plugins/autologger/references/wiki-conventions.md`, read by `show-wiki`, `knowledge-graph`, `ask` and `session-document` |
-| `apps/study/.claude/*`                                                                 | `study` plugin; `run-study-locally` → `autologger-dev:dev-stack`                                                          |
-| `autologger-contribute:*`                                                              | `autologger-dev` (`first-tasks` folded into `start-here`; `improve-plugins` → `change-plugins`)                           |
-| `packages/kernel/.claude/skills/kernel-hooks`                                          | `autologger-dev:kernel`                                                                                                   |
-| `packages/knowledge/.claude/skills/*` (3)                                              | `autologger-dev:knowledge-module` (one recipe file each)                                                                  |
-| `packages/transcripts/.claude/skills/*`, `apps/stt/.claude/skills/stt-contract-change` | `autologger-dev:transcripts-module` and `autologger-dev:stt`                                                              |
-| `packages/media/.claude/skills/add-import-path`                                        | `autologger-dev:media-module`                                                                                             |
-| `packages/documents/.claude/skills/*` (2)                                              | `autologger-dev:documents-module`                                                                                         |
-| `apps/stt/.claude/skills/stt-eval`, agent `stt-eval-runner`                            | `autologger-dev:stt`, agent `autologger-dev:stt-eval-runner`                                                              |
-| `packages/ui/.claude/skills/*` (2)                                                     | `autologger-dev:ui-package`                                                                                               |
-| agent `autologger-dev:ops-reviewer`                                                    | `autologger-dev:architecture-reviewer` (also checks module and kernel boundaries)                                         |
+| `apps/study/.claude/*`                                                                 | `study` plugin; `run-study-locally` → `nrvo-dev:dev-stack`                                                                |
+| `autologger-contribute:*`                                                              | `nrvo-dev` (`first-tasks` folded into `start-here`; `improve-plugins` → `change-plugins`)                                 |
+| `packages/kernel/.claude/skills/kernel-hooks`                                          | `nrvo-dev:kernel`                                                                                                         |
+| `packages/knowledge/.claude/skills/*` (3)                                              | `nrvo-dev:knowledge-module` (one recipe file each)                                                                        |
+| `packages/transcripts/.claude/skills/*`, `apps/stt/.claude/skills/stt-contract-change` | `nrvo-dev:transcripts-module` and `nrvo-dev:stt`                                                                          |
+| `packages/media/.claude/skills/add-import-path`                                        | `nrvo-dev:media-module`                                                                                                   |
+| `packages/documents/.claude/skills/*` (2)                                              | `nrvo-dev:documents-module`                                                                                               |
+| `apps/stt/.claude/skills/stt-eval`, agent `stt-eval-runner`                            | `nrvo-dev:stt`, agent `nrvo-dev:stt-eval-runner`                                                                          |
+| `packages/ui/.claude/skills/*` (2)                                                     | `nrvo-dev:ui-package`                                                                                                     |
+| agent `nrvo-dev:ops-reviewer`                                                          | `nrvo-dev:architecture-reviewer` (also checks module and kernel boundaries)                                               |
 | `*/.claude/settings.proposed.json`                                                     | merged into the root `.claude/settings.json`                                                                              |
 
 ## Design rules
 
 These come from the `agent-design-kit` plugin (kwcantrell/claude-skills, exported from the Study
 research wiki on building applications with Claude); the reference after each rule is the cited
-claim it rests on. `autologger-dev:change-plugins` holds the working checklist.
+claim it rests on. `nrvo-dev:change-plugins` holds the working checklist.
 
 1. **A description says what, when, and what not.** What the skill does, the words a user would
    say, and a "Not for …" line that names the sibling skill to use instead, because picking the

@@ -1,7 +1,7 @@
 // The read view of a wiki page around its body (WikiMarkdown): the header and the "Linked from"
 // list. Presentational (props in, markup out), so the landing page mocks render them too.
 
-import type { WikiPage } from '@autologger/knowledge/contract';
+import type { WikiPage } from '@nrvo/knowledge/contract';
 import { type ReactNode, useId } from 'react';
 import { Badge } from '../index';
 import { useUi } from '../provider';

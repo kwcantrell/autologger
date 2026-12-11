@@ -21,13 +21,9 @@ import {
   registerChangeEntity,
   revertChange,
   snapshot,
-} from '@autologger/kernel';
-import { wikiPageChangeEntity } from '@autologger/knowledge';
-import {
-  rebuildTranscripts,
-  transcriptChangeEntities,
-  undoRunSwitch,
-} from '@autologger/transcripts';
+} from '@nrvo/kernel';
+import { wikiPageChangeEntity } from '@nrvo/knowledge';
+import { rebuildTranscripts, transcriptChangeEntities, undoRunSwitch } from '@nrvo/transcripts';
 import {
   and,
   desc,

@@ -3,7 +3,7 @@
 
 import { DOC_PAGES, docsHref } from '@/lib/docsLinks';
 
-export const REPO_URL = 'https://github.com/kwcantrell/autologger';
+export const REPO_URL = 'https://github.com/nrvo-ai/nrvo';
 const REPO = REPO_URL;
 const MARKETPLACE = `${REPO_URL}/tree/main/plugins`;
 

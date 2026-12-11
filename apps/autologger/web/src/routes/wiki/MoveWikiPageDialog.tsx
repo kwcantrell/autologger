@@ -12,8 +12,8 @@ import {
   SelectTrigger,
   SelectValue,
   Spinner,
-} from '@autologger/ui';
-import { Dialog, DialogActions, showToast } from '@autologger/ui/patterns';
+} from '@nrvo/ui';
+import { Dialog, DialogActions, showToast } from '@nrvo/ui/patterns';
 import { useId, useState } from 'react';
 import { wikiScopeOf } from '@/api/queries';
 import { errorMessage } from '@/api/rpc';

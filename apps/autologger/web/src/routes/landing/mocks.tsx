@@ -13,9 +13,9 @@
 // wikiMocks.tsx lazily, as their rows near the viewport, so the first paint needs only the hero.
 
 import type { Change, PlaylistImport, Topic, TranscriptTurn, Widget } from '@autologger/contract';
-import { Badge, cn, Input } from '@autologger/ui';
-import { FeedTable } from '@autologger/ui/feed';
-import { SEGMENT_COLUMNS, SegmentRow } from '@autologger/ui/transcript';
+import { Badge, cn, Input } from '@nrvo/ui';
+import { FeedTable } from '@nrvo/ui/feed';
+import { SEGMENT_COLUMNS, SegmentRow } from '@nrvo/ui/transcript';
 import type { CSSProperties } from 'react';
 import { PlaylistResult } from '@/routes/PlaylistResult';
 import {

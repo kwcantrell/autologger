@@ -1,14 +1,6 @@
 // The MCP server: stateless Streamable HTTP at POST /mcp. Tools are generated from the ops
 // registry (every op exposed on the 'mcp' surface), so adding an op adds a tool.
 
-import {
-  type Actor,
-  executeOp,
-  hasCompactOption,
-  listOps,
-  type OpName,
-  toRpcError,
-} from '@autologger/kernel';
 import { Server } from '@modelcontextprotocol/sdk/server/index.js';
 import { WebStandardStreamableHTTPServerTransport } from '@modelcontextprotocol/sdk/server/webStandardStreamableHttp.js';
 import {
@@ -19,6 +11,14 @@ import {
   ListToolsRequestSchema,
   type Tool,
 } from '@modelcontextprotocol/sdk/types.js';
+import {
+  type Actor,
+  executeOp,
+  hasCompactOption,
+  listOps,
+  type OpName,
+  toRpcError,
+} from '@nrvo/kernel';
 import { Hono } from 'hono';
 import { cors } from 'hono/cors';
 import { z } from 'zod';

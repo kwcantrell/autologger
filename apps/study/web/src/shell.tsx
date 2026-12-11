@@ -3,7 +3,7 @@
 // locked to the viewport (the shared theme's rule): <main> is the one scroll container, so sticky
 // parts of a screen (contents lists) stick inside it.
 
-import type { StudyKind } from '@autologger/study-server/kinds';
+import type { StudyKind } from '@nrvo/study-server/kinds';
 import {
   Badge,
   Button,
@@ -31,8 +31,8 @@ import {
   SidebarTrigger,
   useOptionalSidebar,
   useSidebar,
-} from '@autologger/ui';
-import { Tooltip } from '@autologger/ui/patterns';
+} from '@nrvo/ui';
+import { Tooltip } from '@nrvo/ui/patterns';
 import {
   BookOpen,
   BookText,

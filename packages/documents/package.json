@@ -1,5 +1,5 @@
 {
-  "name": "@autologger/documents",
+  "name": "@nrvo/documents",
   "version": "3.0.0",
   "private": true,
   "type": "module",
@@ -15,7 +15,7 @@
     "smoke": "node scripts/smoke.ts"
   },
   "dependencies": {
-    "@autologger/kernel": "*",
+    "@nrvo/kernel": "*",
     "@mozilla/readability": "^0.6.0",
     "drizzle-orm": "^0.45.0",
     "fast-xml-parser": "^5.12.1",

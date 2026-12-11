@@ -1,5 +1,5 @@
 {
-  "name": "@autologger/kernel",
+  "name": "@nrvo/kernel",
   "version": "3.0.0",
   "private": true,
   "type": "module",

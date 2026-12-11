@@ -7,7 +7,7 @@
 // that order, whatever the overlap of neighbouring timings.
 
 import { createHash } from 'node:crypto';
-import { diffTokens, distance, type Hunk, normTokens, tokens } from '@autologger/kernel';
+import { diffTokens, distance, type Hunk, normTokens, tokens } from '@nrvo/kernel';
 import { alignWordTimings } from './words.ts';
 
 // Re-exported for existing importers; the implementation is the kernel's (text.ts).

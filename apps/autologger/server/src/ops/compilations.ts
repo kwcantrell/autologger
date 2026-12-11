@@ -14,7 +14,7 @@ import {
   notFound,
   type OpWatch,
   unavailable,
-} from '@autologger/kernel';
+} from '@nrvo/kernel';
 import {
   deleteObject,
   finishUpload,
@@ -22,13 +22,13 @@ import {
   presignPlayback,
   presignUploadTarget,
   requireStorage,
-} from '@autologger/kernel/storage';
+} from '@nrvo/kernel/storage';
 import {
   type ClipSource,
   compilationKeyFor,
   compilationMessage,
   resolveClipSources,
-} from '@autologger/media';
+} from '@nrvo/media';
 import { and, desc, eq, inArray, isNull, sql } from 'drizzle-orm';
 import { requireSession, requireShow, type SessionRow } from '../core/authz.ts';
 import { type BusMessage, changeMessage, subscribeAll, type Topic } from '../core/bus.ts';

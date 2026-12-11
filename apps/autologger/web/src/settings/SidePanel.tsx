@@ -14,8 +14,8 @@ import {
   SheetHeader,
   SheetTitle,
   Spinner,
-} from '@autologger/ui';
-import { useConfirm } from '@autologger/ui/patterns';
+} from '@nrvo/ui';
+import { useConfirm } from '@nrvo/ui/patterns';
 import { type ReactNode, useCallback, useState } from 'react';
 import { errorMessage } from '@/api/rpc';
 

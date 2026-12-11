@@ -1,5 +1,5 @@
 // Study's web app: sign-in, your spaces, and per space its home, wiki, sources, documents,
-// recordings, skills and exports. Built from @autologger/ui's primitives and wiki views with Study's adapter.
+// recordings, skills and exports. Built from @nrvo/ui's primitives and wiki views with Study's adapter.
 
 import {
   Badge,
@@ -11,7 +11,7 @@ import {
   Input,
   UiProvider,
   UiRoot,
-} from '@autologger/ui';
+} from '@nrvo/ui';
 import { type FormEvent, lazy, type ReactNode, Suspense, useEffect, useState } from 'react';
 import { Link, Redirect, Route, Switch, useLocation, useParams } from 'wouter';
 import { studyUi, useSpaceUi } from './adapter.ts';

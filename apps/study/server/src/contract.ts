@@ -1,7 +1,7 @@
 // Study's op inputs and outputs: its own ops (spaces, account, change log, jobs) plus the
 // documents and knowledge modules' ops with Study's page kinds. Web-safe: zod and types only.
 
-import { type DocumentOpOutputs, documentOpInputs } from '@autologger/documents/contract';
+import { type DocumentOpOutputs, documentOpInputs } from '@nrvo/documents/contract';
 import {
   EXPORT_LICENSES,
   type ExportLicense,
@@ -10,7 +10,7 @@ import {
   knowledgeOpInputsFor,
   type StudyKnowledgeOpOutputs,
   studyKnowledgeOpInputs,
-} from '@autologger/knowledge/contract';
+} from '@nrvo/knowledge/contract';
 import { z } from 'zod';
 import {
   AUTHOR_HINT,
@@ -29,7 +29,7 @@ import {
   recordingOpInputs,
 } from './recordingsContract.ts';
 
-export { EXPORT_LICENSES, type ExportLicense } from '@autologger/knowledge/contract';
+export { EXPORT_LICENSES, type ExportLicense } from '@nrvo/knowledge/contract';
 export { STUDY_KIND_LABEL, STUDY_KINDS, type StudyKind } from './kinds.ts';
 export type * from './recordingsContract.ts';
 

@@ -1,7 +1,7 @@
 // AutoLogger's adapter builds the same URLs the contract and the old views did.
 
 import { citationHref } from '@autologger/contract';
-import { sessionCitationUrl } from '@autologger/ui';
+import { sessionCitationUrl } from '@nrvo/ui';
 import { describe, expect, it } from 'vitest';
 import { autologgerUi } from './uiAdapter';
 

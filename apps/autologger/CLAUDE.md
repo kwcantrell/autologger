@@ -17,7 +17,7 @@ server/     @autologger/server — API, WebSockets, MCP, worker, migrations (Nod
   src/mcp/           configureMcp: server instructions and prompts
   src/worker/        job handlers, media sweep, orphans, embeddings, nightly re-runs
   drizzle/           AutoLogger's migrations (kernel + knowledge + transcripts + media + app)
-web/        @autologger/web — Vite + React on @autologger/ui with AutoLogger's adapter; /docs
+web/        @autologger/web — Vite + React on @nrvo/ui with AutoLogger's adapter; /docs
             is built from the repo's docs/ folder
 contract/   @autologger/contract — op inputs and outputs, entities, dashboard spec, WebSocket
             messages, timecode math; re-exports the module contracts (web, server, companion)
@@ -28,15 +28,15 @@ importer/   @autologger/importer — autologger-import.mjs, the local import hel
 
 ## Rules
 
-- **Never import `apps/study` or Study's packages** (`@autologger/study-server`,
-  `@autologger/study-web`). Biome enforces it. Code both variants need moves into a package (the
-  kernel, `@autologger/host`, `@autologger/ui` or a module) in its own commit, with every app's op
+- **Never import `apps/study` or Study's packages** (`@nrvo/study-server`,
+  `@nrvo/study-web`). Biome enforces it. Code both variants need moves into a package (the
+  kernel, `@nrvo/host`, `@nrvo/ui` or a module) in its own commit, with every app's op
   catalog unchanged (diff `listOps`) and every app's suite passing.
 - Ops, authorization, change log, realtime and type stripping: the root `CLAUDE.md`. MCP tool
   names and descriptions are a public API (plugins depend on them).
 - Schema: edit `server/src/db/schema.ts` (or the kernel's or a module's schema), then
   `npx drizzle-kit generate` in `apps/autologger/server`; a kernel or module schema change also needs
-  `npm run db:generate -w @autologger/study-server`. Never edit generated migrations.
+  `npm run db:generate -w @nrvo/study-server`. Never edit generated migrations.
 
 ## Testing
 

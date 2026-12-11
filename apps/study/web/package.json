@@ -1,5 +1,5 @@
 {
-  "name": "@autologger/study-web",
+  "name": "@nrvo/study-web",
   "version": "0.1.0",
   "private": true,
   "type": "module",
@@ -11,10 +11,10 @@
     "test": "vitest run --passWithNoTests"
   },
   "dependencies": {
-    "@autologger/knowledge": "*",
-    "@autologger/study-server": "*",
-    "@autologger/transcripts": "*",
-    "@autologger/ui": "*",
+    "@nrvo/knowledge": "*",
+    "@nrvo/study-server": "*",
+    "@nrvo/transcripts": "*",
+    "@nrvo/ui": "*",
     "@tanstack/react-query": "^5.90.0",
     "lucide-react": "^1.70.0",
     "react": "^19.2.0",
