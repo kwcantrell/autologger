@@ -23,7 +23,7 @@ claude plugin install nrvo-dev@nrvo                # contributors
 | Plugin       | For                                  | Holds                                                                                                                                                            |
 | ------------ | ------------------------------------ | ---------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `autologger` | People who use AutoLogger            | The MCP connection; import, transcript, topics, moments, dashboards, wiki, knowledge graph, ask, clips, briefs, issues                                           |
-| `study`      | People who run a Study research wiki | The research-wiki pipeline and its reader, synthesizer and skill-builder agents (add the Study MCP server as `study`; the agents name its tools `mcp__study__*`) |
+| `study`      | People who run a Study research wiki | The research-wiki pipeline and its reader, synthesizer and skill-builder agents; `survey` (whole-space questions, community by community, with its community-reader agent) (add the Study MCP server as `study`; the agents name its tools `mcp__study__*`) |
 | `nrvo-dev`   | Anyone changing this repository      | Onboarding, the idea-to-PR workflow, one guide per area of the code, review, QA, design and stt-eval agents, guard hooks, dev and shadcn MCP                     |
 
 `nrvo-dev` depends on the `impeccable` design plugin (its own marketplace) and four pinned

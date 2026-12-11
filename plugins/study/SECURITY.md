@@ -25,5 +25,8 @@ write wiki pages.
 | `synthesizer`   | Write, Bash  | Work-folder drafts; `rpc.mjs`; `curl -sfT` body uploads                                                       |
 | `skill-builder` | Write, Bash  | Draft plugin tree in its work folder; `claude plugin eval`; `rpc.mjs`; appending its page's eval history line |
 
+`community-reader` (the `survey` skill's map step) is read-only: its `tools:` are three wiki
+read ops, and the `survey` skill's `allowed-tools` are read ops plus `Agent` and `Read`.
+
 Bash is not narrowed in `tools:`; each agent's body limits it to the commands above. The token
 is read from `STUDY_TOKEN` and is never printed or written.
