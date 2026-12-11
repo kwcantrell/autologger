@@ -22,7 +22,8 @@ Citations · How links tag moments · Aliases · Audience comments · Formatting
   named …".
 - Link team pages like any other page; edit them with `wiki_upsert {teamId}` / `wiki_patch`.
   Never create a show page with a team page's title (the save fails with `conflict`).
-  `wiki_move {pageId, teamId}` promotes a show page to the team wiki, keeping history and links.
+  `wiki_move {pageId, teamId}` promotes a show page to the team wiki, keeping history and links;
+  `wiki_merge {pageId, mergePageId, bodyMd}` folds a duplicate into it (its names become aliases).
 - Any page may cite sessions of any show of the team.
 - The wiki is a knowledge base: back facts with citations. Never invent biography; create a page
   only for someone or something that will matter again.

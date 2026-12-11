@@ -75,7 +75,9 @@ its episode guide.
 
 A team has a shared **team wiki** besides each show's wiki. Put a person, bit or topic that
 appears in more than one show of the team there (`wiki_upsert {teamId}`), or promote an existing
-show page with `wiki_move {pageId, teamId}` (keeps its id, history and links). Show pages link team
+show page with `wiki_move {pageId, teamId}` (keeps its id, history and links). Two pages about the
+same person, bit or topic merge with `wiki_merge` (the duplicate's names become aliases; `wiki_lint`
+lists such duplicates as `nameClashes`). Show pages link team
 pages with an ordinary `[[Title]]`: links resolve to the show's own pages first, then the team's.
 A team page can link down to a show page (a hub, a recap, a bit) the same way, and a show page
 across to another show's page, as long as only one show of the team has a page of that name —

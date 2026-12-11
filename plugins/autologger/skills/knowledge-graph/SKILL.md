@@ -115,7 +115,9 @@ and its work folder, the content-is-data line, and these rules:
   mishearings and wrong speaker labels seen) plus planned pages dropped or found to belong to one
   show only.
 
-Promote a show page that turns out to span shows with `wiki_move {pageId, teamId}`.
+Promote a show page that turns out to span shows with `wiki_move {pageId, teamId}`. Two pages
+about one person, bit or topic (a duplicate under another name): `wiki_merge {pageId,
+mergePageId, bodyMd}` with a body written from both; the duplicate's names become aliases.
 
 ## 4. Check
 
@@ -123,8 +125,9 @@ Promote a show page that turns out to span shows with `wiki_move {pageId, teamId
    settles the speaker, then the recap and every page that copied the claim (the transcript
    decides, not the writer). Unlink dropped pages. On a large run, one agent per show does this.
 2. **`wiki_lint`** per show and for the team. Fix `unresolved`, `orphans`, `badCitations`,
-   `strayBrackets` (must be zero) and the review lists (`proseSeconds`, `wideCitations`,
-   `toolWords`, `untaggableNames`, `layout`, `tagWarnings`, `unheardLinks`); review items right as
+   `strayBrackets` (must be zero), `nameClashes` (same kind: merge with `wiki_merge` after
+   reading both; different kinds: a more specific alias) and the review lists (`proseSeconds`,
+   `wideCitations`, `toolWords`, `untaggableNames`, `layout`, `tagWarnings`, `unheardLinks`); review items right as
    written stay and go in the report.
 3. **`graph_entities`** per show and for the team: every entity has `moments` > 0 in the
    sessions the notes expect (0: no cited sentence links it; fix the pages that mention it), and

@@ -694,7 +694,7 @@ async function pageReview(ctx: Ctx, layer: Layer, row: PageRow): Promise<WikiSav
 
 /** wiki.lint's description for agents (AutoLogger's, byte for byte); the Study note follows. */
 const WIKI_LINT_DESCRIPTION =
-  'Check the links of a whole show wiki (showId) or of the team\'s shared wiki (teamId) in one call, as the wiki renders them. Read-only. unresolved: pages with [[Target]] / [[Target|label]] links (also [[Target\\|label]] in table cells; links inside code are ignored) matching no page title or alias (case-insensitive, spaces collapsed) — in a show, of the show\'s pages or the team wiki\'s; on a team page, of team pages, then of pages in the team\'s shows for names exactly one show uses (a name two shows use stays unresolved: link a more specific title or alias) — with the missing targets as written — create those pages with wiki_upsert or fix the links. orphans: person, topic and bit pages no other page links to (recaps and question pages are left out; a team page linked only from show pages, or a show page linked only from team pages, is not an orphan). badCitations: pages whose citations (any form, see wiki_upsert) are wrong, each with problem "unknown_session" (no such session in any show of the team that you can read), "bad_range" (to is not greater than t), "past_end" (the range ends after the session\'s audio, audioSeconds in sessions_get; sessions without audio are not checked; saves clamp a `to` at most 5 s past the end, so these overshoot by more or are older) or "label_mismatch" (the label starts with a timecode, e.g. 01:01:01 or 1:01:01–1:02:00, also after an episode as in "Ep 28, 1:12:27" or "YBT 28 · 1:12:27", HH:MM:SS from the session start, more than a second off t / to) — fix them with wiki_patch (saves now rewrite mismatched timecode labels themselves, so label_mismatch only shows on pages saved before that). strayBrackets: pages with `[[` or `]]` that form no link (e.g. a nested link `[[Tom and [[Christina]]\'s Divorce]]`, which shows as plain brackets), or a citation written in double brackets (`[[00:00:11]](@…)`, which saves no citation), with excerpts — fix them. tagWarnings (review, not errors): blocks whose links likely tag citations they are not about, so moments_search / graph_entity file those moments under the wrong pages — reason "story_spread" (a list item with 2–3 citations reads as one story and each of its links tags every citation, but these are in different sessions or over 5 minutes apart: split it into one item per story) or "row_columns" (a table row has link-only cells before its citation, which tag it: move the citation before them or into the cell it supports); an item citing one fact several times with no words between its citations (e.g. "Produced by the [[YMH Network]] [ep 1](…) [ep 2](…) [ep 3](…)") is not flagged, and a flagged item that states one recurring fact with a quote from each episode (its links are about every citation) can be left as it is. proseSeconds (review, not errors): raw session seconds written in prose ("comes back to it at 5577 and 6182"), with excerpts — a reader can\'t use them: cite the moment instead (its label shows the clock); a heuristic, so a number that is not a time can be left. wideCitations (review, not errors): citations spanning more than 180 s outside tables, headings included, each as "<span> s: <excerpt>" (at most 5 per page) — a stretch of the show rather than a moment: split it into one citation per item said, or cut a story heading\'s citation to the story\'s first beat. toolWords (review, not errors): words about how the page was made — "transcript", "transcribed", "diarization", "speaker label", "labelled as", "heard as" — in prose, with excerpts: a reader sees no transcript or labels, so say the uncertainty in a reader\'s words ("one of the hosts", "the name as said on air"). untaggableNames: pages with a title or alias too short to tag topics, events or transcript lines in moments_search (under 3 characters, unless it is 2 capitals or a capital and a digit like "AI" or "F1", which tag as that exact word) — links and citations still work; add a longer alias if the free text should match. unheardLinks (review, not errors): citations whose block links a PERSON page that is neither named (title or alias words) nor a speaker label in the cited transcript range ±20 s — usually a link that belongs to another citation, or a summary sentence citing the opening, so the moment is filed under the wrong person: move the link or the citation. goneSessions: pages whose sessionId names a session that no longer exists (a save raced the session\'s delete; the worker\'s sweep unlinks them): relink with wiki_upsert sessionId or leave it to the sweep. Each item gives the page, an excerpt, the block\'s raw `markdown` (for a wiki_patch find), sessionId, startSec, endSec and the links; at most 40 items are listed (counts.unheardLinks has the total: lint again after fixing). A flagged item that is right as it is (e.g. the person is meant but referred to as "he") can be left; say so in your report. layout (review, not errors): pages that depart from their kind\'s fixed sections, the layout a site extracts by heading (graph_export chunks) — recap (session): ## Summary, ## Main stories (a ### per story), ## Iconic moments, ## Also in this episode; person, topic and bit: ## Summary, ## Iconic moments, ## Appearances; hub: ## Summary, ## Iconic moments, ## Episode guide (each table row linking a recap also cites it); other ## sections may sit between them; question pages have none — each issue a sentence: a missing or misplaced section, text above Summary other than **Label:** metadata lines, a Summary citing more than one moment, or an Iconic moments item that is not one line `- **Title** — Speaker: "the line as said" [cite]` (the quote last, at most 400 characters, citing at most 90 s). A hand-written wiki that does not use this layout can ignore them. counts: pages, distinct links, unresolved links, orphans, citations, bad citations, stray brackets, prose seconds, wide citations, tool words, tag warnings, untaggable names, unheard links, layout issues.';
+  'Check the links of a whole show wiki (showId) or of the team\'s shared wiki (teamId) in one call, as the wiki renders them. Read-only. unresolved: pages with [[Target]] / [[Target|label]] links (also [[Target\\|label]] in table cells; links inside code are ignored) matching no page title or alias (case-insensitive, spaces collapsed) — in a show, of the show\'s pages or the team wiki\'s; on a team page, of team pages, then of pages in the team\'s shows for names exactly one show uses (a name two shows use stays unresolved: link a more specific title or alias) — with the missing targets as written — create those pages with wiki_upsert or fix the links. orphans: person, topic and bit pages no other page links to (recaps and question pages are left out; a team page linked only from show pages, or a show page linked only from team pages, is not an orphan). badCitations: pages whose citations (any form, see wiki_upsert) are wrong, each with problem "unknown_session" (no such session in any show of the team that you can read), "bad_range" (to is not greater than t), "past_end" (the range ends after the session\'s audio, audioSeconds in sessions_get; sessions without audio are not checked; saves clamp a `to` at most 5 s past the end, so these overshoot by more or are older) or "label_mismatch" (the label starts with a timecode, e.g. 01:01:01 or 1:01:01–1:02:00, also after an episode as in "Ep 28, 1:12:27" or "YBT 28 · 1:12:27", HH:MM:SS from the session start, more than a second off t / to) — fix them with wiki_patch (saves now rewrite mismatched timecode labels themselves, so label_mismatch only shows on pages saved before that). strayBrackets: pages with `[[` or `]]` that form no link (e.g. a nested link `[[Tom and [[Christina]]\'s Divorce]]`, which shows as plain brackets), or a citation written in double brackets (`[[00:00:11]](@…)`, which saves no citation), with excerpts — fix them. tagWarnings (review, not errors): blocks whose links likely tag citations they are not about, so moments_search / graph_entity file those moments under the wrong pages — reason "story_spread" (a list item with 2–3 citations reads as one story and each of its links tags every citation, but these are in different sessions or over 5 minutes apart: split it into one item per story) or "row_columns" (a table row has link-only cells before its citation, which tag it: move the citation before them or into the cell it supports); an item citing one fact several times with no words between its citations (e.g. "Produced by the [[YMH Network]] [ep 1](…) [ep 2](…) [ep 3](…)") is not flagged, and a flagged item that states one recurring fact with a quote from each episode (its links are about every citation) can be left as it is. proseSeconds (review, not errors): raw session seconds written in prose ("comes back to it at 5577 and 6182"), with excerpts — a reader can\'t use them: cite the moment instead (its label shows the clock); a heuristic, so a number that is not a time can be left. wideCitations (review, not errors): citations spanning more than 180 s outside tables, headings included, each as "<span> s: <excerpt>" (at most 5 per page) — a stretch of the show rather than a moment: split it into one citation per item said, or cut a story heading\'s citation to the story\'s first beat. toolWords (review, not errors): words about how the page was made — "transcript", "transcribed", "diarization", "speaker label", "labelled as", "heard as" — in prose, with excerpts: a reader sees no transcript or labels, so say the uncertainty in a reader\'s words ("one of the hosts", "the name as said on air"). untaggableNames: pages with a title or alias too short to tag topics, events or transcript lines in moments_search (under 3 characters, unless it is 2 capitals or a capital and a digit like "AI" or "F1", which tag as that exact word) — links and citations still work; add a longer alias if the free text should match. nameClashes: names (a title or alias, lowercased) that several pages of this wiki carry, each with the pages and whether the name is their title or an alias, and resolvesTo (the page a [[link]] reaches: titles win, then the first alias; the other page never gets those links) — same kind: probably one person or thing twice, merge them with wiki_merge; different kinds: different things sharing a name, so give one a more specific alias (saves refuse new aliases that clash, but older ones stay until fixed). unheardLinks (review, not errors): citations whose block links a PERSON page that is neither named (title or alias words) nor a speaker label in the cited transcript range ±20 s — usually a link that belongs to another citation, or a summary sentence citing the opening, so the moment is filed under the wrong person: move the link or the citation. goneSessions: pages whose sessionId names a session that no longer exists (a save raced the session\'s delete; the worker\'s sweep unlinks them): relink with wiki_upsert sessionId or leave it to the sweep. Each item gives the page, an excerpt, the block\'s raw `markdown` (for a wiki_patch find), sessionId, startSec, endSec and the links; at most 40 items are listed (counts.unheardLinks has the total: lint again after fixing). A flagged item that is right as it is (e.g. the person is meant but referred to as "he") can be left; say so in your report. layout (review, not errors): pages that depart from their kind\'s fixed sections, the layout a site extracts by heading (graph_export chunks) — recap (session): ## Summary, ## Main stories (a ### per story), ## Iconic moments, ## Also in this episode; person, topic and bit: ## Summary, ## Iconic moments, ## Appearances; hub: ## Summary, ## Iconic moments, ## Episode guide (each table row linking a recap also cites it); other ## sections may sit between them; question pages have none — each issue a sentence: a missing or misplaced section, text above Summary other than **Label:** metadata lines, a Summary citing more than one moment, or an Iconic moments item that is not one line `- **Title** — Speaker: "the line as said" [cite]` (the quote last, at most 400 characters, citing at most 90 s). A hand-written wiki that does not use this layout can ignore them. counts: pages, distinct links, unresolved links, orphans, citations, bad citations, stray brackets, prose seconds, wide citations, tool words, tag warnings, untaggable names, name clashes, unheard links, layout issues.';
 
 defineOp({
   name: 'wiki.lint',
@@ -801,6 +801,7 @@ defineOp({
     const tagged: WikiLint['tagWarnings'] = [];
     const untaggable: WikiLint['untaggableNames'] = [];
     const layouts: WikiLint['layout'] = [];
+    const holders = new Map<string, WikiLint['nameClashes'][number]['pages']>();
     const bodies: {
       id: string;
       title: string;
@@ -834,11 +835,24 @@ defineOp({
       if (blocks.length) tagged.push({ pageId: p.id, title: p.title, kind: p.kind, blocks });
       const issues = layoutIssues(p.bodyMd, p.kind, p.sessionId, knowledgeConfig().layout);
       if (issues.length) layouts.push({ pageId: p.id, title: p.title, kind: p.kind, issues });
+      for (const [n, as] of [
+        [p.title, 'title'] as const,
+        ...p.aliases.map((a) => [a, 'alias'] as const),
+      ]) {
+        const list = holders.get(normTitle(n)) ?? [];
+        if (!list.some((h) => h.pageId === p.id))
+          list.push({ pageId: p.id, title: p.title, kind: p.kind, as });
+        holders.set(normTitle(n), list);
+      }
       const short = [p.title, ...p.aliases].filter((n) => !taggableName(n));
       if (short.length)
         untaggable.push({ pageId: p.id, title: p.title, kind: p.kind, names: short });
       bodies.push(p);
     }
+    const own = await wikiNames(ctx.db, layer, true);
+    const nameClashes: WikiLint['nameClashes'] = [...holders]
+      .filter(([, list]) => list.length > 1)
+      .map(([name, list]) => ({ name, resolvesTo: own.get(name)!, pages: list }));
     const unheard = await unheardLinks(ctx, layer, bodies, byName);
     // Pages naming a session of this show that no longer exists (a write raced its delete).
     const linkedSessions = await ctx.db
@@ -864,6 +878,7 @@ defineOp({
       toolWords: tool,
       tagWarnings: tagged,
       untaggableNames: untaggable,
+      nameClashes,
       layout: layouts,
       unheardLinks: unheard.list,
       counts: {
@@ -879,6 +894,7 @@ defineOp({
         toolWords: tool.reduce((n, p) => n + p.excerpts.length, 0),
         tagWarnings: tagged.reduce((n, p) => n + p.blocks.length, 0),
         untaggableNames: untaggable.reduce((n, p) => n + p.names.length, 0),
+        nameClashes: nameClashes.length,
         unheardLinks: unheard.total,
         goneSessions: goneSessions.length,
         layout: layouts.reduce((n, p) => n + p.issues.length, 0),
@@ -1037,6 +1053,37 @@ async function readUpload(
 }
 
 /** Remove a body upload once its save went through; a leftover is swept later. */
+/**
+ * Refuse aliases a page is given that another live page of its wiki already carries as a title or
+ * alias: a [[link]] can reach only one page per name, so the second would silently lose it.
+ * Aliases the page already had are left alone (an older clash is wiki.lint's nameClashes).
+ */
+async function refuseAliasClashes(
+  ctx: Ctx,
+  layer: Layer,
+  page: { id: string; title: string; aliases: string[] } | null,
+  aliases: string[],
+): Promise<void> {
+  const had = new Set([page?.title ?? '', ...(page?.aliases ?? [])].map(normTitle));
+  const added = aliases.filter((a) => !had.has(normTitle(a)));
+  if (!added.length) return;
+  const own = await ctx.db
+    .select({ id: pages.id, title: pages.title, aliases: pages.aliases })
+    .from(pages)
+    .where(and(live, inLayer(layer), page ? ne(pages.id, page.id) : undefined));
+  const taken = new Map<string, { id: string; title: string }>();
+  for (const r of own)
+    for (const n of [r.title, ...r.aliases]) taken.set(normTitle(n), { id: r.id, title: r.title });
+  const clashes = added.flatMap((a) => {
+    const other = taken.get(normTitle(a));
+    return other ? [`“${a}” (on “${other.title}”, pageId ${other.id})`] : [];
+  });
+  if (clashes.length)
+    throw conflict(
+      `Another page of this wiki already has the name ${clashes.join(', ')}: a [[link]] reaches only one page per name. Nothing was saved. If it is the same person or thing, merge the pages with wiki_merge; if not, give this page a more specific alias (e.g. with a qualifier in parentheses).`,
+    );
+}
+
 async function dropUpload(ctx: Ctx, key: string | undefined) {
   if (!key) return;
   // The slot goes too, so the short URL no longer accepts a PUT for a used upload.
@@ -1053,7 +1100,7 @@ variantDescribed(
       'Create or update a wiki page in a show wiki (showId) or in the team\'s shared wiki (teamId, from teams_list; every team member can edit it). Use the team wiki for people, recurring bits and topics that appear in several shows of the team: a [[link]] on any show page reaches a team page by title or alias unless that show has its own page of that name. A team page, or a page of another show of the team, can also [[link]] a show page (a hub, recap or bit) by its title or alias when exactly one of the team\'s shows has a page of that name (and, for a show page, neither its own show nor the team wiki has one). Team pages can\'t be recaps (kind "session") and have no sessionId, so cite with the long or @<sessionId>: forms. Any page — show or team — may cite sessions of any show of the team (e.g. a guest\'s page in one show citing their appearance on another; such citations are moments of the citing show\'s graph too); a session outside the team, or of a show you can\'t read, is reported as unknown_session. Either way, a session can also be named by its show\'s code and episode number instead of its id: `[label](@HH-28:3173-3228)` (code from shows_list, episode from sessions_list) is rewritten on save to `@<sessionId>:3173-3228` when exactly one session of the team\'s shows has that code and episode (otherwise it is reported as unknown_session) — so a later wiki_patch `find` must use the stored id. Creating a show page whose title is a team page\'s fails with conflict (edit the team page instead, or move it with wiki_move). Without pageId, a page with the same title (or alias) in that wiki is updated (keeping its title), otherwise a new one is created; pass pageId to rename. bodyMd is raw Markdown, stored as sent (except the citation clamping below): write real newlines and quotes, not JSON escapes like \\n or \\". For a long body you drafted in a local file, pass bodyUploadId (from wiki_createUpload, after PUTting the file) instead of bodyMd so you do not resend it inline. Link pages with [[Title]] or [[Title|label]]. Kind "session" = a recap tied to sessionId; a session has at most one recap: creating a second one (another title, or another page moved onto that session) fails with conflict naming the existing recap — update that one. Kind "hub" = the show\'s main page (format, hosts, sponsors, episode guide): show wikis only, at most one per show (a second fails with conflict naming the first). Kind "question" = an answered question: title = the question as asked (e.g. "When did Dana talk about her dog?"), bodyMd = the answer with a citation for every claim. ' +
       "Citations (prefer them to bare timecodes on every page kind) link a range of a session: [label](/sessions/<sessionId>?t=<startSec>&to=<endSec>), seconds from the session start (the @seconds of transcript_text), `to` optional and greater than t, e.g. [Dana on the dog](/sessions/ses_abc?t=754.2&to=811). The range must end within the session's audio (audioSeconds in sessions_get / sessions_list); a `to` up to 5 s past the end is clamped to it on save. The web shows a chip that plays the range. Short forms save tokens and work the same: on a page with a sessionId (every recap) [label](@<startSec>-<endSec>) or [@<startSec>-<endSec>] (no label) cite that session; on any page [label](@<sessionId>:<startSec>-<endSec>) or [@<sessionId>:<startSec>-<endSec>]; -<endSec> is optional. A sessionless short form on a page without a sessionId is a bad_request. " +
       'Every save keeps a revision; to change a few sentences use wiki_patch instead of resending the body. baseRevision (optional; `revision` from wiki_get / wiki_list): when the page has moved on since (another save, or an undo) the call fails with conflict naming the current revision and who changed it, and nothing is saved — re-read, redo the edit, retry. Send it when rewriting a page you read earlier so a concurrent human edit is not overwritten; without it the last write wins. ' +
-      'Returns the saved page with body and backlinks, but agents get only { id, title, kind, revision, unresolvedLinks, citationCount, badCitations, clampedCitations, relabeledCitations } by default (compact; pass compact: false for the page), unresolvedLinks = [[link]] targets matching no page title or alias yet (create those pages or fix the links). Both shapes include citationCount (citations in the saved body, repeats counted); badCitations, the citations wiki_lint would flag, in body order: [{ sessionId, startSec, endSec?, label, problem }], problem "unknown_session" | "bad_range" | "past_end" | "label_mismatch" (see wiki_lint; the page is saved anyway, fix with wiki_patch; a `to`-less citation past the audio end is reported as past_end, not clamped); and clampedCitations: [{ sessionId, startSec, endSec (stored), sentEndSec, label }] — when not empty the stored body differs from what you sent, so a later wiki_patch `find` must use the stored `to`; and relabeledCitations: [{ sessionId, startSec, endSec?, label (stored), sentLabel }] — a citation whose label starts with a timecode (HH:MM:SS, or a range; an episode may come first, e.g. "YBT 28 · 1:12:27") that is more than a second off its range gets that timecode rewritten to the range on save (the rest of the label is kept), so you never need to fix label_mismatch yourself; a later `find` must use the stored label; and episodeRefs (only when the body named sessions as `@CODE-EP:`): [{ ref, sessionId }], each ref once — the body stores `@<sessionId>:` there; and brokenCitations (only when there are some): citations written in double brackets, e.g. `[[00:00:11]](@ses_…:11-20)`, which save NO citation (the [[…]] reads as a page link) — fix each to `[00:00:11](@ses_…:11-20)` with wiki_patch. and the page\'s own review items, as wiki_lint lists them: reviewItems (how many in all; 0 means the page was checked and has none) and, each only when the page has some, proseSeconds (excerpts where raw seconds are written in prose), wideCitations (citations over 180 s outside tables), toolWords (words like "transcript" or "labelled as" in prose), layout (where the page departs from its kind\'s fixed sections, as wiki_lint layout describes), tagWarnings { count, blocks: [{ excerpt, links, reason }] } and unheardLinks { count, items: [{ excerpt, sessionId, startSec, endSec?, links }] }, the first 5 of each — so you can fix a page right after saving it, without linting the whole wiki. unresolvedLinks is a snapshot at the moment of the save (pages other writers are saving in parallel may still be listed); run wiki_lint at the end as the final check. To change only a page\'s aliases, use wiki_patch { pageId, aliases }.',
+      'Returns the saved page with body and backlinks, but agents get only { id, title, kind, revision, unresolvedLinks, citationCount, badCitations, clampedCitations, relabeledCitations } by default (compact; pass compact: false for the page), unresolvedLinks = [[link]] targets matching no page title or alias yet (create those pages or fix the links). Both shapes include citationCount (citations in the saved body, repeats counted); badCitations, the citations wiki_lint would flag, in body order: [{ sessionId, startSec, endSec?, label, problem }], problem "unknown_session" | "bad_range" | "past_end" | "label_mismatch" (see wiki_lint; the page is saved anyway, fix with wiki_patch; a `to`-less citation past the audio end is reported as past_end, not clamped); and clampedCitations: [{ sessionId, startSec, endSec (stored), sentEndSec, label }] — when not empty the stored body differs from what you sent, so a later wiki_patch `find` must use the stored `to`; and relabeledCitations: [{ sessionId, startSec, endSec?, label (stored), sentLabel }] — a citation whose label starts with a timecode (HH:MM:SS, or a range; an episode may come first, e.g. "YBT 28 · 1:12:27") that is more than a second off its range gets that timecode rewritten to the range on save (the rest of the label is kept), so you never need to fix label_mismatch yourself; a later `find` must use the stored label; and episodeRefs (only when the body named sessions as `@CODE-EP:`): [{ ref, sessionId }], each ref once — the body stores `@<sessionId>:` there; and brokenCitations (only when there are some): citations written in double brackets, e.g. `[[00:00:11]](@ses_…:11-20)`, which save NO citation (the [[…]] reads as a page link) — fix each to `[00:00:11](@ses_…:11-20)` with wiki_patch. and the page\'s own review items, as wiki_lint lists them: reviewItems (how many in all; 0 means the page was checked and has none) and, each only when the page has some, proseSeconds (excerpts where raw seconds are written in prose), wideCitations (citations over 180 s outside tables), toolWords (words like "transcript" or "labelled as" in prose), layout (where the page departs from its kind\'s fixed sections, as wiki_lint layout describes), tagWarnings { count, blocks: [{ excerpt, links, reason }] } and unheardLinks { count, items: [{ excerpt, sessionId, startSec, endSec?, links }] }, the first 5 of each — so you can fix a page right after saving it, without linting the whole wiki. unresolvedLinks is a snapshot at the moment of the save (pages other writers are saving in parallel may still be listed); run wiki_lint at the end as the final check. To change only a page\'s aliases, use wiki_patch { pageId, aliases }. An alias another page of the wiki already has as its title or alias fails with conflict naming it (a [[link]] reaches one page per name): merge the pages with wiki_merge if they are the same, else pick a more specific alias.',
     kind: 'write',
     surfaces: ['web', 'mcp'],
     async run(ctx, input) {
@@ -1112,6 +1159,7 @@ variantDescribed(
       const clash = await findByTitle(ctx, layer, input.title);
       if (clash && clash.id !== existing?.id)
         throw conflict(`A page titled “${clash.title}” already exists.`);
+      if (input.aliases) await refuseAliasClashes(ctx, layer, existing ?? null, input.aliases);
       if (layer.showId && normTitle(input.title) !== existing?.titleNorm) {
         const team = await findByTitle(ctx, { showId: null, teamId: layer.teamId }, input.title);
         if (team)
@@ -1305,6 +1353,7 @@ variantDescribed(
       const layer = await layerOf(ctx.db, row);
       if (!edits.length && !appendMd && !appendUploadId && aliases === undefined)
         throw badRequest('Give at least one edit, append, appendUploadId or aliases.');
+      if (aliases) await refuseAliasClashes(ctx, layer, row, aliases);
       const upload = appendUploadId
         ? await readUpload(layer, appendUploadId, 'appendUploadId')
         : undefined;
@@ -1494,9 +1543,106 @@ variantDescribed(
 
 variantDescribed(
   defineOp({
+    name: 'wiki.merge',
+    description:
+      "Merge two pages of the same wiki that are about the same person, bit or topic (a duplicate made under another name): mergePageId is deleted, and its title and aliases become aliases of pageId, so every [[link]] to either name now reaches the kept page and no link needs rewriting. bodyMd is the kept page's new body: write it from both pages (wiki_get both first) — nothing of the merged page's body is kept otherwise. baseRevision (optional): the kept page's revision you read; conflict if it moved on. Both pages must be in the same wiki (wiki_move one first) and neither may be a hub or a different session's recap. Merge only when you are sure: a wrong merge loses a distinction (two people with one name); when two pages merely share a name, give one a more specific title or alias instead. Undo it by reverting both entries it adds to the change log (the deletion and the edit). Returns the kept page like wiki_upsert (compact for agents) plus merged { pageId, title } and aliasesAdded.",
+    kind: 'write',
+    surfaces: ['web', 'mcp'],
+    async run(ctx, { pageId, mergePageId, bodyMd, baseRevision, compact }) {
+      if (pageId === mergePageId) throw badRequest('pageId and mergePageId are the same page.');
+      const keep = await lockAtRevision(ctx, await loadPage(ctx, pageId, 'write'), baseRevision);
+      const gone = await loadPage(ctx, mergePageId, 'write');
+      const layer = await layerOf(ctx.db, keep);
+      if (!sameLayer(layer, await layerOf(ctx.db, gone)))
+        throw badRequest(
+          'The pages are in different wikis: move one with wiki_move first, then merge.',
+        );
+      if (gone.kind === 'hub') throw badRequest("A hub can't be merged away: merge into it.");
+      if (gone.sessionId && gone.sessionId !== keep.sessionId)
+        throw badRequest(
+          `“${gone.title}” is the recap of another session; a recap stays with its session.`,
+        );
+      const names = [gone.title, ...gone.aliases];
+      const had = new Set([keep.title, ...keep.aliases].map(normTitle));
+      const aliasesAdded = names.filter(
+        (n, i) =>
+          !had.has(normTitle(n)) && names.findIndex((m) => normTitle(m) === normTitle(n)) === i,
+      );
+      const [goneAfter] = (await ctx.db
+        .update(pages)
+        .set({ deletedAt: new Date() })
+        .where(eq(pages.id, gone.id))
+        .returning()) as [PageRow];
+      await ctx.record({
+        entity: 'wiki_page',
+        entityId: gone.id,
+        kind: 'delete',
+        summary: `Merged wiki page “${gone.title}” into “${keep.title}”`,
+        showId: gone.showId,
+        teamId: gone.teamId,
+        sessionId: gone.sessionId,
+        before: snapshot(gone),
+        after: snapshot(goneAfter),
+      });
+      const clamp = await clampCitationEnds(ctx, layer, bodyMd, keep.sessionId);
+      const relabel = relabelCitations(clamp.bodyMd, keep.sessionId);
+      checkShortCitations(relabel.bodyMd, keep.sessionId);
+      const [after] = (await ctx.db
+        .update(pages)
+        .set({
+          bodyMd: relabel.bodyMd,
+          aliases: [...keep.aliases, ...aliasesAdded],
+          revision: await nextRevision(ctx, keep),
+          updatedBy: ctx.actor.user.id,
+          updatedAt: new Date(),
+        })
+        .where(eq(pages.id, keep.id))
+        .returning()) as [PageRow];
+      await ctx.record({
+        entity: 'wiki_page',
+        entityId: keep.id,
+        kind: 'update',
+        summary: `Merged “${gone.title}” into wiki page “${keep.title}”`,
+        showId: keep.showId,
+        teamId: keep.teamId,
+        sessionId: keep.sessionId,
+        before: snapshot(keep),
+        after: snapshot(after),
+      });
+      await addRevision(ctx, after);
+      await indexWikiLinks(ctx.db, after.id, after.bodyMd, after.sessionId);
+      const cited = await savedCitations(
+        ctx,
+        layer,
+        after.bodyMd,
+        after.sessionId,
+        clamp.clamped,
+        relabel.relabeled,
+        clamp.episodeRefs,
+      );
+      const review = await pageReview(ctx, layer, after);
+      const merged = { merged: { pageId: gone.id, title: gone.title }, aliasesAdded };
+      if (compact)
+        return {
+          id: after.id,
+          title: after.title,
+          kind: after.kind,
+          revision: after.revision,
+          unresolvedLinks: await unresolvedTargets(ctx.db, layer, after.bodyMd, ctx),
+          ...cited,
+          ...review,
+          ...merged,
+        };
+      return { ...(await fullPage(ctx, after)), ...cited, ...review, ...merged };
+    },
+  }),
+);
+
+variantDescribed(
+  defineOp({
     name: 'wiki.move',
     description:
-      "Move a wiki page between a show wiki and the team's shared wiki, keeping its id, body, aliases and revision history (one new revision; undoable from the change log). pageId from wiki_list / wiki_get; then showId to move it into that show's wiki, or teamId (from teams_list, the page's own team) to move it into the team wiki. Use it to promote a person, bit or topic that turns out to span several shows: after the move, [[links]] to it on every show of the team resolve to it (unless a show has its own page of that name), and that show's other pages keep linking it. Session recaps and other pages tied to a session stay in their show. Fails with conflict when the destination already has a page of that title (merge them by hand: copy what you need with wiki_patch, then wiki_delete one); a show page can't take the title of a team page. Citations stay as written (show and team pages alike may cite sessions of any show of the team). Agents get the compact result by default, as for wiki_upsert.",
+      "Move a wiki page between a show wiki and the team's shared wiki, keeping its id, body, aliases and revision history (one new revision; undoable from the change log). pageId from wiki_list / wiki_get; then showId to move it into that show's wiki, or teamId (from teams_list, the page's own team) to move it into the team wiki. Use it to promote a person, bit or topic that turns out to span several shows: after the move, [[links]] to it on every show of the team resolve to it (unless a show has its own page of that name), and that show's other pages keep linking it. Session recaps and other pages tied to a session stay in their show. Fails with conflict when the destination already has a page of that title (if both are the same person or thing, move one and merge them with wiki_merge); a show page can't take the title of a team page. Citations stay as written (show and team pages alike may cite sessions of any show of the team). Agents get the compact result by default, as for wiki_upsert.",
     kind: 'write',
     surfaces: ['web', 'mcp'],
     async run(ctx, { pageId, showId, teamId, compact }) {
