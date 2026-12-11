@@ -22,8 +22,17 @@ Open it with **Wiki** in the top bar. It shows the wiki of the show chosen in th
 | Running bit | Running bits | Recurring jokes, segments and formats.              |
 | Session     | Sessions     | The recap of one session.                           |
 | Question    | Questions    | A question about the show, answered with citations. |
+| Show hub    | Hub          | The show's overview page.                           |
 
 **Filter by title or alias** narrows the list in every tab.
+
+## Team wiki
+
+Pages that belong to no single show (a host who appears on several shows, a topic the whole
+team covers) live in the team wiki: **Team wiki** on the Wiki page opens it, and every member of
+the team can read and edit it. Each tab of a show's wiki also lists matching team pages under
+**From the team wiki**. A page moves between the two with **Move to team wiki** and **Move to
+show…**.
 
 ## Create a page
 
@@ -44,7 +53,7 @@ You need write access to the show to edit its wiki.
 
 ## Link pages
 
-Write `[[Title]]` to link another page of the same show, or `[[Title|label]]` to show different
+Write `[[Title]]` to link another page of this show or of the team wiki, or `[[Title|label]]` to show different
 text. Titles and aliases both match; case and extra spaces are ignored. A page lists the pages that
 link to it under **Linked from**.
 

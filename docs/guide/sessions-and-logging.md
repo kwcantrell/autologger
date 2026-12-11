@@ -115,7 +115,8 @@ Every session has a frame rate and a start timecode (HH:MM:SS:FF). New sessions 
 default frame rate; set both under **Timecode settings** when you create a session, or later in
 **Details**.
 
-Frame rates: 23.976, 24, 25, 29.97, 30, 47.952, 48, 50, 59.94 and 60 fps.
+Frame rates: 23.976, 24, 25, 29.97, 30, 50, 59.94 and 60 fps (a show's default frame rate also
+offers 47.952 and 48).
 
 Change them only while the transport is stopped. Logged events keep their place against the audio
 and transcript, and their timecodes are re-read on the new clock. The change, with every event it

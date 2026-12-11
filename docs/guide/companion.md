@@ -42,8 +42,8 @@ imports next to the old one; choose it per connection under **Module Version**.
    `https://autologger.example.com`.
 3. Set **Device token** to the `ald_…` token.
 
-**Bad configuration** means the URL or token is missing. **Error** with "Device token revoked"
-means the token no longer works: create a new device and paste its token.
+**Bad configuration** means the URL or token is missing, or the URL is not valid. **Error** with
+"Device token invalid or revoked" means the token no longer works: create a new device and paste its token.
 
 ## Add buttons
 
