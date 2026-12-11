@@ -19,12 +19,14 @@ transcripts module's client); nothing else calls it. Python 3.12, uv-managed, Fa
 
 ## Layout
 
-- `src/stt/api.py` HTTP routes · `jobs.py` worker (download → decode → backend → PUT result →
-  signed callback) · `store.py` SQLite jobs/profiles · `run_format.py` the run (pure) ·
-  `text.py` profile corrections/rules/key terms (pure) · `audio.py` decode (PyAV) and levels.
+- `src/stt/api.py` HTTP routes · `jobs.py` worker, one thread per lane (fast / accurate), one
+  job at a time each (download → decode → backend → PUT result → signed callback) · `store.py`
+  SQLite jobs/profiles · `run_format.py` the run (pure) · `text.py` profile corrections/rules/key
+  terms (pure) · `audio.py` decode (PyAV) and levels.
 - `src/stt/backends/`: `base.py` is the interface (`available`, `transcribe(audio, ctx) -> Run`,
-  `estimate_sec`); `local.py` composes `asr_nemo.py` (Parakeet), `diarize.py` (TitaNet + NME-SC),
-  `tagger.py` (AST), `spans.py`; `deepgram.py` is the fallback. New models go behind this
+  `estimate_sec`); `local.py` composes `asr_nemo.py` (Parakeet), `asr_nemotron.py` (accurate mode: Nemotron,
+  loaded in a thread with a memory guard and cancel), `diarize.py` (TitaNet + NME-SC), `tagger.py`
+  (AST), `spans.py`; `deepgram.py` is the fallback. New models go behind this
   interface and are chosen in `registry.py`; see `docs/models.md` for what runs and why.
 - `scripts/`: fixture builder, dev-stack fetch, profile builder, `batch_runs.py` (many episodes,
   models loaded once), `evaluate.py`, `run_eval.py`, `summarize.py`, calibration, model fetch;
@@ -54,7 +56,11 @@ transcripts module's client); nothing else calls it. Python 3.12, uv-managed, Fa
   model needs ~66 GB, so check `free -g` first and run accurate experiments under a watchdog
   that kills *your* process if `MemAvailable` falls below ~10 GB (see `nrvo-dev:stt`,
   `eval.md`).
-  Two loads at once, or a load plus a large page cache, can push the machine into swap.
+  Two loads at once, or a load plus a large page cache, can push the machine into swap. An
+  accurate job refuses to load below `STT_ACCURATE_MIN_FREE_GB` (72) of MemAvailable, but the
+  page cache hides the real pressure: a load has frozen this machine into a reboot ("Known
+  problem" in `docs/models.md`, #525). Don't load the accurate model here without a hard memory
+  limit (a cgroup) and the user's go-ahead.
 - **Never commit** model weights, audio or transcripts (`data/` is gitignored). The only
   committed audio is the generated LibriSpeech fixture in `tests/fixtures/`.
 - **Dev data is read-only**: evaluation may SELECT from AutoLogger's dev Postgres and GET from

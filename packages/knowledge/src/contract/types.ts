@@ -92,6 +92,17 @@ export interface WikiLint {
    * moments_search and graph_entity list those moments under the wrong pages (see TagWarning).
    */
   tagWarnings: { pageId: string; title: string; kind: WikiKind; blocks: TagWarning[] }[];
+  /**
+   * Names (a title or alias, normalized) that several pages of the wiki carry: a [[link]] reaches
+   * only one of them (titles win, then the first alias). Same kind: likely one entity twice
+   * (wiki.merge); different kinds: different things sharing a name (qualify one).
+   */
+  nameClashes: {
+    name: string;
+    /** The page [[name]] resolves to. */
+    resolvesTo: string;
+    pages: { pageId: string; title: string; kind: WikiKind; as: 'title' | 'alias' }[];
+  }[];
   /** Titles and aliases too short to tag free text in the graph (see taggableName). */
   untaggableNames: { pageId: string; title: string; kind: WikiKind; names: string[] }[];
   /**
@@ -133,6 +144,7 @@ export interface WikiLint {
     toolWords: number;
     tagWarnings: number;
     untaggableNames: number;
+    nameClashes: number;
     unheardLinks: number;
     goneSessions: number;
     layout: number;
@@ -307,6 +319,11 @@ export interface WikiPage extends WikiPageSummary {
   backlinkCount: number;
   /** Sources it cites that changed after its last save (wiki.get; absent when none). */
   sourceChanges?: WikiSourceChange[];
+  /**
+   * Set when wiki.get returned only part of the body (section or claims): what bodyMd holds, and
+   * the whole body's length. Never save a partial body back as the page's body.
+   */
+  partial?: { section?: string; claims?: string[]; missingClaims?: string[]; bodyChars: number };
 }
 
 export interface WikiRevision {

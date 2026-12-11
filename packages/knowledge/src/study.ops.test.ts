@@ -279,6 +279,110 @@ describe('source changes', () => {
   });
 });
 
+describe('strict writes', () => {
+  it('create: true refuses a page whose title or alias exists, saving nothing', async () => {
+    const { agent, page } = await setup();
+    await call(agent, 'wiki.patch', { pageId: page.id, aliases: ['Retry policy'] }, 'mcp');
+    for (const title of ['Retries', 'retry policy']) {
+      const err = await call(
+        agent,
+        'wiki.upsert',
+        { showId: COURSE, kind: 'practice', title, bodyMd: 'Replaced.', create: true },
+        'mcp',
+      ).catch((e: Error) => e);
+      expect(err).toMatchObject({ code: 'conflict' });
+      expect((err as Error).message).toContain(page.id);
+    }
+    const now = await call(agent, 'wiki.get', { pageId: page.id }, 'mcp');
+    expect(now.revision).toBe(2);
+    expect(now.bodyMd).toBe(practice());
+    expect(
+      await call(
+        agent,
+        'wiki.upsert',
+        { showId: COURSE, kind: 'concept', title: 'Backoff', bodyMd: 'New.', create: true },
+        'mcp',
+      ),
+    ).toMatchObject({ title: 'Backoff', revision: 1 });
+    expect(
+      await codeOf(
+        call(agent, 'wiki.upsert', {
+          showId: COURSE,
+          kind: 'concept',
+          title: 'Backoff 2',
+          bodyMd: 'x',
+          create: true,
+          pageId: page.id,
+        }),
+      ),
+    ).toContain('create: true makes a new page');
+  });
+
+  it('strictCitations refuses quotes not found in an approved document, and passes clean ones', async () => {
+    const { agent, page } = await setup();
+    const bad = '[x](@doc:doc_retry#"retry forever")';
+    for (const p of [
+      call(
+        agent,
+        'wiki.upsert',
+        {
+          showId: COURSE,
+          kind: 'practice',
+          title: 'Strict',
+          bodyMd: `See ${bad}.`,
+          strictCitations: true,
+        },
+        'mcp',
+      ),
+      call(
+        agent,
+        'wiki.patch',
+        { pageId: page.id, append: `See ${bad}.`, strictCitations: true },
+        'mcp',
+      ),
+    ]) {
+      const err = await p.catch((e: Error) => e);
+      expect(err).toMatchObject({ code: 'bad_request' });
+      expect((err as Error).message).toMatch(/nothing was saved.*@doc:doc_retry\): gone/);
+    }
+    expect(await codeOf(call(agent, 'wiki.get', { showId: COURSE, title: 'Strict' }, 'mcp'))).toBe(
+      'not_found',
+    );
+    expect((await call(agent, 'wiki.get', { pageId: page.id }, 'mcp')).revision).toBe(1);
+    // A refused save leaves nothing behind: no change-log entry besides setup's create.
+    expect(await db.select().from(changes)).toHaveLength(1);
+    // A withdrawn document's quotes are no evidence, even word for word.
+    docs.get('doc_blog')!.withdrawn = true;
+    expect(
+      await codeOf(
+        call(
+          agent,
+          'wiki.patch',
+          {
+            pageId: page.id,
+            edits: [{ find: 'jitter —', replace: 'jitter, always —' }],
+            strictCitations: true,
+          },
+          'mcp',
+        ),
+      ),
+    ).toBe('bad_request');
+    docs.get('doc_blog')!.withdrawn = false;
+    expect(
+      await call(
+        agent,
+        'wiki.patch',
+        {
+          pageId: page.id,
+          edits: [{ find: 'jitter —', replace: 'jitter, always —' }],
+          strictCitations: true,
+        },
+        'mcp',
+      ),
+    ).toMatchObject({ revision: 2 });
+  });
+});
+
 describe('skill pages: gates, approval, export', () => {
   async function skillSetup() {
     const ctx = await setup();
@@ -869,6 +973,178 @@ describe('evidence integrity', () => {
     });
     expect((await call(owner, 'wiki.list', { showId: COURSE, citesDocument: 'doc_x' })).total).toBe(
       0,
+    );
+  });
+});
+
+describe('hub and date filters', () => {
+  it('wiki.list and wiki.search keep the pages of one topic hub, or changed since a time', async () => {
+    const { agent, page } = await setup();
+    const hub = await call(agent, 'wiki.upsert', {
+      showId: COURSE,
+      kind: 'concept',
+      title: 'Reliability',
+      aliases: ['Resilience'],
+      bodyMd: 'Keeping calls working.',
+    });
+    await call(agent, 'wiki.patch', {
+      pageId: page.id,
+      edits: [{ find: '## Summary', replace: '**Hub:** [[resilience]]\n\n## Summary' }],
+    });
+    const other = await call(agent, 'wiki.upsert', {
+      showId: COURSE,
+      kind: 'risk',
+      title: 'Cost blowups',
+      bodyMd: '**Hub:** [[Spending]]\n\n## Summary\nRetries cost money.',
+    });
+    const titles = (r: { pages: { title: string }[] }) => r.pages.map((p) => p.title);
+    for (const h of ['Reliability', 'RESILIENCE', hub.id])
+      expect(titles(await call(agent, 'wiki.list', { showId: COURSE, hub: h }, 'mcp'))).toEqual([
+        'Retries',
+      ]);
+    // A hub no page has yet still filters by the name written on the hub lines.
+    expect(
+      titles(await call(agent, 'wiki.list', { showId: COURSE, hub: 'spending' }, 'mcp')),
+    ).toEqual(['Cost blowups']);
+    const hits = await call(
+      agent,
+      'wiki.search',
+      { showId: COURSE, query: 'retries', hub: 'Reliability' },
+      'mcp',
+    );
+    expect(hits.hits.map((h: { pageId: string }) => h.pageId)).toEqual([page.id]);
+
+    await db.execute(
+      sql`update knowledge.wiki_pages set updated_at = '2026-01-01' where id <> ${other.id}`,
+    );
+    expect(
+      titles(await call(agent, 'wiki.list', { showId: COURSE, updatedSince: '2026-06-01' }, 'mcp')),
+    ).toEqual(['Cost blowups']);
+    const recent = await call(
+      agent,
+      'wiki.search',
+      { showId: COURSE, query: 'retries', updatedSince: '2026-06-01' },
+      'mcp',
+    );
+    expect(recent.hits.map((h: { pageId: string }) => h.pageId)).toEqual([other.id]);
+    expect(
+      await codeOf(call(agent, 'wiki.list', { showId: COURSE, updatedSince: 'last week' }, 'mcp')),
+    ).not.toBe('ok');
+    expect(
+      await codeOf(call(agent, 'wiki.list', { showId: COURSE, hub: 'wiki_nope0' }, 'mcp')),
+    ).toBe('not_found');
+    // A time without a zone is refused (it would depend on the server's).
+    expect(
+      await codeOf(
+        call(agent, 'wiki.list', { showId: COURSE, updatedSince: '2026-06-01T12:00' }, 'mcp'),
+      ),
+    ).not.toBe('ok');
+    // Spacing and case on the hub line don't matter.
+    await call(agent, 'wiki.upsert', {
+      showId: COURSE,
+      kind: 'risk',
+      title: 'Spaced',
+      bodyMd: '**Hub:** [[  reliability\t]]\n\n## Summary\nx',
+    });
+    expect(
+      (await call(agent, 'wiki.list', { showId: COURSE, hub: 'Reliability' }, 'mcp')).pages.map(
+        (p: { title: string }) => p.title,
+      ),
+    ).toEqual(['Retries', 'Spaced']);
+    // A page of another team's wiki is not found as a hub.
+    const elsewhere = await call(agent, 'wiki.upsert', {
+      teamId: 'team_study',
+      kind: 'concept',
+      title: 'Elsewhere',
+      bodyMd: 'x',
+    });
+    await db.execute(
+      sql`insert into kernel.teams (id, name) values ('team_other', 'Other') on conflict do nothing`,
+    );
+    await db.execute(
+      sql`update knowledge.wiki_pages set team_id = 'team_other' where id = ${elsewhere.id}`,
+    );
+    expect(
+      await codeOf(call(agent, 'wiki.list', { showId: COURSE, hub: elsewhere.id }, 'mcp')),
+    ).toBe('not_found');
+  });
+});
+
+describe('smaller reads', () => {
+  it('wiki.get returns one section, chosen claims, or no backlinks list', async () => {
+    const { agent, page } = await setup();
+    await call(agent, 'wiki.upsert', {
+      showId: COURSE,
+      kind: 'concept',
+      title: 'Reliability',
+      bodyMd: 'See [[Retries]].',
+    });
+    const full = await call(agent, 'wiki.get', { pageId: page.id }, 'mcp');
+    expect(full.backlinks).toHaveLength(1);
+    expect(full.partial).toBeUndefined();
+
+    const sec = await call(agent, 'wiki.get', { pageId: page.id, section: 'claims' }, 'mcp');
+    expect(sec.bodyMd.startsWith('## Claims\n- Retry 529s')).toBe(true);
+    expect(sec.bodyMd).not.toContain('## Summary');
+    expect(sec.partial).toEqual({ section: 'Claims', bodyChars: full.bodyMd.length });
+    const err = await call(agent, 'wiki.get', { pageId: page.id, section: 'Setup' }, 'mcp').catch(
+      (e: Error) => e,
+    );
+    expect(err).toMatchObject({ code: 'bad_request' });
+    expect((err as Error).message).toContain('Its headings: Summary; Claims');
+
+    const one = await call(
+      agent,
+      'wiki.get',
+      { showId: COURSE, title: 'Retries', claims: ['claim-2', 'claim-9'], backlinks: false },
+      'mcp',
+    );
+    expect(one.bodyMd).toMatch(/^- Cap retries at five — status: contested/);
+    expect(one.bodyMd.split('\n')).toHaveLength(1);
+    expect(one.partial).toMatchObject({ claims: ['claim-2'], missingClaims: ['claim-9'] });
+    expect(one.backlinks).toEqual([]);
+    expect(one.backlinkCount).toBe(1);
+    expect(
+      await codeOf(call(agent, 'wiki.get', { pageId: page.id, claims: ['claim-7'] }, 'mcp')),
+    ).toBe('bad_request');
+  });
+
+  it('wiki.claims finds claims by words, status, tag, document and page', async () => {
+    const { agent, page } = await setup();
+    await call(agent, 'wiki.patch', {
+      pageId: page.id,
+      append: `- Old advice: retry at once — status: superseded; applies: any; checked: ${today}; [errors](@doc:doc_retry#"retry with exponential backoff")`,
+    });
+    const anchors = (r: { claims: { anchor: string }[] }) => r.claims.map((c) => c.anchor);
+    const all = await call(agent, 'wiki.claims', { showId: COURSE }, 'mcp');
+    expect(anchors(all)).toEqual(['claim-1', 'claim-2']);
+    expect(all.claims[0]).toMatchObject({
+      pageId: page.id,
+      title: 'Retries',
+      link: '[[Retries#claim-1]]',
+      status: 'consensus',
+      tags: ['latency'],
+      docIds: ['doc_retry'],
+      sources: 1,
+      rank: null,
+    });
+    expect(
+      anchors(await call(agent, 'wiki.claims', { showId: COURSE, query: 'cap five' }, 'mcp')),
+    ).toEqual(['claim-2']);
+    expect(
+      anchors(await call(agent, 'wiki.claims', { showId: COURSE, status: ['superseded'] }, 'mcp')),
+    ).toEqual(['claim-3']);
+    expect(
+      anchors(await call(agent, 'wiki.claims', { showId: COURSE, tags: ['latency'] }, 'mcp')),
+    ).toEqual(['claim-1']);
+    expect(
+      anchors(await call(agent, 'wiki.claims', { showId: COURSE, documentId: 'doc_blog' }, 'mcp')),
+    ).toEqual(['claim-2']);
+    const paged = await call(agent, 'wiki.claims', { showId: COURSE, limit: 1 }, 'mcp');
+    expect(paged.nextOffset).toBe(1);
+    const outsider = await makeActor('mcp');
+    expect(await codeOf(call(outsider, 'wiki.claims', { showId: COURSE }, 'mcp'))).toBe(
+      'not_found',
     );
   });
 });

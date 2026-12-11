@@ -22,7 +22,9 @@ Citations · How links tag moments · Aliases · Audience comments · Formatting
   named …".
 - Link team pages like any other page; edit them with `wiki_upsert {teamId}` / `wiki_patch`.
   Never create a show page with a team page's title (the save fails with `conflict`).
-  `wiki_move {pageId, teamId}` promotes a show page to the team wiki, keeping history and links.
+  `wiki_move {pageId, teamId}` promotes a show page to the team wiki, keeping history and links;
+  `wiki_merge {pageId, mergePageId, bodyMd}` folds the duplicate `mergePageId` into `pageId` (same
+  wiki; its names become aliases).
 - Any page may cite sessions of any show of the team.
 - The wiki is a knowledge base: back facts with citations. Never invent biography; create a page
   only for someone or something that will matter again.
@@ -35,7 +37,9 @@ Citations · How links tag moments · Aliases · Audience comments · Formatting
   show and the team wiki and reuse exact titles. `citesSession: <sessionId>` lists the pages
   citing a session, with their ranges. Then `wiki_get` the pages you will change.
 - **Update, don't duplicate.** `wiki_upsert` without `pageId` matches by title or alias, so reuse
-  the existing title. Keep a page's structure and tone; change only what you need. Don't replace a
+  the existing title. When you mean a new page, pass `create: true`: if another writer made a
+  page with that title or alias meanwhile, the call fails with `conflict` naming it (nothing is
+  saved) instead of replacing it — read that page and update it. Keep a page's structure and tone; change only what you need. Don't replace a
   detailed recap with a short one: add to it.
 - **Small edits** with `wiki_patch`: `edits: [{ find, replace }]` (each `find` must match exactly
   once) and/or `append` (needs no `wiki_get`). Aliases alone: `wiki_patch {pageId, aliases}`.
@@ -289,6 +293,8 @@ viewers. Aliases tag topics, events and transcript lines too, so **specific name
   Kreischer").
 
 `graph_entities` lists a name that tags a large share of topics and events as `broadNames`.
+An alias another page of the wiki already has (as title or alias) fails with `conflict` naming
+it: merge the pages with `wiki_merge` if they are the same, else pick a more specific alias.
 
 ## Audience comments
 

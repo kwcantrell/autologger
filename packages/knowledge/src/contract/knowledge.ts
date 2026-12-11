@@ -102,6 +102,76 @@ export function parseHeading(line: string): [string, string, string] | null {
 }
 
 const HEADING = { exec: parseHeading };
+
+/** A heading of a page and the lines it covers (its subsections included), as line indexes. */
+export interface PageOutlineItem {
+  /** Headings from the top of the page down to this one, as read. */
+  trail: string[];
+  level: number;
+  /** The heading's line, and the line after the last one it covers (exclusive). */
+  from: number;
+  to: number;
+}
+
+/** The headings of a body (not inside code fences), each with the lines it covers. */
+export function pageOutline(bodyMd: string): PageOutlineItem[] {
+  const lines = bodyMd.split('\n');
+  const out: PageOutlineItem[] = [];
+  const open: PageOutlineItem[] = [];
+  let fence: string | null = null;
+  lines.forEach((line, n) => {
+    const f = FENCE.exec(line);
+    if (f) {
+      fence = fence ? (line.trimStart().startsWith(fence) ? null : fence) : f[1]!;
+      return;
+    }
+    if (fence) return;
+    const h = parseHeading(line);
+    if (!h) return;
+    const level = h[1].length;
+    while (open.length && open.at(-1)!.level >= level) open.pop()!.to = n;
+    const item = {
+      trail: [...open.map((o) => o.trail.at(-1)!), plainText(h[2]).trim()],
+      level,
+      from: n,
+      to: lines.length,
+    };
+    open.push(item);
+    out.push(item);
+  });
+  return out;
+}
+
+const normHeading = (s: string) => s.replace(/\s+/g, ' ').trim().toLowerCase();
+
+/**
+ * The part of a body under the heading `want` (case and spacing ignored), from its heading line
+ * through its subsections: `want` is a heading trail as wiki.search returns it ("Claims",
+ * "Setup > Install") or a heading's own text. `matches` lists the candidates when none or several
+ * fit, and the page's headings when none does.
+ */
+export function sectionExcerpt(
+  bodyMd: string,
+  want: string,
+): { trail: string[]; markdown: string } | { trail: null; matches: string[]; ambiguous: boolean } {
+  const outline = pageOutline(bodyMd);
+  const w = normHeading(want);
+  const byTrail = outline.filter((o) => normHeading(o.trail.join(' > ')) === w);
+  const found = byTrail.length
+    ? byTrail
+    : outline.filter((o) => normHeading(o.trail.at(-1)!) === w);
+  if (found.length !== 1)
+    return {
+      trail: null,
+      matches: (found.length ? found : outline).map((o) => o.trail.join(' > ')),
+      ambiguous: found.length > 1,
+    };
+  const o = found[0]!;
+  return {
+    trail: o.trail,
+    markdown: bodyMd.split('\n').slice(o.from, o.to).join('\n').replace(/\s+$/, ''),
+  };
+}
 const LIST_ITEM = /^\s*(?:[-*+]|\d{1,3}[.)])\s+/;
 
 /** What a block is: a list item, a table row or a paragraph. */
