@@ -19,6 +19,7 @@ import './mcp.ts';
 import { personalTeams } from './schema.ts';
 
 configureHost({
+  appName: 'Study',
   publicUrl: env.publicUrl,
   isProd,
   devLogin: env.devLogin,

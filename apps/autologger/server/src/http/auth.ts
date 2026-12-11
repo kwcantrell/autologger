@@ -5,6 +5,7 @@ import { configureHost } from '@autologger/host';
 import { env, googleConfigured, isProd } from '../env.ts';
 
 configureHost({
+  appName: 'AutoLogger',
   publicUrl: env.publicUrl,
   isProd,
   devLogin: env.devLogin,

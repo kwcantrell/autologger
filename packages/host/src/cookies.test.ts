@@ -4,6 +4,7 @@ import { configureHost, hostConfigProblem } from './config.ts';
 
 const configure = (cookiePrefix: string) =>
   configureHost({
+    appName: 'Test',
     publicUrl: 'http://localhost:5173',
     isProd: false,
     devLogin: false,
@@ -61,6 +62,7 @@ describe('DEV_LOGIN', () => {
     expect(hostConfigProblem({ devLogin: false, publicUrl: 'https://x.example' })).toBeNull();
     expect(() =>
       configureHost({
+        appName: 'Test',
         publicUrl: 'https://study.example.com',
         isProd: false,
         devLogin: true,

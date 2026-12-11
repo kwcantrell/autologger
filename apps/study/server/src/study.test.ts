@@ -669,6 +669,9 @@ describe('OAuth connectors', () => {
     const user = await signUp('oauth@example.test');
     const space = await call(user, 'spaces.create', { name: 'OAuth', code: 'OAU' });
     const json = { 'content-type': 'application/json' };
+    // OAuth discovery names this app, not another one on the platform.
+    const resource = await app.request('/.well-known/oauth-protected-resource');
+    expect(((await resource.json()) as { resource_name: string }).resource_name).toBe('Study');
     const reg = await app.request('/oauth/register', {
       method: 'POST',
       headers: json,
