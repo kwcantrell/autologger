@@ -1,33 +1,43 @@
 #!/usr/bin/env node
 // Mechanical checks for the repo's agent and human docs: references that can be proved wrong
 // without reading code. Prints one finding per line, `file:line: kind: reference: problem`, and
-// exits 1 when it finds any. Run from the repo root:
+// exits 1 when it finds any (a summary line goes to stderr either way). Run it from anywhere in
+// the repo; file arguments are relative to where you run it:
 //
 //   node plugins/autologger-dev/skills/audit-docs/check-refs.mjs [files…]
 //
 // With no files it checks every CLAUDE.md, README.md, ARCHITECTURE.md, docs/**/*.md and the
 // plugins' skills, agents, references and SECURITY.md (not their evals). Checks:
 //   path    a repo path (apps/…, packages/…, plugins/…, docs/…, .github/…) that doesn't exist
-//   link    a relative Markdown link that doesn't resolve
+//   link    a relative Markdown link (not a URL, `#anchor` or `/site` path) that doesn't resolve;
+//           links inside fenced code blocks are skipped (paths there are still checked)
 //   skill   a `<plugin>:<name>` reference to one of this repo's plugins with no such skill/agent
-//   npm     `-w <workspace>` naming no workspace, or `npm run <script> -w <ws>` with no such script
+//   npm     `-w <ws>` / `--workspace[=] <ws>` naming no workspace, or `npm run <script> -w <ws>`
+//           with no such script
 // Skipped: placeholders (<name>, *, {a,b}, …); build output (dist/, node_modules/); lines that say
-// the path is old ("was", "before", "pre-move", "renamed from"); the first column of a table whose
-// header starts with "Was"; paths that exist relative to the file's own folder; and paths a file
+// the path is old ("was", "pre-move", "renamed from", "used to", "formerly", ~~struck~~); the first column of a table whose
+// header starts with "Was"; paths that exist relative to the file's own folder or that git ignores
+// on purpose (local data); and paths a file
 // allows on purpose with a comment `<!-- check-refs: allow apps/server apps/web -->` (examples of
 // an old layout).
 
 import { execFileSync } from 'node:child_process';
 import { existsSync, readFileSync } from 'node:fs';
-import { dirname, join, normalize } from 'node:path';
+import { dirname, join, normalize, relative, resolve } from 'node:path';
 
 const git = (...args) => execFileSync('git', args, { encoding: 'utf8' }).trim();
+// NUL-separated, so unusual file names aren't quoted.
+const gitList = (...args) =>
+  execFileSync('git', [...args, '-z'], { encoding: 'utf8' })
+    .split('\0')
+    .filter(Boolean);
 const root = git('rev-parse', '--show-toplevel');
+// File arguments are relative to where the command runs; everything after this is repo-relative.
+const argFiles = process.argv.slice(2).map((f) => relative(root, resolve(f)));
 process.chdir(root);
 
 const defaultFiles = () =>
-  git('ls-files', '*.md')
-    .split('\n')
+  gitList('ls-files', '*.md')
     .filter(
       (f) =>
         /(^|\/)(CLAUDE|README|ARCHITECTURE|SECURITY)\.md$/.test(f) ||
@@ -36,20 +46,21 @@ const defaultFiles = () =>
     )
     .filter((f) => !f.includes('node_modules/'));
 
-// What exists = what git tracks (files and their folders), so a stale folder left on disk (old
-// node_modules, build output) doesn't hide a missing path, and CI and a laptop agree.
+// What exists = what git tracks or would track (new files not yet added count; ignored folders
+// such as an old node_modules don't), so a leftover folder on disk doesn't hide a missing path,
+// and CI and a laptop agree.
 const tracked = new Set();
-for (const f of git('ls-files').split('\n')) {
+for (const f of gitList('ls-files', '-co', '--exclude-standard')) {
   const parts = f.split('/');
   for (let i = 1; i <= parts.length; i++) tracked.add(parts.slice(0, i).join('/'));
 }
 const exists = (p) => tracked.has(normalize(p).replace(/\/$/, ''));
 
-const files = process.argv.length > 2 ? process.argv.slice(2) : defaultFiles();
+const files = argFiles.length ? argFiles : defaultFiles();
 
 // Workspaces: name → scripts.
 const workspaces = new Map();
-for (const pj of git('ls-files', '*package.json').split('\n')) {
+for (const pj of gitList('ls-files', '*package.json')) {
   if (pj.includes('node_modules/')) continue;
   try {
     const p = JSON.parse(readFileSync(pj, 'utf8'));
@@ -58,10 +69,7 @@ for (const pj of git('ls-files', '*package.json').split('\n')) {
 }
 
 const PLUGINS = new Set(
-  git('ls-files', 'plugins/*/.claude-plugin/plugin.json')
-    .split('\n')
-    .filter(Boolean)
-    .map((f) => f.split('/')[1]),
+  gitList('ls-files', 'plugins/*/.claude-plugin/plugin.json').map((f) => f.split('/')[1]),
 );
 const pluginHas = (plugin, name) =>
   exists(`plugins/${plugin}/skills/${name}/SKILL.md`) ||
@@ -70,13 +78,28 @@ const pluginHas = (plugin, name) =>
 const PATH_RE =
   /(?<![\w./-])((?:apps|packages|plugins|docs|\.github|\.claude-plugin)\/[A-Za-z0-9_.@/-]*[A-Za-z0-9_/])/g;
 const PLACEHOLDER = /[<>*{}…]|\.\.\.|XXX/;
-const HISTORICAL = /\b(was|were|before|pre-move|renamed from|used to|old path|formerly)\b|~~/i;
-const LINK_RE = /\]\(((?:\.\.?\/)[^)#\s]*)/g;
+const HISTORICAL = /\b(was|were|pre-move|renamed from|used to|old path|formerly)\b|~~/i;
+// Any link target that isn't a URL (scheme:), an anchor (#…) or a site path (/…).
+// Wiki citation examples (`(@doc:…)`, `(@<sessionId>:…)`) and placeholders aren't file links.
+const LINK_RE = /\]\((?![a-z][\w+.-]*:|[#/@<…])([^)#\s]+)/gi;
 const SKILL_RE = /(?<![\w/@.-])([a-z][\w-]*):([a-z][\w-]*)\b/g;
-const NPM_W_RE = /npm (?:run (\S+)|test|ci|install)?[^`\n]*?-w\s+(@?[\w./-]+)/g;
+const NPM_W_RE =
+  /npm (?:run (?:-w\s+\S+\s+|--workspace[=\s]\S+\s+)?([\w:.-]+)|test|ci|install)?[^`\n]*?(?:-w\s+|--workspace[=\s])(@?[\w./-]+)/g;
+
+// A path git ignores on purpose (local data, caches) is a real place even when it isn't there.
+const ignored = (p) => {
+  try {
+    // `p/x` too: a `data/` rule only matches a folder, which may not exist here.
+    execFileSync('git', ['check-ignore', '--no-index', p, `${p}/x`], { stdio: 'ignore' });
+    return true;
+  } catch {
+    return false;
+  }
+};
 
 const existsFor = (file, p) =>
   exists(p) ||
+  ignored(p) ||
   exists(join(dirname(file), p)) ||
   // `.claude-plugin/plugin.json` in a plugin-tree diagram means any plugin's.
   (p.startsWith('.claude-plugin/') && [...PLUGINS].some((pl) => exists(`plugins/${pl}/${p}`)));
@@ -107,7 +130,7 @@ for (const file of files) {
     const historical = HISTORICAL.test(text);
 
     for (const m of checked.matchAll(PATH_RE)) {
-      let p = m[1].replace(/[.:,;)]+$/, '').replace(/:\d+(-\d+)?$/, '');
+      let p = m[1];
       const tail = checked.slice(m.index + m[1].length);
       if (PLACEHOLDER.test(p) || /^[-.]?[<*{]/.test(tail) || historical) continue;
       if (/(^|\/)(dist|node_modules)(\/|$)/.test(p)) continue;
@@ -119,6 +142,7 @@ for (const file of files) {
     if (!fenced)
       for (const m of text.matchAll(LINK_RE)) {
         const target = normalize(join(dirname(file), m[1]));
+        if (PLACEHOLDER.test(m[1])) continue;
         if (!exists(target)) report(file, n, 'link', m[1], `resolves to ${target}, missing`);
       }
 
