@@ -841,6 +841,36 @@ describe('question pages and citations', () => {
 });
 
 describe('source changes since a page was saved', () => {
+  it('reports nothing about a cited session the reader cannot read', async () => {
+    const fx = await studio();
+    const other = await call(fx.owner, 'shows.create', { teamId: fx.team.id, name: 'Other' });
+    const hidden = await call(fx.owner, 'sessions.create', { showId: other.id, title: 'H_01' });
+    await seedTranscript(hidden.id, [{ startSec: 10, endSec: 20, text: 'a secret' }]);
+    const page = await call(fx.owner, 'wiki.upsert', {
+      showId: fx.show.id,
+      kind: 'topic',
+      title: 'Crossover',
+      bodyMd: `Said [there](@${hidden.id}:10-20).`,
+    });
+    await call(fx.owner, 'transcript.edit', {
+      sessionId: hidden.id,
+      edits: [{ at: 10, text: 'A secret.' }],
+    });
+    expect((await call(fx.owner, 'wiki.get', { pageId: page.id })).sourceChanges).toHaveLength(1);
+    const viewer = await makeUser(`viewer-${newId('x')}@example.com`);
+    await call(fx.owner, 'teams.invite', { teamId: fx.team.id, email: viewer.user.email });
+    await call(fx.owner, 'teams.setGrant', {
+      teamId: fx.team.id,
+      userId: viewer.user.id,
+      showId: fx.show.id,
+      access: 'read',
+    });
+    expect((await call(viewer, 'wiki.get', { pageId: page.id })).sourceChanges).toBeUndefined();
+    expect(
+      (await call(viewer, 'wiki.list', { showId: fx.show.id, sourcesChanged: true })).pages,
+    ).toEqual([]);
+  });
+
   it('flags pages whose cited ranges were edited or re-transcribed, until saved again', async () => {
     const fx = await studio();
     await seedTranscript(fx.session.id, [

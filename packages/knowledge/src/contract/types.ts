@@ -291,8 +291,8 @@ export interface WikiSourceChange {
   /** The cited document of document changes, with its title. */
   documentId?: string;
   title?: string;
-  /** When (the latest such change). */
-  at: string;
+  /** When (the latest such change); absent for a document whose withdrawal time is unknown. */
+  at?: string;
   /** How many of the page's citations of that source or document it concerns. */
   citations: number;
   /** transcript_edited: the edited ranges near cited ones (seconds; first 5). */

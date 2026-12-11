@@ -141,7 +141,7 @@ export async function pageSourceChanges(
           kind: 'document_withdrawn',
           documentId: docId,
           title: d.title ?? d.url,
-          at: (d.decidedAt ?? page.updatedAt).toISOString(),
+          ...(d.decidedAt ? { at: d.decidedAt.toISOString() } : {}),
           citations: n,
         });
       else if (d.changedAt && d.changedAt > page.updatedAt)

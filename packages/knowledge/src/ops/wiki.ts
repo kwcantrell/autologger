@@ -120,14 +120,15 @@ variantDescribed(
       },
     ): Promise<WikiList> {
       const layer = await requireLayer(ctx, { showId, teamId }, 'read');
+      // Only the pages the other cheap filters keep, and only the columns the check needs.
       const changes = sourcesChanged
         ? await sourceChangesIn(
             ctx,
             layer,
             await ctx.db
-              .select()
+              .select({ id: pages.id, showId: pages.showId, updatedAt: pages.updatedAt })
               .from(pages)
-              .where(and(live, inLayer(layer))),
+              .where(and(live, inLayer(layer), kind ? eq(pages.kind, kind) : undefined)),
           )
         : undefined;
       const citesDocument = citesDocumentInput(rest);
@@ -301,7 +302,11 @@ async function sessionAudioEnds(
 }
 
 /** The source changes of pages of one wiki, transcript changes kept to sources the actor reads. */
-function sourceChangesIn(ctx: Ctx, layer: Layer, rows: PageRow[]) {
+function sourceChangesIn(
+  ctx: Ctx,
+  layer: Layer,
+  rows: { id: string; showId: string | null; updatedAt: Date }[],
+) {
   return pageSourceChanges(
     ctx,
     rows,

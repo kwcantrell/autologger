@@ -3,7 +3,7 @@
 // for it, through its host, to tell a page whose citations a later edit touched.
 
 import type { DbOrTx } from '@nrvo/kernel';
-import { and, eq, gt, inArray, ne } from 'drizzle-orm';
+import { and, eq, gt, inArray } from 'drizzle-orm';
 import { sttRuns, transcriptEdits } from './schema.ts';
 
 export interface TranscriptChange {
@@ -15,7 +15,11 @@ export interface TranscriptChange {
   at: Date;
 }
 
-/** Edits (not conflicts) and active runs of these sources made after `since`, oldest first. */
+/**
+ * Applied edits and active runs of these sources made after `since`, oldest first. A run counts
+ * by when it was made (stt_runs keep no activation time), so switching back to an older run is
+ * not reported.
+ */
 export async function transcriptChangesSince(
   db: DbOrTx,
   sourceIds: string[],
@@ -34,7 +38,8 @@ export async function transcriptChangesSince(
       and(
         inArray(transcriptEdits.sessionId, sourceIds),
         gt(transcriptEdits.createdAt, since),
-        ne(transcriptEdits.status, 'conflict'),
+        // Applied only: a conflict changed nothing, a satisfied edit found the words already so.
+        eq(transcriptEdits.status, 'applied'),
       ),
     );
   const runs = await db
