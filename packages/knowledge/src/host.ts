@@ -161,7 +161,7 @@ export interface KnowledgeHost {
 /** A change to a source's transcript (see KnowledgeHost.transcriptChanges). */
 export interface SourceTranscriptChange {
   sourceId: string;
-  /** `edit`: words or a speaker in [startSec, endSec]; `retranscribed`: the whole transcript. */
+  /** `edit`: words or a speaker in [startSec, endSec]; `retranscribed`: the whole transcript (replaced or switched). */
   kind: 'edit' | 'retranscribed';
   startSec: number | null;
   endSec: number | null;

@@ -50,9 +50,7 @@ vectors, never generated prose.
 ## Data model
 
 ```
-audio_segments ──< stt_runs (immutable; blob in S3)
-      │                 │
-      │ active_run_id ──┘
+audio_segments ──< stt_runs (words immutable; only active / switched_at change; blob in S3)
       │
 sessions ──< transcript_edits (time-anchored, change-logged, undoable)
       │
@@ -67,17 +65,18 @@ teams ──< speakers ──< speaker_voiceprints (opt-in, deletable)
 
 ### `stt_runs`
 
-| column                                      | notes                                                                                           |
-| ------------------------------------------- | ----------------------------------------------------------------------------------------------- |
-| `id`, `session_id`, `audio_segment_id`      |                                                                                                 |
-| `kind`                                      | `chunk` (near-live, provisional), `final`, `imported` (Deepgram migration, `transcript.import`) |
-| `chunk_index`                               | for `chunk` runs                                                                                |
-| `model`, `model_version`, `profile_version` | what produced it; lets us compare runs                                                          |
-| `status`                                    | `queued`, `running`, `done`, `failed`                                                           |
-| `blob_key`                                  | S3 key of the run JSON (gzip)                                                                   |
-| `stats`                                     | word count, mean confidence, speakers found, duration                                           |
+| column                                      | notes                                                                                              |
+| ------------------------------------------- | -------------------------------------------------------------------------------------------------- |
+| `id`, `session_id`, `audio_segment_id`      |                                                                                                    |
+| `kind`                                      | `chunk` (near-live, provisional), `final`, `imported` (Deepgram migration, `transcript.import`)    |
+| `chunk_index`                               | for `chunk` runs                                                                                   |
+| `model`, `model_version`, `profile_version` | what produced it; lets us compare runs                                                             |
+| `status`                                    | `queued`, `running`, `done`, `failed`                                                              |
+| `blob_key`                                  | S3 key of the run JSON (gzip)                                                                      |
+| `stats`                                     | word count, mean confidence, speakers found, duration                                              |
+| `active`, `switched_at`                     | the run the transcript is built from; when it last became or stopped being it (wiki sourceChanges) |
 
-`audio_segments.active_run_id` points at the run the read model uses. A `final` run replaces
+The active run (`active`, one per recording) is the one the read model uses. A `final` run replaces
 the segment's `chunk` runs. Older runs stay (cheap in S3) so a run can be compared or reverted.
 
 ### Run format (`TranscriptRun` v1, in `packages/transcripts/src/contract/transcriptRun.ts`)
@@ -299,7 +298,7 @@ search audio windows. This can also replace `EMBED_URL` for text later; until th
 
 **Import / upload (default).** `media.completeUpload` / YouTube import → worker `transcribe` job
 → `POST /v1/jobs` (final) → callback → worker stores `stt_runs`, matches speakers, switches
-`active_run_id`, re-anchors edits, resolves the read model, queues `embed` (now mostly storing
+the active run (`stt_runs.active`, `switched_at`), re-anchors edits, resolves the read model, queues `embed` (now mostly storing
 vectors the run already carries).
 
 **Live recording.** Each MediaRecorder chunk upload → `chunk` job chained with `prevState` →
@@ -413,7 +412,8 @@ Built on branch `transcripts-v2-phase1`. Where it differs from the sections abov
   changed turns); no range argument was needed (a 2 h session resolves in well under a second).
 - **Undo**: an edit cannot be undone while a later edit covers any of its words (the analogue of
   "only the newest change to an item"). Run switches (`stt_run`) undo by switching back; the run
-  switched away from is kept so redo works.
+  switched away from is kept so redo works. An undo is a switch too: it sets `switched_at`, so
+  wiki pages citing the session show it as `retranscribed` again.
 - **Speakers**: a name in `transcript.edit` finds or creates a team `speakers` row; generic labels
   ("Speaker 3") stay label-only. `speakerLabel` renames map a transcriber's cluster for the session
   (`session_speakers`), carried to a new run by time overlap.
@@ -448,8 +448,8 @@ Built on branch `transcripts-v2-phase1`. Where it differs from the sections abov
   of transcript changes, the transcribe job, the migration) takes
   `pg_advisory_xact_lock(hashtext('transcript:' || sessionId))` (`lockTranscript`, packages/transcripts). Edit order
   comes from a database sequence (`transcript_edits.seq`).
-- **Undo**: `transcript.promote` is recorded (entity `show_transcription`, needs show
-  management to undo). The worker's rule edits are in the change log as the worker's (one group
+- **Undo**: `transcript.promote` and `shows.update` are recorded (entity `show_transcription`;
+  `shows.update`'s other settings as `show_settings`; needs show management to undo). The worker's rule edits are in the change log as the worker's (one group
   per job). The later-edit check also guards redo and is per lane.
 
 ## Module (platform step 3)

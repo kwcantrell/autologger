@@ -193,7 +193,7 @@ defineOp({
 defineOp({
   name: 'shows.update',
   description:
-    'Change show settings (owner/admin of the show’s team; showId from shows_list). Only the fields you pass change: name, code (session-title prefix, uppercased), defaultFrameRate (for new sessions), titleSuffix (default title of new sessions created without one: "date" = CODE + date, "episode" = CODE + episode number, "none" = the show name) and nextEpisode (the episode number the next session gets). Transcription: `smartFormat` (default true) toggles Deepgram smart formatting of numbers, dates and currency; turn it off for technical or math talk, where it turns "x squared" into "x2". `keyTerms` replaces the list of key terms (names and jargon such as "dx" or "L’Hôpital") the transcriber should favour: at most 50 terms of up to 50 characters and 1000 characters in total, duplicates dropped, [] clears it. Every term is sent with every transcription of the show, and the transcriber pushes key terms into audio that doesn’t contain them (a guest’s name turning up in other episodes), so keep show-wide terms to names and jargon that recur in every session (hosts, the show’s name) and set per-episode terms such as guest names on the session (sessions_update keyTerms). A finished transcribe job’s `progress` (jobs_list) reports how often each key term appears in the new transcript; an unexpected count flags this. `transcriptRules` replaces the ordered list of find/replace rules applied to every new transcription before it is stored (and again on every re-transcription), e.g. `{ find: "doctor", replace: "dr", wholeWord: true }`: at most 100 rules, `find` and `replace` up to 200 characters. `find` is plain text unless `regex: true`, then a PostgreSQL regular expression (the same dialect as transcript_find; `\\1`…`\\9` in `replace` insert capture groups). `wholeWord` only matches where `find` is not part of a longer word; matching is case-insensitive unless `caseSensitive: true`. Literal (non-regex) case-insensitive rules keep the case of each match unless `preserveCase: false`: a match starting with a capital gets its replacement capitalised ("The doctor" with `the doctor → the dr` gives "The dr"), an ALL CAPS match gets a one-word replacement upper-cased, and a replacement with a capital after its first letter ("FUBU", "iPhone") always goes in as written; inside a web address, domain or handle a lower-case match stays lower case (`Satva → Saatva` turns "satva.com" into "saatva.com"). Rules run in order, each seeing the output of the ones before it. [] clears them. Invalid regexes and regexes that match empty text are rejected (bad_request). In the transcription job each rule may run at most 2 s; a rule that fails or times out is skipped and named in the job result. Transcription settings apply to transcriptions that run from now on; to apply them to audio already transcribed, re-transcribe the session (media_retranscribe), or apply the rules to the existing transcript with transcript_replace, which keeps manual edits. Engine: `transcriptionEngine` is `deepgram` (the default) or `stt`, the self-hosted transcription service (fails with unavailable when the server has no stt service, STT_URL). With `stt`, AutoLogger also sends a team vocabulary built from show key terms, wiki people, bits and topics, speaker names, names and web addresses agents corrected in transcripts, chapter titles and ad-read events; key terms still apply per job. `transcriptionQuality` (stt only): `fast` (default, about 80× real time) or `accurate` (a slower speech model, about 7× real time, better on numbers and exact wording). `transcriptionStyle` (stt accurate only): `verbatim` keeps fillers, repetitions and false starts (exact quotes and citations), `clean` drops them; null leaves the model’s default (verbatim). `accurateRerun` (stt only, default false): each night (STT_RERUN_HOUR, the server’s local time) the worker re-transcribes this show’s recordings whose active transcript was made in fast mode, in accurate mode; edits carry over (they re-anchor onto the new run; conflicts show in transcript_review). Sessions can override engine, quality and style (sessions_update). Event buttons are edited with categories_save. Settings changes are not in the change log and cannot be undone from it.',
+    'Change show settings (owner/admin of the show’s team; showId from shows_list). Only the fields you pass change: name, code (session-title prefix, uppercased), defaultFrameRate (for new sessions), titleSuffix (default title of new sessions created without one: "date" = CODE + date, "episode" = CODE + episode number, "none" = the show name) and nextEpisode (the episode number the next session gets). Transcription: `smartFormat` (default true) toggles Deepgram smart formatting of numbers, dates and currency; turn it off for technical or math talk, where it turns "x squared" into "x2". `keyTerms` replaces the list of key terms (names and jargon such as "dx" or "L’Hôpital") the transcriber should favour: at most 50 terms of up to 50 characters and 1000 characters in total, duplicates dropped, [] clears it. Every term is sent with every transcription of the show, and the transcriber pushes key terms into audio that doesn’t contain them (a guest’s name turning up in other episodes), so keep show-wide terms to names and jargon that recur in every session (hosts, the show’s name) and set per-episode terms such as guest names on the session (sessions_update keyTerms). A finished transcribe job’s `progress` (jobs_list) reports how often each key term appears in the new transcript; an unexpected count flags this. `transcriptRules` replaces the ordered list of find/replace rules applied to every new transcription before it is stored (and again on every re-transcription), e.g. `{ find: "doctor", replace: "dr", wholeWord: true }`: at most 100 rules, `find` and `replace` up to 200 characters. `find` is plain text unless `regex: true`, then a PostgreSQL regular expression (the same dialect as transcript_find; `\\1`…`\\9` in `replace` insert capture groups). `wholeWord` only matches where `find` is not part of a longer word; matching is case-insensitive unless `caseSensitive: true`. Literal (non-regex) case-insensitive rules keep the case of each match unless `preserveCase: false`: a match starting with a capital gets its replacement capitalised ("The doctor" with `the doctor → the dr` gives "The dr"), an ALL CAPS match gets a one-word replacement upper-cased, and a replacement with a capital after its first letter ("FUBU", "iPhone") always goes in as written; inside a web address, domain or handle a lower-case match stays lower case (`Satva → Saatva` turns "satva.com" into "saatva.com"). Rules run in order, each seeing the output of the ones before it. [] clears them. Invalid regexes and regexes that match empty text are rejected (bad_request). In the transcription job each rule may run at most 2 s; a rule that fails or times out is skipped and named in the job result. Transcription settings apply to transcriptions that run from now on; to apply them to audio already transcribed, re-transcribe the session (media_retranscribe), or apply the rules to the existing transcript with transcript_replace, which keeps manual edits. Engine: `transcriptionEngine` is `deepgram` (the default) or `stt`, the self-hosted transcription service (fails with unavailable when the server has no stt service, STT_URL). With `stt`, AutoLogger also sends a team vocabulary built from show key terms, wiki people, bits and topics, speaker names, names and web addresses agents corrected in transcripts, chapter titles and ad-read events; key terms still apply per job. `transcriptionQuality` (stt only): `fast` (default, about 80× real time) or `accurate` (a slower speech model, about 7× real time, better on numbers and exact wording). `transcriptionStyle` (stt accurate only): `verbatim` keeps fillers, repetitions and false starts (exact quotes and citations), `clean` drops them; null leaves the model’s default (verbatim). `accurateRerun` (stt only, default false): each night (STT_RERUN_HOUR, the server’s local time) the worker re-transcribes this show’s recordings whose active transcript was made in fast mode, in accurate mode; edits carry over (they re-anchor onto the new run; conflicts show in transcript_review). Sessions can override engine, quality and style (sessions_update). Event buttons are edited with categories_save. Every setting a call changes is recorded in the change log (entity show_transcription for the transcription settings, show_settings for the rest) and can be undone with changes_revert, until the setting changes again; nextEpisode moves on with every new session, so a change to it stops being undoable once a session is created.',
   kind: 'write',
   surfaces: ['web', 'mcp'],
   async run(ctx, { showId, ...patch }) {
@@ -216,11 +216,80 @@ defineOp({
     if (set.transcriptionEngine === 'stt') requireStt();
     for (const k of Object.keys(set) as (keyof typeof set)[])
       if (set[k] === undefined) delete set[k];
+    const [prev] = await ctx.db.select().from(shows).where(eq(shows.id, showId));
     if (Object.keys(set).length) await ctx.db.update(shows).set(set).where(eq(shows.id, showId));
+    await recordSettings(ctx, prev!, set);
     ctx.publish(`scope:show:${showId}`, { type: 'show_changed', showId, entity: 'show' });
     return getShow(ctx, showId);
   },
 });
+
+/** Columns shows.update records as `show_transcription` (changes future transcriptions). */
+export const SHOW_TRANSCRIPTION_FIELDS = [
+  'keyTerms',
+  'transcriptRules',
+  'smartFormat',
+  'transcriptionEngine',
+  'transcriptionQuality',
+  'transcriptionStyle',
+  'accurateRerun',
+] as const;
+/** The rest of the settings shows.update records, as `show_settings`. */
+export const SHOW_SETTINGS_FIELDS = [
+  'name',
+  'code',
+  'defaultFrameRate',
+  'titleSuffix',
+  'nextEpisode',
+] as const;
+
+/**
+ * Record the settings a shows.update call changed, one change per entity, each snapshotting only
+ * its changed fields: undo writes back those and refuses once any of them moved on.
+ */
+async function recordSettings(
+  ctx: Ctx,
+  prev: typeof shows.$inferSelect,
+  set: Partial<typeof shows.$inferInsert>,
+) {
+  for (const [entity, fields] of [
+    ['show_transcription', SHOW_TRANSCRIPTION_FIELDS],
+    ['show_settings', SHOW_SETTINGS_FIELDS],
+  ] as const) {
+    const changed = fields.filter(
+      (f) => f in set && JSON.stringify(set[f]) !== JSON.stringify(prev[f]),
+    );
+    if (!changed.length) continue;
+    await ctx.record({
+      entity,
+      entityId: prev.id,
+      kind: 'update',
+      summary: `Changed ${changed.map((f) => SETTING_LABEL[f]).join(', ')}`,
+      showId: prev.id,
+      sessionId: null,
+      before: Object.fromEntries(changed.map((f) => [f, prev[f]])),
+      after: Object.fromEntries(changed.map((f) => [f, set[f]])),
+    });
+  }
+}
+
+const SETTING_LABEL: Record<
+  (typeof SHOW_TRANSCRIPTION_FIELDS)[number] | (typeof SHOW_SETTINGS_FIELDS)[number],
+  string
+> = {
+  keyTerms: 'key terms',
+  transcriptRules: 'transcript rules',
+  smartFormat: 'smart formatting',
+  transcriptionEngine: 'transcription engine',
+  transcriptionQuality: 'transcription quality',
+  transcriptionStyle: 'transcription style',
+  accurateRerun: 'nightly accurate re-run',
+  name: 'name',
+  code: 'code',
+  defaultFrameRate: 'default frame rate',
+  titleSuffix: 'title suffix',
+  nextEpisode: 'next episode number',
+};
 
 defineOp({
   name: 'shows.delete',

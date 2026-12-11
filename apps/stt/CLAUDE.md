@@ -21,8 +21,8 @@ transcripts module's client); nothing else calls it. Python 3.12, uv-managed, Fa
 
 - `src/stt/api.py` HTTP routes · `jobs.py` worker, one thread per lane (fast / accurate), one
   job at a time each (download → decode → backend → PUT result → signed callback) · `store.py`
-  SQLite jobs/profiles · `run_format.py` the run (pure) · `text.py` profile corrections/rules/key
-  terms (pure) · `audio.py` decode (PyAV) and levels.
+  SQLite jobs/profiles · `run_format.py` the run (pure) · `text.py` profile corrections/rules, name
+  joining and snapping, key terms (pure) · `audio.py` decode (PyAV) and levels.
 - `src/stt/backends/`: `base.py` is the interface (`available`, `transcribe(audio, ctx) -> Run`,
   `estimate_sec`); `local.py` composes `asr_nemo.py` (Parakeet), `asr_nemotron.py` (accurate mode: Nemotron,
   loaded in a thread with a memory guard and cancel), `diarize.py` (TitaNet + NME-SC), `tagger.py`

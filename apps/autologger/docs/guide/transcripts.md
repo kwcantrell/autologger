@@ -108,7 +108,8 @@ Rules run in order when a session is transcribed, and again whenever it is re-tr
 can have up to 100 rules. To apply them to a transcript you already corrected by hand, without
 re-transcribing, ask an agent: the `transcript_replace` tool applies the show's rules as edits.
 An agent can also add a correction it keeps making to the show's rules and key terms
-(`transcript_promote`); that change can be undone like any other.
+(`transcript_promote`); that change can be undone like any other, as can key terms and rules
+saved in Settings or by an agent with `shows_update`.
 
 ## Corrections survive re-transcription
 

@@ -21,16 +21,18 @@ session's changes; the **Changes** page shows a whole show's.
 | Speakers               | Renamed speakers.                                                    |
 | Voices                 | Enrolled voices (undo deletes it); a forgotten voice is not undone.  |
 | Transcriptions         | Switching to another transcription of a recording.                   |
-| Transcription settings | Key terms and rules taught to the show from a session.               |
+| Transcription settings | Key terms, rules, engine and quality, from Settings or a session.    |
+| Show settings          | Name, code, frame rate, title suffix and next episode number.        |
 | Recording status       | A recording marked transcribed by an import.                         |
 | Dashboards             | Saved, edited and deleted dashboards.                                |
 | Session clock          | Frame rate and start timecode changes, with the events they retimed. |
 | Event buttons          | Added, edited, reordered and removed buttons.                        |
 | Wiki pages             | Saves, restores and deletes.                                         |
 
-Not recorded, and so not undoable from here: show settings edited in Settings (key terms and
-replacement rules an agent teaches the show with `transcript_promote` are recorded and can be
-undone), other session details such as the title and notes, audio, and compilation videos.
+Show settings can be undone until the setting changes again; the next episode number moves on
+with every new session, so a change to it can no longer be undone once a session is created. Not
+recorded, and so not undoable from here: session details such as the title and notes, audio, and
+compilation videos.
 
 ## The Agents tab
 
@@ -63,18 +65,19 @@ changed in one step.
 **Changes** in the sidebar opens the change log of the show chosen in the top bar. It covers every
 session, plus wiki pages and event buttons, which belong to no session. Filters:
 
-| Filter | Options                                                                                  |
-| ------ | ---------------------------------------------------------------------------------------- |
-| Where  | **Whole show**, **Show-level only (wiki, event buttons)**, **Team wiki**, or one session |
-| Kind   | **All kinds**, or one kind from the table above                                          |
-| Who    | **Everyone**, **Agents only**, **Operators**, or one agent or Companion device by name   |
+| Filter | Options                                                                                            |
+| ------ | -------------------------------------------------------------------------------------------------- |
+| Where  | **Whole show**, **Show-level only (wiki, event buttons, settings)**, **Team wiki**, or one session |
+| Kind   | **All kinds**, or one kind from the table above                                                    |
+| Who    | **Everyone**, **Agents only**, **Operators**, or one agent or Companion device by name             |
 
 The filters are part of the page address, so you can share a filtered view. Session rows link to
 the moment they changed. New changes appear while the page is open, and an agent or Companion
 device that changes the show for the first time joins the **Who** list as soon as its change shows
 up in the list.
 
-You need write access to a show to undo its changes; with read access you can still see them.
+You need write access to a show to undo its changes, and to manage the show (team owner or
+admin) to undo show settings and event-button changes; with read access you can still see them.
 
 ## Related
 

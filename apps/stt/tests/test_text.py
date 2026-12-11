@@ -1,5 +1,5 @@
 from stt.run_format import FLAG_KEYTERM, Word
-from stt.text import adapt, apply_replacements, flag_keyterms, key_terms, profile_replacements
+from stt.text import adapt, apply_replacements, flag_keyterms, join_compounds, key_terms, profile_replacements
 
 
 def ws(*items):
@@ -84,3 +84,41 @@ def test_snap_phrases_needs_an_exact_word_and_a_name():
     words = ws("loud", "coda", "and", "cost", "and", "patency")
     out = adapt(words, None, ["Claude Code", "Cost and latency"])
     assert [w.text for w in out] == ["loud", "coda", "and", "cost", "and", "patency"]
+
+
+def test_join_compounds_respells_split_one_word_names():
+    words = ws("a", "Data", "Dog", "bot,", "the", "open", "claw", "craze", "and", "open-claw.", "Open", "Hands",
+               "Claude", "MD")
+    out = adapt(words, {"vocabulary": [{"term": "Datadog"}, {"term": "OpenClaw"}, {"term": "CLAUDE.md"}]},
+                ["OpenHands"])
+    assert [w.text for w in out] == ["a", "Datadog", "bot,", "the", "OpenClaw", "craze", "and", "OpenClaw.",
+                                     "OpenHands", "CLAUDE.md"]
+    assert out[1].start == 1.0 and out[1].end == 2.8 and out[1].flags & FLAG_KEYTERM
+
+
+def test_join_compounds_leaves_ordinary_words_and_breaks():
+    # lower case where the term has no capital there ("a good man"), lower-case terms, punctuation
+    # between the words, 1-letter pieces, hyphenated terms: unchanged
+    words = ws("a", "good", "man", "out", "comes", "Data.", "Dog", "x", "datadog", "that", "Claude", "built")
+    out = adapt(words, None, ["Goodman", "outcomes", "Datadog", "XDatadog", "Claude-built"])
+    assert [w.text for w in out] == ["a", "good", "man", "out", "comes", "Data.", "Dog", "x", "datadog", "that",
+                                     "Claude", "built"]
+
+
+def test_join_compounds_keeps_speakers_gaps_and_listed_phrases():
+    # other speaker, other channel, a pause, a quote before the second word: unchanged
+    words = [Word("Data", 0.0, 0.4, 0.9, 0), Word("Dog", 0.5, 0.9, 0.9, 1),
+             Word("Data", 1.0, 1.4, 0.9, 0, 0), Word("Dog", 1.5, 1.9, 0.9, 0, 1),
+             Word("Data", 2.0, 2.4, 0.9, 0), Word("Dog", 3.5, 3.9, 0.9, 0),
+             Word("Data", 4.0, 4.4, 0.9, 0), Word('"Dog', 4.5, 4.9, 0.9, 0)]
+    out = join_compounds(words, ["Datadog"])
+    assert [w.text for w in out] == ["Data", "Dog", "Data", "Dog", "Data", "Dog", "Data", '"Dog']
+    # a multi-word or hyphenated term spelt as written stays as it is
+    out = join_compounds(ws("Claude", "Code", "Open-Source", "Data", "Dog"),
+                         ["ClaudeCode", "Claude Code", "OpenSource", "Open-Source", "Datadog"])
+    assert [w.text for w in out] == ["Claude", "Code", "Open-Source", "Datadog"]
+    # three pieces; the joined word takes the lowest confidence
+    words = ws("Open", "Hands", "Agent")
+    words[1].conf = 0.4
+    out = join_compounds(words, ["OpenHandsAgent"])
+    assert [w.text for w in out] == ["OpenHandsAgent"] and out[0].conf == 0.4

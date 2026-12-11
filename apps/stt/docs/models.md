@@ -109,7 +109,8 @@ uses it at three levels, cheapest first:
 1. **Decode-time biasing (now).** Session terms and profile vocabulary (by weight) go into the
    phrase-boosting tree (`STT_BOOST_ALPHA` 0.5, session terms ×`STT_SESSION_BOOST` 2). Then
    deterministic word-level fixes: corrections (`heard` → `meant`), vocabulary `soundsLike`,
-   literal rules; phrase and name snapping; key-term casing; flag 16 on key-term words. Watch for
+   literal rules; then, behind `STT_SNAP_NAMES`, compound joining, phrase and name snapping
+   (`join_compounds`, `snap_phrases`, `snap_names`, in that order); key-term casing; flag 16 on key-term words. Watch for
    "key-term bleed" (a term forced onto audio that doesn't say it): compare term counts across
    runs, as AutoLogger already does for Deepgram.
    - **Boost strength.** Profile vocabulary is boosted at α 0.5 (`STT_BOOST_ALPHA`) and the job's
@@ -140,6 +141,39 @@ uses it at three levels, cheapest first:
      "Claude" to 11 "cloud" and 59 to 12; α 1.0, what session terms now get, 7 to 7 and 69 to 2;
      α 2.0 10 to 4 (one a real "cloud") and 72 to 0. Phrase snapping (`snap_phrases`) fixes the
      multi-word cases ("cloud code" → "Claude Code") without touching α.
+   - **Product names in the Study pilot (#478, #526).** The ten pilot talks re-run in fast mode
+     with the space's current profile (336 names) and each talk's session terms. Cause per term:
+     - *Not in the profile or session terms at all:* METR ("meter" ×3), Zed ("Z editor"),
+       OpenClaw ("open claw"), "dangerously skip permissions" ("dangerously skipped
+       permissions" ×5). No claim, page title or document title in the space writes them, so
+       they never reach `~/stt`. Given as session terms, boosting fixes "dangerously skip
+       permissions" (0:5 → 5:0) and one of three METR; Zed stays "Z editor"; "open claw" is then
+       joined to "OpenClaw" (`join_compounds`). Names from the space's document bodies would carry
+       OpenClaw and Codex, but those bodies are mostly papers ("Table", "Figure", "Wang": 5,594
+       names), too noisy for a profile.
+     - *In the profile, fixed by current code:* Datadog (the stored stt 0.1.0 runs had 3 "Data
+       Dog"; now 8:0) and Managed Agents (8:0 in the long-horizon talk). Boosting Datadog harder as
+       a session term brought back 3 lower-case "data dog", which joining leaves alone (see below).
+     - *Common-word collisions, not fixed:* Codex as "codecs" (1, still there at ×2), METR as
+       "meter", threads as "threats" (1:3 in the MCP talk; 3:1 when "threads" is a session term).
+       "meter", "codecs" and "threats" are real words (the podcast references have as many
+       "threat" as "thread"), so snapping refuses lower-case words; only an explicit term or a
+       `soundsLike` the app chooses can change them.
+   - **Joining split names** (`join_compounds`, stt 0.2.2). A one-word key term the ASR wrote as
+     2-3 words or hyphenated is joined when the pieces spell it and are all capitalized or split
+     at the term's own capitals: "open hands" → "OpenHands", "Claude MD" → "CLAUDE.md" in the
+     talks; "Blue Chew" → "BlueChew" (4) and "Red Man" → "Redman" in the podcasts. A first version
+     that also joined plain lower-case pieces wrote "a good man" as "a Goodman", hence the rule.
+     It never joins across speakers, channels or a pause over 0.5 s, and keeps a span that spells
+     a multi-word or hyphenated key term as written (these guards were added after the
+     measurements below; they only narrow what joins).
+     18 podcast episodes, against `p05final2`: WER on corrected segments 0.1036 → 0.1031, term
+     recall on corrected segments 0.833 → 0.845, whole-episode term recall 0.912 → 0.911 and
+     precision 0.809 → 0.808 (5 words changed in 18 episodes). The whole-episode numbers score
+     against raw Deepgram, which writes "Blue Chew" 3 times; the corrected transcript writes
+     "BlueChew" 10 times and never "Blue Chew" (Your Mom's House 884: WER on corrected segments
+     0.139 → 0.122). "Red Man" → "Redman" is a toss-up: the episode's own reference has 2
+     "Redman" and 1 "red man".
    - **Casing is guarded.** A one-word term in plain capitals ("Because", "Data") recases
      nothing when the ASR writes the word in lower case more often than capitalized
      mid-sentence; a lower-case term never lowers a word; a sentence-case phrase ("Cost and

@@ -402,8 +402,8 @@ its host. What differs from the plan above, and why:
 - **Undo**: `src/changes.ts` owns everything that touches the module's tables
   (`transcriptChangeEntities`, `undoRunSwitch`, `refuseIfEditedSince`, `rebuildTranscripts`);
   `apps/autologger/server/src/ops/changes.ts` spreads those definitions into its registry and adds the
-  realtime messages. `show_transcription` (transcript.promote's undo) stays with shows: it
-  restores show columns.
+  realtime messages. `show_transcription` (transcript.promote's and shows.update's undo) and `show_settings`
+  (shows.update's) stay with shows: they restore show columns.
 - **Foreign keys**: 0039 dropped the 11 to `sessions`, `audio_segments` and (from `speakers`)
   `knowledge.wiki_pages`; 0040 moved the eight tables (`SET SCHEMA` only — no foreign key was
   re-validated, unlike 0036). The variant now deletes transcript rows itself:
