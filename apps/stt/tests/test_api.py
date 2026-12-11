@@ -60,7 +60,7 @@ def test_auth_required(client):
     assert client.get("/v1/profiles/x").status_code == 401
     assert client.get("/v1/profiles/x", headers={"Authorization": "Bearer nope"}).status_code == 401
     h = client.get("/healthz")
-    assert h.status_code == 200 and h.json()["matchThresholds"] == {"auto": 0.7, "suggest": 0.5}
+    assert h.status_code == 200 and h.json()["matchThresholds"] == {"auto": 0.65, "suggest": 0.45}
 
 
 def test_profile_versions_and_delete(client):

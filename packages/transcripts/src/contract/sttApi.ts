@@ -230,6 +230,6 @@ export const SttHealth = z.object({
   /** The speaker-embedding model of runs and voiceprints. */
   speakerModel: z.string().optional(),
   /** Voiceprint match scores (cosine, 0–1): `match` is reported from `suggest` up; AutoLogger
-   * auto-applies from `auto` (defaults 0.70 / 0.50; tuned in phase 3). */
+   * auto-applies from `auto` (defaults 0.65 / 0.45; tuned in #549). */
   matchThresholds: z.object({ auto: z.number(), suggest: z.number() }).optional(),
 });

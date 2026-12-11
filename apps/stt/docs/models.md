@@ -249,6 +249,43 @@ between other speakers). `scripts/diar_runs.py` re-runs only diarization on cach
   History Hyenas agreement stays at 74.6-86.4% (the reference also has errors there).
 - Overlap lanes (`lane` 1+) were not tried: no model we kept produces overlap.
 
+## Voiceprint match thresholds (2026-12-11)
+
+A run's cluster that sounds like an enrolled person carries `match { speakerId, score }`, the
+cosine of the cluster's voice with the person's mean print (clipped to 0..1). The apps name the
+speaker from `STT_MATCH_AUTO` and only suggest it from `STT_MATCH_SUGGEST` (#549 tuned both).
+`scripts/voice_match_eval.py` measures them on fresh fast-mode diarization
+(`diar_runs.py --tag vp549`) of the 18 YMH import base episodes (6 shows, 43 clusters, 28 of a
+person heard in another episode): leave one episode out, enroll every named person's clusters
+from the others (guests too, as distractors), match the held-out clusters as `match_speakers`
+does, and score against the agent-corrected speaker names.
+
+| prints | right person: min / p5 / median | any other person: max / p99 |
+| --- | --- | --- |
+| mean of the other episodes' prints (28 pairs / 592) | 0.586 / 0.717 / 0.944 | 0.433 / 0.372 |
+| one print (a person enrolled once; 128 / 1,327) | 0.494 / 0.561 / 0.868 | 0.442 / 0.389 |
+
+| threshold | right person kept (mean / one print) | other people over it |
+| --- | --- | --- |
+| 0.45 | 100% / 100% | 0 |
+| 0.50 (old suggest) | 100% / 99.2% | 0 |
+| 0.60 | 96.4% / 89.8% | 0 |
+| **0.65 (auto)** | **96.4% / 85.9%** | **0** |
+| 0.70 (old auto) | 92.9% / 81.2% | 0 |
+
+- **Defaults now 0.65 auto, 0.45 suggest** (were 0.70 / 0.50, untuned). No cluster was ever
+  named wrong at 0.35 or above; 0.65 keeps a 0.2 margin over the closest other voice (Chris
+  Distefano vs Yannis Pappas, the History Hyenas pair TitaNet confuses in turn-taking, 0.433) and
+  names 27 of 28 known people outright. 0.45 suggests everyone the data has, but sits only 0.008
+  above the closest other voice against a single print (0.442), so with other voices a
+  suggestion from one print could be someone else: it waits for a person to confirm it.
+- The misses are mixed clusters (a 131 s cluster that is half Tom Segura scored 0.678) and a
+  person's second, small cluster in one run (one cluster per person per run: the 61 s second
+  Yannis cluster in ypp29 matched nobody, as it should).
+- Limits: one team's shows (mostly male comedians on podcast mics), about 30 people. Same-family
+  or impersonated voices were not in the data; a team that sees wrong names can raise
+  `STT_MATCH_AUTO` (in both the service and the app).
+
 ## Measurements
 
 Measured 2026-12-10 on the GB10 with `scripts/run_eval.py` (models loaded; the GPU shared with

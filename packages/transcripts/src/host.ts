@@ -32,7 +32,7 @@ export interface TranscriptsHost {
   /**
    * Voiceprint match thresholds (cosine, 0–1): a run's cluster matched at `auto` or above is named
    * that speaker, from `suggest` it is suggested (transcript.review suggestedSpeakers). Omitted:
-   * VOICE_MATCH_DEFAULTS (0.70 / 0.50).
+   * VOICE_MATCH_DEFAULTS (0.65 / 0.45).
    */
   speakerMatch?: { auto: number; suggest: number };
   /**
