@@ -10,10 +10,10 @@ AutoLogger's counterpart, for `search` and `moments_search`, is
 It calls the two tools the way agents do (HTTP RPC with a personal access token, so the MCP
 surface):
 
-| System           | Call                                   | Gold       |
-| ---------------- | -------------------------------------- | ---------- |
+| System           | Call                                   | Gold            |
+| ---------------- | -------------------------------------- | --------------- |
 | `wiki-search`    | `wiki.search {showId: spaceId, query}` | `pages`, `hubs` |
-| `documents-find` | `documents.find {spaceId, query}`      | `sections` |
+| `documents-find` | `documents.find {spaceId, query}`      | `sections`      |
 
 For each it reads the top 20 results and reports, averaged over the queries that have gold for
 it, overall and per query `type`:

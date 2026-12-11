@@ -36,6 +36,7 @@ fetches all of a unit's pages itself. Note `modularity`: under ~0.3 the wiki has
 structure; then use the topic hubs as units instead (one per hub, its pages from `wiki_list {spaceId, hub: <title>, include: "summary"}`) and say so.
 
 Keep a unit when:
+
 - the question is about the whole space ("main themes", "summarize", "what's missing"): every
   unit; or
 - one of its pages is among the step-1 hits, or its page titles, hubs or top documents plainly
