@@ -36,6 +36,15 @@ const defaultFiles = () =>
     )
     .filter((f) => !f.includes('node_modules/'));
 
+// What exists = what git tracks (files and their folders), so a stale folder left on disk (old
+// node_modules, build output) doesn't hide a missing path, and CI and a laptop agree.
+const tracked = new Set();
+for (const f of git('ls-files').split('\n')) {
+  const parts = f.split('/');
+  for (let i = 1; i <= parts.length; i++) tracked.add(parts.slice(0, i).join('/'));
+}
+const exists = (p) => tracked.has(normalize(p).replace(/\/$/, ''));
+
 const files = process.argv.length > 2 ? process.argv.slice(2) : defaultFiles();
 
 // Workspaces: name → scripts.
@@ -55,8 +64,8 @@ const PLUGINS = new Set(
     .map((f) => f.split('/')[1]),
 );
 const pluginHas = (plugin, name) =>
-  existsSync(`plugins/${plugin}/skills/${name}/SKILL.md`) ||
-  existsSync(`plugins/${plugin}/agents/${name}.md`);
+  exists(`plugins/${plugin}/skills/${name}/SKILL.md`) ||
+  exists(`plugins/${plugin}/agents/${name}.md`);
 
 const PATH_RE =
   /(?<![\w./-])((?:apps|packages|plugins|docs|\.github|\.claude-plugin)\/[A-Za-z0-9_.@/-]*[A-Za-z0-9_/])/g;
@@ -67,10 +76,10 @@ const SKILL_RE = /(?<![\w/@.-])([a-z][\w-]*):([a-z][\w-]*)\b/g;
 const NPM_W_RE = /npm (?:run (\S+)|test|ci|install)?[^`\n]*?-w\s+(@?[\w./-]+)/g;
 
 const existsFor = (file, p) =>
-  existsSync(p) ||
-  existsSync(join(dirname(file), p)) ||
+  exists(p) ||
+  exists(join(dirname(file), p)) ||
   // `.claude-plugin/plugin.json` in a plugin-tree diagram means any plugin's.
-  (p.startsWith('.claude-plugin/') && [...PLUGINS].some((pl) => existsSync(`plugins/${pl}/${p}`)));
+  (p.startsWith('.claude-plugin/') && [...PLUGINS].some((pl) => exists(`plugins/${pl}/${p}`)));
 
 const findings = [];
 const report = (file, line, kind, ref, problem) =>
@@ -110,7 +119,7 @@ for (const file of files) {
     if (!fenced)
       for (const m of text.matchAll(LINK_RE)) {
         const target = normalize(join(dirname(file), m[1]));
-        if (!existsSync(target)) report(file, n, 'link', m[1], `resolves to ${target}, missing`);
+        if (!exists(target)) report(file, n, 'link', m[1], `resolves to ${target}, missing`);
       }
 
     for (const m of checked.matchAll(SKILL_RE)) {
@@ -126,7 +135,7 @@ for (const file of files) {
       const after = checked.slice(m.index + m[0].length);
       if (PLACEHOLDER.test(ws) || /^[<*{]/.test(after)) continue;
       // A workspace can be named by package name or by folder.
-      const byPath = existsSync(join(ws, 'package.json'))
+      const byPath = exists(join(ws, 'package.json'))
         ? JSON.parse(readFileSync(join(ws, 'package.json'), 'utf8')).name
         : null;
       const scripts = workspaces.get(ws) ?? workspaces.get(byPath);

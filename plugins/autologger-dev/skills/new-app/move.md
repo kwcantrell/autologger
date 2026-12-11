@@ -1,6 +1,6 @@
 # Move an app into apps/<name>/
 
-<!-- check-refs: allow apps/server apps/web apps/companion apps/importer -->
+<!-- check-refs: allow apps/server apps/web apps/companion apps/importer packages/contract -->
 
 For an app whose code is spread over top-level folders (AutoLogger: `apps/server`, `apps/web`,
 `apps/companion`, `apps/importer`, `packages/contract`). The goal is the layout in SKILL.md with
