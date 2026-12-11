@@ -123,6 +123,17 @@ lists words the transcriber was unsure of (`"lowConfidence"`) and voices nobody 
 (`"unknownSpeakers"`). `transcript_runs` lists a session's transcriptions and
 `transcript_setActiveRun` switches back to an earlier one.
 
+## Recognising voices
+
+When the self-hosted stt transcriber names a speaker's voice, an agent can also keep that voice,
+with the person's consent (a host may agree for a guest): `transcript_edit` with
+`{ speakerLabel: "Speaker 2", speaker: "Dana Kim", enrollVoice: true }`. Later stt
+transcriptions of the team then name Dana by themselves when the voice matches closely (a score
+of 0.70 or more), and list weaker matches as suggestions (`transcript_review`
+`"suggestedSpeakers"`) for someone to confirm. Only stt transcriptions carry voices. A voiceprint
+is biometric data: `transcript_forgetVoice` deletes a person's voiceprints, and that cannot be
+undone (the voice is only recognised again after a new enrollment).
+
 ## Edit a line
 
 With write access, hover a line and choose the pencil (**Edit segment**). Press Enter to save,

@@ -74,6 +74,7 @@ const TABLES: Record<
   transcript_segment: { ...transcriptChangeEntities.transcript_segment, live: null },
   transcript_edit: { ...transcriptChangeEntities.transcript_edit, live: 'transcript' },
   session_speaker: { ...transcriptChangeEntities.session_speaker, live: 'transcript' },
+  speaker_voiceprint: { ...transcriptChangeEntities.speaker_voiceprint, live: null },
   stt_run: { ...transcriptChangeEntities.stt_run, live: 'transcript' },
   // transcript.promote: the show's transcription settings (undo writes back just these).
   show_transcription: {

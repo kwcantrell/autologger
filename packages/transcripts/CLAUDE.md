@@ -23,7 +23,7 @@ Step-by-step recipes (edit and review kinds, the TranscriptRun / stt contract): 
 src/contract/   wire types, op schemas (transcriptOpInputs), TranscriptRun v1, rules, key-term
                 limits — zod only, web-safe; @autologger/contract re-exports it
 schema/         transcript-run.v1.json (npm run schema; apps/stt validates against it)
-src/schema.ts   the eight tables, pgSchema('transcripts'); FKs point down (kernel) or within
+src/schema.ts   the nine tables, pgSchema('transcripts'); FKs point down (kernel) or within
 src/host.ts     TranscriptsHost: everything the module needs from its variant
 src/config.ts   configureTranscripts(host)
 src/core.ts     pure: words, re-anchoring, diffs, turns (unit-tested, no db)
@@ -45,6 +45,8 @@ src/sttCallback.ts  the service's signed callbacks: verify, handleSttCallback (t
 src/sttJob.ts   the transcribe pipeline: runSttJob (submit/resume/poll/validate) and
                 storeTranscribedRun (insert, activate, re-anchor, rules as edits)
 src/sttProfile.ts  mergeTerms, profileHash (the variant builds the profile's content)
+src/voiceprints.ts  enrolled voices: enrollVoices, profileSpeakers (the profile's `speakers`),
+                applyVoiceMatches (auto / suggested names when a run becomes active)
 ```
 
 The package root registers nothing on import; the ops register when the variant imports
@@ -56,7 +58,7 @@ order).
 - **Import only `@nrvo/kernel`, your own files and libraries.** Never `apps/*`,
   `@autologger/contract`, `@nrvo/knowledge` or another module (Biome enforces it). The
   variant links modules (e.g. a speaker's wiki page) through its hosts.
-- **Anything outside the eight tables goes through `transcriptsHost()`**: source/space access,
+- **Anything outside the nine tables goes through `transcriptsHost()`**: source/space access,
   recording offsets, show transcription settings, import checks, realtime, embedding timestamps.
   Plain ids in, plain values out. Need more? Add a host function, implement it in
   `apps/autologger/server/src/transcripts.ts`, add it to the fake host (`src/host.test.ts`).

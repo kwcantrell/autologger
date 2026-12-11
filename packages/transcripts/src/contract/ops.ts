@@ -68,6 +68,8 @@ const TranscriptEditItem = z
     speaker: z.string().trim().min(1).max(80).optional(),
     fromText: z.string().trim().min(1).max(500).optional(),
     force: z.boolean().optional(),
+    /** With speakerLabel + a person's name: also enroll the voice (consent recorded). */
+    enrollVoice: z.boolean().optional(),
   })
   .refine((v) => (v.find === undefined) === (v.replace === undefined), {
     message: 'Pass find together with replace',
@@ -102,6 +104,10 @@ const TranscriptEditItem = z
   )
   .refine((v) => v.fromText === undefined || v.speaker !== undefined, {
     message: 'fromText goes with speaker',
+  })
+  .refine((v) => !v.enrollVoice || (v.speakerLabel !== undefined && v.fromSec === undefined), {
+    message:
+      'enrollVoice goes with a session-wide rename: speakerLabel + speaker, no fromSec/toSec',
   });
 
 /** transcript.find over a show or team: lines returned at most (default 50). */
@@ -197,7 +203,7 @@ export const transcriptOpInputs = {
   }),
   'transcript.review': z.object({
     sessionId: id,
-    kind: z.enum(['conflicts', 'lowConfidence', 'unknownSpeakers']),
+    kind: z.enum(['conflicts', 'lowConfidence', 'unknownSpeakers', 'suggestedSpeakers']),
     /** lowConfidence: words under this confidence count as doubtful. */
     below: z.number().min(0).max(1).default(0.6),
     fromSec: sec.optional(),
@@ -205,6 +211,11 @@ export const transcriptOpInputs = {
     limit: z.number().int().min(1).max(500).default(100),
   }),
   'transcript.runs': z.object({ sessionId: id }),
+  'transcript.forgetVoice': z.object({
+    sessionId: id,
+    /** A team speaker's name as transcripts show it. */
+    speaker: z.string().trim().min(1).max(80),
+  }),
   'transcript.setActiveRun': z.object({ runId: id }),
   'transcript.promote': z
     .object({
@@ -302,11 +313,13 @@ export interface TranscriptOpOutputs {
     edits: TranscriptEditInfo[];
     /** Speaker clusters renamed for the whole session (speakerLabel items). */
     renamed: number;
+    /** Voiceprints stored (enrollVoice items). */
+    enrolled: number;
     /** The turns the call touched, after it. */
     lines: TranscriptLine[];
   };
   'transcript.review': {
-    kind: 'conflicts' | 'lowConfidence' | 'unknownSpeakers';
+    kind: 'conflicts' | 'lowConfidence' | 'unknownSpeakers' | 'suggestedSpeakers';
     /** How many items match (items lists at most `limit`). */
     total: number;
     /** conflicts: edits that no longer fit the active run, with what the words there say now. */
@@ -320,9 +333,12 @@ export interface TranscriptOpOutputs {
       talkSec: number;
       firstRef: string;
       sample: string;
+      /** suggestedSpeakers: the enrolled voice it sounds like, and how closely (0–1). */
+      suggested?: { speaker: string; score: number };
     }[];
   };
   'transcript.runs': TranscriptRunInfo[];
+  'transcript.forgetVoice': { speaker: string; forgotten: number };
   'transcript.setActiveRun': {
     run: TranscriptRunInfo;
     previousRunId: string | null;
@@ -353,6 +369,12 @@ export interface TranscriptOpOutputs {
 
 /** What transcript ops that take `compact` return with `compact: true`. */
 export interface TranscriptCompactOpOutputs {
-  'transcript.edit': { edits: number; renamed: number; refs: string[]; conflicts?: number };
+  'transcript.edit': {
+    edits: number;
+    renamed: number;
+    enrolled?: number;
+    refs: string[];
+    conflicts?: number;
+  };
   'transcript.replace': TranscriptReplaceCompactResult;
 }

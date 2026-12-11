@@ -93,6 +93,8 @@ export const sttRuns = transcripts.table(
     blobKey: text('blob_key'),
     words: jsonb('words').$type<TranscriptRunWords>().notNull(),
     speakers: jsonb('speakers').$type<TranscriptRunSpeaker[]>().notNull().default([]),
+    /** The model of `speakers[].embedding` (the run's `speakerModel`), for enrolling voices. */
+    speakerModel: text('speaker_model'),
     spans: jsonb('spans').$type<TranscriptRunSpan[]>().notNull().default([]),
     stats: jsonb('stats')
       .$type<{ words: number; speakers: number; meanConf: number | null; durationSec: number }>()
@@ -138,6 +140,36 @@ export const speakers = transcripts.table(
     createdAt: created(),
   },
   (t) => [uniqueIndex('speakers_team_name').on(t.teamId, sql`lower(${t.name})`)],
+);
+
+/**
+ * An enrolled voice of a team speaker: one run cluster's embedding (base64 little-endian float16,
+ * L2-normalized, from `model`), stored only when someone names the cluster with `enrollVoice`
+ * and so consents for the person (a host may for a guest; `consented_by` records who). Sent to
+ * the stt service in the team's profile; `transcript.forgetVoice` deletes a speaker's prints.
+ */
+export const speakerVoiceprints = transcripts.table(
+  'speaker_voiceprints',
+  {
+    id: text('id').primaryKey(),
+    speakerId: text('speaker_id')
+      .notNull()
+      .references(() => speakers.id, { onDelete: 'cascade' }),
+    embedding: text('embedding').notNull(),
+    /** The speaker-embedding model (the run's `speakerModel`); prints only compare within one. */
+    model: text('model'),
+    /** Where the voice was heard: a plain source id, and the run and cluster (null once the run
+     * is gone; the print stays until forgotten). */
+    sourceSessionId: text('source_session_id').notNull(),
+    runId: text('run_id').references(() => sttRuns.id, { onDelete: 'set null' }),
+    cluster: integer('cluster'),
+    consentedBy: text('consented_by').references(() => users.id, { onDelete: 'set null' }),
+    consentedAt: ts('consented_at').notNull().defaultNow(),
+  },
+  (t) => [
+    index('speaker_voiceprints_speaker').on(t.speakerId),
+    uniqueIndex('speaker_voiceprints_run_cluster').on(t.speakerId, t.runId, t.cluster),
+  ],
 );
 
 /**

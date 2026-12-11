@@ -30,6 +30,18 @@ export interface TranscriptionSettings {
 
 export interface TranscriptsHost {
   /**
+   * Voiceprint match thresholds (cosine, 0–1): a run's cluster matched at `auto` or above is named
+   * that speaker, from `suggest` it is suggested (transcript.review suggestedSpeakers). Omitted:
+   * VOICE_MATCH_DEFAULTS (0.70 / 0.50).
+   */
+  speakerMatch?: { auto: number; suggest: number };
+  /**
+   * A team's voiceprints changed (enrolled or forgotten): resend its stt profile after commit, so
+   * a forgotten voice leaves the service promptly. Optional: without it the next job's profile
+   * sync sends them.
+   */
+  voiceprintsChanged?(ctx: Ctx, teamId: string): void;
+  /**
    * Check access to a source and return it; missing or unreadable answers not_found. `lock`
    * row-locks the source for the rest of the transaction ('share': writes that read its clock).
    */

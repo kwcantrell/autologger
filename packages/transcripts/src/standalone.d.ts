@@ -18,6 +18,7 @@ declare module '@nrvo/kernel' {
     changeEntity:
       | 'transcript_edit'
       | 'session_speaker'
+      | 'speaker_voiceprint'
       | 'stt_run'
       | 'transcript_segment'
       | 'show_transcription';

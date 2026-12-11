@@ -2,19 +2,34 @@
 // with the kernel (registerChangeEntity), adding what its clients refetch afterwards; this file
 // owns everything that touches the module's tables.
 
-import { type ChangeEntityDef, type ChangeRow, type Ctx, changes, conflict } from '@nrvo/kernel';
+import {
+  type ChangeEntityDef,
+  type ChangeRow,
+  type Ctx,
+  changes,
+  conflict,
+  recordRevert,
+} from '@nrvo/kernel';
 import { and, eq, gt, sql } from 'drizzle-orm';
 import { lockTranscript } from './lock.ts';
 import { resolveTranscript } from './resolve.ts';
 import { activateRun, deactivateRun } from './runs.ts';
-import { sessionSpeakers, sttRuns, transcriptEdits, transcriptSegments } from './schema.ts';
+import {
+  sessionSpeakers,
+  speakerVoiceprints,
+  sttRuns,
+  transcriptEdits,
+  transcriptSegments,
+} from './schema.ts';
+import { voiceprintSnapshot } from './voiceprints.ts';
 
 /** The module's change-log entities. */
 export type TranscriptChangeEntity =
   | 'transcript_segment'
   | 'transcript_edit'
   | 'session_speaker'
-  | 'stt_run';
+  | 'stt_run'
+  | 'speaker_voiceprint';
 
 /** Undoing these rewrites a session transcript: under its transcript lock. */
 export const TRANSCRIPT_REWRITE_ENTITIES: ReadonlySet<string> = new Set([
@@ -130,6 +145,27 @@ export const transcriptChangeEntities: Record<
     rebuilds: true,
     async beforeRevert(ctx, c) {
       if (c.sessionId) await lockTranscript(ctx.db, c.sessionId);
+    },
+  },
+  // Enrolled voices: undoing an enrollment deletes the print; a forgotten voice is never
+  // restored by undo (biometric data comes back only with a new consent: enroll it again).
+  speaker_voiceprint: {
+    table: speakerVoiceprints,
+    rebuilds: false,
+    // Its own revert, so no snapshot ever holds the embedding (voicePrintSnapshot).
+    async revert(ctx, c) {
+      if (c.kind !== 'create')
+        throw conflict(
+          'A forgotten voice is not restored by undo. Name the speaker again with enrollVoice: true (transcript_edit) to enroll it anew.',
+        );
+      const [gone] = await ctx.db
+        .delete(speakerVoiceprints)
+        .where(eq(speakerVoiceprints.id, c.entityId))
+        .returning();
+      return recordRevert(ctx, c, {
+        before: gone ? voiceprintSnapshot(gone) : null,
+        after: null,
+      });
     },
   },
   // Run switches are undone by undoRunSwitch (which takes the lock itself).

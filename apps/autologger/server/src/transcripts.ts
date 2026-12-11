@@ -14,7 +14,8 @@ import {
   requireTeamRole,
 } from './core/authz.ts';
 import { changeMessage, sessionTopic, showTopic } from './core/bus.ts';
-import { schema } from './db/client.ts';
+import { db, schema } from './db/client.ts';
+import { env, sttConfigured } from './env.ts';
 import { toAudioSegment } from './ops/map.ts';
 
 const { sessions, shows, audioSegments, jobs, sessionEmbeddings } = schema;
@@ -29,6 +30,23 @@ const sessionOps = () => import('./ops/sessions.ts');
 const asCtx = (ctx: ScopeCtx) => ctx as Ctx;
 
 export const autologgerTranscriptsHost: TranscriptsHost = {
+  speakerMatch: env.stt.match,
+
+  voiceprintsChanged(ctx, teamId) {
+    if (!sttConfigured) return;
+    // Loaded on use: the profile builder imports this app's media and db modules.
+    ctx.afterCommit(() =>
+      import('./transcription/profile.ts')
+        .then(({ syncTeamProfile }) => syncTeamProfile(db, teamId))
+        .then(() => undefined)
+        .catch((e) =>
+          console.warn(
+            `stt: could not resend the profile of team ${teamId}: ${(e as Error).message}`,
+          ),
+        ),
+    );
+  },
+
   async requireSource(ctx, sessionId, need, lock) {
     const { session, show } = await requireSession(ctx, sessionId, need, lock);
     return { id: session.id, showId: session.showId, teamId: show.teamId };

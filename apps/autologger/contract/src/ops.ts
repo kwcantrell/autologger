@@ -705,6 +705,7 @@ export const opInputs = {
           'transcript_segment',
           'transcript_edit',
           'session_speaker',
+          'speaker_voiceprint',
           'stt_run',
           'show_transcription',
           'dashboard',

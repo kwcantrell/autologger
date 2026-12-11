@@ -86,6 +86,16 @@ export const env = {
      * Unset: polling only.
      */
     callbackUrl: str('STT_CALLBACK_URL')?.replace(/\/$/, ''),
+    /**
+     * Voiceprint matches (cosine, 0–1): a transcriber's speaker matched to an enrolled voice at
+     * STT_MATCH_AUTO or above is named that person; from STT_MATCH_SUGGEST it is only suggested
+     * (transcript.review suggestedSpeakers). The service reports matches from its own
+     * STT_MATCH_SUGGEST up, so keep the two in step.
+     */
+    match: {
+      auto: Number(str('STT_MATCH_AUTO') ?? 0.7),
+      suggest: Number(str('STT_MATCH_SUGGEST') ?? 0.5),
+    },
     /** Give up on a job the service hasn't finished after this many minutes (default 6 h). */
     jobTimeoutMin: nonNegative('STT_JOB_TIMEOUT_MIN', 360),
     /**

@@ -130,6 +130,10 @@ export const recordingOpInputs = {
     ),
   'recordings.editTranscript': z.object({ recordingId: RecordingId, ...editFields }),
   'recordings.reviewTranscript': z.object({ recordingId: RecordingId, ...reviewFields }),
+  'recordings.forgetVoice': z.object({
+    recordingId: RecordingId.describe('Any recording of the team.'),
+    speaker: z.string().trim().min(1).max(80),
+  }),
 };
 
 export type RecordingStatus = 'proposed' | 'approved' | 'rejected';
@@ -204,6 +208,7 @@ export interface RecordingOpOutputs {
   'recordings.findInTranscript': TranscriptOpOutputs['transcript.find'];
   'recordings.editTranscript': TranscriptOpOutputs['transcript.edit'];
   'recordings.reviewTranscript': TranscriptOpOutputs['transcript.review'];
+  'recordings.forgetVoice': TranscriptOpOutputs['transcript.forgetVoice'];
 }
 
 export interface RecordingCompactOpOutputs {

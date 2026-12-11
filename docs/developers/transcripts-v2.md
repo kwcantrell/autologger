@@ -518,7 +518,8 @@ the TranscriptRun JSON Schema is `packages/transcripts/schema/transcript-run.v1.
   and speaker labels, short corrections made in its transcripts (heard → meant), proper nouns from
   chapter (topic) titles, web addresses said in its transcripts, and the text of ad-read events
   (their sponsor names and URLs); with each job, the session's key terms, its episode title and
-  names that its YouTube comments mention. This goes only to the self-hosted service at
+  names that its YouTube comments mention; since phase 3, the voiceprints people enrolled (below).
+  This goes only to the self-hosted service at
   `STT_URL`, which caches the profile (deleting the team deletes it there); no third party
   receives it. Deepgram shows send only their key terms, as before.
 - **Profile** (`apps/autologger/server/src/transcription/profile.ts`, one per team, id = team id), following
@@ -541,8 +542,8 @@ the TranscriptRun JSON Schema is `packages/transcripts/schema/transcript-run.v1.
   Corrections:
   a short fix made at least twice whose `heard` is not ordinary for the team (common words, or
   in ≥ 30 turns) nor a vocabulary term. Per job, `sessionTerms` = session terms, show terms,
-  title spans and proper nouns the session's YouTube comments name ≥ 3 times. Voiceprints are not
-  sent (phase 3). The profile is built at most every 5 min per team and worker (cached, so a
+  title spans and proper nouns the session's YouTube comments name ≥ 3 times. Voiceprints: see
+  "Phase 3 as built". The profile is built at most every 5 min per team and worker (cached, so a
   nightly batch builds it once), with a 30 s `statement_timeout` on its queries and its build
   time logged, and PUT only when its hash changed (`stt_profiles`); its queries are ordered and
   its terms and corrections sorted, so the hash is stable. Bounds: 1000 correction pairs looked
@@ -563,3 +564,36 @@ the TranscriptRun JSON Schema is `packages/transcripts/schema/transcript-run.v1.
   "Transcribe again with stt, accurate". `/api/capabilities` reports `stt`.
 - **Dev**: `compose.dev.yaml --profile stt` (GPU + NVIDIA Container Toolkit) or the venv; see
   `apps/autologger/docs/developers/self-hosting.md`.
+
+## Phase 3 as built (speakers: voiceprints)
+
+Backend only (no web screen yet: names and voices are set through `transcript.edit`). Where it
+differs from "Speakers" above, this wins:
+
+- **Enrolling** is part of naming: `transcript.edit { speakerLabel, speaker, enrollVoice: true }`
+  (session-wide renames to a person's name) stores the voice of each stt cluster with that label
+  in `speaker_voiceprints` (`embedding`, `model` = the run's `speakerModel`, now kept in
+  `stt_runs.speaker_model`; `source_session_id`, `run_id`, `cluster`, `consented_by`,
+  `consented_at`). The caller consents, for a guest too (the biometric consent decision above).
+  Only stt runs carry voices; Deepgram, imported transcripts and edit labels answer
+  `bad_request`. A speaker keeps its newest 50 prints; the profile sends the newest 20 per
+  speaker as `{ v, model }`. No `speakers.confirm` / `speakers.*` ops.
+- **Forgetting**: `transcript.forgetVoice { sessionId, speaker }` (Study:
+  `recordings.forgetVoice`) deletes every print of that team speaker and resends the team's
+  profiles after commit (host `voiceprintsChanged`; AutoLogger reads prints fresh on every sync,
+  so no worker's cached profile brings a voice back). Deleting a speaker or the team cascades.
+- **Change log** (`speaker_voiceprint`): an enrollment undoes by deleting the print; a forget is
+  never undone (a voice comes back only with a new consent). Snapshots never hold the embedding.
+- **Matching**: when a run becomes active (`activateRun`), after the previous run's names are
+  carried over, each still-unnamed cluster the service matched to a voice of the source's own
+  team is mapped in `session_speakers`: score ≥ `auto` → source `auto` (named), `suggest`–`auto`
+  → `suggested` (transcripts keep the cluster's label; `transcript.review` kind
+  `suggestedSpeakers`, and `unknownSpeakers` items carry `suggested { speaker, score }`).
+  Confirming is the ordinary rename. Suggestions are not carried to a later run. One cluster per
+  speaker per run, best score first.
+- **Thresholds**: 0.70 / 0.50 (the service's defaults), AutoLogger `STT_MATCH_AUTO` /
+  `STT_MATCH_SUGGEST` (keep them in step with the service's, which decides what it reports);
+  Study uses the defaults. **Not tuned yet** on the YMH import base or the listen-check set.
+- **Study** gets the same: `recordings.editTranscript` takes `enrollVoice`, its space profiles
+  send the space team's voices.
+

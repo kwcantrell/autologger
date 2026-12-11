@@ -30,6 +30,7 @@ const ENTITY_LABEL: Record<Change['entity'], string> = {
   transcript_segment: 'transcript',
   transcript_edit: 'transcript',
   session_speaker: 'speaker',
+  speaker_voiceprint: 'voice',
   stt_run: 'transcription',
   show_transcription: 'transcription settings',
   dashboard: 'dashboard',

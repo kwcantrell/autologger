@@ -53,9 +53,17 @@ import {
 } from './resolve.ts';
 import { checkRules, ruleCounts, ruleSql, runRules } from './rules.ts';
 import { activateRun, activeRun, appendRun, insertRun, linesToRun } from './runs.ts';
-import { sessionSpeakers, sttRuns, type transcriptEdits, transcriptTurns as ts } from './schema.ts';
+import {
+  sessionSpeakers,
+  speakers,
+  speakerVoiceprints,
+  sttRuns,
+  type transcriptEdits,
+  transcriptTurns as ts,
+} from './schema.ts';
 import { parseTranscript } from './transcriptImport.ts';
 import { iso, toTranscriptTurn } from './turns.ts';
+import { enrollVoices, voiceprintSnapshot } from './voiceprints.ts';
 
 /** A transcript op's name, parsed input and result, from the module's own contract. */
 export type TranscriptOpName = keyof typeof transcriptOpInputs;
@@ -1040,8 +1048,9 @@ export const transcriptEditOp = transcriptOp({
     'Correct a session transcript: words, and who says them. Edits are stored on top of the machine transcription, anchored by time and by the words they replace, so a later re-transcription (media_retranscribe) keeps them wherever the words still match (and flags the rest for transcript_review). Times are seconds from session start. ' +
     'Send `edits: [{ …where, …what }]` (up to 500, applied in order, one transaction). Where — exactly one of: `at`, a moment as transcript_text prints it ("@183.4", or seconds): the turn speaking then; `fromSec` + `toSec`: the words in that time range; `speakerLabel` (only to rename a speaker, below). What: `find` + `replace` — an exact, case-sensitive phrase that must occur exactly once there (best for a word or name); `text` — the new text of EVERY word there (send the whole turn, not just the fixed sentence: a text keeping under half the old words of 8+ is refused for agents unless `force: true`; with fromSec/toSec over no words it inserts the text there); `speaker` — who says those words (a person\'s name joins the team\'s speaker list; a generic "Speaker 3" stays a plain label), with `fromText` (a phrase in that turn) only from that phrase to the end of the turn: the fix for a question and its answer under one label. ' +
     '`speakerLabel` + `speaker` renames a speaker: every word now labelled speakerLabel (or only those in fromSec/toSec) is said by `speaker` — e.g. { speakerLabel: "Speaker 2", speaker: "Dana Kim" }; for the transcriber\'s own speakers this names the voice for the whole session in one stored change. ' +
+    "Add `enrollVoice: true` (session-wide renames to a person's name only) to also keep that voice, so future stt transcriptions name the person by themselves (a voice match of 0.70 or more names them; a weaker match shows in transcript_review suggestedSpeakers). A voiceprint is biometric data: enroll only when the person agreed, or a host of the show agrees for a guest — you are recorded as consenting. Only the stt transcriber's speakers carry a voice. transcript_forgetVoice deletes a person's voiceprints. " +
     'Each item becomes one or more stored edits (one per changed stretch of words), each its own change-log entry; all entries of one call share a groupId, so changes_revertGroup undoes the call (the Agents tab shows it as one row with "Undo all"). An item that changes nothing stores nothing. If any item fails (bad_request naming it), nothing changes. ' +
-    "Returns `{ edits, renamed, lines }`: the edits stored, how many speakers were renamed session-wide, and the turns touched as `{ ref, startSec, endSec, speaker, text, edited }` lines. Agents get `{ edits: <count>, renamed, refs }` by default (compact: refs are the touched turns' starts); pass `compact: false` for the full result.",
+    "Returns `{ edits, renamed, enrolled, lines }`: the edits stored, how many speakers were renamed session-wide, how many voiceprints were stored, and the turns touched as `{ ref, startSec, endSec, speaker, text, edited }` lines. Agents get `{ edits: <count>, renamed, refs }` by default (compact: refs are the touched turns' starts); pass `compact: false` for the full result.",
   kind: 'write',
   surfaces: ['web', 'mcp'],
   async run(ctx, { sessionId, edits: items, compact }) {
@@ -1065,6 +1074,7 @@ export const transcriptEditOp = transcriptOp({
     const laneIds = () => [...writer.lanes.keys()].sort((a, b) => a - b);
     const touched: [number, number][] = [];
     let renamed = 0;
+    let enrolled = 0;
     const mapChanges: Parameters<Ctx['record']>[0][] = [];
     for (const [n, item] of items.entries()) {
       const where = `edits[${n}]`;
@@ -1118,6 +1128,35 @@ export const transcriptEditOp = transcriptOp({
             });
             hit++;
             renamed++;
+          }
+          if (item.enrollVoice) {
+            if (!target.speakerId)
+              throw badRequest(
+                `${where}: enrollVoice needs a person's name as speaker, not a generic label like "${target.label}".`,
+              );
+            const prints = await enrollVoices(ctx.db, {
+              speakerId: target.speakerId,
+              sessionId,
+              clusters: [...clusters.values()],
+              actorId: ctx.actor.user.id,
+            });
+            if (!prints.length)
+              throw badRequest(
+                `${where}: no voice to enroll for "${item.speakerLabel}": only the stt transcriber's own speakers carry a voice (not Deepgram's, an imported transcript's, or labels set by edits). Rename without enrollVoice, or re-transcribe with stt first.`,
+              );
+            for (const p of prints)
+              mapChanges.push({
+                entity: 'speaker_voiceprint',
+                entityId: p.id,
+                kind: 'create',
+                summary: `Enrolled the voice of ${target.label} (from ${item.speakerLabel})`,
+                showId: session.showId,
+                sessionId,
+                before: null,
+                after: voiceprintSnapshot(p),
+              });
+            enrolled += prints.length;
+            transcriptsHost().voiceprintsChanged?.(ctx, session.teamId);
           }
         }
         // Words given that label by edits (or, in a range, every word with it): relabel them.
@@ -1217,8 +1256,49 @@ export const transcriptEditOp = transcriptOp({
             .orderBy(asc(ts.startSec))
         ).map(toTranscriptLine)
       : [];
-    if (compact) return { edits: writer.rows.length, renamed, refs: lines.map((l) => l.ref) };
-    return { edits: writer.rows.map(toEditInfo), renamed, lines };
+    if (compact)
+      return {
+        edits: writer.rows.length,
+        renamed,
+        ...(enrolled ? { enrolled } : {}),
+        refs: lines.map((l) => l.ref),
+      };
+    return { edits: writer.rows.map(toEditInfo), renamed, enrolled, lines };
+  },
+});
+
+export const transcriptForgetVoiceOp = transcriptOp({
+  name: 'transcript.forgetVoice',
+  description:
+    "Delete every enrolled voiceprint of a team speaker (biometric data: when the person asks, or a voice was enrolled by mistake), and take them out of the team's transcription profile. `sessionId`: any session of the team (it names the team); `speaker`: the person's name as transcripts show it. Names already in transcripts stay; future transcriptions no longer recognise the voice. Cannot be undone: to recognise the voice again, name the speaker with transcript_edit { speakerLabel, speaker, enrollVoice: true }. Returns `{ speaker, forgotten }` (prints deleted; 0 when there were none).",
+  kind: 'write',
+  surfaces: ['web', 'mcp'],
+  async run(ctx, { sessionId, speaker }) {
+    const session = await requireSource(ctx, sessionId, 'write');
+    const [sp] = await ctx.db
+      .select({ id: speakers.id, name: speakers.name })
+      .from(speakers)
+      .where(
+        and(eq(speakers.teamId, session.teamId), sql`lower(${speakers.name}) = lower(${speaker})`),
+      );
+    if (!sp) throw badRequest(`No speaker named "${speaker}" in this team.`);
+    const gone = await ctx.db
+      .delete(speakerVoiceprints)
+      .where(eq(speakerVoiceprints.speakerId, sp.id))
+      .returning();
+    for (const p of gone)
+      await ctx.record({
+        entity: 'speaker_voiceprint',
+        entityId: p.id,
+        kind: 'delete',
+        summary: `Forgot a voiceprint of ${sp.name}`,
+        showId: session.showId,
+        sessionId,
+        before: voiceprintSnapshot(p),
+        after: null,
+      });
+    if (gone.length) transcriptsHost().voiceprintsChanged?.(ctx, session.teamId);
+    return { speaker: sp.name, forgotten: gone.length };
   },
 });
 
@@ -1228,7 +1308,8 @@ export const transcriptReviewOp = transcriptOp({
     'Worklists for checking a transcript, so you need not read all of it. `kind`: ' +
     '"conflicts" — edits that no longer fit after a re-transcription (the words they corrected are not where they were): each with fromText (the words it replaced), toText or speaker (what it made of them) and `now` (what the transcript says there now); fix the spot with transcript_edit if still needed — the conflict itself changes nothing. ' +
     '"lowConfidence" — turns with words the transcriber was unsure of (confidence under `below`, default 0.6; only for transcriptions that report confidence), marked ⟨word?⟩ in `text`, with `doubtful` = how many; most-doubtful turns are typical misheard names and jargon. ' +
-    '"unknownSpeakers" — the transcriber\'s speakers nobody has named yet: label, turns, talkSec, firstRef (where they first speak) and a sample line; name one with transcript_edit { speakerLabel, speaker }. ' +
+    '"unknownSpeakers" — the transcriber\'s speakers nobody has named yet: label, turns, talkSec, firstRef (where they first speak) and a sample line, plus `suggested` { speaker, score } when the voice sounds like an enrolled one; name one with transcript_edit { speakerLabel, speaker }. ' +
+    '"suggestedSpeakers" — only those unnamed speakers whose voice matched an enrolled voice below the auto-apply threshold (score 0–1; matches above it are named automatically): listen at firstRef or read the sample, then confirm with transcript_edit { speakerLabel, speaker: <the suggested name> } or name whoever it really is. ' +
     'Optional fromSec/toSec narrow conflicts and lowConfidence to that time range (seconds from session start). Returns `{ kind, total, conflicts? | lines? | speakers? }`, at most `limit` items (default 100).',
   kind: 'read',
   surfaces: ['web', 'mcp'],
@@ -1285,8 +1366,28 @@ export const transcriptReviewOp = transcriptOp({
         })),
       };
     }
+    // Voiceprint suggestions by speaker key (the cluster's key while it is unnamed).
+    const suggestions = new Map(
+      (
+        await ctx.db
+          .select({
+            runId: sessionSpeakers.runId,
+            cluster: sessionSpeakers.cluster,
+            speaker: speakers.name,
+            score: sessionSpeakers.score,
+          })
+          .from(sessionSpeakers)
+          .innerJoin(speakers, eq(speakers.id, sessionSpeakers.speakerId))
+          .where(
+            and(eq(sessionSpeakers.sessionId, sessionId), eq(sessionSpeakers.source, 'suggested')),
+          )
+      ).map((m) => [
+        `r:${m.runId}:${m.cluster}`,
+        { speaker: m.speaker, score: Math.round((m.score ?? 0) * 100) / 100 },
+      ]),
+    );
     // One entry per transcriber speaker (a recording's cluster), even when two share a label.
-    const rows = await ctx.db
+    const all = await ctx.db
       .select({
         key: ts.speakerKey,
         label: sql<string>`min(${ts.speaker})`,
@@ -1298,6 +1399,8 @@ export const transcriptReviewOp = transcriptOp({
       .where(and(eq(ts.sessionId, sessionId), sql`${ts.speakerKey} like 'r:%'`))
       .groupBy(ts.speakerKey)
       .orderBy(sql`sum(${ts.endSec} - ${ts.startSec}) desc`);
+    const rows =
+      kind === 'suggestedSpeakers' ? all.filter((r) => suggestions.has(r.key ?? '')) : all;
     const out = [];
     for (const r of rows.slice(0, limit)) {
       const [first] = await ctx.db
@@ -1312,6 +1415,7 @@ export const transcriptReviewOp = transcriptOp({
         talkSec: r.talkSec,
         firstRef: refOf(r.first),
         sample: clip(first?.text ?? '', 160),
+        ...(suggestions.has(r.key ?? '') ? { suggested: suggestions.get(r.key ?? '')! } : {}),
       });
     }
     return { kind, total: rows.length, speakers: out };
