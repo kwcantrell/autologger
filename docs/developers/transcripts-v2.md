@@ -596,4 +596,3 @@ differs from "Speakers" above, this wins:
   Study uses the defaults. **Not tuned yet** on the YMH import base or the listen-check set.
 - **Study** gets the same: `recordings.editTranscript` takes `enrollVoice`, its space profiles
   send the space team's voices.
-
