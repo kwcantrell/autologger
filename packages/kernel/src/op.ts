@@ -27,6 +27,13 @@ export function useOpInputs(inputs: OpInputs): void {
   opInputs = inputs;
 }
 
+/** Other names a variant accepts for input fields (alias → field), set by configureKernel. */
+let inputAliases: Readonly<Record<string, string>> = {};
+
+export function useInputAliases(aliases: Readonly<Record<string, string>>): void {
+  inputAliases = aliases;
+}
+
 const inputSchema = (name: OpName): z.ZodType => {
   const schema = (opInputs as Record<string, z.ZodType | undefined>)[name];
   if (!schema) throw new Error(`op ${name} has no input schema`);
@@ -166,16 +173,22 @@ export async function executeOp<N extends OpName, I = unknown>(
       'Text may not contain NUL characters (\\u0000).',
       nul.map((path) => ({ path, message: 'Remove the NUL character (\\u0000).' })),
     );
+  const raw = withAliasesResolved(name, rawInput);
   if (surface === 'mcp') {
-    const unknown = unknownFields(name, rawInput);
-    if (unknown.length)
+    const unknown = unknownFields(name, raw);
+    if (unknown.length) {
+      const fields = [
+        ...Object.keys(objectShape(name)!),
+        ...opInputAliases(name).map(([alias]) => alias),
+      ];
       throw new AppError(
         'bad_request',
-        `${toolName(name)} has no field${unknown.length > 1 ? 's' : ''} ${unknown.join(', ')}; it takes ${Object.keys(objectShape(name)!).join(', ')}.`,
+        `${toolName(name)} has no field${unknown.length > 1 ? 's' : ''} ${unknown.join(', ')}; it takes ${fields.join(', ')}.`,
         unknown.map((path) => ({ path, message: 'Unknown field.' })),
       );
+    }
   }
-  const input = inputSchema(name).parse(surfaceDefaults(name, rawInput, surface)) as OpParsed<N>;
+  const input = inputSchema(name).parse(surfaceDefaults(name, raw, surface)) as OpParsed<N>;
   const prepared = op.prepare ? await op.prepare(actor, input) : undefined;
 
   const watch = op.watch?.(input, signal);
@@ -216,6 +229,36 @@ const toolName = (name: OpName) => name.replaceAll('.', '_');
 function objectShape(name: OpName): Record<string, unknown> | undefined {
   const schema = inputSchema(name);
   return schema instanceof z.ZodObject ? schema.shape : undefined;
+}
+
+/**
+ * The [alias, field] pairs op `name` accepts (KernelConfig.inputAliases): aliases of the fields
+ * its input object has, unless it has a field of the alias's name itself.
+ */
+export function opInputAliases(name: OpName): [alias: string, field: string][] {
+  const shape = objectShape(name);
+  if (!shape) return [];
+  return Object.entries(inputAliases).filter(
+    ([alias, field]) => field in shape && !(alias in shape),
+  );
+}
+
+/** `raw` with each alias op `name` accepts renamed to its field; both given is bad_request. */
+function withAliasesResolved(name: OpName, raw: unknown): unknown {
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return raw;
+  let out = raw as Record<string, unknown>;
+  for (const [alias, field] of opInputAliases(name)) {
+    if (!(alias in out)) continue;
+    if (out[field] !== undefined)
+      throw new AppError(
+        'bad_request',
+        `Pass ${alias} or ${field}, not both: they are the same field.`,
+        [{ path: alias, message: `Same as ${field}.` }],
+      );
+    const { [alias]: value, ...rest } = out;
+    out = { ...rest, [field]: value };
+  }
+  return out;
 }
 
 /**

@@ -25,8 +25,9 @@ Step-by-step recipes (registering a scope kind, change entity or job kind): the
   (change entities, job kinds) with `declare module '@nrvo/kernel'`. Example:
   `apps/autologger/server/src/kernel.ts`. `Names` is separate because the kernel tables' types use it and
   `Register.db` uses the tables; folding it into Register makes the types circular.
-- **Runtime:** `configureKernel({ db, sqlClient, opInputs, changeHint, busSlimmer })` once
-  when the db client exists, plus `registerScopeKind`, `registerChangeEntity`,
+- **Runtime:** `configureKernel({ db, sqlClient, opInputs, inputAliases, changeHint,
+  busSlimmer })` once when the db client exists (`inputAliases`: other names callers may use
+  for input fields, alias → field; MCP tool schemas list them too), plus `registerScopeKind`, `registerChangeEntity`,
   `useClaimPolicy`, `useJobAnnouncer`, `configureEmbeddings`.
 
 ## Rules

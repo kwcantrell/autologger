@@ -17,6 +17,7 @@ import {
   hasCompactOption,
   listOps,
   type OpName,
+  opInputAliases,
   toRpcError,
 } from '@nrvo/kernel';
 import { Hono } from 'hono';
@@ -92,6 +93,35 @@ function inlineSingleUseDefs(json: Json): Json {
   return out;
 }
 
+/**
+ * List each field alias the op accepts (KernelConfig.inputAliases) just before its field, with
+ * the field's schema. A required field stops being required (either name will do): tool input
+ * schemas can't say "one of" at the top level.
+ */
+function withAliases(op: OpName, json: Json): void {
+  const pairs = opInputAliases(op);
+  const props = json.properties as Record<string, Json> | undefined;
+  if (!pairs.length || !props) return;
+  let required = json.required as string[] | undefined;
+  const out: Record<string, Json> = {};
+  for (const [key, schema] of Object.entries(props)) {
+    for (const [alias, field] of pairs) {
+      if (field !== key) continue;
+      const must = required?.includes(field);
+      const note = `Same as ${field}: pass one of them${must ? ' (one is required)' : ''}.`;
+      out[alias] = {
+        ...schema,
+        description: schema.description ? `${schema.description} ${note}` : note,
+      };
+      if (must) required = required!.filter((r) => r !== field);
+    }
+    out[key] = schema;
+  }
+  json.properties = out;
+  if (required) json.required = required;
+  if (required && !required.length) delete json.required;
+}
+
 function inputSchema(op: OpName): Tool['inputSchema'] {
   const schema = mcpConfig().opInputs[op] as z.ZodType;
   const json = inlineSingleUseDefs(
@@ -111,6 +141,7 @@ function inputSchema(op: OpName): Tool['inputSchema'] {
   );
   delete json.$schema;
   if (json.type !== 'object') return { type: 'object', properties: {} };
+  withAliases(op, json);
   // MCP callers get compact results by default (see executeOp).
   const compact = (json.properties as Record<string, Json> | undefined)?.compact;
   if (compact && hasCompactOption(op)) compact.default = true;
