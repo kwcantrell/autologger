@@ -8,7 +8,7 @@ import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { type Actor, changes, executeOp, type OpName, type Surface } from '@nrvo/kernel';
-import { and, desc, eq } from 'drizzle-orm';
+import { and, desc, eq, sql } from 'drizzle-orm';
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import {
   db,
@@ -936,6 +936,99 @@ describe('evidence integrity', () => {
     expect((await call(owner, 'wiki.list', { showId: COURSE, citesDocument: 'doc_x' })).total).toBe(
       0,
     );
+  });
+});
+
+describe('hub and date filters', () => {
+  it('wiki.list and wiki.search keep the pages of one topic hub, or changed since a time', async () => {
+    const { agent, page } = await setup();
+    const hub = await call(agent, 'wiki.upsert', {
+      showId: COURSE,
+      kind: 'concept',
+      title: 'Reliability',
+      aliases: ['Resilience'],
+      bodyMd: 'Keeping calls working.',
+    });
+    await call(agent, 'wiki.patch', {
+      pageId: page.id,
+      edits: [{ find: '## Summary', replace: '**Hub:** [[resilience]]\n\n## Summary' }],
+    });
+    const other = await call(agent, 'wiki.upsert', {
+      showId: COURSE,
+      kind: 'risk',
+      title: 'Cost blowups',
+      bodyMd: '**Hub:** [[Spending]]\n\n## Summary\nRetries cost money.',
+    });
+    const titles = (r: { pages: { title: string }[] }) => r.pages.map((p) => p.title);
+    for (const h of ['Reliability', 'RESILIENCE', hub.id])
+      expect(titles(await call(agent, 'wiki.list', { showId: COURSE, hub: h }, 'mcp'))).toEqual([
+        'Retries',
+      ]);
+    // A hub no page has yet still filters by the name written on the hub lines.
+    expect(
+      titles(await call(agent, 'wiki.list', { showId: COURSE, hub: 'spending' }, 'mcp')),
+    ).toEqual(['Cost blowups']);
+    const hits = await call(
+      agent,
+      'wiki.search',
+      { showId: COURSE, query: 'retries', hub: 'Reliability' },
+      'mcp',
+    );
+    expect(hits.hits.map((h: { pageId: string }) => h.pageId)).toEqual([page.id]);
+
+    await db.execute(
+      sql`update knowledge.wiki_pages set updated_at = '2026-01-01' where id <> ${other.id}`,
+    );
+    expect(
+      titles(await call(agent, 'wiki.list', { showId: COURSE, updatedSince: '2026-06-01' }, 'mcp')),
+    ).toEqual(['Cost blowups']);
+    const recent = await call(
+      agent,
+      'wiki.search',
+      { showId: COURSE, query: 'retries', updatedSince: '2026-06-01' },
+      'mcp',
+    );
+    expect(recent.hits.map((h: { pageId: string }) => h.pageId)).toEqual([other.id]);
+    expect(
+      await codeOf(call(agent, 'wiki.list', { showId: COURSE, updatedSince: 'last week' }, 'mcp')),
+    ).not.toBe('ok');
+    expect(
+      await codeOf(call(agent, 'wiki.list', { showId: COURSE, hub: 'wiki_nope0' }, 'mcp')),
+    ).toBe('not_found');
+    // A time without a zone is refused (it would depend on the server's).
+    expect(
+      await codeOf(
+        call(agent, 'wiki.list', { showId: COURSE, updatedSince: '2026-06-01T12:00' }, 'mcp'),
+      ),
+    ).not.toBe('ok');
+    // Spacing and case on the hub line don't matter.
+    await call(agent, 'wiki.upsert', {
+      showId: COURSE,
+      kind: 'risk',
+      title: 'Spaced',
+      bodyMd: '**Hub:** [[  reliability\t]]\n\n## Summary\nx',
+    });
+    expect(
+      (await call(agent, 'wiki.list', { showId: COURSE, hub: 'Reliability' }, 'mcp')).pages.map(
+        (p: { title: string }) => p.title,
+      ),
+    ).toEqual(['Retries', 'Spaced']);
+    // A page of another team's wiki is not found as a hub.
+    const elsewhere = await call(agent, 'wiki.upsert', {
+      teamId: 'team_study',
+      kind: 'concept',
+      title: 'Elsewhere',
+      bodyMd: 'x',
+    });
+    await db.execute(
+      sql`insert into kernel.teams (id, name) values ('team_other', 'Other') on conflict do nothing`,
+    );
+    await db.execute(
+      sql`update knowledge.wiki_pages set team_id = 'team_other' where id = ${elsewhere.id}`,
+    );
+    expect(
+      await codeOf(call(agent, 'wiki.list', { showId: COURSE, hub: elsewhere.id }, 'mcp')),
+    ).toBe('not_found');
   });
 });
 
