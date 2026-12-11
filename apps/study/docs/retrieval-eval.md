@@ -45,6 +45,7 @@ One JSON object per line ([example](../server/scripts/retrieval-eval/example.jso
 - `sections`: the document URL and outline path (`documents_read` shows the outline) of each
   passage that answers it, resolved with `documents.list`. Titles and URLs, not ids, so one set
   runs against any database holding the space.
+- Lines starting with `//` are skipped (comments).
 - At least one of the two. A query without `sections` is left out of `documents-find`'s means,
   and one without `pages` out of `wiki-search`'s.
 - `type`: mix **paraphrases** (no words in common with the answer: what search by meaning is
@@ -73,7 +74,8 @@ node scripts/retrieval-eval.ts --url http://localhost:5183 \
 
 It prints a table per system, writes `report.json` (means and per-query scores) to `--out`, and
 caches every ranking and every resolved title and URL in `<out>/cache.json`: running again with
-the same `--out` re-scores without calling the server (`--refresh` calls it again).
+the same `--out` re-scores without calling the server (`--refresh` calls it again; use it too
+after renaming a gold page or re-ingesting a document, since resolved ids are cached).
 `--systems wiki-search` runs one system.
 
 With `--baseline` it exits 1 when `page@10` (`wiki-search`) or `doc@10` / `section@10`

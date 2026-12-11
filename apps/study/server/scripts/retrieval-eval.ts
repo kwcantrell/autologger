@@ -1,7 +1,7 @@
 // Retrieval eval for Study: page recall@k of `wiki.search` and document and section recall@k of
 // `documents.find` over a JSONL query set with gold pages and document sections, through the HTTP
 // RPC with an agent token (the MCP surface, as agents see it). Docs:
-// apps/study/docs/developers/retrieval-eval.md.
+// apps/study/docs/retrieval-eval.md.
 //
 //   STUDY_TOKEN=… node scripts/retrieval-eval.ts --url http://localhost:5183 \
 //     --queries scripts/retrieval-eval/example.jsonl --out /tmp/study-rteval \
@@ -47,30 +47,42 @@ interface Hit {
 }
 type Scores = Record<string, number>;
 
-const { values: args } = parseArgs({
-  options: {
-    url: { type: 'string', default: process.env.STUDY_URL ?? 'http://localhost:5183' },
-    queries: { type: 'string' },
-    out: { type: 'string', default: 'retrieval-eval-out' },
-    baseline: { type: 'string' },
-    'write-baseline': { type: 'string' },
-    'max-drop': { type: 'string', default: '0.02' },
-    systems: { type: 'string', default: SYSTEMS.join(',') },
-    refresh: { type: 'boolean', default: false },
-  },
-});
-
 function fail(message: string): never {
   console.error(message);
   process.exit(2);
 }
 
+// An unknown or mistyped flag is bad input (exit 2), not a regression (exit 1).
+const { values: args } = (() => {
+  try {
+    return parse();
+  } catch (e) {
+    fail((e as Error).message);
+  }
+})();
+function parse() {
+  return parseArgs({
+    options: {
+      url: { type: 'string', default: process.env.STUDY_URL ?? 'http://localhost:5183' },
+      queries: { type: 'string' },
+      out: { type: 'string', default: 'retrieval-eval-out' },
+      baseline: { type: 'string' },
+      'write-baseline': { type: 'string' },
+      'max-drop': { type: 'string', default: '0.02' },
+      systems: { type: 'string', default: SYSTEMS.join(',') },
+      refresh: { type: 'boolean', default: false },
+    },
+  });
+}
+
 const token = process.env.STUDY_TOKEN;
 if (!args.queries) fail('--queries <file.jsonl> is required');
-const systems = args.systems.split(',').map((s) => s.trim()) as System[];
+const systems = [...new Set(args.systems.split(',').map((s) => s.trim()))] as System[];
 for (const s of systems) if (!SYSTEMS.includes(s)) fail(`unknown system ${s}`);
 const maxDrop = Number(args['max-drop']);
 if (!(maxDrop >= 0)) fail('--max-drop takes a number ≥ 0');
+if (args.baseline && args.baseline === args['write-baseline'])
+  fail('--baseline and --write-baseline name the same file: the run would compare with itself.');
 const base = args.url.replace(/\/$/, '');
 
 const queries: Query[] = [];
@@ -83,10 +95,19 @@ for (const [i, l] of readFileSync(args.queries, 'utf8').split('\n').entries()) {
   } catch {
     fail(`${at}: not JSON`);
   }
-  if (!q.query || !q.spaceId) fail(`${at}: needs query and spaceId`);
+  if (!q || typeof q !== 'object' || Array.isArray(q)) fail(`${at}: not a JSON object`);
+  if (typeof q.query !== 'string' || !q.query || typeof q.spaceId !== 'string' || !q.spaceId)
+    fail(`${at}: needs query and spaceId`);
+  if (
+    q.pages !== undefined &&
+    (!Array.isArray(q.pages) || q.pages.some((t) => typeof t !== 'string'))
+  )
+    fail(`${at}: pages must be a list of page titles`);
+  if (q.sections !== undefined && !Array.isArray(q.sections))
+    fail(`${at}: sections must be a list of {url, path}`);
   if (!q.pages?.length && !q.sections?.length) fail(`${at}: needs pages or sections`);
   for (const s of q.sections ?? [])
-    if (typeof s.url !== 'string' || typeof s.path !== 'string' || !s.path)
+    if (!s || typeof s.url !== 'string' || typeof s.path !== 'string' || !s.path)
       fail(`${at}: each section needs url and path`);
   const id = q.id ?? `line${i + 1}`;
   if (queries.some((x) => x.id === id)) fail(`${at}: duplicate id ${id}`);
