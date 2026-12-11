@@ -35,8 +35,9 @@ script and `curl -sfT` uploads.
 
 ## Steps
 
-1. **Read your pages:** one `wiki_list {showId: spaceId, kind, include: "body"}` per kind
-   (`kind` takes one value), keeping your titles, or `wiki_get` per title. Read the reader
+1. **Read your pages:** `wiki_list {showId: spaceId, hub: <your topic hub>, include: "body"}`
+   (the pages whose `**Hub:**` line names it; add `kind` to narrow, and `updatedSince` with the
+   run's start time to see only what readers changed), or `wiki_get` per title. Read the reader
    notes. Note each page's `revision`.
 2. **Claims, page by page:**
    - **Anchors.** Give every claim an explicit `{#claim-N}` per `pages.md` → Claim anchors.

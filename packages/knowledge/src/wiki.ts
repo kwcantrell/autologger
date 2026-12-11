@@ -33,6 +33,44 @@ import {
 } from './schema.ts';
 import { indexStudy, linkNorm } from './study.ts';
 
+/**
+ * The normalized title (normTitle) a page's `**Hub:** [[…]]` line names, as SQL: the hub line is a
+ * convention of variants with topic hubs (Study). Evaluated per row, which a space's wiki is
+ * small enough for.
+ */
+/** The hub line's target, as a Postgres regular expression (newline-sensitive). */
+const HUB_LINE_RE = String.raw`(?n)^\*\*Hub:\*\*\s*\[\[([^][|#\n]+)`;
+const SPACES_RE = String.raw`\s+`;
+export const hubNorm = sql<
+  string | null
+>`lower(regexp_replace(btrim(substring(${pages.bodyMd} from ${HUB_LINE_RE}::text)), ${SPACES_RE}::text, ' ', 'g'))`;
+
+/**
+ * wiki.list / wiki.search `hub`: the pages whose hub line names that hub — given as its pageId or
+ * a title or alias of a page in the wiki (any of its names then matches), else as written.
+ */
+export async function hubCondition(ctx: Ctx, layer: Layer, hub: string): Promise<SQL> {
+  const page = /^wiki_[a-z0-9]+$/.test(hub)
+    ? (
+        await ctx.db
+          .select()
+          .from(pages)
+          .where(and(live, eq(pages.id, hub)))
+      )[0]
+    : await findByTitle(ctx, layer, hub, false);
+  if (page && !sameLayer(await layerOf(ctx.db, page), layer) && page.showId)
+    await requireSpace(ctx, page.showId, 'read').catch(() => {
+      throw notFound('Hub page');
+    });
+  const names = page
+    ? [page.titleNorm, ...page.aliases.map(normTitle)]
+    : /^wiki_[a-z0-9]+$/.test(hub)
+      ? []
+      : [normTitle(hub)];
+  if (!names.length) throw notFound('Hub page');
+  return inArray(hubNorm, [...new Set(names)]);
+}
+
 /** Users as records show them: name, else email. */
 export async function userRefs(
   db: DbOrTx,

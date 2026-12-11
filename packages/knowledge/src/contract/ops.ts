@@ -17,6 +17,17 @@ import type {
 
 const id = z.string().min(1).max(64);
 const compact = z.boolean().default(false);
+/** An ISO 8601 date or date-time (2026-12-01, 2026-12-01T12:00:00Z). */
+const isoTime = z
+  .string()
+  .trim()
+  .regex(
+    /^\d{4}-\d{2}-\d{2}(?:[T ][\d:.]+(?:Z|[+-]\d{2}:?\d{2})?)?$/,
+    'an ISO date, e.g. 2026-12-01',
+  )
+  .refine((s) => !Number.isNaN(Date.parse(s)), 'an ISO date, e.g. 2026-12-01');
+/** A topic hub: its title (or an alias) or pageId. */
+const hubInput = z.string().trim().min(1).max(200);
 
 /** AutoLogger's page kinds (the schemas below spell them out; a variant passes its own). */
 export const WIKI_KINDS = ['person', 'topic', 'bit', 'session', 'question', 'hub'] as const;
@@ -42,6 +53,8 @@ export const knowledgeOpInputs = {
         .max(500)
         .regex(/[\p{L}\p{N}]{2}/u, 'find needs at least two letters or digits in a row')
         .optional(),
+      /** Only pages changed at or after this time. */
+      updatedSince: isoTime.optional(),
       limit: z.number().int().min(1).max(200).optional(),
       offset: z.number().int().min(0).optional(),
     })
@@ -185,9 +198,11 @@ export function knowledgeOpInputsFor(kinds: readonly string[]): typeof knowledge
   return {
     ...knowledgeOpInputs,
     // citesDocument: only a variant's catalog has it (wiki.list reads it when docCitations are on).
+    // hub: pages naming that topic hub on their **Hub:** line (variant wikis use hub lines).
     'wiki.list': widen(knowledgeOpInputs['wiki.list']).safeExtend({
       kind: kind.optional(),
       citesDocument: id.optional(),
+      hub: hubInput.optional(),
     }),
     'wiki.upsert': widen(knowledgeOpInputs['wiki.upsert']).safeExtend({ kind }),
   } as unknown as typeof knowledgeOpInputs;
@@ -315,6 +330,10 @@ export const wikiSearchOpInputs = {
       query: z.string().trim().min(1).max(500),
       /** Only pages of these kinds. */
       kinds: z.array(z.string().min(1).max(40)).min(1).max(20).optional(),
+      /** Only pages naming this topic hub on their **Hub:** line (its title, an alias or pageId). */
+      hub: hubInput.optional(),
+      /** Only pages changed at or after this time. */
+      updatedSince: isoTime.optional(),
       includeTeam: z.boolean().default(true),
       limit: z.number().int().min(1).max(50).default(10),
       offset: z.number().int().min(0).max(10_000).default(0),

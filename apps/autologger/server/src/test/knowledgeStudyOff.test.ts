@@ -23,6 +23,8 @@ describe('knowledge Study extensions are off in AutoLogger', () => {
     const names = listOps().map((o) => o.name);
     for (const n of ['wiki.recordGate', 'wiki.approve', 'knowledge.export'])
       expect(names).not.toContain(n);
+    // wiki.list's `hub` (topic-hub lines) is in a variant's catalog only.
+    expect(Object.keys(knowledgeOpInputs['wiki.list'].shape)).not.toContain('hub');
     const lint = listOps().find((o) => o.name === 'wiki.lint')!;
     expect(lint.description).not.toContain('study');
   });

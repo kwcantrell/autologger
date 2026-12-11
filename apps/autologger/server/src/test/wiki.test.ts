@@ -831,6 +831,41 @@ describe('question pages and citations', () => {
   });
 });
 
+describe('wiki.list updatedSince', () => {
+  it('keeps the pages changed at or after a time', async () => {
+    const fx = await studio();
+    const old = await call(fx.owner, 'wiki.upsert', {
+      showId: fx.show.id,
+      kind: 'topic',
+      title: 'Old topic',
+      bodyMd: 'x',
+    });
+    await call(fx.owner, 'wiki.upsert', {
+      showId: fx.show.id,
+      kind: 'topic',
+      title: 'New topic',
+      bodyMd: 'y',
+    });
+    await db
+      .update(schema.wikiPages)
+      .set({ updatedAt: new Date('2026-01-01T00:00:00Z') })
+      .where(eq(schema.wikiPages.id, old.id));
+    const list = await call(fx.owner, 'wiki.list', {
+      showId: fx.show.id,
+      updatedSince: '2026-06-01',
+    });
+    expect(list.pages.map((p) => p.title)).toEqual(['New topic']);
+    expect(
+      (
+        await call(fx.owner, 'wiki.list', {
+          showId: fx.show.id,
+          updatedSince: '2025-12-31T23:00:00Z',
+        })
+      ).total,
+    ).toBe(2);
+  });
+});
+
 describe('wiki edits based on a stale revision', () => {
   async function pageAt2() {
     const fx = await studio();
