@@ -7,8 +7,11 @@ AutoLogger's profile builder. Results: "Measurements" below and in `apps/stt/doc
 
 ## Vocabulary (`vocabulary[]`)
 
-Ordered by `weight` (higher first); the fast model boosts the first 500 phrases, the accurate
-model reads the first 150 as context terms. Per source:
+Ordered by `weight` (higher first); the fast model boosts the first 500 phrases (and their
+plurals), the accurate model reads the first 150 as context terms. The job's `sessionTerms` come
+first and the fast model boosts them twice as hard as profile vocabulary (`STT_SESSION_BOOST`), so
+a few terms named for one recording can win where a long profile list must stay gentle. Per
+source:
 
 | Source (AutoLogger data) | Weight | Notes |
 | --- | --- | --- |
