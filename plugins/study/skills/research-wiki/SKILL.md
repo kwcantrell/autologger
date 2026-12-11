@@ -76,8 +76,9 @@ agent and background command before you end it (or run with
 5. **Page list.** Per chosen hub, its practice, pattern, risk and decision pages. On a first run
    add 3–6 likely practice and risk titles per hub (from the topic and `documents_find`). Each
    page has exactly one hub (pages.md → Hub line). **Create a stub for every claim page on the
-   list that does not exist** (pages.md → Claim page stub): readers only append, and
-   `wiki_upsert` on an existing title overwrites it, so parallel creates would lose claims.
+   list that does not exist** (pages.md → Claim page stub), with `create: true`: readers only
+   append, and `wiki_upsert` on an existing title overwrites it, so parallel creates would lose
+   claims.
 6. Notes folder `<scratchpad>/research-wiki/<spaceId>/`: `plan.md` (hubs, page list with hubs,
    sources chosen and carried over), one `<documentId|recordingId>.md` per reader, and a work
    folder `w-<agent>/` per agent.
@@ -113,7 +114,11 @@ create their pages.
 
 ## 4. Lint
 
-Run `wiki_lint {showId: spaceId}`, fix a batch with `wiki_patch`, and lint again. **Stop when
+Run `wiki_lint {showId: spaceId}`, fix a batch with `wiki_patch`, and lint again. Also
+`wiki_list {showId: spaceId, sourcesChanged: true}`: pages citing a document withdrawn or
+changed, or a recording edited, since they were saved (`sourceChanges` on each): re-source
+claims on withdrawn documents, check quotes of changed ones with `documents_locate`, and save each
+page once checked. **Stop when
 a round lowers no count, or after 3 rounds**, whichever comes first. Delegate per hub when the
 list is long. What to do per lint key: [failures.md](failures.md) → Lint fixes. Items right as
 written (a claim with one community source, left weak) stay: explain each in the report.

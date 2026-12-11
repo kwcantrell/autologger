@@ -275,8 +275,11 @@ Each step is its own PR, reviewed like steps 1–3 of the platform plan.
   is a `document` change with before/after of the decision fields, so undo restores the previous
   status. Approving (again) queues a fetch. A withdrawn document's citations anchor as
   `withdrawn` (below): no evidence. Withdrawal reaches skill and agent pages through the claims
-  they cite (weak, plus a `versions` issue); other derived pages (decisions, questions) only
-  through each cited claim's weak status in lint. Releases already pushed are untouched. `documents.read` returns the full outline every time
+  they cite (weak, plus a `versions` issue); every page citing it
+  directly lists it in `sourceChanges` (`wiki.get`, and `wiki.list sourcesChanged: true` as a
+  worklist, computed when read from the citation indexes: `document_withdrawn`, `document_changed`
+  after the page's last save, `transcript_edited` / `retranscribed` for recordings); pages that
+  reach it only through a claim (decisions, questions) see it as that claim's weak status in lint. Releases already pushed are untouched. `documents.read` returns the full outline every time
   and pages section texts by `fromSection` / `nextSection` with a character budget.
   `documents.find` searches the latest snapshot of approved documents (websearch syntax, `«…»`
   snippets), ranked with length normalization (`ts_rank(…, 1)`), filtered by `trust` tiers (the tier each document counts at now), each
@@ -287,7 +290,14 @@ Each step is its own PR, reviewed like steps 1–3 of the platform plan.
   both in the worker's backlog pass) and fuse the two rankings by reciprocal rank, each hit
   saying `matchedBy`; `meaning: false` searches words only.
   `wiki.search` (knowledge module, `ops/search.ts`, registered by Study only) ranks wiki pages
-  and names the best-matching section, a snippet and the page's `**Hub:**`. Rejected and withdrawn documents are readable (`documents.read` / `diff`) only by space managers;
+  and names the best-matching section, a snippet and the page's `**Hub:**`. `wiki.claims`
+  (`ops/study.ts`) searches the claim index (`wiki_claims`) one claim at a time, by words, status
+  (superseded left out unless asked), tag, cited document or page, each hit with its
+  `[[Page#claim-N]]` link; `wiki.get` returns one heading's part of a page (`section`, both apps)
+  or chosen claim lines (`claims`, Study's catalog only), marked `partial`. `wiki.search` and
+  `wiki.list` (Study's catalog) filter by `hub` — the pages whose `**Hub:**` line names that hub
+  (its title, alias or pageId), matched per row in SQL (`hubNorm`), no column — and by
+  `updatedSince` (`wiki.list` in both apps, and Study's `wiki.search`). Rejected and withdrawn documents are readable (`documents.read` / `diff`) only by space managers;
   others get `not_found`, as `find` never returns them. `documents.list`'s `query` is a literal
   substring (`%` and `_` escaped). `documents.diff` matches sections by path (parts joined), then heading, and returns word counts and
   up to three excerpts per changed section.
@@ -346,7 +356,8 @@ real shows, main vs branch).
   `docAnchors(db, spaceId, refs)` → per quote `{ status: same|moved|changed|gone|unknown_document|no_text|withdrawn,
   snapshotId, sectionPath, title, url, trust, changedAt }` (Study wires it to documents'
   `resolveQuote` / `reanchor` and the allowlist entry's tier now; any document not approved is
-  `withdrawn`); `pushExport(spaceId, release)`;
+  `withdrawn`); `documentStates(db, spaceId, ids)` → status, title, url, changedAt, decidedAt
+  (for `sourceChanges`); `pushExport(spaceId, release)`;
   `enqueueExport(db, job)`.
 - **Lint states** (`wiki.lint` → `study.docCitations`): `moved`, `changed`, `gone`,
   `stale_snapshot` (the quote is still there but the page was saved against an older snapshot:
@@ -547,9 +558,11 @@ same as before, and its suite passes).
 - **Transcription** goes only through `apps/stt` (`STT_URL`, `STT_TOKEN`), `fast` unless an
   import or retranscribe asks for `accurate`; there is no Deepgram path and no space-wide
   transcript rules yet. The profile is one per space (profile id = space id, stored hash in
-  `study.stt_profiles`): wiki page titles and aliases of up to four words (weight 2), names
-  (capitalized runs) in claims and approved documents' titles (weight 1). Per job: the
-  recording's key terms (or a one-off list) and the names in its title.
+  `study.stt_profiles`): names in claims, wiki page titles and aliases, and approved documents'
+  titles — capitalized runs that are not sentence starts and whose words the space does not
+  write in lower case at least as often (apps/stt/docs/profiles.md). A title or alias that is itself a
+  name ("Claude Code") weighs 2; other names 1 to 2 by how often they are mentioned. Per job:
+  the recording's key terms (or a one-off list) and the names in its title.
 - **Worker.** `youtube_import` downloads with the media module's yt-dlp (the team's YouTube
   sign-in when set, else `YTDLP_COOKIES_FILE`), stores the audio under
   `spaces/<space>/recordings/<rec>/`, fills length and date, and queues `transcribe`; runs

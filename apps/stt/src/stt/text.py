@@ -97,12 +97,41 @@ def apply_replacements(words: list[Word], reps: list[Replacement]) -> tuple[list
     return out, counts
 
 
+def _plain_cap(tok: str) -> bool:
+    """"Because", "Claude": capitalized, the rest lower case, letters only (no "MCP", "OpenClaw",
+    "GPT-5"). Such a word is a name or an ordinary word at a sentence start; only use tells."""
+    return len(tok) > 1 and tok[0].isupper() and tok[1:].islower() and tok.replace("'", "").isalpha()
+
+
+def _usage(words: list[Word]) -> tuple[dict[str, int], dict[str, int]]:
+    """How the ASR wrote each word: lower-case count and capitalized mid-sentence count."""
+    lower: dict[str, int] = {}
+    cap: dict[str, int] = {}
+    for i, w in enumerate(words):
+        core = _LEAD.sub("", _TRAIL.sub("", w.text))
+        if not core:
+            continue
+        k = core.lower()
+        if core[:1].islower():
+            lower[k] = lower.get(k, 0) + 1
+        elif i > 0 and not words[i - 1].text.endswith((".", "?", "!", "…")):
+            cap[k] = cap.get(k, 0) + 1
+    return lower, cap
+
+
 def flag_keyterms(words: list[Word], terms: list[str]) -> list[Word]:
     """Set FLAG_KEYTERM on words that spell a key term and give them the term's casing
-    ("dr. ng" → "Dr. Ng"). Matching ignores case and surrounding punctuation."""
+    ("dr. ng" → "Dr. Ng"). Matching ignores case and surrounding punctuation.
+
+    Casing is only applied where it is safe: a lower-case term ("agent") never lowers a word, a
+    sentence-case phrase ("Cost and latency") keeps the word's casing for its first word, and a
+    one-word term in plain capitals ("Because", "Data", from a profile that took sentence starts
+    for names) recases nothing when the transcript writes the word in lower case more often than
+    capitalized mid-sentence: that word is an ordinary word, so those occurrences are not flagged."""
     tl = sorted({tuple(tokens(t)): t for t in terms if tokens(t)}.items(), key=lambda kv: -len(kv[0]))
     if not tl:
         return words
+    lower, cap = _usage(words)
     normed = [norm(w.text) for w in words]
     i = 0
     while i < len(words):
@@ -111,11 +140,18 @@ def flag_keyterms(words: list[Word], terms: list[str]) -> list[Word]:
             if tuple(normed[i:i + n]) == toks:
                 written = term.split()
                 if len(written) == n:
+                    if (n == 1 and _plain_cap(written[0]) and words[i].text[:1].islower()
+                            and lower.get(toks[0], 0) > cap.get(toks[0], 0)):
+                        break  # an ordinary word here, not the name
+                    sentence_case = n > 1 and any(t[:1].islower() for t in written[1:])
                     for k in range(n):
                         w = words[i + k]
                         trail = _TRAIL.search(w.text)
                         lead = _LEAD.match(w.text)
                         core = written[k]
+                        cur = _LEAD.sub("", _TRAIL.sub("", w.text))
+                        if core.islower() or (k == 0 and sentence_case and _plain_cap(core)):
+                            core = cur  # keep the word's own casing
                         if trail and not core.endswith(trail.group(0)):
                             core += trail.group(0)
                         if lead:
@@ -241,10 +277,56 @@ def snap_names(words: list[Word], terms: list[str]) -> list[Word]:
     return out
 
 
+def snap_phrases(words: list[Word], terms: list[str]) -> list[Word]:
+    """Respell a run of words that matches a multi-word key term in every word but one or two
+    names that sound alike ("cloud code" / "Cloud Code" → "Claude Code", "Claus Desktop" →
+    "Claude Desktop"). At least one word must match exactly, and each differing word must be a
+    name token of the term (capitalized, ≥ 4 letters, not common) that sounds like it. Unlike
+    `snap_names` this also fixes lower-case and sentence-initial words: the matching neighbour
+    makes the phrase specific enough."""
+    multi = []
+    for t in terms:
+        written = t.split()
+        toks = tokens(t)
+        if 2 <= len(toks) <= 4 and len(written) == len(toks):
+            multi.append((toks, written, _name_tokens([t])))
+    if not multi:
+        return words
+    multi.sort(key=lambda m: -len(m[0]))
+    normed = [norm(w.text) for w in words]
+    out: list[Word] = []
+    i = 0
+    while i < len(words):
+        hit = None
+        for toks, written, names in multi:
+            n = len(toks)
+            got = normed[i:i + n]
+            if len(got) < n or got == toks or not any(a == b for a, b in zip(got, toks)):
+                continue
+            if all(a == b or (b in names and a.isalpha() and len(a) >= 4 and _similar(a, b) > 0)
+                   for a, b in zip(got, toks)):
+                hit = (n, written)
+                break
+        if hit is None:
+            out.append(words[i])
+            i += 1
+            continue
+        n, written = hit
+        for k in range(n):
+            w = words[i + k]
+            trail = _TRAIL.search(w.text)
+            lead = _LEAD.match(w.text)
+            text = (lead.group(0) if lead else "") + written[k] + (trail.group(0) if trail else "")
+            out.append(Word(text, w.start, w.end, w.conf, w.spk, w.chan, word_flags(text, True)))
+        i += n
+    return out
+
+
 def adapt(words: list[Word], profile: dict | None, session_terms: list[str] | None) -> list[Word]:
     words, _ = apply_replacements(words, profile_replacements(profile))
     terms = key_terms(profile, session_terms)
     if SNAP_NAMES:
+        words = snap_phrases(words, terms)
         words = snap_names(words, terms)
     return flag_keyterms(words, terms)
 

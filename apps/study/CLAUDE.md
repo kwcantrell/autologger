@@ -3,7 +3,8 @@
 Study is the second app on Nrvo (the kernel and modules in `packages/`): a space (a research topic
 or a course) collects trusted documents, agents build a cited wiki from them, and approved skill
 and agent pages ship as a Claude Code plugin. Design: `apps/study/docs/study-variant.md`; running it:
-`apps/study/docs/study.md`.
+`apps/study/docs/study.md`; measuring `wiki_search` and `documents_find` before and after a ranking
+change: `apps/study/docs/retrieval-eval.md`.
 
 ## Layout
 

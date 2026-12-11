@@ -75,7 +75,9 @@ its episode guide.
 
 A team has a shared **team wiki** besides each show's wiki. Put a person, bit or topic that
 appears in more than one show of the team there (`wiki_upsert {teamId}`), or promote an existing
-show page with `wiki_move {pageId, teamId}` (keeps its id, history and links). Show pages link team
+show page with `wiki_move {pageId, teamId}` (keeps its id, history and links). Two pages about the
+same person, bit or topic merge with `wiki_merge` (the duplicate's names become aliases; `wiki_lint`
+lists such duplicates as `nameClashes`). Show pages link team
 pages with an ordinary `[[Title]]`: links resolve to the show's own pages first, then the team's.
 A team page can link down to a show page (a hub, a recap, a bit) the same way, and a show page
 across to another show's page, as long as only one show of the team has a page of that name —
@@ -148,7 +150,9 @@ about a moose [VAH_0006 00:20:00](/sessions/…?t=1200&to=1260)`. An unlinked na
    `strayBrackets`) and work through its review lists: `proseSeconds` (raw seconds in prose —
    cite the moment instead), `wideCitations` (citations over 180 s outside tables, headings
    included: a stretch, not a moment), `toolWords` ("transcript", "labelled as", "heard as" on a
-   page — say the uncertainty in a reader's words), `untaggableNames`, `layout` (a kind's fixed
+   page — say the uncertainty in a reader's words), `untaggableNames`, `nameClashes` (a title or
+   alias several pages carry: same kind, merge them with `wiki_merge` after reading both;
+   different kinds, give one a more specific alias), `layout` (a kind's fixed
    sections, Iconic moments lines, uncited episode guide rows), `tagWarnings` (links that tag
    citations they are not about) and `unheardLinks` (a person linked to a citation whose range
    neither names them nor has them speaking; at most 40 listed, `counts.unheardLinks` has the

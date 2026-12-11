@@ -19,7 +19,7 @@ import {
   type KnowledgeHost,
   SKILL_SECTIONS,
 } from '@nrvo/knowledge';
-import { rangeTexts } from '@nrvo/transcripts';
+import { rangeTexts, transcriptChangesSince } from '@nrvo/transcripts';
 import { and, eq, inArray, sql } from 'drizzle-orm';
 import { STUDY_KINDS } from './contract.ts';
 import { env } from './env.ts';
@@ -212,6 +212,24 @@ export const studyKnowledgeHost: KnowledgeHost = {
   },
 
   publicUrl: () => env.publicUrl,
+  transcriptChanges: (db, ids, since) => transcriptChangesSince(db, ids, since),
+
+  async documentStates(db, spaceId, ids) {
+    if (!ids.length) return new Map();
+    const rows = await db
+      .select({
+        id: documents.id,
+        status: documents.status,
+        title: documents.title,
+        url: documents.url,
+        decidedAt: documents.decidedAt,
+        changedAt: docSnapshots.fetchedAt,
+      })
+      .from(documents)
+      .leftJoin(docSnapshots, eq(docSnapshots.id, documents.latestSnapshotId))
+      .where(and(eq(documents.spaceId, spaceId), inArray(documents.id, ids)));
+    return new Map(rows.map(({ id, ...d }) => [id, d]));
+  },
 
   async docAnchors(db, spaceId, refs): Promise<DocAnchor[]> {
     const ids = [...new Set(refs.map((r) => r.docId))];
