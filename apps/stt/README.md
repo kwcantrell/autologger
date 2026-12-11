@@ -47,8 +47,8 @@ The first job downloads the models from Hugging Face (~3 GB, cached in
 | `STT_ACCURATE_MIN_FREE_GB` | `72` | an accurate job fails instead of loading the model when less memory is available |
 | `STT_ACCURATE_KEEP_LOADED` | `0` | keep the ~66 GB accurate model loaded between jobs |
 | `STT_ACCURATE_BATCH` / `STT_ACCURATE_PIECE_SEC` | `4` / `600` | accurate-mode batching |
-| `STT_MATCH_SUGGEST` | `0.50` | voiceprint `match` is emitted at or above this cosine score |
-| `STT_MATCH_AUTO` | `0.70` | score the apps auto-apply at (reported by `/healthz`) |
+| `STT_MATCH_SUGGEST` | `0.45` | voiceprint `match` is emitted at or above this cosine score |
+| `STT_MATCH_AUTO` | `0.65` | score the apps auto-apply at (reported by `/healthz`) |
 
 Docker (build context = this directory; GPU needs the NVIDIA Container Toolkit on the host):
 

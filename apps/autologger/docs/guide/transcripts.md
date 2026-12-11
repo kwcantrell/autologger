@@ -129,7 +129,7 @@ Your team's transcripts can learn who someone is by their voice. When you rename
 self-hosted stt transcriber labelled ("Speaker 2"), tick **Remember this voice** in **Rename
 speaker**. Only do that when the person agreed (a host may agree for a guest): a voiceprint is
 biometric data, and you are recorded as consenting. Later stt transcriptions of the team then
-name that person by themselves when the voice matches closely (a score of 0.70 or more).
+name that person by themselves when the voice matches closely (a score of 0.65 or more).
 
 A weaker match appears above the transcript under **Sounds like**: play where that speaker first
 talks, then choose **It's <name>** to confirm, or **Someone else…** to name whoever it really is.

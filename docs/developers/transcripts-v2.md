@@ -175,8 +175,8 @@ publishes `invalidate transcript`. It must be deterministic: same inputs, same r
   `transcript.edit { speakerLabel, speaker, enrollVoice: true }` (the web's Remember this voice).
   `transcript.forgetVoice` deletes all prints and resends the `~/stt` profile.
 - `session_speakers` (`session_id`, `run_id`, `cluster`, `speaker_id` nullable, `source`:
-  `auto` | `suggested` | `confirmed`, `score`). Auto-apply at `score ≥ 0.70`, suggest from 0.50
-  (defaults, configurable; not tuned yet). Unmatched clusters show as "Speaker A/B".
+  `auto` | `suggested` | `confirmed`, `score`). Auto-apply at `score ≥ 0.65`, suggest from 0.45
+  (defaults, configurable; tuned in #549). Unmatched clusters show as "Speaker A/B".
 - Naming a cluster is an edit: it's recorded and undoable, and enrolls a voiceprint only with
   `enrollVoice: true` (the caller consents; undoing the enrollment deletes the print).
 
@@ -219,7 +219,7 @@ AutoLogger builds the profile from show/session key terms, episode titles, wiki 
 (people, bits), proper nouns from corrected transcripts, confirmed voiceprints and promoted edits,
 and PUTs it when any of those change (debounced). Voiceprints from another embedding model than
 `~/stt`'s (`GET /healthz` → `speakerModel`) are skipped. `GET /healthz` also reports
-`matchThresholds` (`auto` 0.70, `suggest` 0.50; configurable, not tuned yet): runs carry
+`matchThresholds` (`auto` 0.65, `suggest` 0.45; configurable): runs carry
 `match` from `suggest` up, and AutoLogger auto-applies from `auto`.
 
 ### Jobs
@@ -605,8 +605,13 @@ suggested speakers (`transcript.review suggestedSpeakers`; confirming is the ren
   `suggestedSpeakers`, and `unknownSpeakers` items carry `suggested { speaker, score }`).
   Confirming is the ordinary rename. Suggestions are not carried to a later run. One cluster per
   speaker per run, best score first.
-- **Thresholds**: 0.70 / 0.50 (the service's defaults), AutoLogger `STT_MATCH_AUTO` /
+- **Thresholds**: 0.65 / 0.45 (the service's defaults), AutoLogger `STT_MATCH_AUTO` /
   `STT_MATCH_SUGGEST` (keep them in step with the service's, which decides what it reports);
-  Study uses the defaults. **Not tuned yet** on the YMH import base or the listen-check set.
+  Study uses the defaults. Tuned in #549 on the 18 YMH import base episodes (6 shows, fast
+  diarization, leave-one-episode-out enrollment of every named person; `apps/stt/docs/models.md`,
+  "Voiceprint match thresholds"): no other person's voice scored over 0.44 in 1,919 pairs, and
+  the right person scored 0.59 or more against a mean print (0.49 against a single one). 0.65
+  keeps a 0.2 margin over the worst other voice and names 96% of enrolled people outright (86%
+  from one print); 0.45 suggests every right person in the data, from one print too.
 - **Study** gets the same: `recordings.editTranscript` takes `enrollVoice`, its space profiles
   send the space team's voices.

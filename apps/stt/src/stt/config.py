@@ -42,9 +42,10 @@ class Settings:
     # Load models at startup instead of on the first job.
     preload: bool = field(default_factory=lambda: _bool("STT_PRELOAD", False))
     # Voiceprint match thresholds (cosine, 0..1). `match` is emitted at or above `suggest`;
-    # AutoLogger auto-applies at or above `auto`. Defaults agreed 2026-12-10; tune on real data.
-    match_auto: float = field(default_factory=lambda: float(os.environ.get("STT_MATCH_AUTO", "0.70")))
-    match_suggest: float = field(default_factory=lambda: float(os.environ.get("STT_MATCH_SUGGEST", "0.50")))
+    # AutoLogger auto-applies at or above `auto`. Tuned on the YMH import base (#549, docs/models.md
+    # "Voiceprint match thresholds"): no other person's voice scored over 0.44.
+    match_auto: float = field(default_factory=lambda: float(os.environ.get("STT_MATCH_AUTO", "0.65")))
+    match_suggest: float = field(default_factory=lambda: float(os.environ.get("STT_MATCH_SUGGEST", "0.45")))
     max_audio_bytes: int = field(default_factory=lambda: int(os.environ.get("STT_MAX_AUDIO_BYTES", str(4 << 30))))
     callback_timeout: float = 15.0
     callback_retries: int = 5
