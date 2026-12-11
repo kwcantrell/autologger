@@ -66,7 +66,10 @@ describe('stt callbacks', () => {
         },
       },
     ) as unknown as DbOrTx;
-    const post = (body: BodyInit, headers: Record<string, string> = {}) =>
+    const post = (
+      body: string | ReadableStream<Uint8Array>,
+      headers: Record<string, string> = {},
+    ) =>
       handleSttCallback(
         db,
         'job_x',
