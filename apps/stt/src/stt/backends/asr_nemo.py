@@ -105,6 +105,7 @@ class NemoAsr:
             else:
                 cfg.greedy.boosting_tree = None
                 cfg.greedy.boosting_tree_alpha = 0.0
+        self._boost_key = None  # a failed rebuild must not look configured to the fallback
         with phrase_weights({p: SESSION_BOOST for p in strong} if phrases else {}):
             m.change_decoding_strategy(cfg, verbose=False)
         self._boost_key = key
@@ -114,10 +115,8 @@ class NemoAsr:
         """`phrases` bias decoding; those also in `strong` (the job's own key terms) more so."""
         with self._lock:
             self.load()
-            strong_set = frozenset(strong or ()) & frozenset(phrases)
-            phrases, strong_set = with_plurals(phrases, strong_set)
             try:
-                self._configure(tuple(phrases), strong_set)
+                self._configure(*boost_plan(phrases, strong or []))
             except Exception:  # boosting is best effort: a bad phrase list must not fail the job
                 log.exception("phrase boosting setup failed; decoding without it")
                 self._configure(())
@@ -179,16 +178,25 @@ class NemoAsr:
         return words
 
 
+def boost_plan(phrases: list[str], strong: list[str]) -> tuple[tuple[str, ...], frozenset[str]]:
+    """The phrases to boost (with plurals) and which of them are strong: the job's own terms,
+    matched to `phrases` by exact spelling (`key_terms` keeps session terms' spelling)."""
+    out, strong_set = with_plurals(phrases, frozenset(strong) & frozenset(phrases))
+    return tuple(out), strong_set
+
+
 def with_plurals(phrases: list[str], strong: frozenset[str]) -> tuple[list[str], frozenset[str]]:
-    """Add the plural of each phrase ending in a lower-case consonant or "e" other than "s" or "y"
-    ("Mennonite" → "Mennonites"), boosted like the phrase. Boosting only the singular makes the
-    decoder drop a spoken plural ending ("Mennonites" → "Mennonite"); boosting both leaves that to
-    the audio. Endings in other vowels (India, Tripoli) are mostly names nobody pluralizes."""
+    """Add the "+s" plural of each one-word phrase ending in a lower-case consonant or "e", other
+    than s, x, z, h or y ("Mennonite" → "Mennonites"), boosted like the phrase. Boosting only the
+    singular makes the decoder drop a spoken plural ending ("Mennonites" → "Mennonite"); boosting
+    both leaves that to the audio. Other vowel endings (India, Tripoli) are mostly names nobody
+    pluralizes; sibilants and "y" take other plurals."""
     seen = {p.lower() for p in phrases}
     out, extra = list(phrases), set()
     for p in phrases:
         last = p[-1:]
-        if last.isalpha() and last.islower() and last not in "aiousy" and (p + "s").lower() not in seen:
+        if (" " not in p and last.isalpha() and last.islower() and last not in "aiousxzhy"
+                and (p + "s").lower() not in seen):
             seen.add((p + "s").lower())
             out.append(p + "s")
             if p in strong:

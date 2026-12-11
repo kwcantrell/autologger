@@ -190,10 +190,10 @@ def test_weighted_build_scales_only_weighted_phrases():
         pass
 
 
-def test_with_plurals_adds_plain_plurals_boosted_like_the_term():
-    from stt.backends.asr_nemo import with_plurals
+def test_boost_plan_adds_plain_plurals_boosted_like_the_term():
+    from stt.backends.asr_nemo import boost_plan
 
-    phrases, strong = with_plurals(["Mennonite", "Tom Segura", "India", "YMH", "Bears", "Claude", "Company",
-                                    "Olympic", "Olympics"], frozenset({"Mennonite", "Claude"}))
-    assert phrases[9:] == ["Mennonites", "Claudes"]
-    assert strong == {"Mennonite", "Mennonites", "Claude", "Claudes"}
+    phrases, strong = boost_plan(["Mennonite", "Claude Code", "India", "YMH", "Bears", "Claude", "Company",
+                                  "Olympic", "Olympics", "Bush", "Fox", "Ian"], ["Mennonite", "Claude", "Sora"])
+    assert phrases[12:] == ("Mennonites", "Claudes", "Ians")
+    assert strong == {"Mennonite", "Mennonites", "Claude", "Claudes"}  # "Sora" was not boosted at all
