@@ -185,7 +185,7 @@ export async function runTranscribe(job: JobRow): Promise<string> {
     const callbackUrl = sttCallbackUrl(job.id);
     result = await runSttJob({
       client: sttClient,
-      pollDelayMs: (n) => sttTiming.pollDelayMs(n, { callbacks: Boolean(callbackUrl) }),
+      pollDelayMs: (n, opts) => sttTiming.pollDelayMs(n, opts),
       callbackUrl,
       wait: (ms) => sttWakeups.wait(job.id, ms),
       jobId: job.id,

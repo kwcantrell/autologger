@@ -47,6 +47,7 @@ import {
   runBlobKey,
   runSttJob,
   type SttClient,
+  type SttJobState,
   storeTranscribedRun,
 } from '@nrvo/transcripts';
 import type { TranscriptRun } from '@nrvo/transcripts/contract';
@@ -204,14 +205,9 @@ export interface TranscribePayload {
    * stt: the service's job, kept so a recovered or retried job resumes polling it (and a run
    * already stored is not stored twice). `resubmits` and `submittedAt` (ms, first submit of this
    * run) survive restarts: they make the idempotency key and the STT_JOB_TIMEOUT_MIN deadline.
+   * `callbackSecret` signs the service's callbacks (STT_CALLBACK_URL).
    */
-  stt?: {
-    jobId?: string;
-    runId: string;
-    profileVersion?: number;
-    resubmits?: number;
-    submittedAt?: number;
-  };
+  stt?: SttJobState;
 }
 export interface TranscriptionSettings {
   teamId: string;
@@ -247,7 +243,7 @@ async function transcribeWithStt(
   const callbackUrl = sttCallbackUrl(job.id);
   return runSttJob({
     client: sttClient,
-    pollDelayMs: (polls) => sttPollDelayMs(polls, { callbacks: Boolean(callbackUrl) }),
+    pollDelayMs: (polls, opts) => sttPollDelayMs(polls, opts),
     callbackUrl,
     wait: (ms) => sttWakeups.wait(job.id, ms),
     jobId: job.id,

@@ -707,3 +707,16 @@ describe('recordings', () => {
     ).toBe('bad_request');
   });
 });
+
+describe('stt callbacks', () => {
+  it('serves the signed callback route outside the RPC surface', async () => {
+    const app = createApp();
+    const res = await app.request('/hooks/stt/job_unknown', {
+      method: 'POST',
+      body: JSON.stringify({ jobId: 'x', status: 'done' }),
+      headers: { 'Content-Type': 'application/json' },
+    });
+    // Unsigned (and no such job): refused, before any sign-in check.
+    expect(res.status).toBe(401);
+  });
+});

@@ -1,5 +1,12 @@
+import type { DbOrTx } from '@nrvo/kernel';
 import { describe, expect, it } from 'vitest';
-import { createSttWakeups, sttSignature, verifySttCallback } from './sttCallback.ts';
+import {
+  createSttWakeups,
+  handleSttCallback,
+  MAX_CALLBACK_BODY,
+  sttSignature,
+  verifySttCallback,
+} from './sttCallback.ts';
 
 const secret = 'per-job-secret';
 const body = '{"jobId":"j1","status":"done"}';
@@ -38,15 +45,52 @@ describe('stt callbacks', () => {
     w.wake('job_a');
     await waiting;
     expect(Date.now() - t0).toBeLessThan(1000);
-    w.wake('job_b'); // mid-poll: nobody waits yet
+    await w.wait('job_b', 1); // this worker runs job_b…
+    w.wake('job_b'); // …and is mid-poll: nobody waits yet
     const t1 = Date.now();
     await w.wait('job_b', 10_000);
     expect(Date.now() - t1).toBeLessThan(1000);
-    // A wake is used once, and a finished job's leftover wake is dropped.
+    // Another worker's job (never waited on here), or a finished one: no wake is kept.
     w.wake('job_c');
-    w.forget('job_c');
     const t2 = Date.now();
     await w.wait('job_c', 60);
     expect(Date.now() - t2).toBeGreaterThanOrEqual(50);
+  });
+
+  it('answers 401 without a signature and 413 past the body limit, before reading the job', async () => {
+    const db = new Proxy(
+      {},
+      {
+        get() {
+          throw new Error('the database must not be read');
+        },
+      },
+    ) as unknown as DbOrTx;
+    const post = (body: BodyInit, headers: Record<string, string> = {}) =>
+      handleSttCallback(
+        db,
+        'job_x',
+        new Request('http://app.test/hooks/stt/job_x', {
+          method: 'POST',
+          body,
+          headers,
+          duplex: 'half',
+        } as RequestInit),
+      );
+    expect((await post(body)).status).toBe(401);
+    const big = 'x'.repeat(MAX_CALLBACK_BODY + 1);
+    expect(
+      (await post(big, { 'X-STT-Timestamp': '1', 'X-STT-Signature': 'sha256=0' })).status,
+    ).toBe(413);
+    // Streamed without a content-length: still cut off.
+    const stream = new ReadableStream<Uint8Array>({
+      start(c) {
+        for (let i = 0; i < 4; i++) c.enqueue(new TextEncoder().encode(big));
+        c.close();
+      },
+    });
+    expect(
+      (await post(stream, { 'X-STT-Timestamp': '1', 'X-STT-Signature': 'sha256=0' })).status,
+    ).toBe(413);
   });
 });

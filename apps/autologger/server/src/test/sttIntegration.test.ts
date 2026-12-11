@@ -587,8 +587,8 @@ describe('stt callbacks', () => {
       await db.update(schema.jobs).set({ status: 'running' }).where(eq(schema.jobs.id, job.id));
       const woken: string[] = [];
       const listening = await sqlClient.listen(STT_CALLBACK_CHANNEL, (id) => woken.push(id));
-      const body = JSON.stringify({ jobId: state.jobId, status: 'done' });
-      const post = (jobId: string, key = state.callbackSecret) => {
+      const callback = (sttJobId: string) => JSON.stringify({ jobId: sttJobId, status: 'done' });
+      const post = (jobId: string, key = state.callbackSecret, body = callback(state.jobId)) => {
         const ts = String(Math.floor(Date.now() / 1000));
         return createApp().request(`/hooks/stt/${jobId}`, {
           method: 'POST',
@@ -601,10 +601,20 @@ describe('stt callbacks', () => {
         });
       };
       expect((await post(job.id, 'not-the-secret')).status).toBe(401);
-      expect((await post('job_unknown')).status).toBe(404);
+      // An unknown job answers like a bad signature (job ids are not probed).
+      expect((await post('job_unknown')).status).toBe(401);
+      // Verified, but about a service job this job no longer polls: nobody is woken.
+      expect((await post(job.id, undefined, callback('stt_job_of_an_earlier_submit'))).status).toBe(
+        204,
+      );
       expect((await post(job.id)).status).toBe(204);
       expect((await post(job.id)).status).toBe(204); // repeats are harmless
       await vi.waitFor(() => expect(woken).toEqual([job.id, job.id]));
+      // A job that is not running (done) wakes nobody either.
+      await db.update(schema.jobs).set({ status: 'done' }).where(eq(schema.jobs.id, job.id));
+      expect((await post(job.id)).status).toBe(204);
+      await new Promise((r) => setTimeout(r, 200));
+      expect(woken).toHaveLength(2);
       await listening.unlisten();
     } finally {
       stt.callbackUrl = undefined;

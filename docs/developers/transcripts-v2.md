@@ -244,7 +244,7 @@ POST /v1/jobs/{jobId}/cancel
   "outputs": ["words", "alternatives", "speakers", "spans", "cutPoints",
               "energy", "textEmbeddings", "audioEmbeddings"],
   "result":   { "putUrl": "<presigned PUT for the run JSON>" },
-  "callback": { "url": "https://…/hooks/stt", "secret": "<per-job HMAC key>" },
+  "callback": { "url": "https://…/hooks/stt/<job id>", "secret": "<per-job HMAC key>" },
   "engine": "auto" | "local" | "deepgram",          // optional; auto falls back to Deepgram on failure
   "idempotencyKey": "<audioSegmentId>:<runId>",     // optional; a retried POST returns the same job
   "quality": "fast" | "accurate",                   // default fast; accurate = speech LLM, opt-in per show/session
@@ -267,7 +267,7 @@ POST /v1/jobs/{jobId}/cancel
 - **Callback**: `POST callback.url` with `{ jobId, status, error? }` and headers
   `X-STT-Timestamp: <unix seconds>`, `X-STT-Signature: sha256=<hex HMAC-SHA256(secret,
   "<timestamp>." + raw body)>`. Reject timestamps more than 300 s off (replay protection).
-  Retried with backoff; AutoLogger's worker also polls `GET /v1/jobs/{id}` as a fallback.
+  Retried with backoff; the apps' workers also poll `GET /v1/jobs/{id}` as a fallback.
 - Chunk jobs must finish in well under the chunk length (target < 10 s for a 60 s chunk). Open
   question: only the first MediaRecorder chunk carries the WebM header; either the recorder
   restarts per chunk or AutoLogger prepends the init segment (apps/stt CONTRACT-NOTES item 12).
@@ -470,8 +470,9 @@ the TranscriptRun JSON Schema is `packages/transcripts/schema/transcript-run.v1.
   rules, poll backoff) and `src/sttJob.ts` (`runSttJob`: submit, resume, poll, validate;
   `storeTranscribedRun`); `apps/autologger/server/src/media/stt.ts` only binds them to
   `STT_URL`/`STT_TOKEN` and adds `requireStt`. Typed by `sttApi.ts`. The worker **polls**
-  `GET /v1/jobs/{id}` (2 s growing to 15 s). The job payload keeps `stt: {runId, jobId,
-  resubmits, submittedAt, callbackSecret?}`.
+  `GET /v1/jobs/{id}` (2 s growing to 15 s, or 60 s with callbacks, below). The job payload keeps `stt: {runId, jobId,
+  resubmits, submittedAt, callbackSecret?, callbackJobId?}`; job payloads are never returned by
+  an op (they hold the callback secret).
 - **Callbacks** (`STT_CALLBACK_URL`, optional; `src/sttCallback.ts`). Set, each job asks the
   service to POST to `<STT_CALLBACK_URL>/hooks/stt/<variant job id>` with a per-run secret kept
   in the payload. The app's route (`handleSttCallback`, one line in each variant: the only non-op
@@ -479,8 +480,11 @@ the TranscriptRun JSON Schema is `packages/transcripts/schema/transcript-run.v1.
   body (constant-time, 300 s window) and, when that job is running and polls that service job,
   NOTIFYs `stt_callbacks`; the worker LISTENs and ends that job's poll wait at once. A callback
   only wakes a poll, so the poll stays the source of truth: lost, repeated or replayed callbacks
-  are harmless. With callbacks the poll backoff grows to 60 s instead of 15 s. Answers: 204
-  (verified), 401 (bad signature or stale), 404 (no such job or no callback secret), 413.
+  are harmless (a callback that beats the worker saving the service job's id wakes nobody; the
+  poll finds the job done). The backoff grows to 60 s instead of 15 s only while the polled
+  service job was submitted with a callback. Answers: 204 (verified), 401 (missing or bad
+  signature, stale timestamp, or no such job: one answer), 413 (over 16 KiB, streamed bodies
+  too). If the service cannot reach `STT_CALLBACK_URL`, jobs still finish, up to 60 s late.
 - **Resume vs retry.** _Resume_: the next attempt of a job whose service job is still alive (the
   worker restarted, or more than 10 polls in a row hit transport errors / 5xx) polls the same
   `jobId`, with the same deadline. _Retry_: when the service job ended in `internal` (or an

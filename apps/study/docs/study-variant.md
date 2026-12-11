@@ -557,7 +557,9 @@ same as before, and its suite passes).
   reject; an existing transcript is kept.
   Recording changes are logged for audit but cannot be undone (undo would orphan audio and
   transcripts); a person rejects or deletes instead.
-- **Transcription** goes only through `apps/stt` (`STT_URL`, `STT_TOKEN`), `fast` unless an
+- **Transcription** goes only through `apps/stt` (`STT_URL`, `STT_TOKEN`; optional
+  `STT_CALLBACK_URL`: the service's signed callbacks end the worker's poll wait early,
+  `packages/transcripts/src/sttCallback.ts`), `fast` unless an
   import or retranscribe asks for `accurate`; there is no Deepgram path and no space-wide
   transcript rules yet. The profile is one per space (profile id = space id, stored hash in
   `study.stt_profiles`): names in claims, wiki page titles and aliases, and approved documents'

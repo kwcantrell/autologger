@@ -62,26 +62,31 @@ export function verifySttCallback(o: {
 
 /**
  * Handle one callback for the variant job `jobId`: 204 when it verified (the worker is woken),
- * 401 when it did not, 404 when no job of that id waits on a service job. Idempotent: it changes
- * nothing but a NOTIFY. A callback for another service job than the one the job polls now (an
- * earlier submit) verifies but wakes nobody.
+ * 401 otherwise (no such job, no callback secret, missing or bad signature: one answer, so the
+ * route does not tell which job ids exist). Idempotent: it changes nothing but a NOTIFY. A
+ * callback for another service job than the one the job polls now (an earlier submit), for a job
+ * that is not running, or one that arrives before the worker saved the service job's id (a very
+ * short job) verifies but wakes nobody: the poll still finds the job done.
  */
 export async function acceptSttCallback(
   db: DbOrTx,
   jobId: string,
   req: { rawBody: string; header(name: string): string | undefined },
-): Promise<204 | 401 | 404> {
+): Promise<204 | 401> {
+  const timestamp = req.header(STT_TIMESTAMP_HEADER);
+  const signature = req.header(STT_SIGNATURE_HEADER);
+  if (!timestamp || !signature) return 401;
   const [row] = await db
     .select({ payload: jobs.payload, status: jobs.status })
     .from(jobs)
     .where(eq(jobs.id, jobId));
   const stt = (row?.payload as { stt?: { jobId?: string; callbackSecret?: string } } | undefined)
     ?.stt;
-  if (!row || !stt?.callbackSecret) return 404;
+  if (!row || !stt?.callbackSecret) return 401;
   const cb = verifySttCallback({
     secret: stt.callbackSecret,
-    timestamp: req.header(STT_TIMESTAMP_HEADER),
-    signature: req.header(STT_SIGNATURE_HEADER),
+    timestamp,
+    signature,
     rawBody: req.rawBody,
   });
   if (!cb) return 401;
@@ -91,7 +96,27 @@ export async function acceptSttCallback(
 }
 
 /** Callback bodies are `{ jobId, status, error? }`: anything bigger is not one. */
-const MAX_CALLBACK_BODY = 16_384;
+export const MAX_CALLBACK_BODY = 16_384;
+
+/** The body as text, or null past `max` bytes (read as it streams: chunked bodies too). */
+async function readLimited(req: Request, max: number): Promise<string | null> {
+  if (Number(req.headers.get('content-length') ?? 0) > max) return null;
+  if (!req.body) return '';
+  const chunks: Uint8Array[] = [];
+  let size = 0;
+  const reader = req.body.getReader();
+  for (;;) {
+    const { done, value } = await reader.read();
+    if (done) break;
+    size += value.byteLength;
+    if (size > max) {
+      await reader.cancel().catch(() => {});
+      return null;
+    }
+    chunks.push(value);
+  }
+  return Buffer.concat(chunks).toString('utf8');
+}
 
 /**
  * The route handler (web-standard Request → Response) each variant mounts at STT_CALLBACK_ROUTE:
@@ -102,10 +127,8 @@ export async function handleSttCallback(
   jobId: string,
   req: Request,
 ): Promise<Response> {
-  if (Number(req.headers.get('content-length') ?? 0) > MAX_CALLBACK_BODY)
-    return new Response(null, { status: 413 });
-  const rawBody = await req.text();
-  if (rawBody.length > MAX_CALLBACK_BODY) return new Response(null, { status: 413 });
+  const rawBody = await readLimited(req, MAX_CALLBACK_BODY);
+  if (rawBody === null) return new Response(null, { status: 413 });
   const status = await acceptSttCallback(db, jobId, {
     rawBody,
     header: (name) => req.headers.get(name) ?? undefined,
@@ -114,20 +137,24 @@ export async function handleSttCallback(
 }
 
 /**
- * Early wake-ups for polling jobs, per variant job id, in the worker process. A wake that comes
- * while the job is not waiting (mid-poll) is kept, so its next wait returns at once.
+ * Early wake-ups for polling jobs, per variant job id, in the worker process. Every worker hears
+ * every NOTIFY: only jobs this process is running (between their first wait and `forget`) are
+ * tracked. A wake that comes while such a job is not waiting (mid-poll) is kept, so its next
+ * wait returns at once.
  */
 export function createSttWakeups() {
   const waiting = new Map<string, () => void>();
+  const mine = new Set<string>();
   const pending = new Set<string>();
   return {
     wake(jobId: string): void {
       const w = waiting.get(jobId);
       if (w) w();
-      else pending.add(jobId);
+      else if (mine.has(jobId)) pending.add(jobId);
     },
     /** Sleep `ms`, or less if the job is woken. */
     wait(jobId: string, ms: number): Promise<void> {
+      mine.add(jobId);
       if (pending.delete(jobId)) return Promise.resolve();
       return new Promise<void>((resolve) => {
         const done = () => {
@@ -139,8 +166,9 @@ export function createSttWakeups() {
         waiting.set(jobId, done);
       });
     },
-    /** Drop a finished job's leftover wake. */
+    /** The job finished here: stop tracking it. */
     forget(jobId: string): void {
+      mine.delete(jobId);
       pending.delete(jobId);
     },
   };
