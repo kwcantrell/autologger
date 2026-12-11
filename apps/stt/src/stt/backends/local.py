@@ -88,7 +88,8 @@ class LocalBackend:
                     self.accurate.unload()
             words = adapt(to_words(aw, calibrated=False), ctx.profile, ctx.session_terms)
         else:
-            aw = self.asr.transcribe(audio, phrases, progress=prog, check=ctx.check)
+            aw = self.asr.transcribe(audio, phrases, progress=prog, check=ctx.check,
+                                     strong=[t.strip() for t in ctx.session_terms or []])
             words = adapt(to_words(aw), ctx.profile, ctx.session_terms)
         timings["asr"] = time.time() - t
         ctx.check()

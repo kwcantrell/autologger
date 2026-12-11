@@ -11,6 +11,7 @@ from __future__ import annotations
 import logging
 import os
 import threading
+from contextlib import contextmanager
 from dataclasses import dataclass
 
 import numpy as np
@@ -25,6 +26,9 @@ BATCH = 4
 # Boost strength for key phrases (NeMo boosting tree, greedy TDT). Higher pushes terms harder and
 # raises the risk of forcing a term onto audio that doesn't say it ("key-term bleed").
 BOOST_ALPHA = float(os.environ.get("STT_BOOST_ALPHA", "0.5"))
+# Extra strength for the job's own key terms (`sessionTerms`), as a multiple of BOOST_ALPHA: a few
+# terms named for this recording are safe to push harder than a long profile vocabulary.
+SESSION_BOOST = float(os.environ.get("STT_SESSION_BOOST", "2"))
 
 
 @dataclass
@@ -57,7 +61,7 @@ class NemoAsr:
         self.device = device
         self._model = None
         self._lock = threading.Lock()
-        self._boost_key: tuple[tuple[str, ...], bool] | None = None
+        self._boost_key: tuple[tuple[str, ...], frozenset[str], bool] | None = None
 
     @property
     def version(self) -> str:
@@ -76,11 +80,14 @@ class NemoAsr:
             self._configure(())
         return self._model
 
-    def _configure(self, phrases: tuple[str, ...], confidence: bool = True) -> None:
-        """Greedy batched TDT decoding with word confidence, and phrase boosting when `phrases`."""
+    def _configure(self, phrases: tuple[str, ...], strong: frozenset[str] = frozenset(),
+                   confidence: bool = True) -> None:
+        """Greedy batched TDT decoding with word confidence, and phrase boosting when `phrases`;
+        the `strong` ones are boosted SESSION_BOOST times harder."""
         from omegaconf import open_dict
 
-        if (phrases, confidence) == self._boost_key:
+        key = (phrases, strong if phrases else frozenset(), confidence)
+        if key == self._boost_key:
             return
         m = self._model
         cfg = m.cfg.decoding
@@ -98,16 +105,19 @@ class NemoAsr:
             else:
                 cfg.greedy.boosting_tree = None
                 cfg.greedy.boosting_tree_alpha = 0.0
-        m.change_decoding_strategy(cfg, verbose=False)
-        self._boost_key = (phrases, confidence)
+        with phrase_weights({p: SESSION_BOOST for p in strong} if phrases else {}):
+            m.change_decoding_strategy(cfg, verbose=False)
+        self._boost_key = key
 
     def transcribe(self, audio: Audio, phrases: list[str], progress=lambda f: None,
-                   check=lambda: None) -> list[AsrWord]:
-
+                   check=lambda: None, strong: list[str] | None = None) -> list[AsrWord]:
+        """`phrases` bias decoding; those also in `strong` (the job's own key terms) more so."""
         with self._lock:
             self.load()
+            strong_set = frozenset(strong or ()) & frozenset(phrases)
+            phrases, strong_set = with_plurals(phrases, strong_set)
             try:
-                self._configure(tuple(phrases))
+                self._configure(tuple(phrases), strong_set)
             except Exception:  # boosting is best effort: a bad phrase list must not fail the job
                 log.exception("phrase boosting setup failed; decoding without it")
                 self._configure(())
@@ -150,12 +160,12 @@ class NemoAsr:
                 if "confidence" not in str(e):
                     raise
                 log.warning("word confidence failed (%s); decoding %d piece(s) without it", e, len(batch))
-                phrases = self._boost_key[0] if self._boost_key else ()
-                self._configure(phrases, confidence=False)
+                phrases, strong = self._boost_key[:2] if self._boost_key else ((), frozenset())
+                self._configure(phrases, strong, confidence=False)
                 try:
                     hyps = run()
                 finally:
-                    self._configure(phrases, confidence=True)
+                    self._configure(phrases, strong, confidence=True)
             for (s, _e), h in zip(batch, hyps):
                 ts = (h.timestamp or {}).get("word") or []
                 confs = h.word_confidence or []
@@ -167,6 +177,51 @@ class NemoAsr:
                     words.append(AsrWord(w["word"], s + float(w["start"]), s + float(w["end"]), raw))
             progress(min(1.0, (b + len(batch)) / len(pieces)))
         return words
+
+
+def with_plurals(phrases: list[str], strong: frozenset[str]) -> tuple[list[str], frozenset[str]]:
+    """Add the plural of each phrase ending in a lower-case consonant or "e" other than "s" or "y"
+    ("Mennonite" → "Mennonites"), boosted like the phrase. Boosting only the singular makes the
+    decoder drop a spoken plural ending ("Mennonites" → "Mennonite"); boosting both leaves that to
+    the audio. Endings in other vowels (India, Tripoli) are mostly names nobody pluralizes."""
+    seen = {p.lower() for p in phrases}
+    out, extra = list(phrases), set()
+    for p in phrases:
+        last = p[-1:]
+        if last.isalpha() and last.islower() and last not in "aiousy" and (p + "s").lower() not in seen:
+            seen.add((p + "s").lower())
+            out.append(p + "s")
+            if p in strong:
+                extra.add(p + "s")
+    return out, strong | extra
+
+
+def weighted_build(build, weights: dict[str, float]):
+    """Wrap NeMo's `ContextGraph.build` so each phrase's token score is the graph's context score
+    times its weight in `weights` (default 1). NeMo's boosting config has one score for every
+    phrase; its graph builder already takes one per phrase, so this only fills that in."""
+    def wrapped(graph, token_ids, phrases=None, scores=None, *args, **kwargs):
+        if phrases is not None and weights:
+            scores = [graph.context_score * weights.get(p, 1.0) for p in phrases]
+        return build(graph, token_ids, phrases, scores, *args, **kwargs)
+    return wrapped
+
+
+@contextmanager
+def phrase_weights(weights: dict[str, float]):
+    """While active, boosting trees NeMo builds give the phrases in `weights` that multiple of the
+    usual score. Used only around `change_decoding_strategy`, under the model lock."""
+    if not weights or all(w == 1.0 for w in weights.values()):
+        yield
+        return
+    from nemo.collections.asr.parts.context_biasing.context_graph_universal import ContextGraph
+
+    orig = ContextGraph.build
+    ContextGraph.build = weighted_build(orig, weights)
+    try:
+        yield
+    finally:
+        ContextGraph.build = orig
 
 
 NO_CONF = 0.6  # raw confidence for words decoded without it (≈ 0.93 after calibration)

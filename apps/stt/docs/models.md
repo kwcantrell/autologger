@@ -107,18 +107,36 @@ The app owns the profile (vocabulary, voiceprints, corrections, rules) and PUTs 
 uses it at three levels, cheapest first:
 
 1. **Decode-time biasing (now).** Session terms and profile vocabulary (by weight) go into the
-   phrase-boosting tree (`BOOST_ALPHA` 0.5). Then deterministic word-level fixes: corrections
-   (`heard` → `meant`), vocabulary `soundsLike`, literal rules; phrase and name snapping;
+   phrase-boosting tree (`BOOST_ALPHA` 0.5, session terms ×2). Then deterministic word-level
+   fixes: corrections (`heard` → `meant`), vocabulary `soundsLike`, literal rules; phrase and name snapping;
    key-term casing; flag 16 on key-term words. Watch for "key-term bleed" (a term forced onto
    audio that doesn't say it): compare term counts across runs, as AutoLogger already does for
    Deepgram.
-   - **Boost strength.** On the 18 podcast episodes α 1.0 raised name recall on corrected
-     segments (0.82 → 0.85 from α 0.25) but dropped term precision from 0.84 to 0.76, so the
-     default stays 0.5. NeMo's tree has one α for every phrase (no per-phrase weight), so the
-     few session terms cannot be pushed harder than a long profile. On two Study talks α 0.5 wrote
-     3 "Claude" to 11 "cloud" and 59 to 12; α 2.0 wrote 10 to 4 (one a real "cloud") and 72
-     to 0 (Parakeet, the talks' key terms only). Phrase snapping (`snap_phrases`) fixes the multi-word cases ("cloud code",
-     "Cloud Desktop" → "Claude Code", "Claude Desktop") without touching α; a lone "cloud" stays.
+   - **Boost strength.** Profile vocabulary is boosted at α 0.5 (`STT_BOOST_ALPHA`) and the
+     job's `sessionTerms` twice as hard (`STT_SESSION_BOOST` 2, so α 1.0): NeMo's config has one
+     score for every phrase, but its graph builder takes one per phrase, and
+     `asr_nemo.phrase_weights` fills that in while the decoder is configured (#526). Each phrase
+     ending in a consonant or "e" is also boosted in the plural ("Mennonites"): boosting only
+     the singular made the decoder drop a spoken "-s" (History Hyenas' Rumspringa episode: 16
+     "Mennonite" for "Mennonites" at ×2, 2 at ×1, none with plurals). On the 18
+     podcast episodes (term = an episode's session terms; ref = corrected Deepgram):
+
+     | Boost | Term recall | Term precision | WER, corrected segments |
+     | --- | --- | --- | --- |
+     | profile + session terms, α 0.5 for all | 0.907 | 0.811 | 0.1035 |
+     | profile + session terms ×2 + plurals (default) | 0.912 | 0.809 | 0.1036 |
+     | profile + session terms ×4 | 0.919 | 0.783 | 0.1034 |
+     | session terms only, α 0.5 | 0.910 | 0.900 | 0.1068 |
+     | session terms only, α 1.0 | 0.923 | 0.878 | 0.1076 |
+     | session terms only, ×2 + plurals | 0.922 | 0.888 | 0.1073 |
+     | session terms only, α 2.0 | 0.925 | 0.792 | 0.1083 |
+
+     Bleed comes from α itself, not only from long lists: with only an episode's 3-10 session
+     terms, precision falls from 0.90 to 0.79 at α 2.0. At ×4 "Bob Woodward" became "Bob Woodward
+     and Bernstein" 12 times. On two Study talks (the talks' key terms only) α 0.5 wrote 3
+     "Claude" to 11 "cloud" and 59 to 12; α 1.0, what session terms now get, 7 to 7 and 69 to 2;
+     α 2.0 10 to 4 (one a real "cloud") and 72 to 0. Phrase snapping (`snap_phrases`) fixes the
+     multi-word cases ("cloud code" → "Claude Code") without touching α.
    - **Casing is guarded.** A one-word term in plain capitals ("Because", "Data") recases
      nothing when the ASR writes the word in lower case more often than capitalized
      mid-sentence; a lower-case term never lowers a word; a sentence-case phrase ("Cost and
@@ -178,8 +196,9 @@ segments, word-weighted:
 - Deepgram's numbers here are flattering by construction: corrections were made on its output, so
   every word an agent left alone counts as right for Deepgram. The remaining 3-4 points are an upper
   bound on the real gap.
-- Boost strength 0.5 is the default: 1.0 raises name recall to 84.7% but costs precision (0.76)
-  and WER (+0.2); 0.25 is within noise of 0.5.
+- Boost strength 0.5 is the default for the profile: 1.0 raises name recall to 84.7% but costs
+  precision (0.76) and WER (+0.2); 0.25 is within noise of 0.5. Session terms get twice that
+  (#526, "Adaptation per team").
 - Diarization agreement with the corrected labels averages 93.7% (Deepgram 97.0%, but the labels
   are Deepgram's own, renamed). On History Hyenas (two hosts) stt disagrees on 14-25% of words;
   long segments labelled "Chris" whose content is Yannis's history narration (Kierkegaard
