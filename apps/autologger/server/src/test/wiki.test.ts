@@ -5,7 +5,16 @@ import { backfillWikiLinks, wikiNames } from '@nrvo/knowledge';
 import { asc, eq } from 'drizzle-orm';
 import { beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { db, schema } from '../db/client.ts';
-import { asAgent, call, failsWith, makeUser, resetDb, setupDb, studio } from './harness.ts';
+import {
+  asAgent,
+  call,
+  failsWith,
+  makeUser,
+  resetDb,
+  seedTranscript,
+  setupDb,
+  studio,
+} from './harness.ts';
 
 beforeAll(setupDb);
 beforeEach(resetDb);
@@ -829,6 +838,86 @@ describe('question pages and citations', () => {
     const [patch] = await call(owner, 'changes.list', { showId: show.id });
     await call(owner, 'changes.revert', { changeId: patch!.id });
     expect((await citing(session.id)).find(([t]) => t === 'Recap')?.[1]).toHaveLength(2);
+  });
+});
+
+describe('source changes since a page was saved', () => {
+  it('reports nothing about a cited session the reader cannot read', async () => {
+    const fx = await studio();
+    const other = await call(fx.owner, 'shows.create', { teamId: fx.team.id, name: 'Other' });
+    const hidden = await call(fx.owner, 'sessions.create', { showId: other.id, title: 'H_01' });
+    await seedTranscript(hidden.id, [{ startSec: 10, endSec: 20, text: 'a secret' }]);
+    const page = await call(fx.owner, 'wiki.upsert', {
+      showId: fx.show.id,
+      kind: 'topic',
+      title: 'Crossover',
+      bodyMd: `Said [there](@${hidden.id}:10-20).`,
+    });
+    await call(fx.owner, 'transcript.edit', {
+      sessionId: hidden.id,
+      edits: [{ at: 10, text: 'A secret.' }],
+    });
+    expect((await call(fx.owner, 'wiki.get', { pageId: page.id })).sourceChanges).toHaveLength(1);
+    const viewer = await makeUser(`viewer-${newId('x')}@example.com`);
+    await call(fx.owner, 'teams.invite', { teamId: fx.team.id, email: viewer.user.email });
+    await call(fx.owner, 'teams.setGrant', {
+      teamId: fx.team.id,
+      userId: viewer.user.id,
+      showId: fx.show.id,
+      access: 'read',
+    });
+    expect((await call(viewer, 'wiki.get', { pageId: page.id })).sourceChanges).toBeUndefined();
+    expect(
+      (await call(viewer, 'wiki.list', { showId: fx.show.id, sourcesChanged: true })).pages,
+    ).toEqual([]);
+  });
+
+  it('flags pages whose cited ranges were edited or re-transcribed, until saved again', async () => {
+    const fx = await studio();
+    await seedTranscript(fx.session.id, [
+      { startSec: 10, endSec: 20, text: 'the airport story' },
+      { startSec: 100, endSec: 110, text: 'something else' },
+    ]);
+    const page = await call(fx.owner, 'wiki.upsert', {
+      showId: fx.show.id,
+      kind: 'topic',
+      title: 'Airports',
+      bodyMd: `The [story](@${fx.session.id}:10-20) and [more](@${fx.session.id}:100-110).`,
+    });
+    expect((await call(fx.owner, 'wiki.get', { pageId: page.id })).sourceChanges).toBeUndefined();
+    await call(fx.owner, 'transcript.edit', {
+      sessionId: fx.session.id,
+      edits: [{ at: 10, text: 'The airport story.' }],
+    });
+    const got = await call(fx.owner, 'wiki.get', { pageId: page.id });
+    expect(got.sourceChanges).toEqual([
+      expect.objectContaining({ kind: 'transcript_edited', sourceId: fx.session.id, citations: 1 }),
+    ]);
+    // The edited ranges are within the cited one (10–20 s), not the other (100–110 s).
+    for (const r of got.sourceChanges?.[0]?.ranges ?? []) {
+      expect(r.startSec).toBeGreaterThanOrEqual(10);
+      expect(r.endSec).toBeLessThanOrEqual(20);
+    }
+    await call(fx.owner, 'wiki.upsert', {
+      showId: fx.show.id,
+      kind: 'topic',
+      title: 'Other',
+      bodyMd: 'No citations.',
+    });
+    const list = await call(fx.owner, 'wiki.list', { showId: fx.show.id, sourcesChanged: true });
+    expect(list.pages.map((p) => [p.title, p.sourceChanges?.length])).toEqual([['Airports', 1]]);
+    // Saved again after the edit: checked.
+    await call(fx.owner, 'wiki.patch', { pageId: page.id, append: 'Checked.' });
+    expect((await call(fx.owner, 'wiki.get', { pageId: page.id })).sourceChanges).toBeUndefined();
+    // A transcript newer than the page (re-transcribed) touches every citation.
+    await db
+      .update(schema.wikiPages)
+      .set({ updatedAt: new Date('2020-01-01T00:00:00Z') })
+      .where(eq(schema.wikiPages.id, page.id));
+    const again = await call(fx.owner, 'wiki.get', { pageId: page.id });
+    expect(again.sourceChanges).toEqual([
+      expect.objectContaining({ kind: 'retranscribed', sourceId: fx.session.id, citations: 2 }),
+    ]);
   });
 });
 

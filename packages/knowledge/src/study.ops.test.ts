@@ -241,6 +241,44 @@ describe('document citations and claims', () => {
   });
 });
 
+describe('source changes', () => {
+  it('flags pages citing a withdrawn document, or one whose text changed after the save', async () => {
+    const { agent, page } = await setup();
+    expect(
+      (await call(agent, 'wiki.get', { pageId: page.id }, 'mcp')).sourceChanges,
+    ).toBeUndefined();
+    docs
+      .get('doc_retry')!
+      .snapshots.push({ id: 'snap_9', text: 'New text.', at: new Date(Date.now() + 60_000) });
+    docs.get('doc_blog')!.withdrawn = true;
+    const got = await call(agent, 'wiki.get', { pageId: page.id }, 'mcp');
+    expect(got.sourceChanges).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({
+          kind: 'document_changed',
+          documentId: 'doc_retry',
+          citations: 1,
+        }),
+        expect.objectContaining({
+          kind: 'document_withdrawn',
+          documentId: 'doc_blog',
+          title: 'A community post',
+        }),
+      ]),
+    );
+    const list = await call(agent, 'wiki.list', { showId: COURSE, sourcesChanged: true }, 'mcp');
+    expect(list.pages.map((p: { id: string }) => p.id)).toEqual([page.id]);
+    // Saved after the change (updatedAt later): document_changed clears; withdrawn stays while cited.
+    await db.execute(
+      sql`update knowledge.wiki_pages set updated_at = now() + interval '2 minutes' where id = ${page.id}`,
+    );
+    const after = await call(agent, 'wiki.get', { pageId: page.id }, 'mcp');
+    expect(after.sourceChanges.map((c: { kind: string }) => c.kind)).toEqual([
+      'document_withdrawn',
+    ]);
+  });
+});
+
 describe('strict writes', () => {
   it('create: true refuses a page whose title or alias exists, saving nothing', async () => {
     const { agent, page } = await setup();

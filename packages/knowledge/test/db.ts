@@ -95,6 +95,7 @@ export const docs = new Map<
     snapshots: { id: string; text: string; at: Date }[];
     /** Not approved any more (documents.withdraw): anchors as `withdrawn`. */
     withdrawn?: boolean;
+    withdrawnAt?: Date;
   }
 >();
 export const queued: ExportJob[] = [];
@@ -157,6 +158,26 @@ const host = {
     urlTtlSec: 1,
   },
   publicUrl: () => 'https://study.test',
+  documentStates: async (_db: unknown, course: string, ids: string[]) =>
+    new Map(
+      ids.flatMap((id) => {
+        const d = docs.get(id);
+        return d && d.course === course
+          ? [
+              [
+                id,
+                {
+                  status: d.withdrawn ? 'withdrawn' : 'approved',
+                  title: d.title,
+                  url: d.url,
+                  changedAt: d.snapshots.at(-1)?.at ?? null,
+                  decidedAt: d.withdrawnAt ?? null,
+                },
+              ] as const,
+            ]
+          : [];
+      }),
+    ),
   docAnchors: async (_db: unknown, spaceId: string, refs: DocAnchorRef[]) =>
     refs.map((r) => anchor(r, spaceId)),
   pushExport: (spaceId: string, release: Parameters<NonNullable<KnowledgeHost['pushExport']>>[1]) =>

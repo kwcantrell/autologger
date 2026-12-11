@@ -114,7 +114,11 @@ create their pages.
 
 ## 4. Lint
 
-Run `wiki_lint {showId: spaceId}`, fix a batch with `wiki_patch`, and lint again. **Stop when
+Run `wiki_lint {showId: spaceId}`, fix a batch with `wiki_patch`, and lint again. Also
+`wiki_list {showId: spaceId, sourcesChanged: true}`: pages citing a document withdrawn or
+changed, or a recording edited, since they were saved (`sourceChanges` on each): re-source
+claims on withdrawn documents, check quotes of changed ones with `documents_locate`, and save each
+page once checked. **Stop when
 a round lowers no count, or after 3 rounds**, whichever comes first. Delegate per hub when the
 list is long. What to do per lint key: [failures.md](failures.md) → Lint fixes. Items right as
 written (a claim with one community source, left weak) stay: explain each in the report.

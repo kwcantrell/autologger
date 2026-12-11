@@ -26,12 +26,11 @@ its `sessionId` (`sessions_list`).
 
 - **Question pages**: `wiki_list {showId, kind: "question", include: "summary"}`, and `search`
   the key words with `kinds: ["wiki"]`. A page asking the same thing may answer it: reuse its
-  citations after two checks against the page's `updatedAt`. Search only sessions newer than it.
-  For each cited session, `changes_list {sessionId, entity: "transcript_edit", limit: 100}` and
-  `{sessionId, entity: "stt_run", limit: 5}` (newest first, each with `at`, `atSec` and
-  `revertedAt`): when a change's `at` or `revertedAt` is after `updatedAt` and its `atSec` falls
-  within a cited range widened by 5 s each side (an `stt_run` switch: every range of that
-  session), re-read that range with `transcript_text {ranges}` and fix or drop the citation.
+  citations after two checks. Search only sessions newer than its `updatedAt`. Then
+  `wiki_get {pageId}`: its `sourceChanges` lists the cited sessions whose transcript changed
+  after the page was saved (`transcript_edited` with the edited `ranges`, or `retranscribed`:
+  every range of that session); re-read those ranges with `transcript_text {ranges}` and fix or
+  drop the citations.
 - **People, bits, topics** (when the server has the graph tools and the show has a wiki):
   `graph_entity {showId, entity}` gives aliases, the sessions it appears in and related pages;
   then `moments_search {showId, entities: [...], query?}` returns moments with

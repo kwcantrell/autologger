@@ -45,6 +45,8 @@ export const knowledgeOpInputs = {
       citesSession: id.optional(),
       /** With citesSession: per-page `citationCount` instead of the `citations` ranges. */
       countOnly: z.boolean().optional(),
+      /** Only pages citing a source changed since their last save; adds `sourceChanges`. */
+      sourcesChanged: z.boolean().optional(),
       /** Only pages with a line containing this text (raw or as read); adds their raw `lines`. */
       find: z
         .string()
