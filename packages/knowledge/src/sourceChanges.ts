@@ -1,5 +1,5 @@
 // What changed in the sources a page cites after the page was last saved: transcript edits that
-// touch its time-range citations (or a re-transcription), and — with Study's document
+// touch its time-range citations (or a re-transcription or run switch), and — with Study's document
 // citations — documents withdrawn since, or whose text changed since. Computed when read from
 // the citation indexes and the host, never stored, so it is right whatever happened in between;
 // the page drops out once it is saved again after the change (a later save means someone looked).

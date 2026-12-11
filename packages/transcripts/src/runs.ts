@@ -2,7 +2,7 @@
 // storing a run, and making it the active run of its recording (which re-anchors every edit).
 
 import { type DbOrTx, newId } from '@nrvo/kernel';
-import { and, eq, isNull } from 'drizzle-orm';
+import { and, eq, isNull, sql } from 'drizzle-orm';
 import {
   TRANSCRIPT_RUN_SCHEMA,
   type TranscriptRun,
@@ -223,8 +223,16 @@ export async function activateRun(
     const counts = await reanchorSession(db, run.sessionId);
     return { previousRunId: prev.id, ...counts };
   }
-  if (prev) await db.update(sttRuns).set({ active: false }).where(eq(sttRuns.id, prev.id));
-  await db.update(sttRuns).set({ active: true }).where(eq(sttRuns.id, run.id));
+  // switchedAt tells the knowledge module's sourceChanges that the transcript changed now.
+  if (prev)
+    await db
+      .update(sttRuns)
+      .set({ active: false, switchedAt: sql`now()` })
+      .where(eq(sttRuns.id, prev.id));
+  await db
+    .update(sttRuns)
+    .set({ active: true, switchedAt: sql`now()` })
+    .where(eq(sttRuns.id, run.id));
   if (prev) await carrySpeakerMap(db, run.sessionId, prev, { ...run, active: true });
   // Then the service's voiceprint matches name (or suggest) the clusters still unnamed.
   await applyVoiceMatches(db, { ...run, active: true });
@@ -235,7 +243,10 @@ export async function activateRun(
 
 /** Deactivate a recording's run (no transcript for it), re-anchor and rebuild. */
 export async function deactivateRun(db: DbOrTx, run: RunRow): Promise<void> {
-  await db.update(sttRuns).set({ active: false }).where(eq(sttRuns.id, run.id));
+  await db
+    .update(sttRuns)
+    .set({ active: false, switchedAt: sql`now()` })
+    .where(eq(sttRuns.id, run.id));
   await rebuildSpans(db, run.sessionId);
   await reanchorSession(db, run.sessionId);
 }

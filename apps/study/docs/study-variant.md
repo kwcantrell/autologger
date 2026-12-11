@@ -278,7 +278,8 @@ Each step is its own PR, reviewed like steps 1–3 of the platform plan.
   they cite (weak, plus a `versions` issue); every page citing it
   directly lists it in `sourceChanges` (`wiki.get`, and `wiki.list sourcesChanged: true` as a
   worklist, computed when read from the citation indexes: `document_withdrawn`, `document_changed`
-  after the page's last save, `transcript_edited` / `retranscribed` for recordings); pages that
+  after the page's last save, `transcript_edited` / `retranscribed` for recordings, the latter also when another run
+  became the recording's transcript, including undoing a switch); pages that
   reach it only through a claim (decisions, questions) see it as that claim's weak status in lint. Releases already pushed are untouched. `documents.read` returns the full outline every time
   and pages section texts by `fromSection` / `nextSection` with a character budget.
   `documents.find` searches the latest snapshot of approved documents (websearch syntax, `«…»`

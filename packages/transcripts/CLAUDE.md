@@ -33,6 +33,9 @@ src/runs.ts     building, storing and activating runs (transcriber-specific mapp
 src/edits.ts    EditWriter, speaker targets, worker edits' change records
 src/changes.ts  undo of transcript entities (the variant registers transcriptChangeEntities)
 src/migrateV2.ts  ensureMigrated / migrateAll: legacy transcript_segments → runs + edits
+src/since.ts    transcriptChangesSince: edits and run switches after a time (the knowledge host's
+                sourceChanges); flip stt_runs.active only through activateRun / deactivateRun,
+                which set switched_at
 src/read.ts     reads for the variant's features (dashboards, embed job, knowledge host, sweep)
 src/cleanup.ts  deleteSourceTranscripts / deleteRecordingTranscripts (the variant calls them)
 src/find.ts     show/team-wide find helpers
