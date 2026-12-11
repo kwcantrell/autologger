@@ -168,3 +168,32 @@ def test_accurate_load_refuses_when_memory_is_short(monkeypatch):
     monkeypatch.setattr(asr_nemotron, "mem_available_gb", lambda: 20.0)
     with pytest.raises(RuntimeError, match="memory available"):
         NemotronAsr("fake").load()
+
+
+def test_weighted_build_scales_only_weighted_phrases():
+    from stt.backends.asr_nemo import phrase_weights, weighted_build
+
+    calls = []
+
+    class Graph:
+        context_score = 1.5
+
+    def build(graph, token_ids, phrases=None, scores=None, uniform_weights=False):
+        calls.append((phrases, scores, uniform_weights))
+
+    weighted_build(build, {"Claude": 4.0})(Graph(), [[1], [2]], ["Claude", "Tom Segura"], [0.0, 0.0],
+                                           uniform_weights=True)
+    assert calls[-1] == (["Claude", "Tom Segura"], [6.0, 1.5], True)
+    weighted_build(build, {})(Graph(), [[1]], ["Claude"], [0.0])  # no weights: NeMo's own scores
+    assert calls[-1] == (["Claude"], [0.0], False)
+    with phrase_weights({"Claude": 1.0}):  # all default: nothing to patch, NeMo never imported
+        pass
+
+
+def test_boost_plan_adds_plain_plurals_boosted_like_the_term():
+    from stt.backends.asr_nemo import boost_plan
+
+    phrases, strong = boost_plan(["Mennonite", "Claude Code", "India", "YMH", "Bears", "Claude", "Company",
+                                  "Olympic", "Olympics", "Bush", "Fox", "Ian"], ["Mennonite", "Claude", "Sora"])
+    assert phrases[12:] == ("Mennonites", "Claudes", "Ians")
+    assert strong == {"Mennonite", "Mennonites", "Claude", "Claudes"}  # "Sora" was not boosted at all
