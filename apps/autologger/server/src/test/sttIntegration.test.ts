@@ -6,10 +6,12 @@ import { createServer, type Server } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { gzipSync } from 'node:zlib';
 import { claimJob, newId, PermanentError } from '@nrvo/kernel';
+import { STT_CALLBACK_CHANNEL, sttSignature } from '@nrvo/transcripts';
 import { eq } from 'drizzle-orm';
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
-import { db, schema } from '../db/client.ts';
+import { db, schema, sqlClient } from '../db/client.ts';
 import { env } from '../env.ts';
+import { createApp } from '../http/app.ts';
 import { scrubSecrets } from '../media/stt.ts';
 import {
   correctionCandidates,
@@ -567,6 +569,59 @@ describe('nightly accurate re-run', () => {
     expect(inRerunWindow(at(1), 22, 4)).toBe(true);
     expect(inRerunWindow(at(3), 22, 4)).toBe(false);
     expect(inRerunWindow(at(3), 22, 0)).toBe(false);
+  });
+});
+
+describe('stt callbacks', () => {
+  it('asks for signed callbacks and lets only signed ones wake the polling job', async () => {
+    const { session } = await sttStudio();
+    const stt = env.stt as { callbackUrl?: string };
+    stt.callbackUrl = 'http://api.test';
+    try {
+      const job = await transcribeJob(session.id, { segmentId: await seedRecording(session.id) });
+      await handlers.transcribe.run(job);
+      const req = jobRequests[0] as { callback?: { url: string; secret: string } };
+      expect(req.callback?.url).toBe(`http://api.test/hooks/stt/${job.id}`);
+      const [row] = await db.select().from(schema.jobs).where(eq(schema.jobs.id, job.id));
+      const state = (row!.payload as { stt: { jobId: string; callbackSecret: string } }).stt;
+      expect(state.callbackSecret).toBe(req.callback!.secret);
+
+      // As if the worker still polled it: a verified callback NOTIFYs the worker.
+      await db.update(schema.jobs).set({ status: 'running' }).where(eq(schema.jobs.id, job.id));
+      const woken: string[] = [];
+      const listening = await sqlClient.listen(STT_CALLBACK_CHANNEL, (id) => woken.push(id));
+      const callback = (sttJobId: string) => JSON.stringify({ jobId: sttJobId, status: 'done' });
+      const post = (jobId: string, key = state.callbackSecret, body = callback(state.jobId)) => {
+        const ts = String(Math.floor(Date.now() / 1000));
+        return createApp().request(`/hooks/stt/${jobId}`, {
+          method: 'POST',
+          body,
+          headers: {
+            'Content-Type': 'application/json',
+            'X-STT-Timestamp': ts,
+            'X-STT-Signature': sttSignature(key, ts, body),
+          },
+        });
+      };
+      expect((await post(job.id, 'not-the-secret')).status).toBe(401);
+      // An unknown job answers like a bad signature (job ids are not probed).
+      expect((await post('job_unknown')).status).toBe(401);
+      // Verified, but about a service job this job no longer polls: nobody is woken.
+      expect((await post(job.id, undefined, callback('stt_job_of_an_earlier_submit'))).status).toBe(
+        204,
+      );
+      expect((await post(job.id)).status).toBe(204);
+      expect((await post(job.id)).status).toBe(204); // repeats are harmless
+      await vi.waitFor(() => expect(woken).toEqual([job.id, job.id]));
+      // A job that is not running (done) wakes nobody either.
+      await db.update(schema.jobs).set({ status: 'done' }).where(eq(schema.jobs.id, job.id));
+      expect((await post(job.id)).status).toBe(204);
+      await new Promise((r) => setTimeout(r, 200));
+      expect(woken).toHaveLength(2);
+      await listening.unlisten();
+    } finally {
+      stt.callbackUrl = undefined;
+    }
   });
 });
 

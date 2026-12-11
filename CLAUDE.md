@@ -11,8 +11,9 @@ this codebase clean:
   plus its input schema and output type in that app's or module's contract (AutoLogger:
   `apps/autologger/server/src/ops/<domain>.ts` and `apps/autologger/contract/src/ops.ts`). Do not
   add bespoke REST routes; HTTP RPC, MCP and sockets all dispatch through the registry. The only
-  non-op routes are auth, OAuth, MCP transport, file transfers (exports, wiki body uploads) and
-  WebSockets.
+  non-op routes are auth, OAuth, MCP transport, file transfers (exports, wiki body uploads),
+  WebSockets and the stt service's signed job callbacks (`/hooks/stt/:jobId`, handled by the
+  transcripts module).
 - **Authorize inside the op** with the app's wrappers over the kernel's `requireScope`
   (AutoLogger: `requireShow` / `requireSession` / `requireTeamRole`; Study: `requireSpace`).
   Missing access answers `not_found`.

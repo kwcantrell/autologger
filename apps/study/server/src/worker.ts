@@ -22,13 +22,14 @@ import {
 } from '@nrvo/kernel';
 import { type ExportJob, embedWikiBacklog } from '@nrvo/knowledge';
 import { runKnowledgeExport } from '@nrvo/knowledge/ops/study';
+import { STT_CALLBACK_CHANNEL } from '@nrvo/transcripts';
 import { and, eq, inArray, sql } from 'drizzle-orm';
 import { db, sqlClient } from './db.ts';
 import { env } from './env.ts';
 import { enqueueJob } from './hosts.ts';
 import { JOB_KINDS, type JobKind } from './kernel.ts';
 import { runMigrations } from './migrate.ts';
-import { runTranscribe, runYoutubeImport, transcribeFailed } from './recordingJobs.ts';
+import { runTranscribe, runYoutubeImport, sttWakeups, transcribeFailed } from './recordingJobs.ts';
 
 const handlers: Record<JobKind, (job: JobRow) => Promise<string>> = {
   doc_fetch: (job) => runDocFetch(job.payload as { documentId?: string }),
@@ -195,6 +196,8 @@ function embedBacklog(): void {
 async function main(): Promise<void> {
   await runMigrations();
   await import('./ops/index.ts');
+  // The API process NOTIFYs when the stt service calls back: the polling job polls at once.
+  await sqlClient.listen(STT_CALLBACK_CHANNEL, (jobId) => sttWakeups.wake(jobId));
   let stopping = false;
   let wake: (() => void) | null = null;
   const slots = createSlots({ ...env.worker, onDone: () => wake?.() });

@@ -25,6 +25,7 @@ export * from './runs.ts';
 export { TRANSCRIPTS_SCHEMA, transcripts } from './schema.ts';
 export * from './since.ts';
 export * from './stt.ts';
+export * from './sttCallback.ts';
 export * from './sttJob.ts';
 export * from './sttProfile.ts';
 export * from './transcriptImport.ts';

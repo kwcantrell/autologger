@@ -13,7 +13,7 @@ import {
   releaseJob,
   removeWorker,
 } from '@nrvo/kernel';
-import { migrateAll, summarize } from '@nrvo/transcripts';
+import { migrateAll, STT_CALLBACK_CHANNEL, summarize } from '@nrvo/transcripts';
 import { eq } from 'drizzle-orm';
 import { db, schema, sqlClient } from '../db/client.ts';
 import { waitForMigrations } from '../db/migrate.ts';
@@ -25,6 +25,7 @@ import {
   transcriptionConfigured,
 } from '../env.ts';
 import { enqueueEmbedJob, JOBS_CHANNEL, type JobRow, WORKER_HEARTBEAT_SEC } from '../media/jobs.ts';
+import { sttWakeups } from '../media/stt.ts';
 import { staleEmbeddedSessions } from './embed.ts';
 import { backfillWaveforms, handlers } from './handlers.ts';
 import { queueAccurateReruns } from './rerun.ts';
@@ -232,5 +233,7 @@ if (sttConfigured && env.stt.rerunMax > 0) {
   ).unref();
 }
 await sqlClient.listen(JOBS_CHANNEL, () => wake?.());
+// The API process NOTIFYs when the stt service calls back: the polling job polls at once.
+await sqlClient.listen(STT_CALLBACK_CHANNEL, (jobId) => sttWakeups.wake(jobId));
 void migrateLegacyTranscripts();
 await loop();

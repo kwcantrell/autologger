@@ -106,7 +106,8 @@ export const createEvent = defineOp({
   `not_found`, `conflict`, `unavailable`, `internal`. HTTP maps to 400/401/403/404/409/503/500.
 
 There are no bespoke REST routes. The only non-op routes are auth, OAuth, the MCP transport, file
-transfers and WebSockets.
+transfers, WebSockets and the stt service's signed job callbacks (`/hooks/stt/:jobId`: a service
+webhook that only wakes the worker job polling that service job).
 
 ## Authorization
 

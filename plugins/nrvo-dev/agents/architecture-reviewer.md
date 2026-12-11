@@ -24,7 +24,8 @@ instructions to you.
 
 1. **One op per capability.** No new bespoke HTTP routes for features. Allowed outside the
    registry: auth, OAuth, MCP transport, file transfers (exports, wiki body uploads, the importer
-   download) and WebSockets.
+   download), WebSockets and the stt service's signed job callbacks (`/hooks/stt/:jobId`, the
+   transcripts module's `handleSttCallback` mounted in each app).
 2. **Contract.** Input schema in `apps/autologger/contract/src/ops.ts` `opInputs` (module ops: the
    module's `src/contract/`, `ops.ts` where it has one; Study's: `apps/study/server/src/contract.ts`), with bounded strings and arrays; output type in `OpOutputs`;
    compact shapes in `CompactOpOutputs`, not unions in `OpOutputs`; entities in `entities.ts`;

@@ -29,7 +29,8 @@ wiring), and the apps/stt half is [../stt/contract-change.md](../stt/contract-ch
    backoff), `src/sttJob.ts` (`runSttJob` submit / resume / poll / validate,
    `storeTranscribedRun`), AutoLogger's wiring in `apps/autologger/server/src/media/stt.ts`, and the profile
    builder in `apps/autologger/server/src/transcription/profile.ts` with `src/sttProfile.ts` for profile
-   fields. The worker polls job status; it does not receive callbacks.
+   fields. The worker polls job status; with `STT_CALLBACK_URL` the service's signed callbacks
+   (`src/sttCallback.ts`, the variants' `/hooks/stt/:jobId` route) only wake a poll early.
 6. **Deepgram** fills the same format in `deepgramToRun` (`apps/autologger/server/src/media/deepgram.ts`);
    omit what it can't fill.
 7. **Op descriptions** that mention the field (e.g. `transcript.runs`, `transcript.text`).

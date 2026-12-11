@@ -82,6 +82,9 @@ transcriber Study uses). What it needs:
   from its venv (`apps/stt/README.md`; it listens on :8090) or the dev stack's
   `compose.dev.yaml --profile stt`. Without it, recordings download but are not transcribed.
   Jobs ask for `fast` quality unless an import or `recordings.retranscribe` says `accurate`.
+  Optional `STT_CALLBACK_URL` (the worker's setting): this server's base URL as the service
+  reaches it; the service then POSTs a signed callback to `/hooks/stt/<job id>` when a job ends,
+  and the worker polls at once instead of waiting out its backoff.
   The worker runs `STUDY_WORKER_CONCURRENCY` jobs at once (default 3); downloads and
   transcriptions use at most `STUDY_TRANSCRIBE_SLOTS` of them (default 1), so the rest stay
   free for document fetches, feed polls and exports.
