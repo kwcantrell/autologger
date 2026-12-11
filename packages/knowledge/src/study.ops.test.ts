@@ -1588,6 +1588,9 @@ describe('wiki.communities', () => {
     expect(await codeOf(call(agent, 'wiki.communities', { ...res, within: 'c9' }))).toBe(
       'not_found',
     );
+    expect(
+      await codeOf(call(agent, 'wiki.communities', { ...res, within: 'c2', community: 'c1.1' })),
+    ).toBe('bad_request');
   });
 
   it('wiki.search places a theme after the third of its pages near the top', async () => {
