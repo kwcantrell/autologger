@@ -13,9 +13,9 @@ import {
   TableHead,
   TableHeader,
   TableRow,
-} from '@autologger/ui';
-import { FEED_CELL, FEED_TABLE, FEED_TH } from '@autologger/ui/feed';
-import { Tooltip } from '@autologger/ui/patterns';
+} from '@nrvo/ui';
+import { FEED_CELL, FEED_TABLE, FEED_TH } from '@nrvo/ui/feed';
+import { Tooltip } from '@nrvo/ui/patterns';
 import type { ReactNode } from 'react';
 import { fmtShort } from '@/lib/timecode';
 import { fmtField, fmtFormat, fmtNum, fmtValue, type Row, safeColor, toNum } from './data';

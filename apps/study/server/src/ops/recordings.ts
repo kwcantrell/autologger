@@ -13,7 +13,7 @@ import {
   registerChangeEntity,
   snapshot,
   unavailable,
-} from '@autologger/kernel';
+} from '@nrvo/kernel';
 import {
   deletePrefix,
   finishUpload,
@@ -21,7 +21,7 @@ import {
   presignPlayback,
   presignUploadTarget,
   requireStorage,
-} from '@autologger/kernel/storage';
+} from '@nrvo/kernel/storage';
 import {
   extForMime,
   isYoutubeUrl,
@@ -36,15 +36,15 @@ import {
   youtubeCookiesForShow,
   youtubePlaylistId,
   youtubeVideoId,
-} from '@autologger/media';
-import { audioSegments } from '@autologger/media/schema';
+} from '@nrvo/media';
+import { audioSegments } from '@nrvo/media/schema';
 import {
   transcriptEditOp,
   transcriptFindOp,
   transcriptGetOp,
   transcriptReviewOp,
   transcriptTextOp,
-} from '@autologger/transcripts/ops/definitions';
+} from '@nrvo/transcripts/ops/definitions';
 import { and, desc, eq, inArray, isNotNull, sql } from 'drizzle-orm';
 import { db } from '../db.ts';
 import { env, sttConfigured } from '../env.ts';

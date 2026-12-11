@@ -10,9 +10,9 @@ import {
   DropdownMenuRadioGroup,
   DropdownMenuRadioItem,
   DropdownMenuTrigger,
-} from '@autologger/ui';
-import { FeedShell, FeedTable, IconFilter, ToolbarCaption } from '@autologger/ui/feed';
-import { showToast, Tooltip, useConfirm } from '@autologger/ui/patterns';
+} from '@nrvo/ui';
+import { FeedShell, FeedTable, IconFilter, ToolbarCaption } from '@nrvo/ui/feed';
+import { showToast, Tooltip, useConfirm } from '@nrvo/ui/patterns';
 import { memo, useEffect, useMemo, useState } from 'react';
 import { useCapabilities, useChanges, useEvents, useTopics } from '@/api/queries';
 import { errorMessage } from '@/api/rpc';

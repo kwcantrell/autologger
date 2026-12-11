@@ -5,9 +5,9 @@ order: 60
 description: Run the dev stack, follow the house rules, test your change and open a pull request.
 ---
 
-AutoLogger is open source at [github.com/kwcantrell/autologger](https://github.com/kwcantrell/autologger).
+AutoLogger is open source at [github.com/nrvo-ai/nrvo](https://github.com/nrvo-ai/nrvo).
 Read [Architecture](/docs/developers/architecture) and the repository's
-[CLAUDE.md](https://github.com/kwcantrell/autologger/blob/main/CLAUDE.md) first: they hold the
+[CLAUDE.md](https://github.com/nrvo-ai/nrvo/blob/main/CLAUDE.md) first: they hold the
 rules that keep the codebase consistent.
 
 ## Run it locally
@@ -15,7 +15,7 @@ rules that keep the codebase consistent.
 You need Node 22 or newer and Docker.
 
 ```bash
-git clone https://github.com/kwcantrell/autologger.git && cd autologger
+git clone https://github.com/nrvo-ai/nrvo.git && cd nrvo
 docker compose -f compose.dev.yaml up -d   # Postgres :54329, S3 (SeaweedFS) :9000
 cp .env.example .env                       # DEV_LOGIN=1 lets you sign in with any email
 npm install
@@ -91,16 +91,16 @@ DEEPGRAM_TEST_API_KEY=<key> npm run test:deepgram -w @autologger/server
 
 ## With Claude Code
 
-The `autologger-dev` plugin, in this repo's own marketplace, walks you through all of this:
+The `nrvo-dev` plugin, in this repo's own marketplace, walks you through all of this:
 
 ```bash
-claude plugin marketplace add kwcantrell/autologger
-claude plugin marketplace add pbakaus/impeccable         # design plugin autologger-dev depends on
-claude plugin install autologger-dev@autologger          # onboarding, workflow, a guide per code area, review/QA/design agents, guard hooks
+claude plugin marketplace add nrvo-ai/nrvo
+claude plugin marketplace add pbakaus/impeccable         # design plugin nrvo-dev depends on
+claude plugin install nrvo-dev@nrvo                      # onboarding, workflow, a guide per code area, review/QA/design agents, guard hooks
 ```
 
-Then run `/autologger-dev:start-here` for a guided first tour and a starter issue. The plugins
-themselves live in [`plugins/`](https://github.com/kwcantrell/autologger/tree/main/plugins); see
+Then run `/nrvo-dev:start-here` for a guided first tour and a starter issue. The plugins
+themselves live in [`plugins/`](https://github.com/nrvo-ai/nrvo/tree/main/plugins); see
 [Claude Code plugins](/docs/developers/plugins) to change them.
 
 ## Editing these docs

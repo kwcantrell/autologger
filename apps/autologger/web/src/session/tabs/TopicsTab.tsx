@@ -1,4 +1,4 @@
-import { Button, cn } from '@autologger/ui';
+import { Button, cn } from '@nrvo/ui';
 import {
   FEED_EMPTY,
   FeedShell,
@@ -6,8 +6,8 @@ import {
   feedCountLabel,
   IconPlus,
   ToolbarCaption,
-} from '@autologger/ui/feed';
-import { showToast, Tooltip, useConfirm } from '@autologger/ui/patterns';
+} from '@nrvo/ui/feed';
+import { showToast, Tooltip, useConfirm } from '@nrvo/ui/patterns';
 import { BotIcon, FilmIcon } from 'lucide-react';
 import { memo, useMemo, useState } from 'react';
 import { useTopics } from '@/api/queries';

@@ -1,4 +1,4 @@
-import { newId } from '@autologger/kernel';
+import { newId } from '@nrvo/kernel';
 import { eq } from 'drizzle-orm';
 import { beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { db, schema } from '../db/client.ts';

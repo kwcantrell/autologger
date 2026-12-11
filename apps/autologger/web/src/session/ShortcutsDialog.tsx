@@ -1,5 +1,5 @@
-import { Kbd, useStore } from '@autologger/ui';
-import { Dialog } from '@autologger/ui/patterns';
+import { Kbd, useStore } from '@nrvo/ui';
+import { Dialog } from '@nrvo/ui/patterns';
 import { shortcutsOpen } from '@/app/uiState';
 import { MOD_KEY_LABEL } from '@/lib/keys';
 

@@ -6,7 +6,7 @@ import {
   type ExportLicense,
   type JobSummary,
   type Space,
-} from '@autologger/study-server/contract';
+} from '@nrvo/study-server/contract';
 import {
   AUTHOR_HINT,
   AUTHOR_MAX,
@@ -17,7 +17,7 @@ import {
   isExportRepo,
   PLUGIN_NAME_HINT,
   PLUGIN_NAME_RE,
-} from '@autologger/study-server/exportTarget';
+} from '@nrvo/study-server/exportTarget';
 import {
   Alert,
   AlertDescription,
@@ -31,8 +31,8 @@ import {
   NativeSelectOption,
   RadioGroup,
   RadioGroupItem,
-} from '@autologger/ui';
-import { useConfirm } from '@autologger/ui/patterns';
+} from '@nrvo/ui';
+import { useConfirm } from '@nrvo/ui/patterns';
 import { type FormEvent, useState } from 'react';
 import { type OpOutput, qk, useCapabilities, useOp, useWrite } from '../api.ts';
 import {

@@ -3,8 +3,8 @@
 // until shortly before they expire.
 
 import type { AudioSegment } from '@autologger/contract';
-import { createStore } from '@autologger/ui';
-import { showToast } from '@autologger/ui/patterns';
+import { createStore } from '@nrvo/ui';
+import { showToast } from '@nrvo/ui/patterns';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { errorMessage, rpc } from '@/api/rpc';
 

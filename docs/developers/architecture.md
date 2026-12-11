@@ -5,7 +5,7 @@ order: 50
 description: How AutoLogger fits together — the ops registry behind HTTP, MCP and Companion, the change log and undo, realtime, timecode, media and dashboards.
 ---
 
-This page follows [ARCHITECTURE.md](https://github.com/kwcantrell/autologger/blob/main/ARCHITECTURE.md)
+This page follows [ARCHITECTURE.md](https://github.com/nrvo-ai/nrvo/blob/main/ARCHITECTURE.md)
 in the repository, which contributors read first. When the two disagree, the repository file wins.
 
 ## The product in one paragraph
@@ -71,15 +71,15 @@ apps/autologger/server         HTTP/WS/MCP server and the worker (same codebase,
   src/ops           one file per domain: teams, shows, sessions (incl. transport), events,
                     topics, dashboards, moments, media, comments, compilations, companion,
                     search, changes, admin, tokens; wiki.* and graph.* come from
-                    @autologger/knowledge, transcript.* from @autologger/transcripts
+                    @nrvo/knowledge, transcript.* from @nrvo/transcripts
   src/http          Hono app: auth routes, /api/rpc/:op, exports, static SPA
   src/ws            session WebSocket + companion WebSocket
   src/mcp           AutoLogger's MCP configuration (instructions, prompts) for
-                    @autologger/host's MCP endpoint and OAuth authorization server
+                    @nrvo/host's MCP endpoint and OAuth authorization server
   src/worker        job runner: transcribe, youtube import, waveforms, compilations, YouTube
                     comments, embeddings; media sweep, nightly stt re-runs
 apps/autologger/web            the SPA (this documentation is part of it, from docs/), built on
-                    @autologger/ui
+                    @nrvo/ui
 apps/autologger/companion      Bitfocus Companion module (WebSocket client)
 apps/autologger/importer       the local import helper (autologger-import)
 ```
@@ -179,7 +179,7 @@ client keeps a clock of its own.
 Recordings (`audio_segments`), YouTube comments, the team YouTube sign-in and compilations are
 the media module's tables (`packages/media`, `media` Postgres schema), with the yt-dlp, ffmpeg,
 comment and compilation code; the ops and jobs above are AutoLogger's and call it. Object storage
-is kernel infrastructure (`@autologger/kernel/storage`); recordings are deleted only through
+is kernel infrastructure (`@nrvo/kernel/storage`); recordings are deleted only through
 the module's `deleteRecordings`, which tells AutoLogger so it removes their transcripts.
 
 Without a transcriber (`DEEPGRAM_API_KEY` or `STT_URL`) or S3 settings those ops answer `unavailable` and the UI says so.

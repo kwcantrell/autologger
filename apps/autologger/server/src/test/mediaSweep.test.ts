@@ -9,8 +9,8 @@ vi.hoisted(() => {
   process.env.S3_ENDPOINT = 'http://127.0.0.1:9';
 });
 const bucket = vi.hoisted(() => new Map<string, Date>());
-vi.mock('@autologger/kernel/storage', async (importOriginal) => ({
-  ...(await importOriginal<typeof import('@autologger/kernel/storage')>()),
+vi.mock('@nrvo/kernel/storage', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('@nrvo/kernel/storage')>()),
   presignUpload: async () => 'http://upload.invalid/put',
   abortUploads: async () => {},
   abortStaleUploads: async () => [],
@@ -39,7 +39,7 @@ vi.mock('@autologger/kernel/storage', async (importOriginal) => ({
 }));
 
 const { db, schema } = await import('../db/client.ts');
-const { newId } = await import('@autologger/kernel');
+const { newId } = await import('@nrvo/kernel');
 const { sweepMedia } = await import('../worker/sweep.ts');
 const { call, resetDb, setupDb, studio } = await import('./harness.ts');
 

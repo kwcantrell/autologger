@@ -1,5 +1,5 @@
 {
-  "name": "@autologger/host",
+  "name": "@nrvo/host",
   "version": "3.0.0",
   "private": true,
   "type": "module",
@@ -12,7 +12,7 @@
     "test": "vitest run --passWithNoTests"
   },
   "dependencies": {
-    "@autologger/kernel": "*",
+    "@nrvo/kernel": "*",
     "@hono/node-server": "^1.19.0",
     "@modelcontextprotocol/sdk": "^1.32.0",
     "arctic": "^3.7.0",

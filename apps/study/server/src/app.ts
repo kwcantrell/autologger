@@ -2,6 +2,7 @@
 
 import { existsSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
+import { serveStatic } from '@hono/node-server/serve-static';
 import {
   authRoutes,
   configureHost,
@@ -10,9 +11,8 @@ import {
   mountRpc,
   oauthRoutes,
   resolveActor,
-} from '@autologger/host';
-import { newId, teamMembers, teams } from '@autologger/kernel';
-import { serveStatic } from '@hono/node-server/serve-static';
+} from '@nrvo/host';
+import { newId, teamMembers, teams } from '@nrvo/kernel';
 import { Hono } from 'hono';
 import { env, githubConfigured, isProd, storageConfigured } from './env.ts';
 import './mcp.ts';

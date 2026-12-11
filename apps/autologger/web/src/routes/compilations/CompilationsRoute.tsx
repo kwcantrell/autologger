@@ -5,8 +5,8 @@
 // with the import helper, and delete them. Updates arrive as show-socket hints (liveShow.ts).
 
 import type { Compilation } from '@autologger/contract';
-import { Empty, EmptyDescription, EmptyHeader, EmptyTitle, Spinner } from '@autologger/ui';
-import { LoadErrorAlert, showToast, useConfirm } from '@autologger/ui/patterns';
+import { Empty, EmptyDescription, EmptyHeader, EmptyTitle, Spinner } from '@nrvo/ui';
+import { LoadErrorAlert, showToast, useConfirm } from '@nrvo/ui/patterns';
 import {
   useCapabilities,
   useCompilations,

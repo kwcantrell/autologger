@@ -20,8 +20,8 @@ import {
   FieldDescription,
   FieldLabel,
   Input,
-} from '@autologger/ui';
-import { Dialog, DialogActions, showToast, Tooltip, useConfirm } from '@autologger/ui/patterns';
+} from '@nrvo/ui';
+import { Dialog, DialogActions, showToast, Tooltip, useConfirm } from '@nrvo/ui/patterns';
 import { XIcon } from 'lucide-react';
 import { type FormEvent, useState } from 'react';
 import { useShow } from '@/api/queries';

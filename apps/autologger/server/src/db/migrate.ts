@@ -5,7 +5,7 @@ import {
   readMigrationJournal,
   runMigrationsLocked,
   waitForMigrations as waitFor,
-} from '@autologger/kernel/migrate';
+} from '@nrvo/kernel/migrate';
 import { env } from '../env.ts';
 import { sqlClient } from './client.ts';
 

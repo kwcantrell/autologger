@@ -1,5 +1,5 @@
-import { newId } from '@autologger/kernel';
-import { parseTranscript } from '@autologger/transcripts';
+import { newId } from '@nrvo/kernel';
+import { parseTranscript } from '@nrvo/transcripts';
 import { eq } from 'drizzle-orm';
 import { beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { db, schema } from '../db/client.ts';

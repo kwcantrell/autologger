@@ -20,8 +20,8 @@ import {
   NativeSelectOption,
   RadioGroup,
   RadioGroupItem,
-} from '@autologger/ui';
-import { Dialog, DialogActions } from '@autologger/ui/patterns';
+} from '@nrvo/ui';
+import { Dialog, DialogActions } from '@nrvo/ui/patterns';
 import { FileTextIcon, InfoIcon } from 'lucide-react';
 import { useId, useRef, useState } from 'react';
 import { useTranscript } from '@/api/queries';

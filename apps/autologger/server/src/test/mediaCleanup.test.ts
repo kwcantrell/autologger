@@ -2,17 +2,17 @@
 // reference a variant's tables): deleting a session, show or team must remove their rows as the
 // dropped cascades did, and the media sweep removes rows a racing write left behind (#452).
 
-import { changes, jobs, newId } from '@autologger/kernel';
-import { wikiCitations, wikiLinks, wikiPages } from '@autologger/knowledge/schema';
+import { changes, jobs, newId } from '@nrvo/kernel';
+import { wikiCitations, wikiLinks, wikiPages } from '@nrvo/knowledge/schema';
 import {
   audioSegments,
   compilations,
   youtubeCommentAnchors,
   youtubeCommentFetches,
   youtubeComments,
-} from '@autologger/media/schema';
-import { lockLiveTranscript } from '@autologger/transcripts';
-import { sttRuns, transcriptEdits } from '@autologger/transcripts/schema';
+} from '@nrvo/media/schema';
+import { lockLiveTranscript } from '@nrvo/transcripts';
+import { sttRuns, transcriptEdits } from '@nrvo/transcripts/schema';
 import { eq, inArray, sql } from 'drizzle-orm';
 import { beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { db } from '../db/client.ts';

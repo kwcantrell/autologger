@@ -1,7 +1,7 @@
 // Small shared pieces of the Study screens: sections, muted text, load states and form fields.
 
-import { Field, FieldDescription, FieldLabel, Spinner } from '@autologger/ui';
-import { LoadErrorAlert } from '@autologger/ui/patterns';
+import { Field, FieldDescription, FieldLabel, Spinner } from '@nrvo/ui';
+import { LoadErrorAlert } from '@nrvo/ui/patterns';
 import { type ReactNode, useEffect } from 'react';
 import { errorMessage, isMissing } from './api.ts';
 

@@ -1,5 +1,5 @@
 {
-  "name": "@autologger/ui",
+  "name": "@nrvo/ui",
   "version": "3.0.0",
   "private": true,
   "type": "module",
@@ -19,8 +19,8 @@
     "test": "vitest run --passWithNoTests"
   },
   "dependencies": {
-    "@autologger/knowledge": "*",
-    "@autologger/transcripts": "*",
+    "@nrvo/knowledge": "*",
+    "@nrvo/transcripts": "*",
     "@base-ui/react": "^1.9.0",
     "class-variance-authority": "^0.7.1",
     "clsx": "^2.1.1",

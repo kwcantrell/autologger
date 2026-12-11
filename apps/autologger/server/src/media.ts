@@ -3,14 +3,14 @@
 // it which team a show belongs to and what video a session was imported from, and forwards
 // "recordings deleted" to the transcripts module (modules never import each other).
 
-import { configureMedia, type MediaHost, type MediaSettings } from '@autologger/media';
+import { configureMedia, type MediaHost, type MediaSettings } from '@nrvo/media';
 import {
   deleteRecordingTranscripts,
   ensureMigrated,
   lockTranscript,
   reanchorSession,
-} from '@autologger/transcripts';
-import { sttRuns, transcriptSegments, transcriptTurns } from '@autologger/transcripts/schema';
+} from '@nrvo/transcripts';
+import { sttRuns, transcriptSegments, transcriptTurns } from '@nrvo/transcripts/schema';
 import { eq, inArray, sql } from 'drizzle-orm';
 import { type DbOrTx, schema } from './db/client.ts';
 import { env } from './env.ts';

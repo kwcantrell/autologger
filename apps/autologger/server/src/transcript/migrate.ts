@@ -5,7 +5,7 @@
 //
 // It prints one line per session and a summary; --dry-run rolls every session back.
 
-import { migrateAll, summarize } from '@autologger/transcripts';
+import { migrateAll, summarize } from '@nrvo/transcripts';
 import { sqlClient } from '../db/client.ts';
 import '../transcripts.ts';
 

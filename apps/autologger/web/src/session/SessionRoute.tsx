@@ -1,5 +1,5 @@
-import { Button } from '@autologger/ui';
-import { showToast } from '@autologger/ui/patterns';
+import { Button } from '@nrvo/ui';
+import { showToast } from '@nrvo/ui/patterns';
 import { useEffect } from 'react';
 import { useLocation } from 'wouter';
 import { useLiveSession } from '@/api/live';

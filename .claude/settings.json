@@ -1,29 +1,5 @@
 {
   "$schema": "https://json.schemastore.org/claude-code-settings.json",
-  "extraKnownMarketplaces": {
-    "autologger": {
-      "source": {
-        "source": "github",
-        "repo": "kwcantrell/autologger"
-      }
-    },
-    "impeccable": {
-      "source": {
-        "source": "github",
-        "repo": "pbakaus/impeccable"
-      }
-    }
-  },
-  "enabledPlugins": {
-    "autologger@autologger": true,
-    "autologger-dev@autologger": true,
-    "impeccable@impeccable": true,
-    "react-best-practices@autologger": true,
-    "composition-patterns@autologger": true,
-    "react-view-transitions@autologger": true,
-    "react-expert@autologger": true,
-    "study@autologger": true
-  },
   "permissions": {
     "allow": [
       "Bash(cd apps/stt && .tools/bin/uv sync:*)",
@@ -41,29 +17,54 @@
       "Bash(node_modules/.bin/biome check packages/media:*)",
       "Bash(node_modules/.bin/biome check packages/transcripts:*)",
       "Bash(node_modules/.bin/biome check packages/ui:*)",
-      "Bash(npm run build -w @autologger/study-web:*)",
+      "Bash(npm run build -w @nrvo/study-web:*)",
       "Bash(npm run build -w @autologger/web:*)",
-      "Bash(npm run db:generate -w @autologger/study-server:*)",
-      "Bash(npm run schema -w @autologger/transcripts:*)",
-      "Bash(npm run typecheck -w @autologger/documents:*)",
-      "Bash(npm run typecheck -w @autologger/kernel:*)",
-      "Bash(npm run typecheck -w @autologger/media:*)",
-      "Bash(npm run typecheck -w @autologger/study-server:*)",
-      "Bash(npm run typecheck -w @autologger/study-web:*)",
-      "Bash(npm run typecheck -w @autologger/transcripts:*)",
-      "Bash(npm run typecheck -w @autologger/ui:*)",
-      "Bash(npm test -w @autologger/documents:*)",
-      "Bash(npm test -w @autologger/kernel:*)",
-      "Bash(npm test -w @autologger/knowledge:*)",
-      "Bash(npm test -w @autologger/media:*)",
-      "Bash(npm test -w @autologger/study-server:*)",
-      "Bash(npm test -w @autologger/transcripts:*)",
-      "Bash(npm test -w @autologger/ui:*)",
+      "Bash(npm run db:generate -w @nrvo/study-server:*)",
+      "Bash(npm run schema -w @nrvo/transcripts:*)",
+      "Bash(npm run typecheck -w @nrvo/documents:*)",
+      "Bash(npm run typecheck -w @nrvo/kernel:*)",
+      "Bash(npm run typecheck -w @nrvo/media:*)",
+      "Bash(npm run typecheck -w @nrvo/study-server:*)",
+      "Bash(npm run typecheck -w @nrvo/study-web:*)",
+      "Bash(npm run typecheck -w @nrvo/transcripts:*)",
+      "Bash(npm run typecheck -w @nrvo/ui:*)",
+      "Bash(npm test -w @nrvo/documents:*)",
+      "Bash(npm test -w @nrvo/kernel:*)",
+      "Bash(npm test -w @nrvo/knowledge:*)",
+      "Bash(npm test -w @nrvo/media:*)",
+      "Bash(npm test -w @nrvo/study-server:*)",
+      "Bash(npm test -w @nrvo/transcripts:*)",
+      "Bash(npm test -w @nrvo/ui:*)",
       "Bash(npm test -w @autologger/web:*)",
       "Bash(npx tsc -p packages/knowledge:*)",
       "Bash(nvidia-smi:*)",
       "Bash(uv run --directory apps/stt pytest:*)",
       "Bash(uv run --directory apps/stt ruff check:*)"
     ]
+  },
+  "enabledPlugins": {
+    "autologger@nrvo": true,
+    "nrvo-dev@nrvo": true,
+    "impeccable@impeccable": true,
+    "react-best-practices@nrvo": true,
+    "composition-patterns@nrvo": true,
+    "react-view-transitions@nrvo": true,
+    "react-expert@nrvo": true,
+    "study@nrvo": true
+  },
+  "extraKnownMarketplaces": {
+    "nrvo": {
+      "source": {
+        "source": "github",
+        "repo": "nrvo-ai/nrvo"
+      },
+      "autoUpdate": true
+    },
+    "impeccable": {
+      "source": {
+        "source": "github",
+        "repo": "pbakaus/impeccable"
+      }
+    }
   }
 }

@@ -1,5 +1,5 @@
 import type { OpInput, TranscriptFindLine } from '@autologger/contract';
-import type { Actor } from '@autologger/kernel';
+import type { Actor } from '@nrvo/kernel';
 import { beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import {
   asAgent,

@@ -15,8 +15,8 @@ import {
   FieldLabel,
   Input,
   Spinner,
-} from '@autologger/ui';
-import { Dialog, DialogActions, showToast } from '@autologger/ui/patterns';
+} from '@nrvo/ui';
+import { Dialog, DialogActions, showToast } from '@nrvo/ui/patterns';
 import { type FormEvent, useId, useMemo, useState } from 'react';
 import { useLocation } from 'wouter';
 import { qk, useCapabilities, useOpMutation, useSessions } from '@/api/queries';

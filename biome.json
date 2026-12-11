@@ -96,11 +96,11 @@
                   "@autologger/contract": "The host knows no variant: a variant passes its op inputs, instructions and prompts to configureMcp.",
                   "@autologger/server": "The host never imports a variant.",
                   "@autologger/web": "The host never imports a variant.",
-                  "@autologger/study": "The host never imports a variant.",
-                  "@autologger/knowledge": "The host knows no module: it serves the ops registry, whatever registered.",
-                  "@autologger/transcripts": "The host knows no module.",
-                  "@autologger/media": "The host knows no module.",
-                  "@autologger/documents": "The host knows no module."
+                  "@nrvo/study-server": "The host never imports a variant.",
+                  "@nrvo/knowledge": "The host knows no module: it serves the ops registry, whatever registered.",
+                  "@nrvo/transcripts": "The host knows no module.",
+                  "@nrvo/media": "The host knows no module.",
+                  "@nrvo/documents": "The host knows no module."
                 },
                 "patterns": [
                   {
@@ -130,16 +130,12 @@
                   "@autologger/contract": "A module knows no variant: its wire types go in packages/knowledge/src/contract.",
                   "@autologger/server": "A module never imports a variant (it asks its host, src/host.ts).",
                   "@autologger/web": "A module never imports a variant.",
-                  "@autologger/transcripts": "Knowledge reaches sources through its host, not another module.",
-                  "@autologger/media": "Knowledge reaches sources through its host, not another module."
+                  "@nrvo/transcripts": "Knowledge reaches sources through its host, not another module.",
+                  "@nrvo/media": "Knowledge reaches sources through its host, not another module."
                 },
                 "patterns": [
                   {
-                    "group": [
-                      "@autologger/transcripts/**",
-                      "@autologger/media/**",
-                      "@autologger/contract/*"
-                    ],
+                    "group": ["@nrvo/transcripts/**", "@nrvo/media/**", "@autologger/contract/*"],
                     "message": "Knowledge reaches sources through its host, not another module or the variant's contract."
                   },
                   {
@@ -148,7 +144,7 @@
                   },
                   {
                     "group": ["../../../**"],
-                    "message": "A module imports only its own files, @autologger/kernel and libraries."
+                    "message": "A module imports only its own files, @nrvo/kernel and libraries."
                   }
                 ]
               }
@@ -169,16 +165,12 @@
                   "@autologger/contract": "A module knows no variant: its wire types go in packages/transcripts/src/contract.",
                   "@autologger/server": "A module never imports a variant (it asks its host, src/host.ts).",
                   "@autologger/web": "A module never imports a variant.",
-                  "@autologger/knowledge": "Transcripts never imports another module: the variant links them through its hosts.",
-                  "@autologger/media": "Transcripts reaches recordings through its host, not another module."
+                  "@nrvo/knowledge": "Transcripts never imports another module: the variant links them through its hosts.",
+                  "@nrvo/media": "Transcripts reaches recordings through its host, not another module."
                 },
                 "patterns": [
                   {
-                    "group": [
-                      "@autologger/knowledge/**",
-                      "@autologger/media/**",
-                      "@autologger/contract/*"
-                    ],
+                    "group": ["@nrvo/knowledge/**", "@nrvo/media/**", "@autologger/contract/*"],
                     "message": "Transcripts never imports another module or the variant's contract: ask the host (src/host.ts)."
                   },
                   {
@@ -187,7 +179,7 @@
                   },
                   {
                     "group": ["../../../**"],
-                    "message": "A module imports only its own files, @autologger/kernel and libraries."
+                    "message": "A module imports only its own files, @nrvo/kernel and libraries."
                   }
                 ]
               }
@@ -208,14 +200,14 @@
                   "@autologger/contract": "A module knows no variant: its wire types go in packages/media/src/contract.",
                   "@autologger/server": "A module never imports a variant (it asks its host, src/host.ts).",
                   "@autologger/web": "A module never imports a variant.",
-                  "@autologger/knowledge": "Media never imports another module: the variant links them through its hosts.",
-                  "@autologger/transcripts": "Media never imports another module: tell the host (recordingsDeleted) instead."
+                  "@nrvo/knowledge": "Media never imports another module: the variant links them through its hosts.",
+                  "@nrvo/transcripts": "Media never imports another module: tell the host (recordingsDeleted) instead."
                 },
                 "patterns": [
                   {
                     "group": [
-                      "@autologger/knowledge/**",
-                      "@autologger/transcripts/**",
+                      "@nrvo/knowledge/**",
+                      "@nrvo/transcripts/**",
                       "@autologger/contract/*"
                     ],
                     "message": "Media never imports another module or the variant's contract: ask the host (src/host.ts)."
@@ -226,7 +218,7 @@
                   },
                   {
                     "group": ["../../../**"],
-                    "message": "A module imports only its own files, @autologger/kernel and libraries."
+                    "message": "A module imports only its own files, @nrvo/kernel and libraries."
                   }
                 ]
               }
@@ -247,16 +239,16 @@
                   "@autologger/contract": "A module knows no variant: its wire types go in packages/documents/src/contract.",
                   "@autologger/server": "A module never imports a variant (it asks its host, src/host.ts).",
                   "@autologger/web": "A module never imports a variant.",
-                  "@autologger/knowledge": "Documents never imports another module: the variant links them through its hosts.",
-                  "@autologger/transcripts": "Documents never imports another module: the variant links them through its hosts.",
-                  "@autologger/media": "Documents never imports another module: the variant links them through its hosts."
+                  "@nrvo/knowledge": "Documents never imports another module: the variant links them through its hosts.",
+                  "@nrvo/transcripts": "Documents never imports another module: the variant links them through its hosts.",
+                  "@nrvo/media": "Documents never imports another module: the variant links them through its hosts."
                 },
                 "patterns": [
                   {
                     "group": [
-                      "@autologger/knowledge/**",
-                      "@autologger/transcripts/**",
-                      "@autologger/media/**",
+                      "@nrvo/knowledge/**",
+                      "@nrvo/transcripts/**",
+                      "@nrvo/media/**",
                       "@autologger/contract/*"
                     ],
                     "message": "Documents never imports another module or the variant's contract."
@@ -267,7 +259,7 @@
                   },
                   {
                     "group": ["../../../**"],
-                    "message": "A module imports only its own files, @autologger/kernel and libraries."
+                    "message": "A module imports only its own files, @nrvo/kernel and libraries."
                   }
                 ]
               }
@@ -286,28 +278,28 @@
               "options": {
                 "paths": {
                   "@autologger/server": "packages/ui never imports a variant.",
-                  "@autologger/contract": "@autologger/contract is AutoLogger's aggregate contract: import the module's /contract subpath (@autologger/knowledge/contract, @autologger/transcripts/contract).",
+                  "@autologger/contract": "@autologger/contract is AutoLogger's aggregate contract: import the module's /contract subpath (@nrvo/knowledge/contract, @nrvo/transcripts/contract).",
                   "@autologger/web": "packages/ui never imports a variant: the variant passes data in through UiProvider.",
-                  "@autologger/kernel": "packages/ui is browser code: the kernel's root entry is server code (its /contract subpath is fine).",
-                  "@autologger/knowledge": "packages/ui is browser code: import @autologger/knowledge/contract, not the module's server entry.",
-                  "@autologger/transcripts": "packages/ui is browser code: import @autologger/transcripts/contract, not the module's server entry.",
-                  "@autologger/media": "packages/ui is browser code: import @autologger/media/contract, not the module's server entry.",
-                  "@autologger/documents": "packages/ui is browser code: import @autologger/documents/contract, not the module's server entry."
+                  "@nrvo/kernel": "packages/ui is browser code: the kernel's root entry is server code (its /contract subpath is fine).",
+                  "@nrvo/knowledge": "packages/ui is browser code: import @nrvo/knowledge/contract, not the module's server entry.",
+                  "@nrvo/transcripts": "packages/ui is browser code: import @nrvo/transcripts/contract, not the module's server entry.",
+                  "@nrvo/media": "packages/ui is browser code: import @nrvo/media/contract, not the module's server entry.",
+                  "@nrvo/documents": "packages/ui is browser code: import @nrvo/documents/contract, not the module's server entry."
                 },
                 "patterns": [
                   {
                     "group": [
-                      "@autologger/kernel/**",
-                      "@autologger/knowledge/**",
-                      "@autologger/transcripts/**",
-                      "@autologger/media/**",
-                      "@autologger/documents/**",
+                      "@nrvo/kernel/**",
+                      "@nrvo/knowledge/**",
+                      "@nrvo/transcripts/**",
+                      "@nrvo/media/**",
+                      "@nrvo/documents/**",
                       "@autologger/contract/**",
-                      "!@autologger/kernel/contract",
-                      "!@autologger/knowledge/contract",
-                      "!@autologger/transcripts/contract",
-                      "!@autologger/media/contract",
-                      "!@autologger/documents/contract"
+                      "!@nrvo/kernel/contract",
+                      "!@nrvo/knowledge/contract",
+                      "!@nrvo/transcripts/contract",
+                      "!@nrvo/media/contract",
+                      "!@nrvo/documents/contract"
                     ],
                     "message": "Only a module's /contract subpath is browser-safe; its other entries are server code."
                   },
@@ -335,8 +327,8 @@
               "level": "error",
               "options": {
                 "paths": {
-                  "@autologger/study-server": "Variants never import each other; move shared code into a package (packages/host, the kernel or a module).",
-                  "@autologger/study-web": "Variants never import each other; shared browser code lives in @autologger/ui."
+                  "@nrvo/study-server": "Variants never import each other; move shared code into a package (packages/host, the kernel or a module).",
+                  "@nrvo/study-web": "Variants never import each other; shared browser code lives in @nrvo/ui."
                 },
                 "patterns": [
                   {
@@ -361,7 +353,7 @@
                 "paths": {
                   "@autologger/contract": "Study is its own variant: @autologger/contract is AutoLogger's aggregate contract. Import the module's /contract subpath.",
                   "@autologger/server": "Variants never import each other; move shared code into a package (packages/host, the kernel or a module).",
-                  "@autologger/web": "Variants never import each other; shared browser code lives in @autologger/ui."
+                  "@autologger/web": "Variants never import each other; shared browser code lives in @nrvo/ui."
                 },
                 "patterns": [
                   {

@@ -2,7 +2,7 @@
 // (wiki.upsert with baseRevision answered conflict): load the latest version (the user's text stays
 // available to copy, WikiKeptText) or overwrite it with the draft.
 
-import type { WikiPage } from '@autologger/knowledge/contract';
+import type { WikiPage } from '@nrvo/knowledge/contract';
 import { CopyIcon, RefreshCwIcon, TriangleAlertIcon, XIcon } from 'lucide-react';
 import { useId } from 'react';
 import { Alert, AlertDescription, AlertTitle, Button, Textarea } from '../index';

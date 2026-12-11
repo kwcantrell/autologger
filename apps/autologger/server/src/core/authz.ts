@@ -21,7 +21,7 @@ import {
   registerScopeKind,
   requireScope,
   type ScopeCtx,
-} from '@autologger/kernel';
+} from '@nrvo/kernel';
 import { and, eq, inArray, or, type SQL, sql } from 'drizzle-orm';
 import { db, schema } from '../db/client.ts';
 

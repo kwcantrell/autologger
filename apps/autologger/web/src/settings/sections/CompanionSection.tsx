@@ -23,8 +23,8 @@ import {
   SelectTrigger,
   SelectValue,
   Spinner,
-} from '@autologger/ui';
-import { showToast, useConfirm } from '@autologger/ui/patterns';
+} from '@nrvo/ui';
+import { showToast, useConfirm } from '@nrvo/ui/patterns';
 import { KeyRoundIcon } from 'lucide-react';
 import { type FormEvent, Fragment, useState } from 'react';
 import { qk, useCompanionDevices, useOpMutation, useSessions } from '@/api/queries';

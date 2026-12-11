@@ -1,4 +1,4 @@
-# @autologger/media — working notes for agents
+# @nrvo/media — working notes for agents
 
 The media module: **recordings** (audio and video files placed on a source's timeline, with
 their waveform peaks), YouTube download and the team's YouTube sign-in (yt-dlp), YouTube
@@ -6,8 +6,8 @@ their waveform peaks), YouTube download and the team's YouTube sign-in (yt-dlp),
 design is `docs/developers/platform-modules.md` (step 4 and "Step 4 as built"); same shape as
 `packages/transcripts` and `packages/knowledge`.
 
-Step-by-step recipes (adding an import path for recordings): the `autologger-dev:media-module`
-skill in `plugins/autologger-dev`.
+Step-by-step recipes (adding an import path for recordings): the `nrvo-dev:media-module`
+skill in `plugins/nrvo-dev`.
 
 ## Vocabulary
 
@@ -35,7 +35,7 @@ src/waveform.ts    ffmpeg peaks;  src/comments.ts  comment parsing and hotspots
 src/compilations.ts  clip resolution (via host.sourceVideos) and the ffmpeg builder
 ```
 
-Storage itself is kernel infrastructure (`@autologger/kernel/storage`, configured by the
+Storage itself is kernel infrastructure (`@nrvo/kernel/storage`, configured by the
 variant): media decides only where its objects go (`keys.ts`). The package registers no ops: the
 media, comments and compilations ops and the worker jobs live in AutoLogger
 (`apps/autologger/server/src/ops/{media,comments,compilations}.ts`, `worker/handlers.ts`) because each one
@@ -43,8 +43,8 @@ also creates sessions, events or jobs, or ranks across sessions and shows. See "
 
 ## Rules
 
-- **Import only `@autologger/kernel` (and `/storage`), your own files and libraries.** Never
-  `apps/*`, `@autologger/contract`, `@autologger/transcripts` or `@autologger/knowledge` (Biome
+- **Import only `@nrvo/kernel` (and `/storage`), your own files and libraries.** Never
+  `apps/*`, `@autologger/contract`, `@nrvo/transcripts` or `@nrvo/knowledge` (Biome
   enforces it). Other modules hear about media through the variant (`recordingsDeleted`).
 - **Delete recordings with `deleteRecordings`** so the variant can clean up what other modules
   keep of them. Never delete `audio_segments` rows directly.
@@ -60,11 +60,11 @@ also creates sessions, events or jobs, or ranks across sessions and shows. See "
 
 ## Testing
 
-- `npm test -w @autologger/media`: key layout, comment parsing, configuration with a fake host.
+- `npm test -w @nrvo/media`: key layout, comment parsing, configuration with a fake host.
   No database, no yt-dlp, no ffmpeg.
 - Against real Postgres: `apps/autologger/server/src/test` (mediaCleanup, mediaSweep, sessionMedia,
   completeUpload, importFiles, playlist, compilations, waveform, youtubeAccess) with your own
-  `TEST_DATABASE_URL`. Tests mock storage with `vi.mock('@autologger/kernel/storage')` and yt-dlp
+  `TEST_DATABASE_URL`. Tests mock storage with `vi.mock('@nrvo/kernel/storage')` and yt-dlp
   with `vi.mock('../../../../../packages/media/src/youtube.ts')` (from
   `apps/autologger/server/src/test`). Never download from YouTube in
   tests.

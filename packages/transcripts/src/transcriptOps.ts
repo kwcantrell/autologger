@@ -11,7 +11,7 @@ import {
   notFound,
   type Surface,
   snapshot,
-} from '@autologger/kernel';
+} from '@nrvo/kernel';
 import { and, asc, eq, gt, gte, ilike, inArray, lt, lte, or, type SQL, sql } from 'drizzle-orm';
 import type { z } from 'zod';
 import { secondsToClock } from './clock.ts';

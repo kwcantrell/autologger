@@ -32,8 +32,8 @@ import {
   Spinner,
   ToggleGroup,
   ToggleGroupItem,
-} from '@autologger/ui';
-import { showToast, useConfirm } from '@autologger/ui/patterns';
+} from '@nrvo/ui';
+import { showToast, useConfirm } from '@nrvo/ui/patterns';
 import { useQueryClient } from '@tanstack/react-query';
 import { ChevronRightIcon, TriangleAlertIcon } from 'lucide-react';
 import { type FormEvent, Fragment, useState } from 'react';

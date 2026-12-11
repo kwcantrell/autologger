@@ -3,8 +3,8 @@
 // topic filter (the pages linking to a topic's page); and, for two letters or more, the pages
 // whose text holds the words (wiki.list `find`).
 
-import type { Space } from '@autologger/study-server/contract';
-import { STUDY_KIND_LABEL, type StudyKind } from '@autologger/study-server/kinds';
+import type { Space } from '@nrvo/study-server/contract';
+import { STUDY_KIND_LABEL, type StudyKind } from '@nrvo/study-server/kinds';
 import {
   Empty,
   EmptyDescription,
@@ -17,7 +17,7 @@ import {
   NativeSelectOption,
   ToggleGroup,
   ToggleGroupItem,
-} from '@autologger/ui';
+} from '@nrvo/ui';
 import { SearchIcon } from 'lucide-react';
 import { useDeferredValue, useEffect, useId, useState } from 'react';
 import { Link, useLocation, useSearch } from 'wouter';

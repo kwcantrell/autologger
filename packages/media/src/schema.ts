@@ -4,7 +4,7 @@
 // (`show_id`) are plain ids: the variant calls onSourcesDeleted / onSpacesDeleted (cleanup.ts)
 // when it deletes them, as the dropped cascades did.
 
-import { EMBED_DIMS, teams, users } from '@autologger/kernel';
+import { EMBED_DIMS, teams, users } from '@nrvo/kernel';
 import { sql } from 'drizzle-orm';
 import {
   bigint,

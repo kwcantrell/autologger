@@ -1,5 +1,5 @@
 import type { TranscriptRule } from '@autologger/contract';
-import { EMBED_DIMS, teams, users } from '@autologger/kernel';
+import { EMBED_DIMS, teams, users } from '@nrvo/kernel';
 import { sql } from 'drizzle-orm';
 import {
   bigint,
@@ -22,7 +22,7 @@ const ts = (name: string) => timestamp(name, { withTimezone: true, mode: 'date' 
 const created = () => ts('created_at').notNull().defaultNow();
 
 // Kernel tables (identity, teams, credentials, change log, jobs, embedding cache) live in
-// @autologger/kernel, in the `kernel` Postgres schema; re-exported here so `schema.*` and
+// @nrvo/kernel, in the `kernel` Postgres schema; re-exported here so `schema.*` and
 // drizzle-kit see every table.
 export {
   apiTokens,
@@ -40,7 +40,7 @@ export {
   textVectors,
   users,
   workers,
-} from '@autologger/kernel';
+} from '@nrvo/kernel';
 // The knowledge module's tables (wiki), in the `knowledge` schema. The last four belong to its
 // Study extensions, which AutoLogger leaves off: they exist here (migrations are this folder's)
 // and stay empty.
@@ -55,7 +55,7 @@ export {
   wikiPages,
   wikiRevisions,
   wikiUploads,
-} from '@autologger/knowledge/schema';
+} from '@nrvo/knowledge/schema';
 
 // The media module's tables (recordings, YouTube comments and sign-ins, compilations), in the
 // `media` schema.
@@ -69,7 +69,7 @@ export {
   youtubeCommentFetches,
   youtubeComments,
   youtubeCommentVectors,
-} from '@autologger/media/schema';
+} from '@nrvo/media/schema';
 
 const viaEnum = ['web', 'mcp', 'companion', 'worker', 'system'] as const;
 
@@ -217,7 +217,7 @@ export const events = pgTable(
 );
 
 // Transcript tables (runs, edits, read model, speakers, the pre-v2 segments) live in
-// @autologger/transcripts, in the `transcripts` Postgres schema; re-exported here like the kernel's.
+// @nrvo/transcripts, in the `transcripts` Postgres schema; re-exported here like the kernel's.
 export {
   sessionSpeakers,
   speakers,
@@ -228,7 +228,7 @@ export {
   transcriptSpans,
   transcripts,
   transcriptTurns,
-} from '@autologger/transcripts/schema';
+} from '@nrvo/transcripts/schema';
 
 /**
  * Overlapping stretches of a session's transcript (~90 s, every 30 s, cut at segment

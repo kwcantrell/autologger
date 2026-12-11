@@ -5,11 +5,11 @@
 // and aliases of up to four words, 1 for names found in claims and document titles; sent only to
 // the self-hosted service at STT_URL, PUT only when its content changed.
 
-import { documents } from '@autologger/documents/schema';
-import type { Db, DbOrTx } from '@autologger/kernel';
-import { wikiClaims, wikiPages } from '@autologger/knowledge/schema';
-import { mergeTerms, profileHash, type SttClient } from '@autologger/transcripts';
-import type { SttProfile } from '@autologger/transcripts/contract';
+import { documents } from '@nrvo/documents/schema';
+import type { Db, DbOrTx } from '@nrvo/kernel';
+import { wikiClaims, wikiPages } from '@nrvo/knowledge/schema';
+import { mergeTerms, profileHash, type SttClient } from '@nrvo/transcripts';
+import type { SttProfile } from '@nrvo/transcripts/contract';
 import { and, eq, inArray, sql } from 'drizzle-orm';
 import { recordings, sttProfiles } from './schema.ts';
 

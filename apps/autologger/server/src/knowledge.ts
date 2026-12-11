@@ -4,15 +4,10 @@
 // before any op runs.
 
 import { framesToAtSec, type Moment } from '@autologger/contract';
-import type { Ctx, DbOrTx, ScopeCtx } from '@autologger/kernel';
-import {
-  deleteObject,
-  getObjectBytes,
-  headObject,
-  requireStorage,
-} from '@autologger/kernel/storage';
-import { configureKnowledge, type KnowledgeHost, type SourceInfo } from '@autologger/knowledge';
-import { rangeTexts } from '@autologger/transcripts';
+import type { Ctx, DbOrTx, ScopeCtx } from '@nrvo/kernel';
+import { deleteObject, getObjectBytes, headObject, requireStorage } from '@nrvo/kernel/storage';
+import { configureKnowledge, type KnowledgeHost, type SourceInfo } from '@nrvo/knowledge';
+import { rangeTexts } from '@nrvo/transcripts';
 import { and, eq, inArray, sql } from 'drizzle-orm';
 import { readableShowCondition } from './core/authz.ts';
 import { schema } from './db/client.ts';

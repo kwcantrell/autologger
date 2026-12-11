@@ -3,8 +3,8 @@
 // blocks get a Copy button, app paths (/docs/…, /settings) navigate in place, `#…` jumps within
 // the page and other http(s) links open in a new tab. Images render as their alt text.
 
-import { Button, cn } from '@autologger/ui';
-import { markdownTableComponents, showToast, Tooltip } from '@autologger/ui/patterns';
+import { Button, cn } from '@nrvo/ui';
+import { markdownTableComponents, showToast, Tooltip } from '@nrvo/ui/patterns';
 import { CheckIcon, CopyIcon } from 'lucide-react';
 import { type ReactNode, useState } from 'react';
 import Markdown, { type Components, type UrlTransform } from 'react-markdown';

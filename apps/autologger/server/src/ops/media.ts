@@ -25,7 +25,7 @@ import {
   type OpWatch,
   PermanentError,
   unavailable,
-} from '@autologger/kernel';
+} from '@nrvo/kernel';
 import {
   abortUploads,
   deleteObject,
@@ -34,7 +34,7 @@ import {
   presignPlayback,
   presignUploadTarget,
   requireStorage,
-} from '@autologger/kernel/storage';
+} from '@nrvo/kernel/storage';
 import {
   activeTranscribeJob,
   deleteRecordings,
@@ -56,8 +56,8 @@ import {
   youtubeCookiesForShow,
   youtubePlaylistId,
   youtubeVideoId,
-} from '@autologger/media';
-import { ensureMigrated, lockTranscript, reanchorSession } from '@autologger/transcripts';
+} from '@nrvo/media';
+import { ensureMigrated, lockTranscript, reanchorSession } from '@nrvo/transcripts';
 import { and, asc, desc, eq, inArray, isNotNull, isNull, sql } from 'drizzle-orm';
 import { requireSession, requireShow, requireTeamRole } from '../core/authz.ts';
 import { type BusMessage, changeMessage, subscribeAll, type Topic } from '../core/bus.ts';

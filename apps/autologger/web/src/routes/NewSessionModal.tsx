@@ -14,8 +14,8 @@ import {
   Textarea,
   ToggleGroup,
   ToggleGroupItem,
-} from '@autologger/ui';
-import { Dialog, DialogActions, showToast } from '@autologger/ui/patterns';
+} from '@nrvo/ui';
+import { Dialog, DialogActions, showToast } from '@nrvo/ui/patterns';
 import { useQueryClient } from '@tanstack/react-query';
 import { ChevronRight, ListVideo, Plus } from 'lucide-react';
 import { type FormEvent, useMemo, useState } from 'react';

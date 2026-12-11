@@ -2,7 +2,7 @@
 // videos it skips. Presentational (props in, markup out), so the landing page mock renders it too.
 
 import type { PlaylistImport } from '@autologger/contract';
-import { Badge } from '@autologger/ui';
+import { Badge } from '@nrvo/ui';
 import type { ReactNode } from 'react';
 import { Link } from 'wouter';
 import { fmtSec } from '@/lib/timecode';

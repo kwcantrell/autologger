@@ -1,8 +1,8 @@
 // The space's documents: proposals waiting for a manager, approved documents (with fetch state)
 // and rejected ones, plus adding a document by URL.
 
-import type { Space } from '@autologger/study-server/contract';
-import { Badge, Button, Input } from '@autologger/ui';
+import type { Space } from '@nrvo/study-server/contract';
+import { Badge, Button, Input } from '@nrvo/ui';
 import { type FormEvent, useState } from 'react';
 import { Link } from 'wouter';
 import { type OpOutput, qk, useOp, useWrite } from '../api.ts';

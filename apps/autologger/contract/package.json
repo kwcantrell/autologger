@@ -12,10 +12,10 @@
     "test": "vitest run --passWithNoTests"
   },
   "dependencies": {
-    "@autologger/kernel": "*",
-    "@autologger/knowledge": "*",
-    "@autologger/media": "*",
-    "@autologger/transcripts": "*",
+    "@nrvo/kernel": "*",
+    "@nrvo/knowledge": "*",
+    "@nrvo/media": "*",
+    "@nrvo/transcripts": "*",
     "zod": "^4.1.0"
   }
 }

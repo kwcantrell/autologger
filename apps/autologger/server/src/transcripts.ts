@@ -3,9 +3,9 @@
 // terms and rules. Imported first by ops/index.ts (with knowledge.ts), so the module is configured
 // before any op runs; the worker imports it too.
 
-import { badRequest, type Ctx, conflict, notFound, type ScopeCtx } from '@autologger/kernel';
-import { recordingStarts } from '@autologger/media';
-import { configureTranscripts, type TranscriptsHost } from '@autologger/transcripts';
+import { badRequest, type Ctx, conflict, notFound, type ScopeCtx } from '@nrvo/kernel';
+import { recordingStarts } from '@nrvo/media';
+import { configureTranscripts, type TranscriptsHost } from '@nrvo/transcripts';
 import { and, eq, inArray, or, sql } from 'drizzle-orm';
 import {
   readableShowCondition,

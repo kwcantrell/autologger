@@ -5,20 +5,13 @@ import '../db.ts'; // configures the kernel (op input schemas) before any op reg
 import '../hosts.ts';
 import './study.ts';
 import './recordings.ts';
-import { documentChangeEntities } from '@autologger/documents';
-import '@autologger/documents/ops/documents';
-import '@autologger/knowledge/ops/wiki';
-import { type ChangeRow, type Ctx, registerChangeEntity } from '@autologger/kernel';
-import { wikiPageChangeEntity } from '@autologger/knowledge';
-import {
-  wikiApprovalChangeEntity,
-  wikiGateResultChangeEntity,
-} from '@autologger/knowledge/ops/study';
-import {
-  resolveTranscript,
-  transcriptChangeEntities,
-  undoRunSwitch,
-} from '@autologger/transcripts';
+import { documentChangeEntities } from '@nrvo/documents';
+import '@nrvo/documents/ops/documents';
+import '@nrvo/knowledge/ops/wiki';
+import { type ChangeRow, type Ctx, registerChangeEntity } from '@nrvo/kernel';
+import { wikiPageChangeEntity } from '@nrvo/knowledge';
+import { wikiApprovalChangeEntity, wikiGateResultChangeEntity } from '@nrvo/knowledge/ops/study';
+import { resolveTranscript, transcriptChangeEntities, undoRunSwitch } from '@nrvo/transcripts';
 
 for (const [name, def] of Object.entries(documentChangeEntities))
   registerChangeEntity(name as 'document' | 'document_triage' | 'doc_source', def as never);

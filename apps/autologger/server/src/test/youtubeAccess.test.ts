@@ -1,7 +1,7 @@
 import { access, chmod, mkdtemp, readFile, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { failJob, loggable, PermanentError } from '@autologger/kernel';
+import { failJob, loggable, PermanentError } from '@nrvo/kernel';
 import {
   cookieValues,
   parseYoutubeCookies,
@@ -9,7 +9,7 @@ import {
   YoutubeAuthError,
   youtubeAuthError,
   youtubeCookiesForShow,
-} from '@autologger/media';
+} from '@nrvo/media';
 import { eq } from 'drizzle-orm';
 import { beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { db, schema } from '../db/client.ts';

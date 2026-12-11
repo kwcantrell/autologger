@@ -8,7 +8,7 @@ import type {
   transcriptOpInputs,
 } from './contract/ops.ts';
 
-declare module '@autologger/kernel' {
+declare module '@nrvo/kernel' {
   interface Register {
     inputs: typeof transcriptOpInputs;
     outputs: TranscriptOpOutputs;

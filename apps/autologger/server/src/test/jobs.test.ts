@@ -6,7 +6,7 @@ import {
   newId,
   removeWorker,
   setProgress,
-} from '@autologger/kernel';
+} from '@nrvo/kernel';
 import { and, eq } from 'drizzle-orm';
 import { beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { db, schema } from '../db/client.ts';

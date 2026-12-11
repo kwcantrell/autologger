@@ -8,7 +8,7 @@ ship as a Claude Code plugin. Design: `docs/developers/study-variant.md`; runnin
 ## Layout
 
 ```
-server/   @autologger/study-server — API, worker, migrations, seed (Node type stripping)
+server/   @nrvo/study-server — API, worker, migrations, seed (Node type stripping)
   src/kernel.ts    Register/Names augmentation, configureKernel, job kinds
   src/scopes.ts    team / space / recording scope kinds (team role → space access)
   src/hosts.ts     DocumentsHost + KnowledgeHost (Study's knowledge config and extensions)
@@ -17,22 +17,22 @@ server/   @autologger/study-server — API, worker, migrations, seed (Node type 
   src/recordingJobs.ts  worker: youtube_import (yt-dlp) and transcribe (apps/stt only)
   src/sttProfile.ts  the per-space stt vocabulary profile and per-job session terms
   src/ops/recordings.ts  recordings.* ops (the transcript ones wrap the transcripts module's
-                   definitions from @autologger/transcripts/ops/definitions)
+                   definitions from @nrvo/transcripts/ops/definitions)
   src/github.ts    export push: GitHub App token via GIT_CONFIG_* env, else a local bare repo
   src/ops/         Study's own ops (spaces, account, tokens, changes, jobs); index.ts registers all
   src/contract.ts  op inputs/outputs (web-safe; the web app imports it)
   drizzle/         Study's own migration set (kernel + knowledge + media + transcripts + study)
-web/      @autologger/study-web — Vite + React on @autologger/ui with Study's adapter
+web/      @nrvo/study-web — Vite + React on @nrvo/ui with Study's adapter
 scripts/rpc.mjs   call one op over HTTP with a bearer token (headless agent runs)
 ```
 
 Agent workflows live in the repo's plugins: the research-wiki skill and its agents in
-`plugins/study`, running Study locally in `autologger-dev:dev-stack` (`study.md`).
+`plugins/study`, running Study locally in `nrvo-dev:dev-stack` (`study.md`).
 
 ## Rules
 
 - **Never import `apps/autologger/server`, `apps/autologger/web` or `@autologger/contract`** (AutoLogger's). Biome
-  enforces it. Code both variants need moves into a package (`@autologger/host`, the kernel, a
+  enforces it. Code both variants need moves into a package (`@nrvo/host`, the kernel, a
   module) in its own commit, with AutoLogger byte-identical (diff `listOps`, run its suite).
 - Study vocabulary in new code and descriptions: space, source, document. Module wire fields keep
   their names (`showId` is a space id in knowledge ops).
@@ -48,14 +48,14 @@ Agent workflows live in the repo's plugins: the research-wiki skill and its agen
 - Ops: authorize with `requireSpace` (missing access → not_found), record writes with before/after
   snapshots, descriptions written for an agent.
 - Schema: edit `server/src/schema.ts` (or a module's schema), then `npm run db:generate -w
-  @autologger/study-server`. A kernel or shared-module schema change also regenerates AutoLogger's
+  @nrvo/study-server`. A kernel or shared-module schema change also regenerates AutoLogger's
   (`npx drizzle-kit generate` in `apps/autologger/server`); the documents module has its own
   migrations (`packages/documents/drizzle`). Never edit generated migrations.
 - Erasable TypeScript only on the server; relative imports end in `.ts`.
 
 ## Testing
 
-`npm test -w @autologger/study-server`: real Postgres in a sibling database of
+`npm test -w @nrvo/study-server`: real Postgres in a sibling database of
 `TEST_DATABASE_URL` (`<name>_study`, created when missing) — never AutoLogger's test database.
 The research flow test fetches from a local fixture server (no internet). `recordings.test.ts`
 mocks yt-dlp (`packages/media/src/youtube.ts`) and storage, and runs a fake apps/stt on a local

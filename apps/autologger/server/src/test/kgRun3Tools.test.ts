@@ -1,4 +1,4 @@
-import { newId } from '@autologger/kernel';
+import { newId } from '@nrvo/kernel';
 import { beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import {
   asAgent,

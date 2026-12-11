@@ -1,7 +1,7 @@
 // GFM tables in both agent-authored Markdown views: rendered as tables inside a scroll wrapper,
 // with the safety rules (no raw HTML, URL allow-list) and [[wiki links]] intact in cells.
 
-import { WikiMarkdown } from '@autologger/ui/wiki';
+import { WikiMarkdown } from '@nrvo/ui/wiki';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { describe, expect, it } from 'vitest';
 import { Router } from 'wouter';

@@ -10,7 +10,7 @@ import {
   DropdownMenuRadioItem,
   DropdownMenuTrigger,
   useStore,
-} from '@autologger/ui';
+} from '@nrvo/ui';
 import {
   FeedShell,
   FeedTable,
@@ -20,8 +20,8 @@ import {
   IconFilter,
   IconPencil,
   ToolbarCaption,
-} from '@autologger/ui/feed';
-import { showToast, useConfirm } from '@autologger/ui/patterns';
+} from '@nrvo/ui/feed';
+import { showToast, useConfirm } from '@nrvo/ui/patterns';
 import { memo, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useCategories, useEvents } from '@/api/queries';
 import { errorMessage } from '@/api/rpc';

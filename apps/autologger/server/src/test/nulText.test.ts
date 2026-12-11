@@ -1,9 +1,9 @@
 // NUL characters in op input (#228): Postgres cannot store U+0000 in text or jsonb, so every op
 // refuses it with bad_request naming the field, on every surface.
 
-import { toRpcError } from '@autologger/kernel';
 import { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import { InMemoryTransport } from '@modelcontextprotocol/sdk/inMemory.js';
+import { toRpcError } from '@nrvo/kernel';
 import { sql } from 'drizzle-orm';
 import { beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { db } from '../db/client.ts';

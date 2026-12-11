@@ -45,37 +45,37 @@ packages/knowledge  the knowledge module: wiki pages, revisions, links, uploads,
                     lint and the knowledge graph (wiki.*, graph.entity/entities/export), its
                     tables in the `knowledge` schema, its contract (re-exported by
                     @autologger/contract). Reaches shows, sessions, transcripts and storage
-                    only through its host (src/host.ts); imports only @autologger/kernel
+                    only through its host (src/host.ts); imports only @nrvo/kernel
 packages/transcripts the transcripts module (transcripts v2): STT runs, time-anchored edits,
                     the read model (turns, spans), team speakers, the legacy migration, rules,
                     imports and transcript.* ops; its tables in the `transcripts` schema, its
                     contract and the TranscriptRun JSON Schema (schema/, which apps/stt
                     validates against). Reaches sessions, shows, audio segments, jobs and
                     realtime only through its host (src/host.ts); imports only
-                    @autologger/kernel
+                    @nrvo/kernel
 packages/media      the media module: recordings (audio_segments) and their waveform peaks,
                     object key layout, yt-dlp and the team YouTube sign-in, YouTube comment
                     parsing and hotspots, the compilation builder, recording deletes and
                     cleanup; its tables in the `media` schema. Registers no ops (the media,
                     comments and compilations ops and the worker jobs are AutoLogger's).
                     Reaches sessions and shows only through its host (src/host.ts); imports
-                    only @autologger/kernel (storage: @autologger/kernel/storage)
+                    only @nrvo/kernel (storage: @nrvo/kernel/storage)
 packages/documents  the documents module (for the Study variant; AutoLogger does not use it):
                     a space's allowlist (domains, feeds), documents proposed/approved/rejected,
                     dated snapshots with extracted text and sections, feed items, quote anchors;
                     guarded fetching (SSRF guard, robots.txt), HTML/PDF extraction, feed
                     polling; documents.* and sources.* ops a variant registers. Its tables in
                     the `documents` schema with its OWN migrations (packages/documents/drizzle);
-                    imports only @autologger/kernel
+                    imports only @nrvo/kernel
 packages/ui         browser code shared by variant web apps: the design system (shadcn-style
                     primitives on Base UI, the Tailwind v4 theme and fonts as
-                    @autologger/ui/styles.css), patterns (responsive Dialog, confirm/prompt,
+                    @nrvo/ui/styles.css), patterns (responsive Dialog, confirm/prompt,
                     toasts), the feed table, and the wiki and transcript views. Variants plug in
                     their router link and URLs through UiProvider; imports only
                     module /contract subpaths (never @autologger/contract or apps/*)
 packages/host       the web host every variant serves: sign-in, tokens, OAuth, MCP, RPC,
                     security headers, the built web app (serveWebApp) and WebSocket routing
-                    (@autologger/host/ws)
+                    (@nrvo/host/ws)
 apps/autologger/    the AutoLogger variant, one folder (apps/autologger/CLAUDE.md):
   contract          Zod schemas + types shared by server, web and companion:
                     entities, op inputs, dashboard spec, WS messages, timecode math
@@ -94,21 +94,21 @@ apps/autologger/    the AutoLogger variant, one folder (apps/autologger/CLAUDE.m
     src/ops           one file per domain: teams, shows, sessions (incl. transport), events,
                       topics, dashboards, moments, media, comments, compilations, companion,
                       search, changes, admin, tokens; index.ts fixes the order
-                      (wiki and graph ops come from @autologger/knowledge, transcript ops from
-                      @autologger/transcripts)
+                      (wiki and graph ops come from @nrvo/knowledge, transcript ops from
+                      @nrvo/transcripts)
     src/http          Hono app: auth routes, /api/rpc/:op, exports, static SPA
     src/ws            session, show and companion WebSockets
     src/mcp           MCP server (tools generated from the ops registry) + OAuth AS
     src/worker        job runner: transcribe, youtube_import, waveform, compile,
                       youtube_comments, embed; media sweep, orphan cleanup, nightly stt re-runs
-  web               the SPA: AutoLogger's routes, data hooks and screens, built on @autologger/ui
+  web               the SPA: AutoLogger's routes, data hooks and screens, built on @nrvo/ui
                     (src/styles.css imports the shared theme; src/app/uiAdapter.ts is its
                     UiProvider adapter)
   companion         Bitfocus Companion module (WebSocket client)
   importer          the local import helper (autologger-import.mjs)
 apps/study/server   the Study variant's API, worker, migrations and seed (research wikis from
                     trusted documents, exported as Claude skills; docs/developers/study.md)
-apps/study/web      Study's web app on @autologger/ui
+apps/study/web      Study's web app on @nrvo/ui
 apps/stt            speech-to-text service (Python, GPU; own image): jobs + profiles API,
                     see docs/developers/transcripts-v2.md
 ```

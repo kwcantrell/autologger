@@ -12,9 +12,9 @@ import {
   SheetHeader,
   SheetTitle,
   Spinner,
-} from '@autologger/ui';
-import { showToast } from '@autologger/ui/patterns';
-import { DiffFigure, fmtWhen } from '@autologger/ui/wiki';
+} from '@nrvo/ui';
+import { showToast } from '@nrvo/ui/patterns';
+import { DiffFigure, fmtWhen } from '@nrvo/ui/wiki';
 import { useState } from 'react';
 import { useWikiRevisions } from '@/api/queries';
 import { errorMessage } from '@/api/rpc';

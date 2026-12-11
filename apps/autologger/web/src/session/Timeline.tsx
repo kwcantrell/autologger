@@ -2,8 +2,8 @@
 // track with the audio waveform and clips, event markers and the playhead, ticks, and the zoom rail.
 
 import type { Session, SessionEvent } from '@autologger/contract';
-import { cn, TOUCH_HIT } from '@autologger/ui';
-import { isOverlayOpen } from '@autologger/ui/patterns';
+import { cn, TOUCH_HIT } from '@nrvo/ui';
+import { isOverlayOpen } from '@nrvo/ui/patterns';
 import { type CSSProperties, memo, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { isTypingTarget } from '@/lib/keys';
 import { eventSec, fmtSec } from '@/lib/timecode';

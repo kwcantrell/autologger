@@ -402,20 +402,20 @@ real shows, main vs branch).
 
 ## UI as built (build-order step 4a, 2026-12-10)
 
-`packages/ui` (`@autologger/ui`) is the browser code AutoLogger and `apps/study` share. AutoLogger's
+`packages/ui` (`@nrvo/ui`) is the browser code AutoLogger and `apps/study` share. AutoLogger's
 web app is unchanged: the built CSS is byte-identical to main, per-chunk JS is the same size
 (2146.9 → 2150.2 kB raw, 697.3 → 696.5 kB gzip; the extra raw bytes are the provider and document
 citation code), and screenshots of eight screens at 1440 and 390 px match main pixel for pixel
 (desktop differs only by rendering noise of 1/255 that main also shows against itself).
 
-| Export                      | What                                                                                                                                           |
-| --------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------- |
-| `@autologger/ui`            | primitives (button, dialog, select, sheet, tabs, sidebar, …), `cn`, `createStore`/`useStore`, `UiRoot`, `UiProvider`/`useUi`                   |
-| `@autologger/ui/patterns`   | responsive `Dialog`, `useConfirm`, `useTextPrompt`, `Tooltip`, toasts, `LoadErrorAlert`, breakpoints, Markdown table renderers                 |
-| `@autologger/ui/feed`       | the timecoded feed table (columns, cells, jump button, toolbars) and server-draft helpers                                                      |
-| `@autologger/ui/wiki`       | `WikiMarkdown`, `WikiPageHeader`, `BacklinksSection`, `WikiEditor`, `WikiConflictNotice`, the revision diff, `WIKI_KIND_LABEL`, resolver types |
-| `@autologger/ui/transcript` | `SegmentRow` (one speaker turn) and its columns                                                                                                |
-| `@autologger/ui/styles.css` | the Tailwind v4 theme, tokens and fonts                                                                                                        |
+| Export                | What                                                                                                                                           |
+| --------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------- |
+| `@nrvo/ui`            | primitives (button, dialog, select, sheet, tabs, sidebar, …), `cn`, `createStore`/`useStore`, `UiRoot`, `UiProvider`/`useUi`                   |
+| `@nrvo/ui/patterns`   | responsive `Dialog`, `useConfirm`, `useTextPrompt`, `Tooltip`, toasts, `LoadErrorAlert`, breakpoints, Markdown table renderers                 |
+| `@nrvo/ui/feed`       | the timecoded feed table (columns, cells, jump button, toolbars) and server-draft helpers                                                      |
+| `@nrvo/ui/wiki`       | `WikiMarkdown`, `WikiPageHeader`, `BacklinksSection`, `WikiEditor`, `WikiConflictNotice`, the revision diff, `WIKI_KIND_LABEL`, resolver types |
+| `@nrvo/ui/transcript` | `SegmentRow` (one speaker turn) and its columns                                                                                                |
+| `@nrvo/ui/styles.css` | the Tailwind v4 theme, tokens and fonts                                                                                                        |
 
 - **Theme.** The theme imports Tailwind's utilities with `source(none)` and scans its own package
   (`@source "../"`); each app's entry CSS imports it and adds `@source` for its own `src`
@@ -461,7 +461,7 @@ same as before, and its suite passes).
   rules, poll backoff), the transcribe pipeline (`runSttJob`: profile sync, submit or resume,
   poll, read and validate the run; `storeTranscribedRun`: insert, activate, re-anchor edits,
   rules as worker edits), `mergeTerms` / `profileHash`, and the `transcript.*` op definitions
-  without registration (`@autologger/transcripts/ops/definitions`; `ops/transcript` registers
+  without registration (`@nrvo/transcripts/ops/definitions`; `ops/transcript` registers
   them for AutoLogger in the same order). `packages/media` gained `videoInfo` (title, length,
   upload date, channel; no download) and channels on playlist entries. `packages/documents`
   gained the `youtube_channel` allowlist kind (never fetched or polled).

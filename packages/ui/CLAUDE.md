@@ -1,6 +1,6 @@
 # packages/ui — working notes for agents
 
-`@autologger/ui` is the browser code every variant web app shares (AutoLogger's `apps/autologger/web`, Study's
+`@nrvo/ui` is the browser code every variant web app shares (AutoLogger's `apps/autologger/web`, Study's
 `apps/study/web`). It is source-only TypeScript/TSX consumed by Vite; there is no build step.
 
 ## What's here
@@ -41,8 +41,8 @@ names, and development builds warn once.
 
 - **No variant code.** Never import `apps/*`, the `@/` alias, a variant's router or RPC client, a
   module's server entry, or `@autologger/contract` (AutoLogger's aggregate contract). Allowed:
-  relative files, module `/contract` subpaths (`@autologger/knowledge/contract`,
-  `@autologger/transcripts/contract`, …) and the UI libraries in package.json. Biome enforces
+  relative files, module `/contract` subpaths (`@nrvo/knowledge/contract`,
+  `@nrvo/transcripts/contract`, …) and the UI libraries in package.json. Biome enforces
   this (`biome.json`, the `packages/ui/**` override).
 - **No app state.** Stores here are helpers only; each app defines its own (AutoLogger:
   `apps/autologger/web/src/app/uiState.ts`). A `useStoreSelect` selector must return a stable value.
@@ -60,11 +60,11 @@ names, and development builds warn once.
 ## Commands
 
 ```sh
-npm run typecheck -w @autologger/ui
-npm test -w @autologger/ui            # renderToStaticMarkup tests, no DOM
+npm run typecheck -w @nrvo/ui
+npm test -w @nrvo/ui            # renderToStaticMarkup tests, no DOM
 npm run build -w @autologger/web      # the real checks that the package works in each app
-npm run build -w @autologger/study-web
+npm run build -w @nrvo/study-web
 node_modules/.bin/biome check packages/ui
 ```
 
-Skills: `autologger-dev:ui-package` (recipes for adding a primitive and exposing a view to variants), from the `autologger-dev` plugin in `plugins/`.
+Skills: `nrvo-dev:ui-package` (recipes for adding a primitive and exposing a view to variants), from the `nrvo-dev` plugin in `plugins/`.

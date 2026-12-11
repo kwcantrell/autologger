@@ -26,8 +26,8 @@ import {
   SelectTrigger,
   SelectValue,
   Spinner,
-} from '@autologger/ui';
-import { showToast, useConfirm } from '@autologger/ui/patterns';
+} from '@nrvo/ui';
+import { showToast, useConfirm } from '@nrvo/ui/patterns';
 import { BotIcon, DownloadIcon } from 'lucide-react';
 import { type FormEvent, Fragment, useState } from 'react';
 import { qk, useCapabilities, useOpMutation, useTokens } from '@/api/queries';

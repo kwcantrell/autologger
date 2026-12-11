@@ -5,7 +5,7 @@
 // for imports, transcription status, the jobs that download and transcribe, and the cleanup when a
 // recording is deleted. Imported by hosts.ts, so the modules are configured before any op runs.
 
-import { docSources } from '@autologger/documents/schema';
+import { docSources } from '@nrvo/documents/schema';
 import {
   type Ctx,
   type DbOrTx,
@@ -15,16 +15,16 @@ import {
   type ScopeCtx,
   scopeTopic,
   unavailable,
-} from '@autologger/kernel';
-import { requireStorage } from '@autologger/kernel/storage';
+} from '@nrvo/kernel';
+import { requireStorage } from '@nrvo/kernel/storage';
 import {
   configureMedia,
   deleteRecordings,
   type MediaHost,
   recordingStarts,
   type YoutubeChannel,
-} from '@autologger/media';
-import { audioSegments } from '@autologger/media/schema';
+} from '@nrvo/media';
+import { audioSegments } from '@nrvo/media/schema';
 import {
   configureTranscripts,
   deleteRecordingTranscripts,
@@ -34,8 +34,8 @@ import {
   reanchorSession,
   type TranscriptStatus,
   type TranscriptsHost,
-} from '@autologger/transcripts';
-import { sttRuns, transcriptSegments, transcriptTurns } from '@autologger/transcripts/schema';
+} from '@nrvo/transcripts';
+import { sttRuns, transcriptSegments, transcriptTurns } from '@nrvo/transcripts/schema';
 import { and, eq, inArray, sql } from 'drizzle-orm';
 import { env, storageConfigured, sttConfigured } from './env.ts';
 import type { JobKind } from './kernel.ts';

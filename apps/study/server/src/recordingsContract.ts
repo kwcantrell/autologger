@@ -2,14 +2,14 @@
 // transcripts module's definitions, so their inputs are the module's with `recordingId` (and, for
 // find, `spaceId`) in place of AutoLogger's `sessionId` / `showId`.
 
-import type { UploadTarget } from '@autologger/kernel/contract';
+import type { UploadTarget } from '@nrvo/kernel/contract';
 import {
   KeyTermList,
   type TranscriptCompactOpOutputs,
   type TranscriptOpOutputs,
   type TranscriptStatus,
   transcriptOpInputs,
-} from '@autologger/transcripts/contract';
+} from '@nrvo/transcripts/contract';
 import { z } from 'zod';
 
 const Id = z.string().min(1).max(64);

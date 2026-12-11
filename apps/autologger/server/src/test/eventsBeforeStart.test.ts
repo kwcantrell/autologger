@@ -2,7 +2,7 @@
 // timecode, a CSV row or a clock change.
 
 import { readFileSync } from 'node:fs';
-import { newId, toRpcError } from '@autologger/kernel';
+import { newId, toRpcError } from '@nrvo/kernel';
 import { sql } from 'drizzle-orm';
 import { beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { db, schema } from '../db/client.ts';

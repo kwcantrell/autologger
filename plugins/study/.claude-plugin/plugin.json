@@ -1,11 +1,11 @@
 {
   "name": "study",
-  "version": "1.0.1",
+  "version": "1.0.2",
   "description": "Run a Study research wiki: triage new sources, read each document or recording into quote-cited claims, synthesize practice, pattern, risk and decision pages per topic hub, lint, and build gated Claude Code skill and agent pages from the claims. Needs the Study MCP server added as `study`.",
   "author": {
     "name": "AutoLogger"
   },
-  "homepage": "https://github.com/kwcantrell/autologger/tree/main/plugins/study",
-  "repository": "https://github.com/kwcantrell/autologger",
+  "homepage": "https://github.com/nrvo-ai/nrvo/tree/main/plugins/study",
+  "repository": "https://github.com/nrvo-ai/nrvo",
   "keywords": ["study", "research", "wiki", "citations", "skills"]
 }

@@ -42,7 +42,7 @@ jobs:
       - name: Lint
         run: npm run lint
       - name: Doc references (paths, links, skills, workspaces in CLAUDE.md, docs and plugins)
-        run: node plugins/autologger-dev/skills/audit-docs/check-refs.mjs
+        run: node plugins/nrvo-dev/skills/audit-docs/check-refs.mjs
       - name: Typecheck
         run: npm run typecheck
       - name: Tests (server against Postgres, companion, contract, importer)
@@ -50,6 +50,6 @@ jobs:
       - name: Build web
         run: npm run build -w @autologger/web
       - name: Build Study web (shares packages/ui)
-        run: npm run build -w @autologger/study-web
+        run: npm run build -w @nrvo/study-web
       - name: Build Companion module
         run: npm run build -w companion-module-autologger

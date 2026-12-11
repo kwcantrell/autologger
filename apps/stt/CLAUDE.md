@@ -9,11 +9,11 @@ transcripts module's client); nothing else calls it. Python 3.12, uv-managed, Fa
   and "`~/stt` API"). The zod contract is `packages/transcripts/src/contract/transcriptRun.ts`
   (the run) and `sttApi.ts` (profiles, jobs, callbacks); tests validate runs against the
   generated `packages/transcripts/schema/transcript-run.v1.json`
-  (`npm run schema -w @autologger/transcripts`). `src/stt/schemas.py` mirrors `sttApi.ts`.
+  (`npm run schema -w @nrvo/transcripts`). `src/stt/schemas.py` mirrors `sttApi.ts`.
 - Gaps and extensions we implement are written up in `CONTRACT-NOTES.md`. Never deviate
   silently: a contract change needs the design doc, `packages/transcripts`, the schema, this
-  service and both workers (AutoLogger's and Study's) changed together. Use the `autologger-dev:stt` skill
-  (`contract-change.md`, with `autologger-dev:transcripts-module` for AutoLogger's half).
+  service and both workers (AutoLogger's and Study's) changed together. Use the `nrvo-dev:stt` skill
+  (`contract-change.md`, with `nrvo-dev:transcripts-module` for AutoLogger's half).
 - Times are seconds from the first sample of the submitted audio. Optional outputs are
   omitted, never null. Unknown `outputs` are ignored.
 
@@ -52,7 +52,7 @@ transcripts module's client); nothing else calls it. Python 3.12, uv-managed, Fa
   you didn't start, don't run two heavy jobs at once without need, and check `nvidia-smi`
   before long benchmarks. Memory is unified (121 GB for CPU and GPU together): the accurate
   model needs ~66 GB, so check `free -g` first and run accurate experiments under a watchdog
-  that kills *your* process if `MemAvailable` falls below ~10 GB (see `autologger-dev:stt`,
+  that kills *your* process if `MemAvailable` falls below ~10 GB (see `nrvo-dev:stt`,
   `eval.md`).
   Two loads at once, or a load plus a large page cache, can push the machine into swap.
 - **Never commit** model weights, audio or transcripts (`data/` is gitignored). The only
@@ -61,6 +61,6 @@ transcripts module's client); nothing else calls it. Python 3.12, uv-managed, Fa
   its S3; never write, delete or re-transcribe there. Credentials come from the environment at
   runtime, never from files in this project.
 - **Measure before switching**: a model or pipeline change reports WER, diarization agreement
-  and RTF from `scripts/run_eval.py` against the previous default (skill `autologger-dev:stt`,
-  `eval.md`; agent `autologger-dev:stt-eval-runner` keeps the logs out of your context).
+  and RTF from `scripts/run_eval.py` against the previous default (skill `nrvo-dev:stt`,
+  `eval.md`; agent `nrvo-dev:stt-eval-runner` keeps the logs out of your context).
 - The service returns words, tags and vectors; it never generates prose.

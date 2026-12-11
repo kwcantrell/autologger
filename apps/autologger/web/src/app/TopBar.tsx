@@ -11,8 +11,8 @@ import {
   DropdownMenuTrigger,
   SidebarTrigger,
   useStore,
-} from '@autologger/ui';
-import { Tooltip } from '@autologger/ui/patterns';
+} from '@nrvo/ui';
+import { Tooltip } from '@nrvo/ui/patterns';
 import { BookOpenIcon, ChevronDownIcon, ChevronRightIcon, FilmIcon } from 'lucide-react';
 import { Link, useLocation } from 'wouter';
 import { settingsOpen, TRANSPORT_LABEL, transportStatus } from '@/app/uiState';

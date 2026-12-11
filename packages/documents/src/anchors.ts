@@ -14,7 +14,7 @@
 // Pure functions here (findQuote, makeSelector); resolveQuote / reanchor wrap them with the
 // database (snapshot text and sections).
 
-import { type DbOrTx, distance, normTokens } from '@autologger/kernel';
+import { type DbOrTx, distance, normTokens } from '@nrvo/kernel';
 import { asc, eq } from 'drizzle-orm';
 import { docSections, docSnapshots } from './schema.ts';
 

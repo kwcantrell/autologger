@@ -1,6 +1,6 @@
 // Human sign-in: Google OAuth (or dev email login) → DB-backed session cookie.
 
-import type { Actor } from '@autologger/kernel';
+import type { Actor } from '@nrvo/kernel';
 import {
   authSessions,
   db,
@@ -10,7 +10,7 @@ import {
   teamInvites,
   teamMembers,
   users,
-} from '@autologger/kernel';
+} from '@nrvo/kernel';
 import { decodeIdToken, Google, generateCodeVerifier, generateState } from 'arctic';
 import { and, count, eq, gt } from 'drizzle-orm';
 import { Hono } from 'hono';

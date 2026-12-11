@@ -1,4 +1,4 @@
-import { Alert, AlertDescription, Button, Card, Input, Separator, Spinner } from '@autologger/ui';
+import { Alert, AlertDescription, Button, Card, Input, Separator, Spinner } from '@nrvo/ui';
 import { useQueryClient } from '@tanstack/react-query';
 import { type FormEvent, useState } from 'react';
 import { Link, Redirect } from 'wouter';

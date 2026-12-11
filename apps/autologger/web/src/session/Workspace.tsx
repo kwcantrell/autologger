@@ -18,9 +18,9 @@ import {
   TabsContent,
   TabsList,
   TabsTrigger,
-} from '@autologger/ui';
-import { jumpUnavailable } from '@autologger/ui/feed';
-import { isOverlayOpen, showToast, useConfirm } from '@autologger/ui/patterns';
+} from '@nrvo/ui';
+import { jumpUnavailable } from '@nrvo/ui/feed';
+import { isOverlayOpen, showToast, useConfirm } from '@nrvo/ui/patterns';
 import { BookOpenIcon, FileTextIcon, WifiOffIcon } from 'lucide-react';
 import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useLocation, useSearch } from 'wouter';

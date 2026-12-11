@@ -1,22 +1,22 @@
 // API entity shapes. These are what ops return and what the web renders.
 // Times are ISO strings; session-relative times are seconds (`*Sec`) or frames (`*Frames`).
 
-import type { TranscriptRule, TranscriptStatus } from '@autologger/transcripts/contract';
+import type { TranscriptRule, TranscriptStatus } from '@nrvo/transcripts/contract';
 import type { DashboardSpec } from './dashboard.ts';
 
 export type TeamRole = 'owner' | 'admin' | 'member';
 export type UserStatus = 'pending' | 'active' | 'disabled';
 
-import type { Via } from '@autologger/kernel/contract';
-import type { Moment, MomentEntity } from '@autologger/knowledge/contract';
+import type { Via } from '@nrvo/kernel/contract';
+import type { Moment, MomentEntity } from '@nrvo/knowledge/contract';
 
 export type { Via };
 export type ShowAccess = 'manage' | 'write' | 'read';
 
-export type { UserRef } from '@autologger/kernel/contract';
+export type { UserRef } from '@nrvo/kernel/contract';
 
-import type { UserRef } from '@autologger/kernel/contract';
-import type { CompilationStatus } from '@autologger/media/contract';
+import type { UserRef } from '@nrvo/kernel/contract';
+import type { CompilationStatus } from '@nrvo/media/contract';
 
 export interface Me {
   id: string;
@@ -388,7 +388,7 @@ export interface Job {
   updatedAt: string;
 }
 
-export type { CompilationStatus } from '@autologger/media/contract';
+export type { CompilationStatus } from '@nrvo/media/contract';
 
 export interface CompilationClip {
   sessionId: string;

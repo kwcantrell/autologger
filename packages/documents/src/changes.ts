@@ -8,7 +8,7 @@
 // what the worker wrote since (snapshot ids, fetch and poll state), and refuses with a conflict
 // when they moved on outside the change log. Creates and deletes keep the whole row.
 
-import { type ChangeEntityDef, pickFields, snapshot } from '@autologger/kernel';
+import { type ChangeEntityDef, pickFields, snapshot } from '@nrvo/kernel';
 import { docSources, documents } from './schema.ts';
 
 /** What documents.approve / reject change on a document. */

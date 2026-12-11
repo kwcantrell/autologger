@@ -1,4 +1,4 @@
-import { FeedShell } from '@autologger/ui/feed';
+import { FeedShell } from '@nrvo/ui/feed';
 import { memo } from 'react';
 import { exportUrl } from '@/api/rpc';
 import { useSessionSlice } from '../context';

@@ -25,8 +25,8 @@ import {
   Toggle,
   ToggleGroup,
   ToggleGroupItem,
-} from '@autologger/ui';
-import { showToast, Tooltip } from '@autologger/ui/patterns';
+} from '@nrvo/ui';
+import { showToast, Tooltip } from '@nrvo/ui/patterns';
 import { ArrowRightIcon, PlusIcon, TvIcon, XIcon } from 'lucide-react';
 import { useState } from 'react';
 import { qk, useCapabilities, useOpMutation } from '@/api/queries';

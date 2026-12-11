@@ -19,9 +19,9 @@ import {
   EmptyDescription,
   EmptyHeader,
   EmptyTitle,
-} from '@autologger/ui';
-import { FeedShell, FeedTable, IconFilter } from '@autologger/ui/feed';
-import { LoadErrorAlert, showToast, Tooltip, useConfirm } from '@autologger/ui/patterns';
+} from '@nrvo/ui';
+import { FeedShell, FeedTable, IconFilter } from '@nrvo/ui/feed';
+import { LoadErrorAlert, showToast, Tooltip, useConfirm } from '@nrvo/ui/patterns';
 import { useEffect, useMemo, useState } from 'react';
 import { Link, useLocation, useSearch as useLocationSearch } from 'wouter';
 import {

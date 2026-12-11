@@ -23,8 +23,8 @@ import {
   ItemSeparator,
   ItemTitle,
   Spinner,
-} from '@autologger/ui';
-import { showToast, useConfirm } from '@autologger/ui/patterns';
+} from '@nrvo/ui';
+import { showToast, useConfirm } from '@nrvo/ui/patterns';
 import { useQueryClient } from '@tanstack/react-query';
 import { PlusIcon, TvIcon } from 'lucide-react';
 import { Fragment, useRef, useState } from 'react';

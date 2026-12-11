@@ -1,7 +1,7 @@
-import { KERNEL_SCHEMA } from '@autologger/kernel';
-import { KNOWLEDGE_SCHEMA } from '@autologger/knowledge/schema';
-import { MEDIA_SCHEMA } from '@autologger/media/schema';
-import { TRANSCRIPTS_SCHEMA } from '@autologger/transcripts/schema';
+import { KERNEL_SCHEMA } from '@nrvo/kernel';
+import { KNOWLEDGE_SCHEMA } from '@nrvo/knowledge/schema';
+import { MEDIA_SCHEMA } from '@nrvo/media/schema';
+import { TRANSCRIPTS_SCHEMA } from '@nrvo/transcripts/schema';
 import { drizzle } from 'drizzle-orm/postgres-js';
 import postgres from 'postgres';
 import { env } from '../env.ts';

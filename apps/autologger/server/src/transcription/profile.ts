@@ -4,8 +4,8 @@
 // their spoken URLs from ad reads, which the listen-check showed every transcriber missing
 // (hims.com/yannis, shopify.com/trippin, expressvpn.com/cave).
 
-import { mergeTerms, profileHash } from '@autologger/transcripts';
-import type { SttProfile } from '@autologger/transcripts/contract';
+import { mergeTerms, profileHash } from '@nrvo/transcripts';
+import type { SttProfile } from '@nrvo/transcripts/contract';
 import { eq, sql } from 'drizzle-orm';
 import { type DbOrTx as Db, schema } from '../db/client.ts';
 import { deleteSttProfile, putSttProfile } from '../media/stt.ts';
@@ -13,7 +13,7 @@ import { deleteSttProfile, putSttProfile } from '../media/stt.ts';
 type Term = SttProfile['vocabulary'][number];
 
 // Shared with other variants (packages/transcripts/src/sttProfile.ts).
-export { mergeTerms, profileHash } from '@autologger/transcripts';
+export { mergeTerms, profileHash } from '@nrvo/transcripts';
 
 const MAX_TERM = 50;
 /** Correction pairs looked at per profile build, kept or rejected (bounds the ordinary check). */

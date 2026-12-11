@@ -1,7 +1,7 @@
 // URL handling: normalizing a document's URL (one row per page), matching hosts against the
 // allowlist's domains, and arXiv's URL shapes.
 
-import { badRequest } from '@autologger/kernel';
+import { badRequest } from '@nrvo/kernel';
 
 const TRACKING = /^(utm_[a-z]+|fbclid|gclid|mc_cid|mc_eid|ref|ref_src)$/i;
 

@@ -15,8 +15,8 @@ import {
   TableHead,
   TableHeader,
   TableRow,
-} from '@autologger/ui';
-import { showToast, useConfirm } from '@autologger/ui/patterns';
+} from '@nrvo/ui';
+import { showToast, useConfirm } from '@nrvo/ui/patterns';
 import { ShieldIcon, UsersIcon } from 'lucide-react';
 import { useState } from 'react';
 import { qk, useAdminUsers, useMe, useOpMutation } from '@/api/queries';

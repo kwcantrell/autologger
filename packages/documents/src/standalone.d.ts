@@ -4,7 +4,7 @@
 
 import type { DocumentOpOutputs, documentOpInputs } from './contract/ops.ts';
 
-declare module '@autologger/kernel' {
+declare module '@nrvo/kernel' {
   interface Register {
     inputs: typeof documentOpInputs;
     outputs: DocumentOpOutputs;

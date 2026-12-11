@@ -5,10 +5,10 @@
 // transcripts module's rows of those sessions (deleteSourceTranscripts) and the media module's
 // (deleteSourceMedia, deleteSpaceMedia).
 
-import { changes, jobs } from '@autologger/kernel';
-import { onSourcesDeleted, onSpacesDeleted } from '@autologger/knowledge';
-import { deleteSourceMedia, deleteSpaceMedia } from '@autologger/media';
-import { deleteSourceTranscripts } from '@autologger/transcripts';
+import { changes, jobs } from '@nrvo/kernel';
+import { onSourcesDeleted, onSpacesDeleted } from '@nrvo/knowledge';
+import { deleteSourceMedia, deleteSpaceMedia } from '@nrvo/media';
+import { deleteSourceTranscripts } from '@nrvo/transcripts';
 import { inArray, or } from 'drizzle-orm';
 import type { DbOrTx } from './client.ts';
 

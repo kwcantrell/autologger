@@ -1,5 +1,5 @@
 import type { Capabilities, SessionDetail } from '@autologger/contract';
-import type { Store } from '@autologger/ui';
+import type { Store } from '@nrvo/ui';
 import { useQuery } from '@tanstack/react-query';
 import { createContext, useContext, useMemo, useSyncExternalStore } from 'react';
 import { sessionQuery } from '@/api/queries';

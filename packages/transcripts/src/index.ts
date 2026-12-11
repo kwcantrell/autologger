@@ -1,11 +1,11 @@
-// @autologger/transcripts: transcripts v2 (docs/developers/transcripts-v2.md) — immutable STT runs,
+// @nrvo/transcripts: transcripts v2 (docs/developers/transcripts-v2.md) — immutable STT runs,
 // a time-anchored edit layer, the derived read model (turns, spans), team speakers, the legacy
 // migration, transcript rules and imports. Generic over the variant's nouns: a transcript belongs
 // to a *source* (AutoLogger: a session) made of *recordings* (audio segments), and everything
 // outside the module's own tables is reached through the host (host.ts).
 //
-// Its tables are at `@autologger/transcripts/schema`. Importing this entry registers nothing. The
-// ops register when the variant imports `@autologger/transcripts/ops/transcript` (in its op
+// Its tables are at `@nrvo/transcripts/schema`. Importing this entry registers nothing. The
+// ops register when the variant imports `@nrvo/transcripts/ops/transcript` (in its op
 // order), after calling `configureTranscripts`.
 
 export * from './changes.ts';

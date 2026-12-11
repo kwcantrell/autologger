@@ -1,6 +1,6 @@
 ---
 name: report-issue
-description: File a GitHub issue on kwcantrell/autologger for a problem met while using AutoLogger or its Claude plugin (an MCP tool that is missing, errors, returns far too much or needs a workaround; a skill or agent with wrong guidance) or for work left for later. Use at the end of any AutoLogger task where something got in the way, or when the user asks to report a bug, request a feature or track a follow-up. Not for follow-ups from a change to the AutoLogger code itself (use `autologger-dev:file-issue`).
+description: File a GitHub issue on nrvo-ai/nrvo for a problem met while using AutoLogger or its Claude plugin (an MCP tool that is missing, errors, returns far too much or needs a workaround; a skill or agent with wrong guidance) or for work left for later. Use at the end of any AutoLogger task where something got in the way, or when the user asks to report a bug, request a feature or track a follow-up. Not for follow-ups from a change to the AutoLogger code itself (use `nrvo-dev:file-issue`).
 argument-hint: "[what went wrong or what was left for later]"
 ---
 
@@ -10,7 +10,7 @@ Problems met while using AutoLogger should become issues someone can track, not 
 Don't interrupt the user's task: **note each problem as it happens** (tool, what you needed, what
 happened, the exact error, what you did instead) and file them together when the task is done.
 
-Every issue goes to **`kwcantrell/autologger`**: the app, MCP tools, server, worker, web UI, and
+Every issue goes to **`nrvo-ai/nrvo`**: the app, MCP tools, server, worker, web UI, and
 the Claude plugins (skills, agents, hooks, the marketplace), which now live in that repo under
 `plugins/`.
 
@@ -35,8 +35,8 @@ docs already answer.
 1. `gh auth status`. If `gh` is missing, signed out or has no access, don't stop: put the issue
    text in your final report so the user can file it.
 2. **Search first**, open and closed:
-   `gh issue list -R kwcantrell/autologger --state all -S "<tool name or key words>" --limit 10`.
-   If one covers it, add your evidence as a comment (`gh issue comment <n> -R kwcantrell/autologger
+   `gh issue list -R nrvo-ai/nrvo --state all -S "<tool name or key words>" --limit 10`.
+   If one covers it, add your evidence as a comment (`gh issue comment <n> -R nrvo-ai/nrvo
    -F body.md`) instead of a duplicate. Reopen nothing; mention closed matches in the comment.
 3. **One issue per distinct problem.** Title `<Area>: <the problem, plainly>`. Areas: `Core`,
    `Web`, `Media`, `MCP`, `Companion`, `Docs`, or `Plugins` for skills, agents and hooks. Write
@@ -56,12 +56,12 @@ docs already answer.
    Found while: <task, e.g. "annotating a 19-episode playlist">
    ```
 
-   `gh issue create -R kwcantrell/autologger -t "<title>" -F body.md -l agent-reported -l <kind>`
+   `gh issue create -R nrvo-ai/nrvo -t "<title>" -F body.md -l agent-reported -l <kind>`
    where `<kind>` is `bug` (misbehaves), `enhancement` (missing or too costly) or `documentation`
    (wrong description or skill); add `-l follow-up` for deferred work.
 4. **Keep it safe to share:** ids (`ses_…`, `show_…`) and short quotes are fine. Never paste
    secrets, tokens, cookies, `.env` values, personal data or long transcript passages.
-5. **Verify:** `gh issue view <n> -R kwcantrell/autologger` for each issue filed, to confirm the
+5. **Verify:** `gh issue view <n> -R nrvo-ai/nrvo` for each issue filed, to confirm the
    title, labels and body came through.
 
 ## Report back

@@ -1,5 +1,5 @@
-import { newId } from '@autologger/kernel';
-import { applyShowRules, runRules } from '@autologger/transcripts';
+import { newId } from '@nrvo/kernel';
+import { applyShowRules, runRules } from '@nrvo/transcripts';
 import { eq } from 'drizzle-orm';
 import { beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { db, schema } from '../db/client.ts';
@@ -20,8 +20,8 @@ vi.mock('../env.ts', async (orig) => {
   const mod = await orig<typeof import('../env.ts')>();
   return { ...mod, transcriptionConfigured: true, env: { ...mod.env, deepgramApiKey: 'test' } };
 });
-vi.mock('@autologger/kernel/storage', async (orig) => ({
-  ...(await orig<typeof import('@autologger/kernel/storage')>()),
+vi.mock('@nrvo/kernel/storage', async (orig) => ({
+  ...(await orig<typeof import('@nrvo/kernel/storage')>()),
   getObjectStream: async () => ({ body: null, size: 0 }),
 }));
 vi.mock('../media/deepgram.ts', async (orig) => ({

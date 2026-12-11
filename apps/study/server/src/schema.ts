@@ -2,8 +2,8 @@
 // schemas (kernel, knowledge, documents); this file re-exports the ones Study's code queries so
 // one drizzle client sees them all.
 
-import { teams, users } from '@autologger/kernel';
-import type { ExportLicense } from '@autologger/knowledge/contract';
+import { teams, users } from '@nrvo/kernel';
+import type { ExportLicense } from '@nrvo/knowledge/contract';
 import {
   doublePrecision,
   index,

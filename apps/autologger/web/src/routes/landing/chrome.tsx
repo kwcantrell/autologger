@@ -17,7 +17,7 @@ import {
   SheetHeader,
   SheetTitle,
   SheetTrigger,
-} from '@autologger/ui';
+} from '@nrvo/ui';
 import { ChevronDown, ExternalLink, Menu } from 'lucide-react';
 import { createContext, type ReactNode, useContext, useState } from 'react';
 import { Link } from 'wouter';

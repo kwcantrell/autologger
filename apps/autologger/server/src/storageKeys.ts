@@ -1,7 +1,7 @@
 // AutoLogger's bucket layout above the modules: everything of a session under `sessions/<id>/`
 // (recordings, peaks, transcript runs), everything of a show under `shows/<id>/` (compilations,
 // wiki uploads), the team wiki's uploads under `teams/<id>/`. The media module's keys
-// (@autologger/media keys.ts) sit inside these prefixes.
+// (@nrvo/media keys.ts) sit inside these prefixes.
 
 /**
  * Wiki body uploads (wiki.createUpload) are small text files, but agents often draft many pages

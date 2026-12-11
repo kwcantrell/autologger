@@ -3,7 +3,7 @@
 // downloads and stt transcriptions, recordingJobs.ts). Several jobs at once (STUDY_WORKER_CONCURRENCY),
 // recording jobs only in their own slots (STUDY_TRANSCRIBE_SLOTS). Run it beside main.ts.
 
-import { dueFeeds, runDocExtract, runDocFetch, runFeedPoll } from '@autologger/documents';
+import { dueFeeds, runDocExtract, runDocFetch, runFeedPoll } from '@nrvo/documents';
 import {
   claimJob,
   completeJob,
@@ -13,9 +13,9 @@ import {
   PermanentError,
   recoverStuckJobs,
   releaseJob,
-} from '@autologger/kernel';
-import type { ExportJob } from '@autologger/knowledge';
-import { runKnowledgeExport } from '@autologger/knowledge/ops/study';
+} from '@nrvo/kernel';
+import type { ExportJob } from '@nrvo/knowledge';
+import { runKnowledgeExport } from '@nrvo/knowledge/ops/study';
 import { and, eq, inArray, sql } from 'drizzle-orm';
 import { db, sqlClient } from './db.ts';
 import { env } from './env.ts';

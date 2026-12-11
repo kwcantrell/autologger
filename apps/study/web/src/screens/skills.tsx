@@ -2,9 +2,9 @@
 // of the revision on screen (wiki.get), shown in full the first time and as a diff against the
 // approved revision after that. Approval state and gates come from wiki.lint (`study.skills`).
 
-import type { Space } from '@autologger/study-server/contract';
-import { Badge, Button } from '@autologger/ui';
-import { DiffFigure } from '@autologger/ui/wiki';
+import type { Space } from '@nrvo/study-server/contract';
+import { Badge, Button } from '@nrvo/ui';
+import { DiffFigure } from '@nrvo/ui/wiki';
 import { useQueryClient } from '@tanstack/react-query';
 import { useEffect, useId } from 'react';
 import { Link } from 'wouter';

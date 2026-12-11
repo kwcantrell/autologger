@@ -1,7 +1,7 @@
-// AutoLogger's client-only UI state (stores from @autologger/ui): the active team/show, the
+// AutoLogger's client-only UI state (stores from @nrvo/ui): the active team/show, the
 // shell's transport tint and the open overlays. Server data lives in TanStack Query.
 
-import { createStore } from '@autologger/ui';
+import { createStore } from '@nrvo/ui';
 
 const safeGet = (k: string) => {
   try {

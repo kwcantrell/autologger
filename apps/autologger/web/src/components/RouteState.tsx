@@ -1,4 +1,4 @@
-import { cn, Empty } from '@autologger/ui';
+import { cn, Empty } from '@nrvo/ui';
 import type { HTMLAttributes, ReactNode } from 'react';
 import { AUTOLOGGER_LOADING_VIDEO_SRC } from '@/shared/utils/loadingVideo';
 

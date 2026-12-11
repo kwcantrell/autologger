@@ -1,7 +1,7 @@
-// The transcript.* ops. Registered when the variant imports `@autologger/transcripts/ops/transcript`
+// The transcript.* ops. Registered when the variant imports `@nrvo/transcripts/ops/transcript`
 // (AutoLogger); the definitions are in ../transcriptOps.ts, in this order (the MCP tool order).
 
-import { defineOp } from '@autologger/kernel';
+import { defineOp } from '@nrvo/kernel';
 import {
   transcriptEditOp,
   transcriptFindOp,

@@ -2,9 +2,9 @@
 // pages to approve, failing fetches and feeds, wiki problems), the topic hubs with their pages,
 // and recent work summarised by day and by who did it.
 
-import type { Space } from '@autologger/study-server/contract';
-import type { StudyKind } from '@autologger/study-server/kinds';
-import { Badge, Button, cn, Skeleton } from '@autologger/ui';
+import type { Space } from '@nrvo/study-server/contract';
+import type { StudyKind } from '@nrvo/study-server/kinds';
+import { Badge, Button, cn, Skeleton } from '@nrvo/ui';
 import {
   AlertTriangle,
   Bot,

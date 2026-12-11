@@ -68,7 +68,7 @@ def fake_s3():
     s.server.shutdown()
 
 
-# Generated from AutoLogger's zod contract (npm run schema -w @autologger/transcripts).
+# Generated from AutoLogger's zod contract (npm run schema -w @nrvo/transcripts).
 SCHEMA_PATH = Path(__file__).resolve().parents[3] / "packages" / "transcripts" / "schema" / "transcript-run.v1.json"
 
 

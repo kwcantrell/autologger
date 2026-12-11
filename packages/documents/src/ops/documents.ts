@@ -1,5 +1,5 @@
 // The documents.* and sources.* ops. Registered when the variant imports
-// `@autologger/documents/ops/documents`; helpers are in ../documents.ts, everything outside the
+// `@nrvo/documents/ops/documents`; helpers are in ../documents.ts, everything outside the
 // module goes through the host.
 
 import {
@@ -11,7 +11,7 @@ import {
   newId,
   notFound,
   snapshot,
-} from '@autologger/kernel';
+} from '@nrvo/kernel';
 import { and, asc, count, desc, eq, ilike, inArray, or, sql } from 'drizzle-orm';
 import { reanchor } from '../anchors.ts';
 import {

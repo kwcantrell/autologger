@@ -2,7 +2,7 @@
 // feed owns the data and the undo, and the landing page mock renders the same row with sample data.
 
 import type { Change, Via } from '@autologger/contract';
-import { Badge, Button, cn, TableCell, TableRow, TOUCH_HIT } from '@autologger/ui';
+import { Badge, Button, cn, TableCell, TableRow, TOUCH_HIT } from '@nrvo/ui';
 import {
   type Column,
   FEED_CELL,
@@ -12,8 +12,8 @@ import {
   type FeedStack,
   JUMP_COLUMN,
   JumpButton,
-} from '@autologger/ui/feed';
-import { Tooltip } from '@autologger/ui/patterns';
+} from '@nrvo/ui/feed';
+import { Tooltip } from '@nrvo/ui/patterns';
 import { Undo2 } from 'lucide-react';
 import type { ReactNode } from 'react';
 

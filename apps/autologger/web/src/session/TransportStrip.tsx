@@ -2,8 +2,8 @@
 // transport/marker/keyboard controls, and the lane — timeline when stopped, log buttons live.
 
 import type { Category, SessionEvent } from '@autologger/contract';
-import { Badge, Button, cn, type Store, useStore, useStoreSelect } from '@autologger/ui';
-import { Tooltip, useConfirm } from '@autologger/ui/patterns';
+import { Badge, Button, cn, type Store, useStore, useStoreSelect } from '@nrvo/ui';
+import { Tooltip, useConfirm } from '@nrvo/ui/patterns';
 import { KeyboardIcon, RotateCcw } from 'lucide-react';
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { shortcutsOpen, TRANSPORT_LABEL, type TransportTint } from '@/app/uiState';

@@ -2,13 +2,13 @@
 // is plain text and plain links, exactly as before they existed, and the extension tables stay
 // empty. (The Study behaviour is tested in packages/knowledge against a fake course variant.)
 
-import { listOps } from '@autologger/kernel';
+import { listOps } from '@nrvo/kernel';
 import {
   knowledgeExtensions,
   knowledgeOpInputs,
   knowledgeOpInputsFor,
   WIKI_KINDS,
-} from '@autologger/knowledge';
+} from '@nrvo/knowledge';
 import { beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { db, schema } from '../db/client.ts';
 import { call, resetDb, setupDb, studio } from './harness.ts';

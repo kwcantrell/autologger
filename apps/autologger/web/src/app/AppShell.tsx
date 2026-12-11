@@ -1,5 +1,5 @@
-import { Button, SidebarProvider, useSidebar, useStore } from '@autologger/ui';
-import { isOverlayOpen } from '@autologger/ui/patterns';
+import { Button, SidebarProvider, useSidebar, useStore } from '@nrvo/ui';
+import { isOverlayOpen } from '@nrvo/ui/patterns';
 import { lazy, Suspense, useEffect } from 'react';
 import { Route, Switch, useLocation, useRoute } from 'wouter';
 import { newSessionOpen, settingsOpen, shortcutsOpen, transportStatus } from '@/app/uiState';

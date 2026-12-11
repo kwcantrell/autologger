@@ -1,4 +1,4 @@
-# @autologger/knowledge — working notes for agents
+# @nrvo/knowledge — working notes for agents
 
 The knowledge module: wiki pages in layers (a space's wiki and its team's shared wiki),
 revisions, `[[links]]`, body uploads, citations of source time ranges, lint, and the knowledge
@@ -6,7 +6,7 @@ graph built from them. Design: `docs/developers/platform-modules.md` (step 2). I
 for the transcripts and media modules, so keep its shape.
 
 Step-by-step recipes (page kinds, citation syntax, export gates): the
-`autologger-dev:knowledge-module` skill in `plugins/autologger-dev`.
+`nrvo-dev:knowledge-module` skill in `plugins/nrvo-dev`.
 
 ## Vocabulary
 
@@ -29,15 +29,15 @@ src/graph.ts    loadKnowledge (the graph of a space or team) and entity helpers
 src/moments.ts  MomentProvider: what the variant's moment search builds on
 src/cleanup.ts  onSpacesDeleted / onSourcesDeleted (the variant calls them on delete)
 src/ops/        wiki.ts, graph.ts, study.ts (Study only) — defineOp; registered by importing
-                `@autologger/knowledge/ops/wiki` / `/ops/graph` / `/ops/study`
+                `@nrvo/knowledge/ops/wiki` / `/ops/graph` / `/ops/study`
 ```
 
-The package root (`@autologger/knowledge`) registers nothing on import; tables are at
-`@autologger/knowledge/schema`.
+The package root (`@nrvo/knowledge`) registers nothing on import; tables are at
+`@nrvo/knowledge/schema`.
 
 ## Rules
 
-- **Import only `@autologger/kernel`, your own files and libraries.** Never `apps/*`,
+- **Import only `@nrvo/kernel`, your own files and libraries.** Never `apps/*`,
   `@autologger/contract` or another module (Biome `noRestrictedImports` enforces it).
 - **Anything outside the module's tables goes through `knowledgeHost()`**: spaces, sources, audio
   ends, transcript text, topics/events, object storage, the public URL. Host functions take
@@ -78,7 +78,7 @@ features: `@doc:` quote citations (`wiki_doc_citations`), `## Claims` (`wiki_cla
 
 ## Testing
 
-- `npm test -w @autologger/knowledge`: parsing (contract) and the module against a **fake host**
+- `npm test -w @nrvo/knowledge`: parsing (contract) and the module against a **fake host**
   (`src/host.test.ts`, a course/lecture variant); the Study extension tests in the same run need
   Postgres (below).
 - The ops run against real Postgres in `apps/autologger/server/src/test` (wiki, teamWiki, graph, kg*,

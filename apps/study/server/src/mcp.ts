@@ -1,6 +1,6 @@
 // Study's MCP endpoint: the host's, configured with Study's name, instructions and ops.
 
-import { configureMcp, type PromptDef } from '@autologger/host';
+import { configureMcp, type PromptDef } from '@nrvo/host';
 import { studyOpInputs } from './contract.ts';
 
 export const STUDY_INSTRUCTIONS = `Study turns trusted sources (documents and recorded talks) into a cited research wiki and, from it, Claude Code skills and agents. You act as the user who connected you, with their access.

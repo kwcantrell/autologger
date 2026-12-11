@@ -28,8 +28,8 @@ import {
   TooltipContent,
   TooltipTrigger,
   useSidebar,
-} from '@autologger/ui';
-import { Tooltip as SimpleTooltip, showToast, useConfirm } from '@autologger/ui/patterns';
+} from '@nrvo/ui';
+import { Tooltip as SimpleTooltip, showToast, useConfirm } from '@nrvo/ui/patterns';
 import {
   AudioLines,
   Film,

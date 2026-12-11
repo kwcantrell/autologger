@@ -1,8 +1,8 @@
 // The knowledge-graph ops (graph.entity, graph.entities, graph.export): read-only views of the
 // wiki as entities, relations and moments. Registered when the variant imports
-// `@autologger/knowledge/ops/graph`.
+// `@nrvo/knowledge/ops/graph`.
 
-import { type Ctx, defineOp, notFound } from '@autologger/kernel';
+import { type Ctx, defineOp, notFound } from '@nrvo/kernel';
 import { knowledgeHost } from '../config.ts';
 import {
   type GraphEntity,
