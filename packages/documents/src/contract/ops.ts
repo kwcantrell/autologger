@@ -24,6 +24,7 @@ export const SOURCE_KIND_VALUES = [
   'youtube_channel',
 ] as const;
 export const TRUST_TIER_VALUES = ['primary', 'reputable', 'community'] as const;
+export const TRIAGE_VERDICT_VALUES = ['relevant', 'maybe', 'off-topic'] as const;
 export const MAX_SOURCES_PER_SPACE = 200;
 export const READ_DEFAULT_CHARS = 40_000;
 
@@ -41,6 +42,8 @@ export const SourceInput = z.object({
     .min(15)
     .max(7 * 24 * 60)
     .optional(),
+  /** Feeds (rss, atom, arxiv_query) only: approve new items at once. Omit to keep (new: false). */
+  autoApprove: z.boolean().optional(),
 });
 
 export const documentOpInputs = {
@@ -72,10 +75,19 @@ export const documentOpInputs = {
       .describe(
         'The topic hub it would feed, as titled in the topic map, or "off-topic"; "" clears it. Omit to keep.',
       ),
+    verdict: z
+      .enum(TRIAGE_VERDICT_VALUES)
+      .nullable()
+      .optional()
+      .describe(
+        'Your verdict: "relevant" (approve it), "maybe" (a person should look closely) or "off-topic" (reject it); null clears it. Omit to keep.',
+      ),
   }),
   'documents.list': z.object({
     spaceId: id,
     status: z.enum(['proposed', 'approved', 'rejected', 'withdrawn']).optional(),
+    /** Only documents with this triage verdict; "none": triaged without one, or never triaged. */
+    verdict: z.enum([...TRIAGE_VERDICT_VALUES, 'none']).optional(),
     query: z.string().trim().max(200).optional(),
     limit: z.number().int().min(1).max(200).default(50),
     offset: z.number().int().min(0).default(0),
@@ -121,6 +133,7 @@ export const documentOpInputs = {
       ),
   }),
   'sources.list': z.object({ spaceId: id }),
+  'sources.poll': z.object({ sourceId: id }),
   'sources.save': z
     .object({
       spaceId: id,
@@ -160,5 +173,6 @@ export interface DocumentOpOutputs {
   'documents.diff': DocumentDiffResult;
   'documents.locate': DocumentLocateResult;
   'sources.list': { sources: DocSourceInfo[] };
+  'sources.poll': DocSourceInfo;
   'sources.save': { sources: DocSourceInfo[] };
 }

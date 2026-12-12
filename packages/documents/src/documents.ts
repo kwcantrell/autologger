@@ -40,6 +40,7 @@ export const toDocumentInfo = (r: DocumentRow): DocumentInfo => ({
   note: r.note,
   triageNote: r.triageNote,
   triageTopic: r.triageTopic,
+  triageVerdict: r.triageVerdict,
   triagedBy: r.triagedBy,
   triagedAt: iso(r.triagedAt),
   proposedBy: r.proposedBy,
@@ -60,9 +61,28 @@ export const toSourceInfo = (r: SourceRow): DocSourceInfo => ({
   label: r.label,
   notes: r.notes,
   pollIntervalMin: r.pollIntervalMin,
+  autoApprove: r.autoApprove,
   lastPolledAt: iso(r.lastPolledAt),
+  nextPollAt: iso(nextPollAt(r)),
   pollError: r.pollError,
 });
+
+/** Source kinds the scheduler polls (jobs.ts dueFeeds); the others are never polled. */
+export const POLLED_KINDS: readonly string[] = ['rss', 'atom', 'arxiv_query', 'changelog'];
+/** Feed kinds whose items may be approved at once (autoApprove). */
+export const AUTO_APPROVE_KINDS: readonly string[] = ['rss', 'atom', 'arxiv_query'];
+
+/**
+ * When a feed is next due, by dueFeeds' rule: never polled → due since it was added; else
+ * lastPolledAt + pollIntervalMin. Null for entries that are never polled.
+ */
+export function nextPollAt(
+  r: Pick<SourceRow, 'kind' | 'lastPolledAt' | 'pollIntervalMin' | 'createdAt'>,
+): Date | null {
+  if (!POLLED_KINDS.includes(r.kind)) return null;
+  if (!r.lastPolledAt) return r.createdAt;
+  return new Date(r.lastPolledAt.getTime() + r.pollIntervalMin * 60_000);
+}
 
 export const toSnapshotInfo = (r: SnapshotRow): SnapshotInfo => ({
   id: r.id,

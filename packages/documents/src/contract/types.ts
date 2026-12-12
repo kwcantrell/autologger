@@ -14,6 +14,8 @@ export type SourceKind =
 export type TrustTier = 'primary' | 'reputable' | 'community';
 /** `withdrawn`: approved once, then taken back by a person (documents.withdraw); never fetched again. */
 export type DocumentStatus = 'proposed' | 'approved' | 'rejected' | 'withdrawn';
+/** A triage verdict on a proposal (documents.note). */
+export type TriageVerdict = 'relevant' | 'maybe' | 'off-topic';
 
 export interface DocSourceInfo {
   id: string;
@@ -24,7 +26,19 @@ export interface DocSourceInfo {
   label: string | null;
   notes: string | null;
   pollIntervalMin: number;
+  /**
+   * Feeds: new items are approved at once (a person opted in; still only primary/reputable feeds,
+   * and only items a `domain` entry covers). False: every item waits as proposed.
+   */
+  autoApprove: boolean;
   lastPolledAt: string | null;
+  /**
+   * Feeds: when the next scheduled poll is due (lastPolledAt + pollIntervalMin, or when it was
+   * added if never polled); the worker queues it on its first tick after that (about a minute), so
+   * a time in the past means "due, queued shortly". Null for entries that are never polled.
+   */
+  nextPollAt: string | null;
+  /** The last poll's error; null when it succeeded (or none has run yet). */
   pollError: string | null;
 }
 
@@ -44,9 +58,13 @@ export interface DocumentInfo {
   trust: TrustTier | null;
   sourceId: string | null;
   note: string | null;
-  /** Triage of a proposal (documents.note): a note for the reviewer, a topic hint, who and when. */
+  /**
+   * Triage of a proposal (documents.note): a note for the reviewer, a topic hint, a verdict, who
+   * and when.
+   */
   triageNote: string | null;
   triageTopic: string | null;
+  triageVerdict: TriageVerdict | null;
   triagedBy: string | null;
   triagedAt: string | null;
   proposedBy: string | null;

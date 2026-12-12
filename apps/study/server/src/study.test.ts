@@ -1079,17 +1079,33 @@ describe('ops for the web app', () => {
     const note = (input: Record<string, unknown>, actor: Actor = agent) =>
       call(actor, 'documents.note', { documentId: document.id, ...input }, 'mcp');
     expect(
-      await note({ note: 'off-topic: protein folding, not agents', topic: 'off-topic' }),
+      await note({
+        note: 'off-topic: protein folding, not agents',
+        topic: 'off-topic',
+        verdict: 'off-topic',
+      }),
     ).toMatchObject({
       note: 'from the arXiv feed',
       triageNote: 'off-topic: protein folding, not agents',
       triageTopic: 'off-topic',
+      triageVerdict: 'off-topic',
       triagedBy: owner.user.id,
     });
-    // topic omitted: kept.
+    // topic and verdict omitted: kept.
     expect(await note({ note: 'still off-topic' })).toMatchObject({
       triageNote: 'still off-topic',
       triageTopic: 'off-topic',
+      triageVerdict: 'off-topic',
+    });
+    const byVerdict = async (verdict: string) =>
+      (await call(owner, 'documents.list', { spaceId: space.id, verdict } as never)).total;
+    expect([
+      await byVerdict('off-topic'),
+      await byVerdict('relevant'),
+      await byVerdict('none'),
+    ]).toEqual([1, 0, 0]);
+    expect(await note({ note: 'on second look, relevant', verdict: 'relevant' })).toMatchObject({
+      triageVerdict: 'relevant',
     });
     expect(await codeOf(note({ note: 'x' }, reader))).toBe('not_found');
     // Undo restores the previous triage only.
@@ -1103,14 +1119,34 @@ describe('ops for the web app', () => {
     });
     expect(docs[0]).toMatchObject({
       status: 'proposed',
-      triageNote: 'off-topic: protein folding, not agents',
+      triageNote: 'still off-topic',
+      triageVerdict: 'off-topic',
     });
+    expect(await note({ note: 'unsure', verdict: null })).toMatchObject({ triageVerdict: null });
+    expect(await byVerdict('none')).toBe(1);
     // Rejecting stays a person's decision, and a decided document is no longer triaged.
     expect(await codeOf(call(agent, 'documents.reject', { documentId: document.id }, 'mcp'))).toBe(
       'not_found',
     );
     await call(owner, 'documents.reject', { documentId: document.id });
     expect(await codeOf(note({ note: 'late' }))).toBe('bad_request');
+  });
+
+  it("undoes a feed's auto-approve opt-in from the change log", async () => {
+    const owner = await signUp('autoapprove@example.test');
+    const space = await call(owner, 'spaces.create', { name: 'Auto', code: 'AUT' });
+    const feed = { kind: 'rss', value: 'https://docs.test/feed.xml', trust: 'primary' };
+    const [added] = (await call(owner, 'sources.save', { spaceId: space.id, add: [feed] })).sources;
+    expect(added.autoApprove).toBe(false);
+    await call(owner, 'sources.save', {
+      spaceId: space.id,
+      add: [{ ...feed, id: added.id, autoApprove: true }],
+    });
+    const [last] = await call(owner, 'changes.list', { spaceId: space.id });
+    expect(last).toMatchObject({ op: 'sources.save', entity: 'doc_source' });
+    await call(owner, 'changes.revert', { changeId: last.id });
+    const { sources } = await call(owner, 'sources.list', { spaceId: space.id });
+    expect(sources[0]).toMatchObject({ id: added.id, autoApprove: false });
   });
 
   it("lists a document's jobs and long-polls them with waitSec", async () => {

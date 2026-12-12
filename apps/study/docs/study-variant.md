@@ -62,9 +62,11 @@ hosts and wires them together.
   id), `documents.find` (ranked full text, plus meaning when embeddings are on, across a space, optionally by trust tier),
   `documents.diff` (what changed between two
   snapshots, by section), `documents.refetch` (retry a failed fetch or extraction),
-  `documents.note` (agents triage proposals: a note for the reviewer and a topic hint; change
-  entity `document_triage`, so undoing it never touches a decision),
-  `sources.list` / `sources.save` (the allowlist; owner/admin).
+  `documents.note` (agents triage proposals: a note for the reviewer, a topic hint and a verdict
+  — `relevant`, `maybe` or `off-topic`, which `documents.list` filters by; change entity
+  `document_triage`, so undoing it never touches a decision),
+  `sources.list` / `sources.save` (the allowlist; owner/admin; `sources.list` gives each feed's
+  `nextPollAt`), `sources.poll` (poll one feed now; agents and web, `write`).
 - **Anchors**: `resolveQuote(snapshotId, selector) → { sectionPath, start, end } | null` and
   `reanchor(selector, newSnapshotId)` using the same normalized-text matching as transcript
   re-anchoring (exact, then fuzzy within the section, then the whole document).
@@ -252,8 +254,13 @@ Each step is its own PR, reviewed like steps 1–3 of the platform plan.
   allowlists `*.anthropic.com` and `*.claude.com` (the docs live on subdomains); existing spaces
   keep their plain entries, and the Sources screen offers "Also allow subdomains" on each (see
   study.md → Upgrade notes).
-- **Feeds.** Items become documents `approved` only when the feed is primary/reputable **and** the
-  item's URL falls under one of the space's `domain` entries; otherwise `proposed`. A `changelog` source is
+- **Feeds.** Items become documents `proposed`, unless a person opted the feed in (its
+  `autoApprove`, the Sources screen's "Auto-approve items"; off by default): then an item is
+  `approved` when the feed is primary/reputable **and** the item's URL falls under one of the
+  space's `domain` entries. A `domain` entry alone never approves a feed's items: a space that
+  trusts `openai.com` for citing a few pages must not take in every post of its blog. A feed
+  redirected to a host off the allowlist fails with `pollError` naming the target ("feed moved to
+  … (host not on the allowlist)"). A `changelog` source is
   one page re-fetched on every poll (changes show up as new snapshots and in `documents.diff`).
 - **Extraction limits.** Fetched bytes are hostile input. Before parsing: HTML ≤ 5 MB,
   ≤ 150k elements, nesting ≤ 256 (void elements and those with optional end tags not counted;
@@ -269,8 +276,15 @@ Each step is its own PR, reviewed like steps 1–3 of the platform plan.
   queued or running (`DocumentsHost.hasActiveDocumentJob`; both jobs carry `documentId` in their
   payload). When the latest snapshot has no text (its extraction failed), the fetch is
   unconditional and unchanged bytes are extracted again instead of answering "Unchanged".
+  `sources.poll` (agents and web, `write`) likewise queues one `feed_poll` now and answers
+  `conflict` while one of that feed is queued or running (`DocumentsHost.hasActiveFeedPoll`,
+  checked with the entry's row locked) or within 60 s of its last poll; a
+  feed's `nextPollAt` follows `dueFeeds`' rule (added, or `lastPolledAt` + `pollIntervalMin`), and
+  the worker queues a due feed on its next scheduler tick (`STUDY_FEED_TICK_SEC`).
 - **Ops.** `documents.approve`, `documents.reject`, `documents.withdraw` and `sources.save` are
-  **web-only** and need `manage`: the trust decisions stay human. Decisions follow the status:
+  **web-only** and need `manage`: the trust decisions stay human. The Documents screen's bulk
+  actions (approve, reject or withdraw the selected documents with one note) call these ops once
+  per document, so each decision is its own change and undoes on its own. Decisions follow the status:
   approve anything not approved, reject a proposal, withdraw an approved document (with a
   required note; status `withdrawn`, never fetched again; re-approving keeps its snapshots). Each
   is a `document` change with before/after of the decision fields, so undo restores the previous

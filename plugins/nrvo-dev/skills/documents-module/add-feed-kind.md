@@ -18,8 +18,10 @@ whether a video import is trusted). Paths are in `packages/documents`.
    through `guardedFetch` with robots.txt checked; a rate-limited API also goes through
    `waitForHostSlot` and gets a sensible default `pollIntervalMin`. A kind that does not poll goes
    in `dueFeeds`' exclusion list.
-5. **Trust**: an item is auto-approved only when the source is primary or reputable AND the
-   item's host matches a `domain` entry of the allowlist; otherwise it is `proposed`. Don't widen
+5. **Trust**: an item is auto-approved only when a person opted the feed in (`autoApprove`,
+   allowed kinds in `AUTO_APPROVE_KINDS`, `src/documents.ts`) AND the source is primary or
+   reputable AND the item's URL matches a `domain` entry of the allowlist; otherwise it is
+   `proposed`. A polled kind goes in `POLLED_KINDS` too (`nextPollAt`, `sources.poll`). Don't widen
    that without a design decision from the user.
 6. **Test**: a parser test with a fixture (`test/fixtures/`), and a case in the `feeds` block of
    `src/ops.test.ts` serving the fixture from the local server.

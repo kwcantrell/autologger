@@ -72,6 +72,9 @@ export const host: DocumentsHost = {
         (j.kind === 'doc_fetch' || j.kind === 'doc_extract') && j.payload.documentId === documentId,
     );
   },
+  async hasActiveFeedPoll(_db: DbOrTx, sourceId) {
+    return queued.some((j) => j.kind === 'feed_poll' && j.payload.sourceId === sourceId);
+  },
   storageKey: (spaceId, documentId, snapshotId, ext) =>
     `spaces/${spaceId}/documents/${documentId}/${snapshotId}.${ext}`,
 };

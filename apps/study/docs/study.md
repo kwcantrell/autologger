@@ -209,6 +209,23 @@ superadmins can read and manage every space, personal ones included. The table:
 
 ## Upgrade notes
 
+### Feed review (auto-approve per feed, poll now, triage verdicts, bulk decisions)
+
+Two documents-module migrations (`0006_feed_auto_approve`, `0007_triage_verdict`), applied on
+boot. What changes for an existing space:
+
+- **Feed items wait for you.** A feed's new items are `proposed`, even when a primary/reputable
+  `domain` entry covers them, unless you turn on **Auto-approve items** on that feed under
+  **Sources** (off for every existing feed). Even on, only items of a primary/reputable feed on an
+  allowlisted domain are approved at once.
+- **Next poll and Poll now.** **Sources** shows when each feed polls next and has **Poll now**;
+  agents see `nextPollAt` in `sources_list` and may call `sources_poll`. A feed redirected to
+  another host fails with `pollError` naming the new URL.
+- **Triage verdicts.** `documents_note` takes `verdict` (relevant, maybe, off-topic); the
+  Documents screen shows it on proposals and filters by it.
+- **Bulk decisions.** In **Documents**, select documents (or all in the current filter) and
+  approve, reject or withdraw them with one note; each document is its own change in the log.
+
 ### Evidence integrity (allowlist scopes, withdrawn documents, stricter skill checks)
 
 No migration. What changes for an existing space:

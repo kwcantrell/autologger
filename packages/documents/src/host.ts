@@ -59,6 +59,11 @@ export interface DocumentsHost {
    * running. documents.refetch refuses while one is.
    */
   hasActiveDocumentJob(db: DbOrTx, documentId: string): Promise<boolean>;
+  /**
+   * Whether a feed_poll job for this source (payload `sourceId`) is queued or running.
+   * sources.poll refuses while one is.
+   */
+  hasActiveFeedPoll(db: DbOrTx, sourceId: string): Promise<boolean>;
   /** Object key for a snapshot's raw bytes. */
   storageKey(spaceId: string, documentId: string, snapshotId: string, ext: string): string;
   /**

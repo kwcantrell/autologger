@@ -1,0 +1,1 @@
+ALTER TABLE "documents"."documents" ADD COLUMN "triage_verdict" text;
