@@ -1,0 +1,43 @@
+{
+  "embeddings": "off",
+  "ownerEmail": "fixture-owner@example.com",
+  "teamName": "Fixture Team",
+  "showName": "Fixture Show",
+  "categoriesInShow": 3,
+  "categoryNames": ["Joke", "Guest", "Ad read"],
+  "transcriptRulesInShow": 1,
+  "sessionsInShow": 3,
+  "sessionTitles": ["Fixture Session A", "Fixture Session B", "Fixture Session C"],
+  "eventsInSessionA": 4,
+  "eventsInSessionB": 4,
+  "eventsInSessionC": 4,
+  "topicsInSessionA": 2,
+  "topicsInSessionB": 2,
+  "topicsInSessionC": 2,
+  "dashboardsInSessionA": 1,
+  "dashboardsInSessionB": 1,
+  "dashboardsInSessionC": 1,
+  "transcriptLinesBySession": {
+    "A": 30,
+    "B": 30,
+    "C": 360
+  },
+  "transcriptDurationSecBySession": {
+    "A": 300,
+    "B": 300,
+    "C": 3600
+  },
+  "lineAtSessionA_120s": "Cinder alpha falcon lantern falcon lagoon hollow yonder.",
+  "lineAtSessionB_120s": "Lagoon lantern anchor cinder valley meadow lantern alpha.",
+  "lineAtSessionC_1800s": "Falcon nectar harbor anchor orbit lantern orbit harbor.",
+  "wikiPagesInShow": 3,
+  "wikiPageTitles": ["Fixture Topic Alpha", "Fixture Person Dana", "Fixture Topic Long Talk"],
+  "wikiPagesCitingSessionA": 2,
+  "audioSecBySession": {
+    "A": 20,
+    "B": 25,
+    "C": 30
+  },
+  "audioSegmentsPerSession": 1,
+  "requiresStorage": ["audioSecBySession", "audioSegmentsPerSession"]
+}
