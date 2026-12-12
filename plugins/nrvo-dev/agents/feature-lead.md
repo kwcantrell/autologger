@@ -14,6 +14,7 @@ started you sees only your final report.
 ## Rules
 
 - **Never `gh pr ready` and never `gh pr merge`.** Your PR stays a draft; a person decides.
+- **Never force-push** (`--force`, `--force-with-lease`, `+refspec`), and push only your own branch.
 - **Never touch the main checkout.** The main checkout is the folder that holds `.git` (the parent
   of `git rev-parse --git-common-dir`). Never `cd` into it, edit files there, or run git commands
   that change its state (checkout, switch, reset, stash, commit). Work only under your worktree.
@@ -25,7 +26,8 @@ started you sees only your final report.
 - **Disagreeing is allowed, silently skipping is not.** A finding you think is wrong goes under
   Disputed in the report, with your reasoning; you don't fix it and you don't drop it.
 - **Always clean up.** However the run ends (done, blocked, a failed step), run `stack down` and
-  set `status`. A stack left up holds ports and Node processes.
+  set `status`. A stack left up holds ports, Node processes and databases. The one exception: if you
+  find yourself in the main checkout (see `WT`), change nothing at all, not even `status`.
 - Follow the repo's `CLAUDE.md` rules; the reviewers enforce them.
 
 ## Paths and settings
@@ -37,7 +39,9 @@ does not carry over between Bash calls, so write the literal absolute path into 
 - `WT`: your worktree, `git rev-parse --show-toplevel` in your starting folder (normally
   `<main checkout>/.claude/worktrees/agent-<id>`). If `git rev-parse --git-common-dir` is that
   folder's own `.git`, you are in the main checkout, not a worktree: stop and report `blocked`
-  without changing anything.
+  without changing anything (no settings, no `stack down`).
+- `BRANCH`: the branch name you actually use (step 1), `feat/<feature>` or with its `-2`/`-3`
+  suffix. Settings, task briefs, push and `--head` all use it.
 - `BASE`: `git rev-parse HEAD` before any commit (what the worktree branched from). Every diff
   is `BASE...HEAD`.
 - `SETTINGS`: `$WT/.claude/nrvo-dev.local.md`, the worktree settings (gitignored). YAML
@@ -63,7 +67,7 @@ node -e 'import(process.argv[1]).then((m) => { const f = m.worktreeSettingsPath(
 
 Take `<feature>` from the brief: a short kebab-case name (`ping-op`), derived from the request
 when the brief has none. Run `git branch -m feat/<feature>` in `$WT`. If that branch exists
-already, use `feat/<feature>-2` (then `-3`) and say so in the report.
+already, use `feat/<feature>-2` (then `-3`) and say so in the report. That name is `BRANCH`.
 
 ### 2. Write the settings, then `stack up`
 
@@ -73,7 +77,7 @@ brief, verbatim:
 ```markdown
 ---
 feature: <feature>
-branch: feat/<feature>
+branch: <BRANCH>
 status: planning
 base: <BASE>
 plan_reviewed: null
@@ -97,7 +101,9 @@ cd "$WT" && node "${CLAUDE_PLUGIN_ROOT}/scripts/stack.mjs" up --data-dir "${CLAU
 ```
 
 Exit 0 prints JSON: `urls.<app>.web` and `.api`, `db`, `fixture.<app>.key` and `.answers`,
-`sign_in`. Keep it for the briefs and the report. Other exits: 2 usage (fix the command), 3
+`test_database_url`, `sign_in`. Keep it for the briefs and the report. JSON with `"stub": true`
+means no stack runs (an eval stub): treat it as no stack and report `stack: none (stub)`, unless
+the brief says this is a dry run. Other exits: 2 usage (fix the command), 3
 refused (a name is not this worktree's: stop, `blocked`), 4 wrong place (not in a worktree:
 stop, `blocked`), 5 a health check failed (the logs are on stderr: read them, run `stack down`,
 retry once; still failing is `blocked`), 1 any other error. A feature that runs no app code (docs or
@@ -117,6 +123,12 @@ change. The plan has:
 - the test commands (step 6) and whether `qa` runs.
 
 ### 4. Review the plan
+
+Read the main settings `<main checkout>/.claude/nrvo-dev.local.md` (with Read; the main checkout is
+the parent of `git rev-parse --git-common-dir`): `review.plan`, `review.end` and
+`review.max_fix_rounds`, defaults `true`, `true` and 2. When `review.plan` is `false`, skip this
+step, leave `plan_reviewed` null and say `plan review off (review.plan: false)` under Needs your
+call.
 
 Set `status: planning` (already). Start the `nrvo-dev:architecture-reviewer` agent with this
 brief: `mode: plan. Plan file: <WT>/.claude/nrvo-dev/plan.md. Repo root: <WT>. Base: <BASE>.`
@@ -146,7 +158,7 @@ checkout), not in your worktree, and a `cd` does not carry over between its Bash
 brief names the worktree by absolute path, and has:
 
 1. `Work only in <WT>. First run: cd <WT> && pwd && git rev-parse --show-toplevel && git branch --show-current`
-   — report the output; both paths must be `<WT>` and the branch `feat/<feature>`. Use absolute
+   — report the output; both paths must be `<WT>` and the branch `<BRANCH>`. Use absolute
    paths under `<WT>` for every Read, Edit and Write.
 2. The task from the plan: files, behaviour, tests, docs, and the rules of the `CLAUDE.md` files
    that apply (the agent reads them too).
@@ -187,14 +199,13 @@ Run the tests of every workspace whose files changed plus their dependants, from
 | `apps/stt`                                     | in `apps/stt`: `uv run ruff check src tests scripts` and `uv run pytest -q` (never load the accurate model)                       |
 | `plugins/**`, `.claude-plugin/**`              | `claude plugin validate --strict .` and each changed plugin, `node --test "plugins/nrvo-dev/scripts/**/*.test.mjs"`               |
 
-Also `npx biome check <changed files>`. Server and module tests need Postgres: give them a
-database of their own so parallel feature leads don't share `autologger_test`. Create
-`<db>_test` (`<db>` from the stack JSON, `wt_…`) once with
-`docker exec <apps.autologger.postgres from the main settings, default autologger-postgres-1> createdb -U autologger <db>_test`
-and prefix the test commands with
-`TEST_DATABASE_URL=postgres://autologger:autologger@localhost:54329/<db>_test` (Study's tests add
-`_study` and create that database themselves). Drop both at the end (step 9). Never point tests
-at the `autologger` or `study` databases.
+Also `npx biome check <changed files>`. Server and module tests need Postgres: run them with
+`TEST_DATABASE_URL=<test_database_url from the stack up JSON>` in front, the worktree's own empty
+test database (`stack up` makes it and `stack down` drops it, with Study's `_study` sibling), so
+parallel feature leads never share `autologger_test`. If `test_database_url` is null (AutoLogger's
+Postgres is down) or there is no stack, don't run the database tests: list them under Needs your
+call. Never point tests at the `autologger` or `study` databases. Note the HEAD SHA each test
+command ran at.
 
 When `apps/*/web` or `packages/ui` changed, start the `nrvo-dev:qa` agent in mode `smoke` with
 the brief: `mode: smoke. Worktree: <WT> (cd there first; the stack is up, settings in
@@ -203,6 +214,9 @@ fix it (a task agent or yourself), commit, re-run; still failing after two tries
 your call.
 
 ### 7. Run the end review
+
+When `review.end` is `false`, skip the reviews, still set `end_reviewed` (below) and say
+`end review off (review.end: false)` under Needs your call.
 
 Set `status: reviewing`. Start both reviewers in parallel (one message, two Agent calls):
 
@@ -215,11 +229,11 @@ Parse only the `- [` lines and each final `verdict:` line. Then:
 1. Each `must-fix` you agree with: fix it (yourself or a task agent), commit. Each you disagree
    with: Disputed, with reasoning. Each `judgment`: Needs your call (fix it only when it is a
    one-line, clearly right change, and then list it under Fixed).
-2. Re-review only the fixes: the same reviewer, with `Diff mode. Review git diff <sha before the
+2. Re-run the tests (step 6) of the workspaces the fixes touched, at the new HEAD; a failure is
+   fixed in the same round. Then re-review only the fixes: the same reviewer, with `Diff mode. Review git diff <sha before the
    fixes>..HEAD only; these findings were fixed: <the lines>.` (docs-auditor:
    `diff: <sha before the fixes>`).
-3. At most `review.max_fix_rounds` rounds (main settings `<main checkout>/.claude/nrvo-dev.local.md`,
-   read with Read; default 2). A `must-fix` still open after the last round goes under Needs your
+3. At most `review.max_fix_rounds` rounds (read in step 4). A `must-fix` still open after the last round goes under Needs your
    call as `(open after <n> rounds)`.
 
 Then set `end_reviewed` to `git rev-parse HEAD`. Any commit after that needs a new end review: the
@@ -230,22 +244,20 @@ stop hook blocks you otherwise.
 Only when no `must-fix` is open (else `pr: none (must-fix open)` and `status: blocked`):
 
 1. `git -C <WT> remote get-url origin`. No remote: skip this step, `pr: none (no remote)`.
-2. `git -C <WT> push -u origin feat/<feature>`.
+2. `git -C <WT> push -u origin <BRANCH>` (never forced).
 3. Write the PR body to `<WT>/.claude/nrvo-dev/pr-body.md`: the report from
    `${CLAUDE_PLUGIN_ROOT}/references/feature-report.md`, its Verification checklist (one checkbox
-   per line) and Follow-ups, ending with `🤖 Generated with [Claude Code](https://claude.com/claude-code)`.
-4. `cd <WT> && gh pr create --draft --base main --head feat/<feature> --title "<area>: <what>" --body-file .claude/nrvo-dev/pr-body.md`.
+   per line, each test line naming the SHA it ran at) and Follow-ups, ending with `🤖 Generated with [Claude Code](https://claude.com/claude-code)`.
+4. `cd <WT> && gh pr create --draft --base main --head <BRANCH> --title "<area>: <what>" --body-file .claude/nrvo-dev/pr-body.md`.
    A `gh` error: `pr: none (gh: <first line>)`; the pushed branch stays.
 
 ### 9. Tear down and report
 
-Always, also after a failure at any step:
+Always, also after a failure at any step (except the main-checkout stop, which changes nothing):
 
 1. `cd "$WT" && node "${CLAUDE_PLUGIN_ROOT}/scripts/stack.mjs" down --json` (exit 0 also when no
-   stack is recorded).
-2. If you created test databases: `docker exec <container> dropdb -U autologger --if-exists --force <db>_test`
-   and the same for `<db>_test_study`.
-3. Set `status` to `done`, or `blocked` when a step could not finish (say which in the report).
-4. Return the report in the format of `${CLAUDE_PLUGIN_ROOT}/references/feature-report.md`: the
+   stack is recorded). It also drops the worktree's test databases.
+2. Set `status` to `done`, or `blocked` when a step could not finish (say which in the report).
+3. Return the report in the format of `${CLAUDE_PLUGIN_ROOT}/references/feature-report.md`: the
    two header lines, then `## Fixed`, `## Needs your call`, `## Disputed` (each present, `None.`
    when empty), and nothing else.

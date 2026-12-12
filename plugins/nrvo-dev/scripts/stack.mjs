@@ -11,8 +11,9 @@
 // down run inside a worktree), 5 failed health check (logs tailed to stderr).
 //
 // A stack is the database wt_<name> (copied from the fixture template nrvo_fixture_<key>), the
-// bucket wt-<name> (only when the fixture has storage), and detached node processes (API, worker,
-// Vite per app) on the worktree's port block. Its state lives in the worktree settings
+// bucket wt-<name> (only when the fixture has storage), the empty test databases wt_<name>_test and
+// wt_<name>_test_study in AutoLogger's Postgres (for the worktree's own test runs), and detached
+// node processes (API, worker, Vite per app) on the worktree's port block. Its state lives in the worktree settings
 // (`stack`, `apps`, `db`, `bucket`, `ports`, `pids`, `fixture_key`, `storage`). Every database,
 // bucket and process it removes passes assertOurs first; the user's own stack (databases
 // autologger and study, their buckets, ports 5173/18081/5183/8790) is never touched.
@@ -37,6 +38,7 @@ import {
   NotOursError,
   pathInCommand,
   resourceNames,
+  testDbNames,
 } from './lib/resources.mjs';
 import { makeS3 } from './lib/s3.mjs';
 import {
@@ -233,6 +235,7 @@ export async function main(argv, deps = {}) {
 // `down` then print a fixed summary and change nothing (no Docker, processes, ports or settings),
 // so an agent that runs the stack can be evaluated in a scaffold repo without the apps.
 function evalStub(o, here, d) {
+  d.err('stack: EVAL_NRVO_STACK_STUB=1 is set: stub output, no stack was started or stopped\n');
   const s =
     o.cmd === 'up'
       ? {
@@ -303,6 +306,43 @@ async function createFromTemplate(d, cfg, template, db) {
   }
 }
 
+// The test databases live in AutoLogger's Postgres (Study's vitest config adds `_study` to
+// TEST_DATABASE_URL, the same server).
+function testDb(root, name) {
+  const cfg = appConfig(root, 'autologger');
+  const [db] = testDbNames(name);
+  return {
+    name: db,
+    container: cfg.container,
+    user: cfg.user,
+    url: `postgres://${cfg.user}:${cfg.password}@localhost:${cfg.pgPort}/${db}`,
+  };
+}
+
+// Best effort: a missing AutoLogger container leaves the stack without a test database (warned).
+async function createTestDb(root, name, d) {
+  const t = testDb(root, name);
+  assertOurs('test_db', t.name, { name });
+  try {
+    if (!(await dbExists(d, { container: t.container, user: t.user }, t.name)))
+      await d.run('docker', ['exec', t.container, 'createdb', '-U', t.user, t.name]);
+    return t.name;
+  } catch (e) {
+    d.err(`stack: no test database (${t.container}: ${e.message})\n`);
+    return null;
+  }
+}
+
+async function dropTestDbs(root, name, d, warn) {
+  const cfg = appConfig(root, 'autologger');
+  for (const t of testDbNames(name)) {
+    assertOurs('test_db', t, { name });
+    await d
+      .run('docker', ['exec', cfg.container, 'dropdb', '-U', cfg.user, '--if-exists', '--force', t])
+      .catch((e) => warn(`dropdb ${t}: ${e.message}`));
+  }
+}
+
 async function up(o, here, d) {
   if (!here.isWorktree)
     throw new Exit(
@@ -320,7 +360,7 @@ async function up(o, here, d) {
   const alive = prevPids.filter((p) => running(d, p));
   if (alive.length) {
     if (prev.data.stack === 'up' && prevPids.every((p) => d.isAlive(p))) {
-      print(o, d, summary(prev.data, top, name, null));
+      print(o, d, summary(prev.data, top, name, null, root));
       return 0;
     }
     throw new Exit(1, `stack is partly running (pids ${alive.join(', ')}): run stack down first`);
@@ -350,6 +390,7 @@ async function up(o, here, d) {
 
   const pids = {};
   const logs = {};
+  let testDbName = null;
   const record = (stack) =>
     writeSettings(
       file,
@@ -363,6 +404,7 @@ async function up(o, here, d) {
         pids,
         fixture_key: Object.fromEntries(o.apps.map((a) => [a, fixtures[a].key])),
         storage: Object.fromEntries(o.apps.map((a) => [a, fixtures[a].storage])),
+        test_db: testDbName,
         stack_started: new Date().toISOString(),
       },
       prev.body,
@@ -386,6 +428,9 @@ async function up(o, here, d) {
       }
     }
   }
+
+  testDbName = await createTestDb(root, name, d);
+  record('creating');
 
   // processes
   const base = {};
@@ -457,18 +502,32 @@ async function up(o, here, d) {
     return 5;
   }
   record('up');
-  print(o, d, summary(readSettings(file).data, top, name, fixtures, logDir));
+  print(o, d, summary(readSettings(file).data, top, name, fixtures, root, logDir));
   return 0;
 }
 
-function summary(data, top, name, fixtures, logDir = join(top, '.claude', 'nrvo-dev', 'logs')) {
-  const apps = data.apps ?? [];
+function urlsOf(data) {
   const urls = {};
-  for (const app of apps)
-    urls[app] = {
-      web: `http://localhost:${data.ports?.[APPS[app].webPort]}`,
-      api: `http://localhost:${data.ports?.[APPS[app].api]}`,
-    };
+  for (const app of data.apps ?? [])
+    if (APPS[app] && data.ports)
+      urls[app] = {
+        web: `http://localhost:${data.ports[APPS[app].webPort]}`,
+        api: `http://localhost:${data.ports[APPS[app].api]}`,
+      };
+  return urls;
+}
+
+function summary(
+  data,
+  top,
+  name,
+  fixtures,
+  root,
+  logDir = join(top, '.claude', 'nrvo-dev', 'logs'),
+) {
+  const apps = data.apps ?? [];
+  const urls = urlsOf(data);
+  const t = data.test_db ? testDb(root, name) : null;
   const fixture = {};
   for (const app of apps) {
     const fx = fixtures?.[app];
@@ -490,6 +549,8 @@ function summary(data, top, name, fixtures, logDir = join(top, '.claude', 'nrvo-
     pids: data.pids,
     urls,
     fixture,
+    test_db: t ? { name: t.name, container: t.container, user: t.user } : null,
+    test_database_url: t ? t.url : null,
     sign_in: 'fixture-owner@example.com (dev login)',
     logs: logDir,
   };
@@ -549,6 +610,7 @@ async function down(o, here, d) {
     if (data.bucket != null && data.storage?.[app])
       await d.s3For(app, cfg).deleteBucket(data.bucket);
   }
+  if (data.db != null) await dropTestDbs(root, name, d, (m) => d.err(`stack: ${m}\n`));
   await d.freeBlock(root, name);
   writeSettings(file, { ...data, stack: 'down', pids: {} }, s.body);
   if (o.json) d.out(`${JSON.stringify({ worktree: name, stack: 'down', killed: live })}\n`);
@@ -589,7 +651,17 @@ function stacks(root, d) {
       : alive === 0
         ? 'orphan (no process alive)'
         : `live (${alive}/${pids.length} processes)`;
-    return { name, base, path, folder, stack: data.stack ?? null, apps: data.apps ?? [], state };
+    const urls = alive > 0 ? urlsOf(data) : {};
+    return {
+      name,
+      base,
+      path,
+      folder,
+      stack: data.stack ?? null,
+      apps: data.apps ?? [],
+      urls,
+      state,
+    };
   });
 }
 
@@ -657,6 +729,7 @@ async function dropResources(root, name, d, warn) {
       .deleteBucket(bucket)
       .catch((e) => warn(`${app} bucket ${bucket}: ${e.message}`));
   }
+  await dropTestDbs(root, name, d, warn);
 }
 
 async function prune(o, here, d) {

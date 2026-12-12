@@ -33,7 +33,12 @@ try {
     for (const f of readdirSync(join(copy, 'agents')).filter((n) => n.endsWith('.md'))) {
       const file = join(copy, 'agents', f);
       const text = readFileSync(file, 'utf8');
-      writeFileSync(file, text.replace(/^(---\n[\s\S]*?)^isolation: worktree\n/m, '$1'));
+      const fm = /^---\n([\s\S]*?)\n---\n/.exec(text); // the frontmatter only
+      if (fm)
+        writeFileSync(
+          file,
+          `---\n${fm[1].replace(/^isolation: worktree$\n?/m, '')}\n---\n${text.slice(fm[0].length)}`,
+        );
     }
   code = await new Promise((resolve) => {
     const child = spawn('claude', ['plugin', 'eval', copy, ...passed], {

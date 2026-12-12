@@ -55,7 +55,9 @@ commits are shared with it; its uncommitted changes are not visible to you.
   `git rev-parse --show-toplevel`) has `stack: up`, use that stack, which runs this worktree's
   code on fixture data: the web app is `http://localhost:<ports.autologger_web>` (Study:
   `ports.study_web`), its API `ports.autologger_api` / `ports.study_api`, both from that file;
-  its Vite already serves your edits. Sign in as `fixture-owner@example.com` (dev login). Otherwise run your own
+  its Vite already serves your edits. Trust `stack: up` only after the web port answers
+  (`curl -s -o /dev/null -w "%{http_code}" <web url>` gives 200); a stack that doesn't answer counts
+  as no stack. Sign in as `fixture-owner@example.com` (dev login). Otherwise run your own
   Vite on a free port against the user's dev API
   (`API_URL=http://localhost:<the user's PORT> npm run dev -w @autologger/web -- --port <port>`),
   or ask the caller to bring a worktree stack up (`nrvo-dev:stack`).

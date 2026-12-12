@@ -38,8 +38,8 @@ The draft PR's body is the report, then these two sections, then the attribution
 ```markdown
 ## Verification
 
-- [x] <command> — pass
-- [ ] <command> — fail: <first error line>
+- [x] <command> at <sha> — pass
+- [ ] <command> at <sha> — fail: <first error line>
 - [x] plan review (architecture-reviewer) at <sha>
 - [x] end review (architecture-reviewer, docs-auditor) at <sha>
 - [x] qa smoke on the worktree stack
@@ -50,6 +50,7 @@ The draft PR's body is the report, then these two sections, then the attribution
 None
 ```
 
-One checkbox per line, ticked only for what ran and passed. Follow-ups lists only issues already
+One checkbox per line, ticked only for what ran and passed; each test line names the commit it ran
+at (the last fix round's HEAD when fixes followed the first run). Follow-ups lists only issues already
 filed (`- #<n> <title>`; the plugin's hook blocks a bullet with no issue number), otherwise `None`.
 End the body with `🤖 Generated with [Claude Code](https://claude.com/claude-code)`.

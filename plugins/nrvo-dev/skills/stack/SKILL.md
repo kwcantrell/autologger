@@ -21,13 +21,13 @@ Run from inside the worktree. Always this form (`<cmd>` and flags below):
 node "${CLAUDE_PLUGIN_ROOT}/scripts/stack.mjs" <cmd> --data-dir "${CLAUDE_PLUGIN_DATA}" [--json]
 ```
 
-| Command   | Run it when                                                      | What it does                                                                                                               |
-| --------- | ---------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------- |
-| `up`      | you need running servers (UI check, browser work, RPC/MCP calls) | Builds the fixture once (cached), copies it to database `wt_<name>`, starts API, worker and Vite per app, waits for health |
-| `status`  | before `up`, or when something looks down                        | Lists every worktree stack (ports, apps, alive or orphan) and whether the main stack answers                               |
-| `down`    | you are done, or before deleting the worktree                    | Stops this worktree's processes; keeps the database                                                                        |
-| `prune`   | stacks are left behind by deleted worktrees                      | Dry run by default; `--yes` drops orphan databases, buckets and port blocks                                                |
-| `fixture` | you only need the fixture built or refreshed, no servers         | Builds the template database `nrvo_fixture_<key>`; `--rebuild` forces it                                                   |
+| Command   | Run it when                                                      | What it does                                                                                                                                                              |
+| --------- | ---------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `up`      | you need running servers (UI check, browser work, RPC/MCP calls) | Builds the fixture once (cached), copies it to database `wt_<name>`, makes an empty test database `wt_<name>_test`, starts API, worker and Vite per app, waits for health |
+| `status`  | before `up`, or when something looks down                        | Lists every worktree stack (ports, apps, `urls` of live ones, alive or orphan) and whether the main stack answers                                                         |
+| `down`    | you are done, or before deleting the worktree                    | Stops this worktree's processes, drops its databases (`wt_<name>`, `_test`, `_test_study`) and bucket, frees its ports                                                    |
+| `prune`   | stacks are left behind by deleted worktrees                      | Dry run by default; `--yes` drops orphan databases, buckets and port blocks                                                                                               |
+| `fixture` | you only need the fixture built or refreshed, no servers         | Builds the template database `nrvo_fixture_<key>`; `--rebuild` forces it                                                                                                  |
 
 Flags: `--apps autologger,study` (default both; pass only what you need, it is faster), `--json`
 (read this, not the text), `--yes` (prune), `--rebuild` (fixture), `--data-dir` (required for `up`
@@ -38,7 +38,9 @@ Rules:
 - Run `up` inside the worktree, never in the main checkout (exit 4). It is idempotent: running it
   again on a live stack prints the same summary.
 - Read the `--json` result: `urls.<app>.web` and `.api` (the worktree's ports, 20000-20999), `db`,
-  `bucket`, `pids`, `sign_in`, `logs`, and `fixture.<app>`. Use these URLs, never the main ports.
+  `bucket`, `pids`, `sign_in`, `logs`, `fixture.<app>`, and `test_database_url` (run the server
+  and module tests with `TEST_DATABASE_URL=<it>`, not the shared `autologger_test`; null when
+  AutoLogger's Postgres is down). Use these URLs, never the main ports.
 - Sign in with the dev login as `fixture-owner@example.com` (the web login form, or
   `POST <api>/auth/dev-login {"email":"fixture-owner@example.com"}`).
 - `fixture.<app>.storage: false` means S3 was not reachable when the fixture was built: there is no

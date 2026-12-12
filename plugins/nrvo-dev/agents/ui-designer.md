@@ -66,7 +66,9 @@ Pick the target first. When `<worktree>/.claude/nrvo-dev.local.md` (worktree top
 `git rev-parse --show-toplevel`) has `stack: up`, use that stack: it runs this worktree's code on
 fixture data, and its Vite already serves your edits. The target is
 `http://localhost:<ports.autologger_web>` (Study: `ports.study_web`) from that file; sign in as
-`fixture-owner@example.com` (dev login). Otherwise run your
+`fixture-owner@example.com` (dev login). Trust `stack: up` only after the web port answers
+(`curl -s -o /dev/null -w "%{http_code}" <web url>` gives 200); one that doesn't counts as no
+stack. Otherwise run your
 own Vite from the worktree on a free port against the user's dev API
 (`API_URL=http://localhost:<the user's PORT> npm run dev -w @autologger/web -- --port <port>`, PORT
 from the main checkout's `.env`, default 18081; see `nrvo-dev:stack`). Either way follow

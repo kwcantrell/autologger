@@ -161,6 +161,13 @@ test('down only kills recorded pids', async () => {
     const drop = calls.find((c) => c.args.includes('dropdb'));
     assert.ok(drop.args.includes('autologger-postgres-1'));
     assert.equal(drop.args.at(-1), 'wt_agent_t1');
+    const testDrops = calls
+      .filter((c) => c.args.includes('dropdb'))
+      .map((c) => [c.args[1], c.args.at(-1)]);
+    assert.deepEqual(testDrops.slice(1), [
+      ['autologger-postgres-1', 'wt_agent_t1_test'],
+      ['autologger-postgres-1', 'wt_agent_t1_test_study'],
+    ]);
     assert.ok(calls.some((c) => c.cmd === 's3' && c.args[1] === 'wt-agent-t1'));
     const s = readSettings(worktreeSettingsPath(wt));
     assert.equal(s.data.stack, 'down');
@@ -240,7 +247,21 @@ test('up creates the database from the template and starts the apps with an expl
   assert.equal(s.ports.autologger_web, 20001);
   assert.deepEqual(Object.values(s.pids), [4_000_001, 4_000_002, 4_000_003]);
   assert.equal(s.fixture_key.autologger, 'k1');
+  const testCreate = calls.filter((c) => c.args.includes('createdb'))[1];
+  assert.deepEqual(testCreate.args, [
+    'exec',
+    'autologger-postgres-1',
+    'createdb',
+    '-U',
+    'autologger',
+    'wt_agent_t1_test',
+  ]);
+  assert.equal(s.test_db, 'wt_agent_t1_test');
   const json = JSON.parse(out.join(''));
+  assert.equal(
+    json.test_database_url,
+    'postgres://autologger:autologger@localhost:54329/wt_agent_t1_test',
+  );
   assert.equal(json.urls.autologger.web, 'http://localhost:20001');
   assert.equal(json.fixture.autologger.answers, join(fixtureDir, 'answers.json'));
   assert.equal(json.fixture.autologger.storage, false);
@@ -315,6 +336,8 @@ test('prune --yes drops orphan resources and removes clean worktrees', async () 
   const drops = calls.filter((c) => c.args.includes('dropdb')).map((c) => c.args.at(-1));
   assert.ok(drops.includes('wt_agent_gone'));
   assert.ok(drops.includes('wt_agent_t1'));
+  assert.ok(drops.includes('wt_agent_gone_test'));
+  assert.ok(drops.includes('wt_agent_gone_test_study'));
   assert.ok(drops.every((d) => d.startsWith('wt_')));
   assert.equal(existsSync(wt), false);
   assert.deepEqual(readSettings(mainFile).data.allocations ?? {}, {});
@@ -339,6 +362,32 @@ test('EVAL_NRVO_STACK_STUB makes up and down print a fixed summary and change no
   assert.equal(await main(['down', '--json'], deps), 0);
   assert.deepEqual(calls, []);
   assert.equal(existsSync(worktreeSettingsPath(wt)), false);
+});
+
+test('status --json gives the urls of each live stack', async () => {
+  const { root, wt } = tempRepo();
+  const live = sleeper(wt);
+  try {
+    writeSettings(join(root, '.claude', 'nrvo-dev.local.md'), {
+      allocations: { 'agent-t1': 20000 },
+    });
+    writeSettings(worktreeSettingsPath(wt), {
+      stack: 'up',
+      apps: ['autologger', 'study'],
+      db: 'wt_agent_t1',
+      ports: { autologger_api: 20000, autologger_web: 20001, study_api: 20002, study_web: 20003 },
+      pids: { autologger_server: live },
+    });
+    const { deps, out } = stubs({ cwd: root, health: async () => false });
+    assert.equal(await main(['status', '--json'], deps), 0);
+    const [s] = JSON.parse(out.join('')).stacks;
+    assert.deepEqual(s.urls, {
+      autologger: { web: 'http://localhost:20001', api: 'http://localhost:20000' },
+      study: { web: 'http://localhost:20003', api: 'http://localhost:20002' },
+    });
+  } finally {
+    await killTree(live);
+  }
 });
 
 function deadLeaderStack(wt) {

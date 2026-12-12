@@ -38,6 +38,13 @@ export function resourceNames(worktreeName) {
   };
 }
 
+// The worktree's test databases, in AutoLogger's Postgres: `<db>_test` (TEST_DATABASE_URL for the
+// server and module tests) and `<db>_test_study` (Study's tests add `_study` to that URL).
+export function testDbNames(worktreeName) {
+  const { db } = resourceNames(worktreeName);
+  return [`${db}_test`, `${db}_test_study`];
+}
+
 function commandLine(pid) {
   try {
     return readFileSync(`/proc/${pid}/cmdline`, 'utf8').replace(/\0/g, ' ');
@@ -68,6 +75,11 @@ export function assertOurs(kind, value, wt) {
     const expected = resourceNames(wt.name)[kind];
     if (value !== expected)
       throw new NotOursError(`${kind} ${value} is not ${wt.name}'s (expected ${expected})`);
+    return;
+  }
+  if (kind === 'test_db') {
+    if (!testDbNames(wt.name).includes(value))
+      throw new NotOursError(`test database ${value} is not ${wt.name}'s`);
     return;
   }
   if (kind === 'pid') {

@@ -28,6 +28,13 @@ test('names', () => {
   assert.ok(resourceNames('x'.repeat(100)).bucket.length <= 48);
 });
 
+test('assertOurs accepts only the worktree test databases', () => {
+  assert.doesNotThrow(() => assertOurs('test_db', 'wt_agent_x_test', { name: 'agent-x' }));
+  assert.doesNotThrow(() => assertOurs('test_db', 'wt_agent_x_test_study', { name: 'agent-x' }));
+  for (const db of ['autologger_test', 'autologger_test_study', 'wt_agent_y_test', 'wt_agent_x'])
+    assert.throws(() => assertOurs('test_db', db, { name: 'agent-x' }), NotOursError);
+});
+
 test('assertOurs refuses the user databases and buckets', () => {
   assert.throws(() => assertOurs('db', 'autologger', { name: 'agent-x' }), NotOursError);
   assert.throws(() => assertOurs('db', 'study', { name: 'agent-x' }), NotOursError);
