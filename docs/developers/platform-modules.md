@@ -549,4 +549,4 @@ built".
 
 - ~~Rename `apps/server` + `apps/web`?~~ Decided 2026-12-10: each app owns one folder. AutoLogger is
   `apps/autologger/{server,web,contract,companion,importer}`, like `apps/study`, and platform code
-  moved to `packages/` (the `nrvo-dev:new-app` skill).
+  moved to `packages/` (`docs/developers/new-app.md`).

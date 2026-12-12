@@ -1,10 +1,8 @@
----
-name: schema-change
-description: Change the AutoLogger or Study Postgres schema with Drizzle — edit the right schema.ts (app, kernel or module), generate the migration in every app that owns one, apply it, then update mappers, entities and tests; also data migrations (backfills). Use for any new table, column, index, constraint or backfill. Not for registering undo or scopes for a new table (see `packages/kernel/CLAUDE.md`) or the op that uses it (use `nrvo-dev:add-op`).
-argument-hint: "<schema change>"
----
-
 # Change the schema
+
+For any new table, column, index, constraint or backfill in AutoLogger, Study or a module. Registering
+undo or scopes for a new table: `packages/kernel/CLAUDE.md`; the op that uses it:
+[add-op.md](add-op.md). Read the owning package's `CLAUDE.md` before changing a module's tables.
 
 Migrations are **generated**; never hand-edit them (this plugin's guard hook blocks it). The one
 exception is a custom data migration (below).
@@ -21,10 +19,10 @@ exception is a custom data migration (below).
 | `packages/documents/src/schema.ts`                     | `packages/documents` (its own migrations; AutoLogger does not use it) |
 | `apps/study/server/src/schema.ts`                      | `apps/study/server` (`npm run db:generate -w @nrvo/study-server`)     |
 
-`apps/autologger/server/drizzle.config.ts` reads AutoLogger's `schema.ts`, which re-exports the kernel and
-module tables; `apps/study/server/drizzle.config.ts` lists the kernel, knowledge, media and
-transcripts schemas plus Study's own. A kernel or module change missed in one of the two leaves
-that app's database behind. Read the package's `CLAUDE.md` before changing a module's tables.
+`apps/autologger/server/drizzle.config.ts` reads only AutoLogger's `src/db/schema.ts`, which
+re-exports the kernel and module tables; `apps/study/server/drizzle.config.ts` lists the kernel,
+knowledge, media and transcripts schema files plus Study's own. A kernel or module change missed
+in one of the two leaves that app's database behind.
 
 ## Steps
 
@@ -35,17 +33,21 @@ that app's database behind. Read the package's `CLAUDE.md` before changing a mod
      authorship). Foreign keys point down only: module → kernel, never kernel → module.
    - enums as `text(..., { enum: [...] })`, not Postgres enums. Adding a value is TypeScript
      only; still run generate to confirm it produces no SQL.
-   - full-text search: a generated `tsvector` column plus a GIN index (see `sessions.search`).
+   - full-text search: a generated `tsvector` column plus a GIN index (see the `search` column of `sessions` in `apps/autologger/server/src/db/schema.ts`).
    - every content table agents can write needs undo: a `TABLES` entry in
      `apps/autologger/server/src/ops/changes.ts`, or a module's exported change entity
      (`packages/kernel/recipes/change-entity.md`). Generated columns are skipped automatically.
-2. Generate in every folder the table above names. Read the SQL it produced. A column that must
+2. A **new table** in the kernel or a module (not a column): add it to the re-export list in
+   `apps/autologger/server/src/db/schema.ts` (the `export { … } from '@nrvo/<package>/schema'`
+   block of that package); without it AutoLogger's drizzle-kit never sees the table. Study's
+   config reads the package files directly, so it needs nothing.
+3. Generate in every folder the table above names. Read the SQL it produced. A column that must
    be NOT NULL on existing data: add it nullable or with a default first. Moving a table between
    Postgres schemas prompts interactively ("renamed from …"); answer it, don't script around it.
-3. Apply: `npm run db:migrate` (AutoLogger; the API also migrates on boot) and
+4. Apply: `npm run db:migrate` (AutoLogger; the API also migrates on boot) and
    `npm run db:migrate -w @nrvo/study-server` when Study's set changed. Test databases
    migrate themselves.
-4. Update the mappers and wire types: `apps/autologger/server/src/ops/map.ts` and
+5. Update the mappers and wire types: `apps/autologger/server/src/ops/map.ts` and
    `apps/autologger/contract/src/entities.ts` (AutoLogger), or the module's `src/contract/`; then every op
    that reads or writes the table.
 
@@ -65,11 +67,16 @@ meta stays generated).
 Destructive changes (drop or rename a column or table): stop and confirm with the user first.
 There is no down-migration.
 
-## Verify and report
+## Verify
+
+Your own `TEST_DATABASE_URL` (a feature lead's stack provides `test_database_url`):
 
 1. `npm run typecheck`.
-2. Tests on your own `TEST_DATABASE_URL`: `npm test -w @autologger/server`; plus
-   `npm test -w @nrvo/study-server` for kernel, module or Study changes, and
-   `npm test -w @nrvo/documents` for documents changes.
+2. The tests of every app and package that owns or includes the table: AutoLogger's own table:
+   `npm test -w @autologger/server`. A kernel or module table (both apps include it):
+   `npm test -w @autologger/server` **and** `npm test -w @nrvo/study-server`, plus the package's
+   own suite (`@nrvo/kernel`, `@nrvo/knowledge`, `@nrvo/transcripts`, `@nrvo/media`). A Study
+   table: `npm test -w @nrvo/study-server`. Documents (Study only): `npm test -w @nrvo/documents` and
+   `npm test -w @nrvo/study-server`.
 3. Report: tables and columns changed, migration files generated (one per app), rows a backfill
    touched on the copy, tests run.

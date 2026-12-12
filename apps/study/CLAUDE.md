@@ -56,6 +56,10 @@ Agent workflows live in the repo's plugins: the research-wiki and survey skills 
   (`npx drizzle-kit generate` in `apps/autologger/server`); the documents module has its own
   migrations (`packages/documents/drizzle`). Never edit generated migrations.
 - Erasable TypeScript only on the server; relative imports end in `.ts`.
+- Read [../../docs/developers/recipes/add-op.md](../../docs/developers/recipes/add-op.md) (section
+  "Study") when you add or change an op and
+  [../../docs/developers/recipes/schema-change.md](../../docs/developers/recipes/schema-change.md)
+  for a table or column.
 
 ## Testing
 

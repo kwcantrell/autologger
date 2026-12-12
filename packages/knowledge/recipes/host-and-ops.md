@@ -3,11 +3,11 @@
 1. Need data the module's tables don't hold? Add a host function to `src/host.ts`, implement it in
    each app (`apps/autologger/server/src/knowledge.ts`, and Study's in
    `apps/study/server/src/hosts.ts`), and add it to the fake host in `src/host.test.ts`.
-2. A new `wiki.*` op: follow `nrvo-dev:add-op` for the op itself, defined in `src/ops/wiki.ts`
+2. A new `wiki.*` op: follow `docs/developers/recipes/add-op.md` for the op itself, defined in `src/ops/wiki.ts`
    (or `src/ops/study.ts` for Study-only ops; an op only some apps register, like `wiki.search`,
    gets its own file and inputs, as `src/ops/search.ts`) and wrapped in `variantDescribed(...)`;
    Study's description goes in `apps/study/server/src/knowledgeDescriptions.ts`.
-3. Columns or tables: `nrvo-dev:schema-change` (knowledge tables generate in both
+3. Columns or tables: `docs/developers/recipes/schema-change.md` (knowledge tables generate in both
    `apps/autologger/server` and `apps/study/server`).
 
 ## Verify

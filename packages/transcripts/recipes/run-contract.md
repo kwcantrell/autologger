@@ -24,7 +24,7 @@ Do both.
    tests validate against this file directly (no copy).
 3. **Storing**: `src/runs.ts` (`insertRun`, `runStats`). The `stt_runs` row keeps the lexical
    core (`words`, `speakers`, `spans`); the full run goes to S3 (`runBlobKey`). A new stored
-   column: `src/schema.ts`, then `nrvo-dev:schema-change` (regenerate both apps' migrations).
+   column: `src/schema.ts`, then `docs/developers/recipes/schema-change.md` (regenerate both apps' migrations).
 4. **Reading**: `src/resolve.ts` (`runWords`, `rebuildSpans`) if the field reaches turns or spans.
 5. **The job and client** (API changes): `src/stt.ts` (client, errors, retry rules, poll
    backoff), `src/sttJob.ts` (`runSttJob` submit / resume / poll / validate,

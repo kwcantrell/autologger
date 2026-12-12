@@ -58,3 +58,11 @@ this codebase clean:
 - Docs live with what they describe: platform and contributor docs in `docs/developers/`, an
   app's docs in `apps/<app>/docs/` (AutoLogger's are served at `/docs`). Keep README,
   ARCHITECTURE and CLAUDE.md files true when you change what they describe.
+
+Recipes and skills:
+
+- New op: [docs/developers/recipes/add-op.md](docs/developers/recipes/add-op.md).
+- New table, column or backfill: [docs/developers/recipes/schema-change.md](docs/developers/recipes/schema-change.md).
+- Plugins, evals and releases: [plugins/CLAUDE.md](plugins/CLAUDE.md); a new app: [docs/developers/new-app.md](docs/developers/new-app.md).
+- The `nrvo-dev:task` skill plans, builds and reviews a change through parallel feature leads that end in draft PRs.
+- The `nrvo-dev:stack` skill starts a worktree's own dev stack on fixture data (or your main one).

@@ -20,7 +20,7 @@ Everything else is platform code and lives in `packages/`:
 Test: if a second app would copy the file and change nothing but names, it is platform code.
 Move it to a package **in its own commit**, keep every app's behaviour identical (diff the op
 catalog and run every app's suite), and give the package a fake-host test rather than reaching
-into an app. A package never imports `apps/*`; Biome enforces it (see touchpoints.md).
+into an app. A package never imports `apps/*`; Biome enforces it (see [touchpoints.md](touchpoints.md)).
 
 ## server/ (`@nrvo/<name>-server`)
 
@@ -60,4 +60,4 @@ into an app. A package never imports `apps/*`; Biome enforces it (see touchpoint
 - `apps/<name>/CLAUDE.md` — layout, rules (what agents may never do, vocabulary), testing. Model:
   `apps/study/CLAUDE.md`.
 - `compose.<name>.yaml` + `.env.<name>` (never committed; documented in `apps/<name>/docs/<name>.md`).
-- A plugin for its users (`plugins/<name>`) when it has an agent workflow: `nrvo-dev:change-plugins`.
+- A plugin for its users (`plugins/<name>`) when it has an agent workflow: `plugins/CLAUDE.md`.

@@ -1,18 +1,15 @@
----
-name: add-op
-description: Add or change a capability in AutoLogger as one op in the registry — contract schema, authorization, change-log recording, realtime publish, an agent-quality description and a test. Use when a task needs a new endpoint, MCP tool, RPC call, Companion action or server behaviour. Not for new tables or columns (use `nrvo-dev:schema-change`), ops inside a module package (use that module's `CLAUDE.md`, e.g. `packages/transcripts/CLAUDE.md`), or Companion module code (read `apps/autologger/companion/CLAUDE.md`).
-argument-hint: "<what the op should do>"
----
-
 # Add an op
+
+For new or changed server behaviour in AutoLogger (`apps/autologger/server`, sections 1–5) or
+Study (`apps/study/server`, section "Study"). Ops owned by a module (`wiki.*`, `transcript.*`,
+`documents.*`, `media.*`) live in that package: read its `CLAUDE.md` and recipes. A new table or
+column comes first: [schema-change.md](schema-change.md). A screen that calls the op:
+[web-feature.md](web-feature.md). A Companion button: `apps/autologger/companion/CLAUDE.md`.
 
 Every capability is one op. HTTP RPC (`POST /api/rpc/<name>`), MCP tools (`<name>` with `.` →
 `_`) and the Companion socket all dispatch through the registry: never add a REST route for a
-feature. The rules are in the root `CLAUDE.md` and `ARCHITECTURE.md` and in
-`apps/autologger/CLAUDE.md`; this is the order of work.
-
-Ops owned by a module (`wiki.*`, `transcript.*`, `documents.*`) live in that package and follow
-its skill; Study's own ops live in `apps/study/server`. This recipe is for `apps/autologger/server`.
+feature. The rules are in the root `CLAUDE.md` and `ARCHITECTURE.md` and in each app's
+`CLAUDE.md`; this is the order of work.
 
 ## 1. Contract — `apps/autologger/contract/src/ops.ts`
 
@@ -100,11 +97,42 @@ socket) and `liveShow.ts` (show socket). Screens: `docs/developers/recipes/web-f
 - **Companion:** ops with the `companion` surface → `apps/autologger/companion/CLAUDE.md`.
 - **User plugin:** if an `autologger` plugin skill names the op, update it (`plugins/autologger`).
 
-## 6. Verify and report
+## Study — `apps/study/server`
 
-1. `npm run typecheck && npm test && npm run lint` (all workspaces; bad front matter in `docs/`
-   fails the web build).
-2. For MCP-exposed ops, have the `nrvo-dev:architecture-reviewer` agent diff the MCP tool list and read the tool as an agent sees it.
-3. If users or agents rely on the change, update the matching page under `apps/autologger/docs/guide/`,
-   `apps/autologger/docs/agents/` or `docs/developers/` (served at `/docs`) in the same PR.
-4. Report: op name, surfaces, files changed, tests run and their result.
+The same rules, in Study's files:
+
+- Input schema in `apps/study/server/src/contract.ts` (`studyOwnOpInputs`; the output type goes in
+  `StudyOpOutputs`, a bulk shape in `StudyCompactOpOutputs`). Bound every string and array.
+- `defineOp` in `apps/study/server/src/ops/study.ts` (recordings: `ops/recordings.ts`); a new file
+  is imported in `ops/index.ts` after the existing ones (that order is the MCP tool order).
+- Authorize with `requireSpace(ctx, spaceId, 'read' | 'write' | 'manage')` or `requireTeam`
+  (`apps/study/server/src/scopes.ts`); missing access is `not_found`. Trust decisions stay
+  human-only: web surface only, never `mcp` (see `apps/study/CLAUDE.md`).
+- Record writes with `ctx.record` and before/after snapshots; a new entity kind needs a
+  `registerChangeEntity` (`packages/kernel/recipes/change-entity.md`). Publish with `ctx.publish`.
+- MCP: instructions, prompts and the `destructive` pattern are in `apps/study/server/src/mcp.ts`.
+- Tests: `apps/study/server/src/*.test.ts` (`study.test.ts` is the harness to copy: real Postgres
+  in a sibling `_study` database, a signed-in actor, calls through the registry).
+  Run `npm test -w @nrvo/study-server`.
+- Web: `apps/study/web/CLAUDE.md`.
+
+## Verify
+
+Your own `TEST_DATABASE_URL` (a feature lead's stack provides `test_database_url`):
+
+1. `npm run typecheck && npm run lint` (all workspaces; bad front matter in `docs/` fails the web
+   build).
+2. The tests of every app the op reaches: `npm test -w @autologger/server` for AutoLogger's own
+   ops, `npm test -w @nrvo/study-server` for Study's own ops; an op in a module package
+   (`wiki.*`, `transcript.*`, `media.*`) runs the module's suite (`npm test -w @nrvo/knowledge`,
+   `@nrvo/transcripts` or `@nrvo/media`) plus **both** apps' suites, because both register it;
+   `documents.*` ops: `npm test -w @nrvo/documents` and Study's suite (AutoLogger does not use
+   the documents module).
+3. For an MCP-exposed op, have the `nrvo-dev:architecture-reviewer` agent diff the MCP tool list
+   and read the tool as an agent sees it. To call it on a live stack, see
+   `apps/autologger/server/recipes/mcp-smoke.md`.
+4. If users or agents rely on the change, update the matching page under
+   `apps/autologger/docs/guide/`, `apps/autologger/docs/agents/`, `apps/study/docs/` or
+   `docs/developers/` in the same PR.
+
+Report: op name, surfaces, files changed, tests run and their result.

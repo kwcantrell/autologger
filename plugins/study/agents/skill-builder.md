@@ -70,7 +70,7 @@ script, `claude plugin eval` and the history append.
    (pass→fail), with the regression rate. Then append this run to that file with one
    `printf '%s\n' '<json>' >> <file>` (never rewrite it). Self-check the description against
    the trigger cases' results for the orchestrator, which runs `plugin-dev:skill-reviewer` and `plugin-dev:plugin-validator`
-   on your draft (subagents cannot start agents).
+   on your draft (the orchestrator runs the trigger and validation gates; you do not).
 6. **Record** `evals` (the final run) and `security` with `wiki_recordGate` against the final
    revision. The `evals` details hold one line per case (`<case>: <passed>/<runs>`) and the
    pass→fail cases with the regression rate (or "no earlier run"). Record a failure as `fail`

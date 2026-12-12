@@ -192,7 +192,7 @@ the notes folder, its work folder and the eval history folder (skills.md → Eva
 drafts the page, runs evals, does the security review, records `evals` and `security`, and
 leaves `<work>/plugin`.
 
-Subagents cannot start agents, so **you** run the `trigger` and `validation` gates on each
+**You** (the orchestrator) run the `trigger` and `validation` gates on each
 builder's draft as it returns, with **at most 2 fix rounds per page** (skills.md → Orchestrator
 gates). Never weaken evals to turn a fail into a pass.
 

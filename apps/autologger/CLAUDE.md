@@ -46,6 +46,11 @@ compose.yaml, Dockerfile, deploy/Caddyfile   production deploy on one host (READ
 - Schema: edit `server/src/db/schema.ts` (or the kernel's or a module's schema), then
   `npx drizzle-kit generate` in `apps/autologger/server`; a kernel or module schema change also needs
   `npm run db:generate -w @nrvo/study-server`. Never edit generated migrations.
+- Read [../../docs/developers/recipes/add-op.md](../../docs/developers/recipes/add-op.md) when you
+  add or change an op and [../../docs/developers/recipes/schema-change.md](../../docs/developers/recipes/schema-change.md)
+  for a table or column.
+- Read [server/recipes/mcp-smoke.md](server/recipes/mcp-smoke.md) when you change an MCP-exposed
+  op or agent sign-in and want to see it the way an agent does, on a running worktree stack.
 
 ## Testing
 

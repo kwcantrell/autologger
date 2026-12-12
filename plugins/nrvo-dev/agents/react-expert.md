@@ -121,7 +121,7 @@ A short design the caller can build from:
 - Loading, empty, error, read-only and phone-width behaviour.
 - Two alternatives you rejected and why, then risks and open questions.
 
-Recommend one design. If the feature needs a new op, say so and point at `nrvo-dev:add-op`.
+Recommend one design. If the feature needs a new op, say so and point at `docs/developers/recipes/add-op.md`.
 
 ## Finish
 

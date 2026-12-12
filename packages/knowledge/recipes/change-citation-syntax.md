@@ -31,7 +31,7 @@ Two kinds, each with its own parser and index, so a change to one cannot move th
   unknown_document / no_text). Claims (`parseClaims`) read doc citations on their lines.
 
 A new kind follows the doc kind's pattern: its own parser (its syntax must not match
-`CITATION_LINK`), its own index table (`nrvo-dev:schema-change`), host functions for
+`CITATION_LINK`), its own index table (`docs/developers/recipes/schema-change.md`), host functions for
 anything outside the module, lint under `wiki.lint`'s `study` part, and a switch in
 `KnowledgeExtensions` (`src/config.ts`).
 

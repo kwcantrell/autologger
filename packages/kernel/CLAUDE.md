@@ -21,7 +21,7 @@ itself, it exports its definitions (`transcriptChangeEntities`, `documentChangeE
   writes need undo.
 - Read [recipes/job-kind.md](recipes/job-kind.md) when the worker must run a new kind of background job.
 - Read [recipes/hook.md](recipes/hook.md) when kernel code itself must change (a new hook).
-- A new table: `nrvo-dev:schema-change`; an ordinary op: `nrvo-dev:add-op`.
+- A new table: `docs/developers/recipes/schema-change.md`; an ordinary op: `docs/developers/recipes/add-op.md`.
 
 ## What the kernel is (and isn't)
 
@@ -60,7 +60,7 @@ itself, it exports its definitions (`transcriptChangeEntities`, `documentChangeE
   connections also put `kernel` on their search_path for their own raw SQL.
 - Erasable TypeScript only (Node type stripping); relative imports end in `.ts`.
 - Schema changes: edit `src/schema.ts`, then `npx drizzle-kit generate` in `apps/autologger/server` and `apps/study/server`
-  (each app owns its migrations folder; see `nrvo-dev:schema-change`). Never edit generated migrations.
+  (each app owns its migrations folder; see `docs/developers/recipes/schema-change.md`). Never edit generated migrations.
 
 ## Testing
 

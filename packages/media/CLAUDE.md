@@ -11,7 +11,7 @@ design is `docs/developers/platform-modules.md` (step 4 and "Step 4 as built"); 
 - Read [recipes/add-import-path.md](recipes/add-import-path.md) when recordings should arrive a new
   way (a podcast feed, a Zoom or Drive link, a new local-helper flow), or when media's host
   functions or key layout change.
-- A table change on its own: `nrvo-dev:schema-change`; transcription: `packages/transcripts`.
+- A table change on its own: `docs/developers/recipes/schema-change.md`; transcription: `packages/transcripts`.
 
 ## Vocabulary
 

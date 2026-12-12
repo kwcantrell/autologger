@@ -1,10 +1,9 @@
----
-name: new-app
-description: Create a new app on the Nrvo platform (a variant like Study, built from the kernel and the media, transcripts, knowledge and documents modules) under apps/<name>/ — server, web, its own database, MCP endpoint, dev stack, tests, CI, docs and plugin skill — or move an existing app into that layout (one folder per app). Use for "start a new app/variant", "make a Student app", "scaffold an app like Study", "move AutoLogger into apps/autologger", or when deciding what a new product on the platform needs. Not for a feature inside an existing app (use `nrvo-dev:add-op`, or read `docs/developers/recipes/web-feature.md` for screens), a new shared module or package (read `packages/kernel/CLAUDE.md` and the module CLAUDE.md files), or running an app locally (use `nrvo-dev:stack`).
-argument-hint: "<app name and what it is for> | move <app>"
----
-
 # New app
+
+For a new product on the platform (a variant like Study). A feature inside an existing app: the
+app's `CLAUDE.md`, [recipes/add-op.md](recipes/add-op.md) and
+[recipes/web-feature.md](recipes/web-feature.md). A new shared module: `packages/kernel/CLAUDE.md`
+and the module `CLAUDE.md` files. Running an app locally: the `nrvo-dev:stack` skill.
 
 An **app** (a variant) is one product on the platform: its own domain words, database, users,
 web UI, MCP endpoint and Claude plugin, built from shared code it never forks. Everything one app
@@ -30,13 +29,6 @@ from it, not from memory. AutoLogger (`apps/autologger`) is the reference for th
 ARCHITECTURE, docs, compose file and Dockerfile. Read `docs/developers/platform-modules.md` and
 `apps/study/CLAUDE.md` first.
 
-Two modes — pick one and say which:
-
-- **New app** (§1–§6): a product that doesn't exist yet.
-- **Move an app** into this layout (an app spread over several top-level folders): skip §1 (a
-  move keeps the name, package names, schema, cookie prefix, ports and ops), follow
-  [move.md](move.md) instead of §2–§3, then §4–§6 here.
-
 ## 1. Decide, then write the brief
 
 Write these down (in the PR description or `apps/<name>/docs/<name>.md`) before any code. Ask the
@@ -55,7 +47,7 @@ user for the ones you can't infer; don't invent product decisions.
 
 ## 2. Server — `apps/<name>/server`
 
-Build it file by file from [anatomy.md](anatomy.md), in this order: `env.ts` → `schema.ts`
+Build it file by file from [new-app/anatomy.md](new-app/anatomy.md), in this order: `env.ts` → `schema.ts`
 (own `pgSchema`) → `contract.ts` → `kernel.ts` (Register/Names augmentation, `configureKernel`,
 job kinds) → `db.ts` (search_path lists every schema) → `scopes.ts` → module hosts → `ops/` →
 `mcp.ts` (name, instructions written for an agent, prompts) → `app.ts` → `main.ts` / `worker.ts` /
@@ -67,7 +59,7 @@ missing access answers `not_found`.
 
 ## 3. Web — `apps/<name>/web`
 
-Copy Study's `web/` skeleton (see anatomy.md): `vite.config.ts` (own port, proxy to the app's
+Copy Study's `web/` skeleton (see new-app/anatomy.md): `vite.config.ts` (own port, proxy to the app's
 API), `styles.css` (imports `@nrvo/ui/styles.css`, sets the app's accent), the
 `UiAdapter` in `adapter.ts` (links and URLs come from the app, never from `packages/ui`), a typed
 `api.ts` over the app's contract, `App.tsx` with sign-in, the app shell and routes. The shared
@@ -78,20 +70,18 @@ region scrolls (`min-h-0 flex-1 overflow-y-auto`), or long pages are cut off. Us
 ## 4. Wire it into the repo
 
 Every place outside the app folder that names an app is listed in
-[touchpoints.md](touchpoints.md): workspaces, Biome import rules, compose file and env example,
+[new-app/touchpoints.md](new-app/touchpoints.md): workspaces, Biome import rules, compose file and env example,
 Dockerfile, CI, `.gitignore`, the root README's apps table and the root ARCHITECTURE's layout,
 the docs site, plugin skills and the marketplace. Go
-through all of it; then `git grep` for the old paths (move) or for a sibling app's name (new) to
-catch what the list missed, and add what you found to touchpoints.md.
+through all of it; then `git grep` for a sibling app's name to catch what the list missed, and add what you found to new-app/touchpoints.md.
 
 ## 5. Verify — every box, with output
 
 - [ ] `npm install` at the root links the new workspaces; `npm run typecheck`; `npx biome check .`
 - [ ] Server tests: `npm test -w @nrvo/<name>-server` (own sibling test database, like
-      Study's `vitest.config.ts`); the whole suite still passes for every other app.
+      Study's `vitest.config.ts`); `npm test -w @autologger/server`, `npm test -w @nrvo/study-server`
+      and every package suite the new app's wiring touched still pass.
 - [ ] `npm run build -w @nrvo/<name>-web` (and every other web app that shares packages/ui).
-- [ ] Moves only: the op catalog is byte-identical (`listOps` / MCP `tools/list` diffed before and
-      after) and migrations are unchanged (`git diff --stat` shows renames only under `drizzle/`).
 - [ ] The dev stack boots from a clean checkout following the docs exactly: migrate, seed, API,
       worker, Vite; dev sign-in works; `/healthz` answers; MCP `tools/list` shows the app's tools
       under its server name (curl `POST /mcp` with a personal access token).
@@ -105,7 +95,6 @@ failing check.
 
 ## 6. Report and hand off
 
-Summarise the decisions (§1), what was created or moved, each check with its result, and what
-is left. File deferred work with `nrvo-dev:file-issue`. Update `docs/developers/platform-modules.md`
-(module map) and record anything this skill got wrong or missed in its own files
-(`nrvo-dev:change-plugins`).
+Summarise the decisions (§1), what was created, each check with its result, and what is left.
+File deferred work with `nrvo-dev:file-issue`. Update `docs/developers/platform-modules.md`
+(module map) and record anything this guide got wrong or missed in its own files.

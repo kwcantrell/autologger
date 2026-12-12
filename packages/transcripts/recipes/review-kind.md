@@ -15,7 +15,7 @@ Paths are in `packages/transcripts` unless named otherwise.
 ## An edit kind (a write)
 
 1. Schema: the `transcript_edits.kind` text enum in `src/schema.ts` (today `text`, `speaker`).
-   TypeScript only, but run generate as `nrvo-dev:schema-change` says to confirm.
+   TypeScript only, but run generate as `docs/developers/recipes/schema-change.md` says to confirm.
 2. Core (pure, `src/core.ts`): how the edit applies to words (`applyEdit`) and how it re-anchors
    onto a new run (`reanchor`: match `fromText` near its time; `satisfied` when the run already
    says it; `conflict` otherwise, never applied blindly). Unit-test in `src/core.test.ts`,

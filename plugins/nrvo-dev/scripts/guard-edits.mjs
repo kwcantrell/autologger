@@ -98,7 +98,7 @@ if (migrations && !isCustomMigration(migrations.outDir)) {
   console.error(
     `${rel} is a generated migration. Edit the schema file its drizzle config lists ` +
       `(${where}/drizzle.config.*) and run \`npx drizzle-kit generate --name <change>\` in ${where} ` +
-      'instead (see the schema-change skill). For a data migration, `generate --custom` creates a ' +
+      'instead (see docs/developers/recipes/schema-change.md). For a data migration, `generate --custom` creates a ' +
       'file you may edit.',
   );
   process.exit(2);

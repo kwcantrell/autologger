@@ -19,7 +19,7 @@ Pick the app (or both) that should offer the path; the downloader and storage st
 1. **Origin.** A new value goes in the enum of the app that offers it (table above). For
    AutoLogger it is the module's `audio_segments` enum, so it reaches Study's database too:
    **regenerate both apps' migrations** (`npx drizzle-kit generate` in `apps/autologger/server`,
-   `npm run db:generate -w @nrvo/study-server`; `nrvo-dev:schema-change`). TypeScript-only enum
+   `npm run db:generate -w @nrvo/study-server`; `docs/developers/recipes/schema-change.md`). TypeScript-only enum
    changes produce no SQL; run generate to confirm.
 2. **Downloader.** Tool code (a CLI wrapper, an HTTP fetch) goes in `packages/media/src/` next to
    `youtube.ts`, with its settings in `MediaSettings` (`src/config.ts`) and the env mapping in the
@@ -28,7 +28,7 @@ Pick the app (or both) that should offer the path; the downloader and storage st
 3. **Storage.** Store under `recordingKeyFor(sessionId, recordingId, ext)` (`src/keys.ts`) with
    `@nrvo/kernel/storage` (`putObjectFromFile`; `presignUploadTarget` for browser
    multipart uploads). Keys stay inside the source's prefix so a delete and the sweep find them.
-4. **Op and job.** An op in the app's ops file (`nrvo-dev:add-op`: authorize with the app's
+4. **Op and job.** An op in the app's ops file (`docs/developers/recipes/add-op.md`: authorize with the app's
    wrapper, record the change, agent-quality description) that enqueues a job:
    - Add the kind to the app's `JOB_KINDS` (table above) and register its handler.
    - AutoLogger: enqueue with `enqueueJob` (`apps/autologger/server/src/media/jobs.ts`) and handle

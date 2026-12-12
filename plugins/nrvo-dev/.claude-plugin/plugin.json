@@ -1,7 +1,7 @@
 {
   "name": "nrvo-dev",
-  "version": "3.0.9",
-  "description": "Build Nrvo and its apps (the kernel, modules, AutoLogger and Study): onboarding and the idea-to-PR workflow, one guide per area of the code (ops, schema, kernel, knowledge, transcripts, media, documents, stt, UI, web, Companion, plugins), the dev stack, architecture-review, the qa agent (smoke, visual and break modes on the worktree's own stack), UI-design, React and stt-eval agents, hooks that protect generated migrations and secrets and keep follow-ups tracked, and a shadcn/ui MCP connection. Depends on four pinned React skill plugins; the impeccable design plugin is an optional companion.",
+  "version": "4.0.0",
+  "description": "Build Nrvo and its apps (the kernel, modules, AutoLogger and Study): four skills (task, stack, start-here, file-issue) cover the idea-to-PR workflow with parallel feature leads, worktree dev stacks on fixture data, the first tour and issue filing; agents (feature-lead, architecture-reviewer, docs-auditor, qa, react-expert, ui-designer, stt-eval-runner); hooks that protect generated migrations and secrets, keep follow-ups tracked and gate feature-lead reviews; and a shadcn/ui MCP connection. Guidance for each code area lives in its CLAUDE.md and recipes. Depends on four pinned React skill plugins; the impeccable design plugin is an optional companion.",
   "author": {
     "name": "Nrvo"
   },

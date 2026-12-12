@@ -17,8 +17,8 @@ AutoLogger does not use this module; the Study app (`apps/study`) does (`apps/st
   allowlist source (a feed format or search API that yields documents).
 - Host needs (spaces, access, realtime, jobs, storage keys, approval policy): add to
   `DocumentsHost` (`src/host.ts`) and implement it in Study (`apps/study/server/src`).
-- Tables: edit `src/schema.ts`, then generate in `packages/documents` (`nrvo-dev:schema-change`).
-- Ops (`src/ops/documents.ts`): `nrvo-dev:add-op` for the shape. Approve, reject and
+- Tables: edit `src/schema.ts`, then generate in `packages/documents` (`docs/developers/recipes/schema-change.md`).
+- Ops (`src/ops/documents.ts`): `docs/developers/recipes/add-op.md` for the shape. Approve, reject and
   `sources.save` stay web-only with `manage`; agents may only propose.
 - Wiki pages and `@doc` citation syntax belong to `packages/knowledge`; running Study locally is
   `nrvo-dev:stack`.

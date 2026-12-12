@@ -13,14 +13,14 @@ the module boundary). Same shape as `packages/knowledge`.
 - Read [recipes/run-contract.md](recipes/run-contract.md) when a field of the TranscriptRun format
   or the stt API (profiles, jobs, error codes, statuses) changes. Its other half is
   `apps/stt/recipes/contract-change.md`; one PR.
-- A new table or column: `nrvo-dev:schema-change`; an ordinary op: `nrvo-dev:add-op`; fixing one
+- A new table or column: `docs/developers/recipes/schema-change.md`; an ordinary op: `docs/developers/recipes/add-op.md`; fixing one
   transcript through MCP: `autologger:transcript-cleanup`.
 
 Anything else in the module:
 
 1. **An op**: `transcript.*` definitions live in `src/transcriptOps.ts` (unregistered, so a
    variant can wrap them: Study's `recordings.*`), registered under their own names by
-   `src/ops/transcript.ts`. Follow `nrvo-dev:add-op`; MCP tool names are public, never rename one.
+   `src/ops/transcript.ts`. Follow `docs/developers/recipes/add-op.md`; MCP tool names are public, never rename one.
 2. **Data outside the nine tables**: add a host function to `src/host.ts`, implement it in
    `apps/autologger/server/src/transcripts.ts` and Study's `studyTranscriptsHost`
    (`apps/study/server/src/recordings.ts`), and add it to the fake host in `src/host.test.ts`.

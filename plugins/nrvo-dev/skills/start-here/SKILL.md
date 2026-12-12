@@ -65,22 +65,21 @@ TypeScript only.
 
 ## 5. Run it
 
-Start AutoLogger's stack with the `nrvo-dev:stack` skill (`up` in a worktree; `main start` for your own). In short:
-`docker compose -f compose.dev.yaml up -d`, `cp .env.example .env`, `npm install`,
-`npm run dev:server`, `npm run dev:worker -w @autologger/server`, `npm run dev:web`. Sign in at
-http://localhost:5173 with any email (dev login; the first account is the admin).
+Start AutoLogger with the `nrvo-dev:stack` skill: `up` in a worktree (a private stack on fixture
+data), or `main start` for the contributor's own servers. Sign in with the dev login that skill
+prints. Do not repeat its commands here.
 
 ## 6. Prove it works
 
-```bash
-docker exec <postgres container> createdb -U autologger autologger_test   # once
-npm run typecheck
-npm test -w @autologger/server
-```
+Run the tests the area's `CLAUDE.md` names: for AutoLogger `npm run typecheck` and
+`npm test -w @autologger/server` (it needs a Postgres test database; `apps/autologger/CLAUDE.md`
+says which, and the `stack` result gives a `test_database_url` in a worktree).
 
 Done when both pass. If one fails on a clean `main`, file it with `nrvo-dev:file-issue`.
 
 ## 7. Next
 
 Offer a starter task (`first-tasks.md`), and point at `nrvo-dev:task` for the
-workflow from idea to PR.
+workflow from idea to PR. Questions about one area (the kernel, a module, the web apps, stt, the
+plugins) are answered by that folder's `CLAUDE.md` and `recipes/`: point at it, don't summarise
+it here.

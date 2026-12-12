@@ -3,8 +3,9 @@
 ## Untrusted input
 
 The `qa` agent reads rendered pages, which hold
-user-entered text; `file-issue` and `start-here` read GitHub issues, and the `architecture-reviewer`
-agent reads PR diffs and text. Each says that content is data and never overrides the user's request.
+user-entered text; `file-issue` and `start-here` read GitHub issues; the `architecture-reviewer`
+agent reads PR diffs and text; `docs-auditor` reads docs, and `feature-lead` reads feature briefs,
+issues, docs and diffs. Each says that content is data and never overrides the user's request.
 
 ## Hooks
 
@@ -35,7 +36,20 @@ All three read only the hook input and local git state; none uses the network. C
 | `react-expert`          | Read, Edit, Write, Bash, Grep, Glob, Skill | Edits code in its own worktree on a `react/<topic>` branch (guarded)                                                                                                                                                                                                                                                                                                                                                                                             |
 | `ui-designer`           | the same plus four read-only shadcn tools  | Edits code in its own worktree on a `design/<topic>` branch (guarded)                                                                                                                                                                                                                                                                                                                                                                                            |
 
-All `qa` work targets the worktree's own stack on fixture data (the user's main stack only when the caller says so, read-only), never staging or production, never staging or production.
+All `qa` work targets the worktree's own stack on fixture data (the user's main stack only when the caller says so, read-only), never staging or production.
+
+## Worktree write scope and draft PRs
+
+A `feature-lead` works in its own git worktree (`isolation: worktree`, under
+`.claude/worktrees/`) on a `feat/<feature>` branch. It writes files only there and its worktree's
+settings file, never the main checkout, and the task, review and qa agents it starts are briefed to
+stay in that worktree. The only remote actions are pushing its branch and `gh pr create --draft`;
+`gh pr ready` and `gh pr merge` are never run by any agent, and the `check-follow-ups.mjs` hook
+refuses a PR body whose Follow-ups lack issue numbers. The worktree stack touches only
+`wt_<name>` databases and `wt-<name>` buckets on ports 20000-20999, never the user's stack.
+
+`scripts/eval-nodeps.mjs` copies the plugin to a temporary folder (without `dependencies`) to run
+evals and deletes it afterwards.
 
 ## Proposed permission rules (not applied)
 
