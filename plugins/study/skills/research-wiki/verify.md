@@ -1,8 +1,8 @@
 # Citation check (step 7)
 
 `wiki_lint` proves a quote still exists; it does not prove the quote says what the claim says.
-This check samples claims and judges that, so the report can give a citation recall and
-precision for the run.
+This check samples claims and judges that, so the report can give citation recall (strict and
+combined) and precision for the run.
 
 ## Sample
 
@@ -24,20 +24,23 @@ For each claim, for each citation on its line (at most 3):
   versions and conditions), `partial` (some of it, or a weaker or narrower form) or `none`.
 - Per claim, `citationNeeded`: `true` unless the claim only defines a term or restates its own
   page's heading (almost every claim needs one).
+- Per claim, `together`: `full` when its citations taken together state everything it says,
+  else `partial` or `none`.
 
 Append one JSON object per claim to `<notes>/citation-check.jsonl`:
 
 ```text
-{"page": "Prompt caching", "claim": "claim-4", "citationNeeded": true, "citations": [{"ref": "@doc:doc_ab12", "supports": "full"}, {"ref": "@doc:doc_cd34", "supports": "partial"}]}
+{"page": "Prompt caching", "claim": "claim-4", "citationNeeded": true, "together": "full", "citations": [{"ref": "@doc:doc_ab12", "supports": "full"}, {"ref": "@doc:doc_cd34", "supports": "partial"}]}
 ```
 
 ## Scores
 
-- **Citation recall** = claims with `citationNeeded` whose citations together support them fully
-  (at least one `full`) ÷ claims with `citationNeeded`.
+- **Strict recall** = claims with `citationNeeded` and at least one `full` citation ÷ claims
+  with `citationNeeded`.
+- **Combined recall** = the same with `together: full` in place of one `full` citation.
 - **Citation precision** = citations judged `full` or `partial` ÷ all citations judged.
 
-Report both with the sample size in `report.md`, and list every `none` and `partial` as
+Report all three with the sample size in `report.md`, and list every `none` and `partial` as
 `Page#claim-N — citation — why`. Do not fix them in this step (claim pages are frozen after
 Synthesize): they are the next run's Synthesize work, and a claim a skill cites goes under
 **Skills** as a risk to its gates.

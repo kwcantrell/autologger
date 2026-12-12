@@ -341,9 +341,12 @@ export const STUDY_KNOWLEDGE_CONFIG = {
     claimKinds: ['practice', 'pattern', 'risk'],
     skillKinds: { skill: 'skill', agent: 'agent' },
     themeKind: 'theme',
+    sourceKind: 'source',
   },
   // The wiki_* tool descriptions in Study's words (AutoLogger keeps the module's).
   descriptions: STUDY_WIKI_DESCRIPTIONS,
+  // Source pages describe recordings and their transcripts on purpose (#476).
+  toolWords: false,
 } as const;
 
 configureDocuments(studyDocumentsHost);

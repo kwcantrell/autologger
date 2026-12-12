@@ -61,6 +61,10 @@ Sections worth citing, as `§<path> <heading>` — what each says, one line.
 - [[Page#claim-N]] — one line on how
 ```
 
+Under `## Contradicts` only list items count (write "None found." with no links when there are
+none). Mark an entry that narrows a claim rather than contradicting it `(qualifies)` or
+`(partial)`. The synthesizer owning a claim may move its entry between Supports and Contradicts.
+
 For a recording use `**Recording:** [<title>](<YouTube URL>) · **Speaker:** … · **Transcript:**
 <date>` in place of Document/Snapshot, and `Covers` as time ranges with citations.
 
@@ -75,7 +79,8 @@ In `## Claims` of practice, pattern and risk pages, one list item per claim, on 
 - `tags` only when the claim affects cost or latency (skills citing it must mention it in
   Notes). Omit the field otherwise.
 - **Evidence:** at least one `primary` or `reputable` citation, or two `community` ones.
-  Recording citations count as community.
+  Recording citations count as community; community citations from one publisher (same
+  registrable domain) count as one.
 - **At most 3 citations per claim** (lint reports more). The strongest stay: `primary` before `reputable` before
   `community`, then the newest snapshot. The others remain on their source pages' Supports
   lists (`[[Page#claim-N]]`), so nothing is lost.
