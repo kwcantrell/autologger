@@ -20,6 +20,7 @@ import {
   openSync,
   readFileSync,
   rmSync,
+  statSync,
   writeFileSync,
 } from 'node:fs';
 import { dirname, join, resolve, sep } from 'node:path';
@@ -55,18 +56,41 @@ const APPS = {
   },
 };
 
-function appConfig(repoRoot, app) {
+// Reads only the two S3 credential keys from an env file (never anything else).
+export function envFileS3(file) {
+  if (!existsSync(file)) return {};
+  const out = {};
+  for (const line of readFileSync(file, 'utf8').split('\n')) {
+    const m = /^\s*(?:export\s+)?(S3_ACCESS_KEY_ID|S3_SECRET_ACCESS_KEY)\s*=\s*(.*?)\s*$/.exec(
+      line,
+    );
+    if (m) out[m[1]] = m[2].replace(/^(["'])(.*)\1$/, '$2');
+  }
+  return out;
+}
+
+// S3 credentials: main settings, then the main checkout's env file, then the compose defaults.
+function appConfig(repoRoot, app, envRoot = repoRoot) {
   const base = APPS[app];
   if (!base) throw new Error(`unknown app: ${app}`);
-  const o = mainSettings(repoRoot).apps?.[app] ?? {};
+  const settings = mainSettings(repoRoot);
+  const o = settings.apps?.[app] ?? {};
+  const env = envFileS3(join(envRoot, app === 'study' ? '.env.study' : '.env'));
   return {
     ...base,
     container: o.postgres ?? base.container,
     pgPort: o.pg_port ?? base.pgPort,
     s3: o.s3 ?? base.s3,
-    s3Key: o.s3_key ?? base.s3Key,
-    s3Secret: o.s3_secret ?? base.s3Secret,
+    s3Key: o.s3_key ?? env.S3_ACCESS_KEY_ID ?? base.s3Key,
+    s3Secret: o.s3_secret ?? env.S3_SECRET_ACCESS_KEY ?? base.s3Secret,
+    fixtureRef: settings.fixture_ref ?? 'origin/main',
   };
+}
+
+export function assertRef(ref) {
+  if (typeof ref !== 'string' || ref === '' || ref.startsWith('-'))
+    throw new Error(`bad git ref: ${ref}`);
+  return ref;
 }
 
 const git = (cwd, args) =>
@@ -75,6 +99,7 @@ const git = (cwd, args) =>
 // sha256 (16 hex) over the app's fixture scripts and migration folders at `ref` (git ls-tree -r:
 // mode, blob and path of every file), so the key moves when the seed or the schema does.
 export function fixtureKey(repoRoot, app, ref = 'origin/main') {
+  assertRef(ref);
   const cfg = APPS[app];
   if (!cfg) throw new Error(`unknown app: ${app}`);
   const lines = [];
@@ -91,6 +116,7 @@ export function fixtureKey(repoRoot, app, ref = 'origin/main') {
 // Default command runner: execFile semantics through spawn, output to opts.log (appended),
 // optional stdinFile / stdoutFile. Resolves { stdout } (empty when stdoutFile is set).
 export function defaultRun(cmd, args, opts = {}) {
+  const timeoutMs = opts.timeoutMs ?? 15 * 60 * 1000;
   return new Promise((resolvePromise, reject) => {
     const stdoutFd = opts.stdoutFile ? openSync(opts.stdoutFile, 'w') : null;
     const child = spawn(cmd, args, {
@@ -98,9 +124,21 @@ export function defaultRun(cmd, args, opts = {}) {
       env: opts.env ?? process.env,
       stdio: [opts.stdinFile ? 'pipe' : 'ignore', stdoutFd ?? 'pipe', 'pipe'],
     });
+    const timer = setTimeout(() => {
+      child.kill('SIGKILL');
+      reject(new Error(`${cmd} timed out after ${timeoutMs} ms`));
+    }, timeoutMs);
     if (opts.stdinFile) {
       const input = createReadStream(opts.stdinFile);
-      input.on('error', reject);
+      input.on('error', (e) => {
+        child.kill();
+        reject(e);
+      });
+      // an early-exiting reader (docker exec failing) closes the pipe: EPIPE is its failure, not ours
+      child.stdin.on('error', (e) => {
+        input.destroy();
+        reject(e);
+      });
       input.pipe(child.stdin);
     }
     let stdout = '';
@@ -115,8 +153,12 @@ export function defaultRun(cmd, args, opts = {}) {
       stderr = (stderr + d).slice(-2000);
       if (opts.log) appendFileSync(opts.log, d);
     });
-    child.on('error', reject);
+    child.on('error', (e) => {
+      clearTimeout(timer);
+      reject(e);
+    });
     child.on('close', (code) => {
+      clearTimeout(timer);
       if (stdoutFd !== null) closeSync(stdoutFd);
       if (code === 0) resolvePromise({ stdout });
       else
@@ -140,13 +182,56 @@ function assertBucket(name) {
   return name;
 }
 
+// Exclusive per-app lock: a directory holding the owner's pid; a dead owner's lock is taken over.
+async function withLock(lockDir, fn, { waitMs = 30 * 60 * 1000, pollMs = 100 } = {}) {
+  const started = Date.now();
+  for (;;) {
+    try {
+      mkdirSync(lockDir);
+      writeFileSync(join(lockDir, 'pid'), String(process.pid));
+      break;
+    } catch (e) {
+      if (e.code !== 'EEXIST') throw e;
+      let pid = null;
+      try {
+        pid = Number(readFileSync(join(lockDir, 'pid'), 'utf8'));
+      } catch {}
+      let alive = true;
+      if (pid) {
+        try {
+          process.kill(pid, 0);
+        } catch (err) {
+          alive = err.code === 'EPERM';
+        }
+      } else {
+        // the owner may be between mkdir and writing its pid
+        alive = Date.now() - started < 2000 || !(await stale(lockDir));
+      }
+      if (!alive) {
+        rmSync(lockDir, { recursive: true, force: true });
+        continue;
+      }
+      if (Date.now() - started > waitMs) throw new Error(`timed out waiting for ${lockDir}`);
+      await new Promise((r) => setTimeout(r, pollMs));
+    }
+  }
+  try {
+    return await fn();
+  } finally {
+    rmSync(lockDir, { recursive: true, force: true });
+  }
+}
+async function stale(lockDir) {
+  return Date.now() - statSync(lockDir).mtimeMs > 10_000;
+}
+
 function lockSha(file) {
   return existsSync(file) ? createHash('sha256').update(readFileSync(file)).digest('hex') : null;
 }
 
 export async function ensureFixture(repoRoot, app, opts = {}) {
-  const cfg = appConfig(repoRoot, app);
-  const ref = opts.ref ?? 'origin/main';
+  const cfg = appConfig(repoRoot, app, opts.envRoot);
+  const ref = assertRef(opts.ref ?? cfg.fixtureRef);
   const run = opts.run ?? defaultRun;
   const data = resolve(resolveDataDir(opts.dataDir));
   const s3 = opts.s3 ?? makeS3({ endpoint: cfg.s3, key: cfg.s3Key, secret: cfg.s3Secret });
@@ -159,36 +244,44 @@ export async function ensureFixture(repoRoot, app, opts = {}) {
   const pg = (...args) => ['exec', cfg.container, ...args];
   const pgArgs = (tool, ...rest) => pg(tool, '-U', cfg.user, ...rest);
 
-  if (!existsSync(join(dir, 'done'))) {
-    await build();
-  }
-  const exists = await run(
-    'docker',
-    pgArgs(
-      'psql',
-      '-d',
-      'postgres',
-      '-tAc',
-      `select 1 from pg_database where datname = '${template}'`,
-    ),
-    { log },
-  );
-  if (!exists.stdout.trim()) {
-    await run('docker', pgArgs('createdb', template), { log });
+  const exists = async (name) =>
+    (
+      await run(
+        'docker',
+        pgArgs(
+          'psql',
+          '-d',
+          'postgres',
+          '-tAc',
+          `select 1 from pg_database where datname = '${assertDb(name)}'`,
+        ),
+        { log },
+      )
+    ).stdout.trim() !== '';
+
+  await withLock(join(data, 'fixture', app, '.lock'), async () => {
+    if (!existsSync(join(dir, 'done'))) await build();
+    if (await exists(template)) return;
+    // restore under a temporary name and rename once complete: the final name means "complete"
+    const tmp = assertDb(`${template}_tmp`);
+    await run('docker', pgArgs('dropdb', '--if-exists', tmp), { log });
+    await run('docker', pgArgs('createdb', tmp), { log });
     try {
       await run(
         'docker',
-        ['exec', '-i', cfg.container, 'pg_restore', '-U', cfg.user, '-d', template, '--no-owner'],
-        {
-          stdinFile: join(dir, 'dump.pgc'),
-          log,
-        },
+        ['exec', '-i', cfg.container, 'pg_restore', '-U', cfg.user, '-d', tmp, '--no-owner'],
+        { stdinFile: join(dir, 'dump.pgc'), log },
+      );
+      await run(
+        'docker',
+        pgArgs('psql', '-d', 'postgres', '-c', `alter database ${tmp} rename to ${template}`),
+        { log },
       );
     } catch (e) {
-      await run('docker', pgArgs('dropdb', '--if-exists', template), { log });
+      await run('docker', pgArgs('dropdb', '--if-exists', tmp), { log }).catch(() => {});
       throw e;
     }
-  }
+  });
   return { key, template, dir };
 
   async function build() {
@@ -196,6 +289,7 @@ export async function ensureFixture(repoRoot, app, opts = {}) {
     const scratchDb = assertDb(`nrvo_fixture_build_${key}`);
     const bucket = assertBucket(`nrvo-fixture-${key}`);
     mkdirSync(dirname(work), { recursive: true });
+    writeFileSync(log, '');
     for (const f of ['dump.pgc', 'answers.json', 'meta.json'])
       rmSync(join(dir, f), { force: true });
     rmSync(join(dir, 'objects'), { recursive: true, force: true });
@@ -205,7 +299,7 @@ export async function ensureFixture(repoRoot, app, opts = {}) {
       await run('git', ['-C', repoRoot, 'worktree', 'prune'], { log });
       await run('git', ['-C', repoRoot, 'worktree', 'add', '--detach', work, ref], { log });
     } else {
-      await run('git', ['-C', work, 'checkout', '--detach', ref], { log });
+      await run('git', ['-C', work, 'checkout', '--detach', ref, '--'], { log });
     }
     // 2. dependencies
     const sha = lockSha(join(work, 'package-lock.json'));

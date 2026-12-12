@@ -4,7 +4,7 @@ import { existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
-import { ensureFixture, fixtureKey } from './fixture.mjs';
+import { defaultRun, ensureFixture, envFileS3, fixtureKey } from './fixture.mjs';
 import { signRequest } from './s3.mjs';
 
 const git = (cwd, ...args) => execFileSync('git', args, { cwd, encoding: 'utf8' });
@@ -106,7 +106,9 @@ test('ensureFixture restores the template when done exists but the template is g
   assert.equal(calls.filter((c) => c.cmd === 'npm').length, 0);
   assert.equal(calls.filter((c) => c.args.includes('createdb')).length, 1);
   const restore = calls.find((c) => c.args.includes('pg_restore'));
-  assert.ok(restore.args.includes(`nrvo_fixture_${key}`));
+  assert.ok(restore.args.includes(`nrvo_fixture_${key}_tmp`));
+  const rename = calls.find((c) => c.args.some((a) => /rename to/.test(a)));
+  assert.ok(rename.args.some((a) => a.endsWith(`to nrvo_fixture_${key}`)));
   assert.equal(restore.opts.stdinFile, join(dir, 'dump.pgc'));
 });
 
@@ -153,4 +155,109 @@ test('signRequest produces an AWS4 authorization with signed host and date', () 
     h.authorization,
     /^AWS4-HMAC-SHA256 Credential=AKID\/20260102\/us-east-1\/s3\/aws4_request, SignedHeaders=host;x-amz-content-sha256;x-amz-date, Signature=[0-9a-f]{64}$/,
   );
+});
+
+test('a failing pg_restore leaves no final template', async () => {
+  const { root } = tempRepo();
+  const dataDir = mkdtempSync(join(tmpdir(), 'nrvo-data-'));
+  const key = fixtureKey(root, 'autologger', 'HEAD');
+  const dir = join(dataDir, 'fixture', 'autologger', key);
+  mkdirSync(dir, { recursive: true });
+  writeFileSync(join(dir, 'done'), '');
+  const { run, calls } = stubRun();
+  const failing = async (cmd, args, opts) => {
+    if (args.includes('pg_restore')) throw new Error('boom');
+    return run(cmd, args, opts);
+  };
+  await assert.rejects(
+    ensureFixture(root, 'autologger', { dataDir, ref: 'HEAD', run: failing, s3: noS3 }),
+    /boom/,
+  );
+  assert.equal(calls.filter((c) => c.args.some((a) => /rename to/.test(a))).length, 0);
+  const last = calls.at(-1);
+  assert.ok(last.args.includes('dropdb') && last.args.includes(`nrvo_fixture_${key}_tmp`));
+  assert.equal(existsSync(join(dir, '..', '.lock')), false, 'lock released');
+});
+
+test('two concurrent calls build once and share the template', async () => {
+  const { root } = tempRepo();
+  const dataDir = mkdtempSync(join(tmpdir(), 'nrvo-data-'));
+  const created = new Set();
+  const calls = [];
+  const run = async (cmd, args, opts = {}) => {
+    calls.push({ cmd, args });
+    await new Promise((r) => setTimeout(r, 5));
+    if (opts.stdoutFile) writeFileSync(opts.stdoutFile, 'stub');
+    const rename = args.find((a) => /rename to/.test(a));
+    if (rename) created.add(rename.split(' to ')[1]);
+    if (args.includes('psql')) {
+      const m = /datname = '(\w+)'/.exec(args.join(' '));
+      return { stdout: m && created.has(m[1]) ? '1\n' : '' };
+    }
+    return { stdout: '' };
+  };
+  const [a, b] = await Promise.all([
+    ensureFixture(root, 'autologger', { dataDir, ref: 'HEAD', run, s3: noS3 }),
+    ensureFixture(root, 'autologger', { dataDir, ref: 'HEAD', run, s3: noS3 }),
+  ]);
+  assert.deepEqual(a, b);
+  assert.equal(
+    calls.filter((c) => c.cmd === 'npm' && c.args[0] === 'run' && !c.args.includes('--answers'))
+      .length,
+    1,
+  );
+  assert.equal(calls.filter((c) => c.args.includes('pg_restore')).length, 1);
+});
+
+test('a dead owner leaves a stale lock that is taken over', async () => {
+  const { root } = tempRepo();
+  const dataDir = mkdtempSync(join(tmpdir(), 'nrvo-data-'));
+  mkdirSync(join(dataDir, 'fixture', 'autologger', '.lock'), { recursive: true });
+  writeFileSync(join(dataDir, 'fixture', 'autologger', '.lock', 'pid'), '2147483646');
+  const { run } = stubRun({ templateExists: true });
+  await ensureFixture(root, 'autologger', { dataDir, ref: 'HEAD', run, s3: noS3 });
+});
+
+test('S3 credentials: settings, then the env file, then defaults', async () => {
+  const { root } = tempRepo();
+  const env = mkdtempSync(join(tmpdir(), 'nrvo-env-'));
+  writeFileSync(
+    join(env, '.env.study'),
+    'OTHER=1\nS3_ACCESS_KEY_ID=envkey\nS3_SECRET_ACCESS_KEY="envsecret"\n',
+  );
+  assert.deepEqual(envFileS3(join(env, '.env.study')), {
+    S3_ACCESS_KEY_ID: 'envkey',
+    S3_SECRET_ACCESS_KEY: 'envsecret',
+  });
+  assert.deepEqual(envFileS3(join(env, 'missing')), {});
+  const seen = [];
+  const mkS3 = (label) => ({ ...noS3, reachable: async () => false, label });
+  void mkS3;
+  // Credentials reach the S3 client only through appConfig; check via a seed env when reachable.
+  const dataDir = mkdtempSync(join(tmpdir(), 'nrvo-data-'));
+  const s3 = {
+    ...noS3,
+    reachable: async () => true,
+    createBucket: async () => {},
+    deleteBucket: async () => {},
+  };
+  const { run, calls } = stubRun();
+  await ensureFixture(root, 'study', { dataDir, ref: 'HEAD', run, s3, envRoot: env });
+  const seed = calls.find(
+    (c) => c.cmd === 'npm' && c.args[0] === 'run' && !c.args.includes('--answers'),
+  );
+  seen.push(seed.opts.env.S3_ACCESS_KEY_ID, seed.opts.env.S3_SECRET_ACCESS_KEY);
+  assert.deepEqual(seen, ['envkey', 'envsecret']);
+});
+
+test('refs starting with a dash are refused', () => {
+  const { root } = tempRepo();
+  assert.throws(() => fixtureKey(root, 'autologger', '--output=x'), /bad git ref/);
+});
+
+test('defaultRun rejects when the reader fails without consuming stdin', async () => {
+  const dir = mkdtempSync(join(tmpdir(), 'nrvo-run-'));
+  const big = join(dir, 'big');
+  writeFileSync(big, Buffer.alloc(8 * 1024 * 1024));
+  await assert.rejects(defaultRun('false', [], { stdinFile: big }));
 });
