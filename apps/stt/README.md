@@ -94,7 +94,7 @@ curl -s -X POST localhost:8090/v1/jobs -H "Authorization: Bearer change-me" -H '
 ```
 
 Offline, without the server: `.venv/bin/python -m stt.cli FILE --out run.json [--terms "A,B"]
-[--profile profile.json] [--backend local|deepgram] [--quality accurate --style verbatim]`.
+[--profile profile.json] [--backend local|deepgram] [--quality fast]`. Do not run `--quality accurate` on this machine (`recipes/eval.md`).
 
 The accurate model's 67 GB weights download slowly through `hf_xet` on this machine; use
 `scripts/fetch_model.py nvidia/NVIDIA-Nemotron-3.5-Transcribe-30B-A4B data/models/nemotron-3.5-transcribe`
