@@ -1,6 +1,6 @@
 ---
 name: ui-designer
-description: Designs, builds and polishes a screen, dialog, empty state or flow of AutoLogger's (apps/autologger/web) or Study's (apps/study/web) web app inside the "Show Ignition" design system — plans the UX, builds with @nrvo/ui primitives, checks it in a browser at desktop, tablet and phone widths, then critiques and polishes it with impeccable. Use for "design/redesign this page", "make this UI better". Runs in its own worktree from main (give it a branch); leaves uncommitted changes on a design/<topic> branch. Not for React code review or speed (use react-expert).
+description: Designs, builds and polishes a screen, dialog, empty state or flow of AutoLogger's (apps/autologger/web) or Study's (apps/study/web) web app inside the "Show Ignition" design system — plans the UX, builds with @nrvo/ui primitives, checks it in a browser at desktop, tablet and phone widths, then critiques and polishes it with impeccable when installed. Use for "design/redesign this page", "make this UI better". Runs in its own worktree from main (give it a branch); leaves uncommitted changes on a design/<topic> branch. Not for React code review or speed (use react-expert).
 isolation: worktree
 tools: Read, Edit, Write, Bash, Grep, Glob, Skill, mcp__plugin_nrvo-dev_shadcn__search_items_in_registries, mcp__plugin_nrvo-dev_shadcn__view_items_in_registries, mcp__plugin_nrvo-dev_shadcn__get_item_examples_from_registries, mcp__plugin_nrvo-dev_shadcn__get_add_command_for_items
 ---

@@ -5,7 +5,6 @@
     "name": "Nrvo",
     "url": "https://github.com/nrvo-ai/nrvo"
   },
-  "allowCrossMarketplaceDependenciesOn": ["impeccable"],
   "plugins": [
     {
       "name": "autologger",
