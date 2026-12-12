@@ -32,6 +32,7 @@ import {
 } from '../test/db.ts';
 import { longQuotes, type StudyLint } from './contract/index.ts';
 import { gitPushExport } from './exportGit.ts';
+import { CORE_LINT_LISTS, lintListKeys, STUDY_LINT_LISTS } from './lintNarrow.ts';
 import { embedWikiBacklog } from './meaning.ts';
 import { wikiClaims, wikiDocCitations } from './schema.ts';
 import { buildExport } from './study.ts';
@@ -1734,6 +1735,18 @@ describe('lint for the research pipeline', () => {
       title: 'A community post',
       bodyMd: '## Summary\n[p](@doc:doc_blog#"We cap retries at five")',
     });
+    // A document with no text yet can't be read into a source page: not listed.
+    docs.set('doc_empty', {
+      course: COURSE,
+      title: 'Not fetched',
+      url: 'https://empty.example.test/',
+      trust: 'primary',
+      snapshots: [],
+    });
+    await call(agent, 'wiki.patch', {
+      pageId: (await call(owner, 'wiki.get', { showId: COURSE, title: 'Far risk' })).id,
+      append: claimLine('Empty', '[e](@doc:doc_empty#"anything")'),
+    });
     const s = await lint(owner);
     expect(s.docsWithoutSourcePage).toEqual([
       { documentId: 'doc_far', title: 'Far away', citedBy: ['Far risk'] },
@@ -1810,5 +1823,13 @@ describe('lint for the research pipeline', () => {
     expect(await codeOf(call(owner, 'wiki.lint', { showId: COURSE, only: ['nope'] }))).toBe(
       'bad_request',
     );
+    // Every item list in the result is one narrowLint knows how to narrow by page, and back.
+    const arrays = (o: object) =>
+      Object.entries(o)
+        .filter(([, v]) => Array.isArray(v))
+        .map(([k]) => k);
+    expect([...arrays(full), ...arrays(full.study)].sort()).toEqual([...lintListKeys()].sort());
+    for (const [key, shape] of Object.entries({ ...CORE_LINT_LISTS, ...STUDY_LINT_LISTS }))
+      expect([key, shape]).toEqual([key, expect.stringMatching(/^(pageId|pages|citedBy)$/)]);
   });
 });

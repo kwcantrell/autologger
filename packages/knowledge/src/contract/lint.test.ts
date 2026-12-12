@@ -67,6 +67,41 @@ describe('numbers in a claim', () => {
   });
 });
 
+describe('numbers in a claim: tolerated forms (false negatives over false positives)', () => {
+  const ok = (claim: string, quote: string) =>
+    expect(claimNumbersNotQuoted(claim, [quote])).toEqual([]);
+  it('reads number words, scales and fractions in quotes', () => {
+    ok('runs 20x faster', 'runs twenty times faster');
+    ok('runs 20x faster', 'runs 20 times faster');
+    ok('a 40% gain', 'a forty percent gain');
+    ok('25 teams', 'twenty-five teams');
+    ok('15 teams', 'fifteen teams');
+    ok('200 calls', 'two hundred calls');
+    ok('1,200,000 users', '1.2 million users');
+    ok('1.2 million users', '1,200,000 users');
+    ok('3 billion tokens', '3bn tokens');
+    ok('5k requests', '5,000 requests');
+    ok('5,000 requests', '5k requests');
+    ok('50% of calls', 'half of the calls');
+    ok('33% of calls', 'a third of the calls');
+    ok('25% of calls', 'a quarter of the calls');
+  });
+  it('skips non-ratios, dates, ranges and product versions', () => {
+    ok('on call 24/7', 'always on call');
+    ok('due 3/10', 'due soon');
+    ok('since March 2025', 'since spring');
+    ok('on 12 Dec the API changed', 'the API changed');
+    ok('a 40-60% gain', 'a gain');
+    ok('a 40–60% gain', 'a gain');
+    ok('works on gpt 4 and python 3.12', 'works');
+  });
+  it('still flags figures stated nowhere', () => {
+    expect(claimNumbersNotQuoted('runs 20x faster', ['runs faster'])).toEqual(['20x']);
+    expect(claimNumbersNotQuoted('3/39 attacks', ['some attacks'])).toEqual(['3/39']);
+    expect(claimNumbersNotQuoted('1.2 million users', ['many users'])).toEqual(['1.2 million']);
+  });
+});
+
 describe('publishers', () => {
   it('reads registrable domains', () => {
     expect(publisherOf('https://www.strongdm.com/blog/a')).toBe('strongdm.com');
@@ -76,6 +111,40 @@ describe('publishers', () => {
     expect(publisherOf('https://github.com/anthropics/claude-code')).toBe('github.com/anthropics');
     expect(publisherOf('https://arxiv.org/abs/2501.1')).toBeNull();
     expect(publisherOf('not a url')).toBeNull();
+  });
+  it("keeps account hosts' sections and works of others apart", () => {
+    expect(publisherOf('https://huggingface.co/papers/2501.1')).toBeNull();
+    expect(publisherOf('https://huggingface.co/blog/agents')).toBeNull();
+    expect(publisherOf('https://huggingface.co/anthropic')).toBeNull();
+    expect(publisherOf('https://huggingface.co/acme/model-x')).toBe('huggingface.co/acme');
+    expect(publisherOf('https://medium.com/towards-data-science/a-post')).toBeNull();
+    expect(publisherOf('https://medium.com/@alice/a-post')).toBe('medium.com/@alice');
+    expect(publisherOf('https://github.com/topics/agents')).toBeNull();
+    for (const u of [
+      'https://stackoverflow.com/questions/1',
+      'https://serverfault.stackexchange.com/q/2',
+      'https://www.lesswrong.com/posts/x',
+      'https://www.alignmentforum.org/posts/y',
+      'https://en.wikipedia.org/wiki/Agent',
+    ])
+      expect(publisherOf(u)).toBeNull();
+  });
+  it('uses three labels under co|com|org….<cc> and hosting platforms', () => {
+    expect(publisherOf('https://www.example.com.mx/a')).toBe('example.com.mx');
+    expect(publisherOf('https://blog.example.co.za/a')).toBe('example.co.za');
+    expect(publisherOf('https://news.example.org.br/a')).toBe('example.org.br');
+    for (const host of [
+      'notion.site',
+      'hashnode.dev',
+      'ghost.io',
+      'substack.com',
+      'vercel.app',
+      'netlify.app',
+      'pages.dev',
+    ]) {
+      expect(publisherOf(`https://alice.${host}/p`)).toBe(`alice.${host}`);
+      expect(publisherOf(`https://alice.${host}/p`)).not.toBe(publisherOf(`https://bob.${host}/p`));
+    }
   });
   it('counts community documents of one publisher as one source', () => {
     const one = claimSupport(['community', 'community'], 0, ['strongdm.com', 'strongdm.com']);
@@ -119,6 +188,11 @@ describe('theme key claims', () => {
     expect(themeKeyClaimsIssue(theme(13))).toContain('has 13 items');
     expect(themeKeyClaimsIssue(theme(4))).toContain('has 4 items');
     expect(themeKeyClaimsIssue('## Summary\nx')).toBeNull();
+    const numbered = (n: number) =>
+      `## Key claims\n${Array.from({ length: n }, (_, i) => `${i + 1}. point [[P#claim-1]]`).join('\n')}`;
+    expect(themeKeyClaimsIssue(numbered(13))).toContain('has 13 items');
+    expect(themeKeyClaimsIssue(numbered(6))).toBeNull();
+    expect(themeKeyClaimsIssue('## Key claims\n1) a\n2) b')).toContain('has 2 items');
   });
 });
 

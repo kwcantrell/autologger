@@ -50,6 +50,7 @@ import {
   wikiBlocks,
   wikiCitations,
 } from '../contract/index.ts';
+import { lintListKeys, narrowLint } from '../lintNarrow.ts';
 import {
   wikiCitations as citations,
   wikiLinks as links,
@@ -746,76 +747,6 @@ async function pageReview(ctx: Ctx, layer: Layer, row: PageRow): Promise<WikiSav
         }
       : {}),
   };
-}
-
-/** The item lists of wiki.lint's result (core, then the study part's when extensions are on). */
-function lintListKeys(): string[] {
-  const core = [
-    'goneSessions',
-    'unresolved',
-    'orphans',
-    'badCitations',
-    'strayBrackets',
-    'proseSeconds',
-    'wideCitations',
-    'toolWords',
-    'tagWarnings',
-    'untaggableNames',
-    'nameClashes',
-    'layout',
-    'unheardLinks',
-  ];
-  const ext = knowledgeExtensions();
-  if (!ext) return core;
-  return [
-    ...core,
-    'docCitations',
-    'claims',
-    'skills',
-    'longQuotes',
-    'untranscribedCitations',
-    ...(ext.sourceKind ? ['docsWithoutSourcePage'] : []),
-  ];
-}
-
-/**
- * Narrow a wiki.lint result in place: countsOnly empties every item list ([]), `only` empties the
- * lists it does not name, keepPage keeps the items of those pages (an item with several pages —
- * nameClashes, docsWithoutSourcePage's citing pages — stays when any of them is kept). Counts
- * are left as they are: always the whole wiki's.
- */
-function narrowLint(
-  result: WikiLint,
-  o: {
-    countsOnly: boolean;
-    only: Set<string> | null;
-    keepPage: ((id: string) => boolean) | null;
-    titles: Map<string, string>;
-  },
-): void {
-  const keepItem = (item: Record<string, unknown>): boolean => {
-    if (!o.keepPage) return true;
-    if (typeof item.pageId === 'string') return o.keepPage(item.pageId);
-    if (Array.isArray(item.pages))
-      return (item.pages as { pageId: string }[]).some((p) => o.keepPage!(p.pageId));
-    if (Array.isArray(item.citedBy))
-      return (item.citedBy as string[]).some((t) => {
-        const id = o.titles.get(t);
-        return id !== undefined && o.keepPage!(id);
-      });
-    return true;
-  };
-  const narrow = (part: Record<string, unknown>) => {
-    for (const [key, value] of Object.entries(part)) {
-      if (!Array.isArray(value)) continue;
-      part[key] =
-        o.countsOnly || (o.only && !o.only.has(key))
-          ? []
-          : value.filter((item) => keepItem(item as Record<string, unknown>));
-    }
-  };
-  narrow(result as unknown as Record<string, unknown>);
-  if (result.study) narrow(result.study as unknown as Record<string, unknown>);
 }
 
 /** wiki.lint's description for agents (AutoLogger's, byte for byte); the Study note follows. */
