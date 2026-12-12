@@ -1,6 +1,6 @@
 ---
 name: mcp-check
-description: Look at the AutoLogger MCP server the way an agent sees it on a running dev stack — list tools, read each description, input schema and annotations, call tools with a personal access token, run the OAuth smoke and SDK client scripts. Use after adding or changing an MCP-exposed op, when a tool is missing from the list, or when debugging agent sign-in or access. Not for starting the stack (use nrvo-dev:dev-stack) or writing the op itself (use nrvo-dev:add-op).
+description: Look at the AutoLogger MCP server the way an agent sees it on a running dev stack — list tools, read each description, input schema and annotations, call tools with a personal access token, run the OAuth smoke and SDK client scripts. Use after adding or changing an MCP-exposed op, when a tool is missing from the list, or when debugging agent sign-in or access. Not for starting the stack (use nrvo-dev:stack) or writing the op itself (use nrvo-dev:add-op).
 argument-hint: "[tool name to inspect]"
 ---
 
@@ -12,7 +12,7 @@ the op description; input schema = the op's zod input as JSON Schema; annotation
 `readOnlyHint`, writes matching the `destructive` pattern in `apps/autologger/server/src/mcp/server.ts` get
 `destructiveHint`. The endpoint itself is `packages/host/src/mcp.ts`.
 
-Needs the dev stack running (`nrvo-dev:dev-stack`). Below, `B` is the Vite origin
+Needs the dev stack running (`nrvo-dev:stack`). Below, `B` is the Vite origin
 (`http://localhost:5173`, or the plugin's `dev_url`).
 
 ## Get a token

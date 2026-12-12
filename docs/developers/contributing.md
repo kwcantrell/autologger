@@ -99,7 +99,7 @@ The `nrvo-dev` plugin, in this repo's own marketplace, walks you through all of 
 
 ```bash
 claude plugin marketplace add nrvo-ai/nrvo
-claude plugin marketplace add pbakaus/impeccable         # design plugin nrvo-dev depends on
+claude plugin marketplace add pbakaus/impeccable         # optional: design plugin nrvo-dev's UI agents use
 claude plugin install nrvo-dev@nrvo                      # onboarding, workflow, a guide per code area, review/QA/design agents, guard hooks
 ```
 

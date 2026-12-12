@@ -26,7 +26,7 @@ Two halves that must stay in sync:
 
 ## Verify
 
-Needs the dev stack running with `DEV_LOGIN=1` (`nrvo-dev:dev-stack`). From `apps/autologger/companion`:
+Needs the dev stack running with `DEV_LOGIN=1` (`nrvo-dev:stack`). From `apps/autologger/companion`:
 
 ```bash
 npm run build && npm test

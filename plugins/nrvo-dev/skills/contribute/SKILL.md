@@ -41,7 +41,7 @@ All in the `nrvo-dev` plugin:
 | A new app on the platform, or an app's folder layout    | `new-app` skill                                          |
 | Out-of-date or wrong CLAUDE.md, skills, agents or docs  | `audit-docs` skill (`docs-auditor` agents)               |
 | These Claude Code plugins                               | `change-plugins` skill                                   |
-| Running AutoLogger or Study locally, seeding            | `dev-stack` skill                                        |
+| Running AutoLogger or Study locally, seeding            | `stack` skill                                            |
 | Checking an MCP tool as an agent sees it                | `mcp-check` skill                                        |
 | Designing or restyling a screen                         | `ui-designer` agent (with the `impeccable` skill)        |
 | React structure, re-renders, simplification             | `react-expert` agent                                     |
@@ -72,7 +72,7 @@ Run `nrvo-dev:pr-ready`. It runs the checks, sends the diff to the
 human.
 
 **Track what you don't do.** Anything left out, simplified, or found outside your scope (a bug in
-another op, a skill that misled you, a dev-stack problem) becomes its own issue via
+another op, a skill that misled you, a dev stack problem) becomes its own issue via
 `nrvo-dev:file-issue`. The PR's Follow-ups section lists only issue links; a hook refuses
 `gh pr create` / `gh pr edit` bodies with untracked follow-ups.
 

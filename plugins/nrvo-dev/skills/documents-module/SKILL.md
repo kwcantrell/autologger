@@ -1,6 +1,6 @@
 ---
 name: documents-module
-description: Change the documents module (packages/documents) that Study's research wikis read from — content extraction (new content types, site-specific extractors, PDF headings, licences), allowlist source kinds and feed polling (RSS, Atom, arXiv, new feeds or search APIs), quote anchors, fetch policy. Use when documents.read shows wrong or missing sections, a content type is refused, or a space needs to watch a new kind of source. Not for wiki pages or @doc citation syntax (use `nrvo-dev:knowledge-module`) or running Study locally (use `nrvo-dev:dev-stack`).
+description: Change the documents module (packages/documents) that Study's research wikis read from — content extraction (new content types, site-specific extractors, PDF headings, licences), allowlist source kinds and feed polling (RSS, Atom, arXiv, new feeds or search APIs), quote anchors, fetch policy. Use when documents.read shows wrong or missing sections, a content type is refused, or a space needs to watch a new kind of source. Not for wiki pages or @doc citation syntax (use `nrvo-dev:knowledge-module`) or running Study locally (use `nrvo-dev:stack`).
 argument-hint: "<what to change in the documents module>"
 ---
 

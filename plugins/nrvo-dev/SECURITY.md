@@ -40,5 +40,5 @@ All browser and bug-hunt work targets the local dev stack only, never staging or
 
 ## Dependencies
 
-`impeccable` (its own marketplace) and four React skill plugins pinned to upstream commits in
-`.claude-plugin/marketplace.json`.
+Four React skill plugins pinned to upstream commits in
+`.claude-plugin/marketplace.json`. The `impeccable` design plugin (its own marketplace) is an optional companion, not a dependency: `ui-designer`, `visual-review` and `web-feature` use its skills when it is installed.

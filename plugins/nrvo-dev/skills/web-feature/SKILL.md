@@ -74,7 +74,7 @@ same theme and primitives, so the contract holds there too.
 
 Both serve `DESIGN.md`, never the other way round.
 
-- **impeccable** (`impeccable:impeccable`, a dependency of this plugin): `shape` to plan a screen;
+- **impeccable** (`impeccable:impeccable`, an optional companion plugin): `shape` to plan a screen;
   `critique` and `audit` on a finished one; `polish`, `harden`, `adapt`, `clarify`, `onboard`,
   `layout`, `typeset` for targeted fixes. Advice that conflicts with DESIGN.md (new colours, fonts,
   glows, gradients, decorative motion) loses. Don't run `init`, `document` or `extract` without
@@ -87,7 +87,7 @@ Both serve `DESIGN.md`, never the other way round.
 
 1. `npm run typecheck -w @autologger/web && npm test -w @autologger/web && npm run build -w @autologger/web`
    (Study: the same with `-w @nrvo/study-web`). `node_modules/.bin/biome check <changed files>`.
-2. Load the page against the dev stack (`nrvo-dev:dev-stack`; Study: its `study.md`) and look
+2. Load the page against the dev stack (`nrvo-dev:stack`) and look
    at it in a browser at 1440 and 390 px, with a second tab open to see live updates arrive.
 3. For apps/autologger/web, run the `nrvo-dev:browser-smoke` agent for a regression pass.
 4. Report what changed, the checks run and the screenshots taken.

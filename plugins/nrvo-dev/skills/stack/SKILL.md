@@ -63,6 +63,6 @@ Report: URLs per app, sign-in, whether storage is on, and anything that failed w
 
 ## Main stack
 
-Read `main-stack.md` in this skill's folder when the user asks for their own AutoLogger or Study
+In the main checkout, or when the user means their own servers ("run it on my machine"), use the main stack. Read `main-stack.md` in this skill's folder when the user asks for their own AutoLogger or Study
 stack (arguments `main start|status|seed`), or an stt service: compose files, npm scripts, ports,
 the `uv` bootstrap for stt, Study's `.env.study`, seeding and reset.

@@ -50,7 +50,7 @@ at **1440×900, 1024×768 and 390×844**:
    title, an emoji, a long unbroken word, zero items and many items.
 5. `agent-browser console` / `errors` after each page: React warnings about keys or DOM nesting
    often come with a visual bug.
-6. Load the `impeccable:impeccable` skill (a dependency of this plugin) with the Skill tool and run
+6. If the impeccable plugin is installed, load the `impeccable:impeccable` skill with the Skill tool and run
    its `critique` (UX) and `audit` (technical quality) on the source of a page that looked off, as
    a second lens; if it is missing, say so and carry on. Never run its commands that write files
    (`init`, `document`, `extract`, or any fix). Keep only findings you can see on screen or point to in the code, and judge

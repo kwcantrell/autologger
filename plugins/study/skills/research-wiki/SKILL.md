@@ -1,6 +1,6 @@
 ---
 name: research-wiki
-description: Runs the Study research-wiki pipeline on a space over the `study` MCP server — triages new sources, reads each new or changed document or talk into a source page and quote-cited claims, synthesizes practice, risk and decision pages per topic hub, lints, and builds gated skill and agent pages. Use for "update the research wiki", "process the new sources", "refresh the space", the research_update prompt, a scheduled Study run, or "turn these practices into skills". Not for answering a question about the whole space from the wiki (`study:survey`), an AutoLogger show wiki (`autologger:knowledge-graph`) or running Study locally (`nrvo-dev:dev-stack`).
+description: Runs the Study research-wiki pipeline on a space over the `study` MCP server — triages new sources, reads each new or changed document or talk into a source page and quote-cited claims, synthesizes practice, risk and decision pages per topic hub, lints, and builds gated skill and agent pages. Use for "update the research wiki", "process the new sources", "refresh the space", the research_update prompt, a scheduled Study run, or "turn these practices into skills". Not for answering a question about the whole space from the wiki (`study:survey`), an AutoLogger show wiki (`autologger:knowledge-graph`) or running Study locally (`nrvo-dev:stack`).
 argument-hint: "<space> [hubs: <titles>] [budget: <n sources>] [stages: intake,read,synthesize,lint,themes,skills]"
 ---
 

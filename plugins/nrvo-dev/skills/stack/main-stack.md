@@ -103,7 +103,7 @@ values: `STUDY_DATABASE_URL=postgres://study:study@localhost:54339/study`,
   is limited to one request per 3 s by the documents module.
 - **An agent**: create a token under Connect an agent, then
   `claude mcp add --transport http study http://localhost:5183/mcp --header "Authorization: Bearer <token>"`
-  (name it `study`: the `study` plugin's agents use `mcp__study__*`).
+  (name it `study`: the `study` plugin's agents name its tools by op, e.g. `wiki_search`).
 
 ### Migrations
 

@@ -1,6 +1,6 @@
 ---
 name: start-here
-description: Guided first tour of the Nrvo repo for a new contributor — the platform (kernel, host, modules), the apps (AutoLogger, Study, stt), the ops registry traced end to end through AutoLogger, the dev stack, and a test run — plus picking a starter task. Use when someone is new to Nrvo or AutoLogger, asks "where do I start", "how is this laid out", or "what can I work on". Not for the steps of making a change (use nrvo-dev:contribute) or just starting the servers (use nrvo-dev:dev-stack).
+description: Guided first tour of the Nrvo repo for a new contributor — the platform (kernel, host, modules), the apps (AutoLogger, Study, stt), the ops registry traced end to end through AutoLogger, the dev stack, and a test run — plus picking a starter task. Use when someone is new to Nrvo or AutoLogger, asks "where do I start", "how is this laid out", or "what can I work on". Not for the steps of making a change (use nrvo-dev:contribute) or just starting the servers (use nrvo-dev:stack).
 argument-hint: "[tour|tasks]"
 ---
 
@@ -65,7 +65,7 @@ TypeScript only.
 
 ## 5. Run it
 
-Start AutoLogger's stack with the `nrvo-dev:dev-stack` skill (`start`; `study` for Study). In short:
+Start AutoLogger's stack with the `nrvo-dev:stack` skill (`up` in a worktree; `main start` for your own). In short:
 `docker compose -f compose.dev.yaml up -d`, `cp .env.example .env`, `npm install`,
 `npm run dev:server`, `npm run dev:worker -w @autologger/server`, `npm run dev:web`. Sign in at
 http://localhost:5173 with any email (dev login; the first account is the admin).

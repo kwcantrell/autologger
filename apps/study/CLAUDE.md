@@ -28,7 +28,7 @@ scripts/rpc.mjs   call one op over HTTP with a bearer token (headless agent runs
 ```
 
 Agent workflows live in the repo's plugins: the research-wiki and survey skills and their agents in
-`plugins/study`, running Study locally in `nrvo-dev:dev-stack` (`study.md`).
+`plugins/study`, running Study locally in `nrvo-dev:stack` (`study.md`).
 
 ## Rules
 

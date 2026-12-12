@@ -47,6 +47,6 @@ node_modules/.bin/biome check packages/ui
 ```
 
 For anything visual, screenshot the AutoLogger screens that use the piece on `main` and on your
-branch (dev stack via `nrvo-dev:dev-stack`, the agent-browser skill) and compare them; check
+branch (dev stack via `nrvo-dev:stack`, the agent-browser skill) and compare them; check
 the Study screens that use it too. Report what changed, which apps render it, the checks run and
 the screenshot paths.

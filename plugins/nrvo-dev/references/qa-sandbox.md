@@ -7,7 +7,7 @@ agent's own file adds its name prefix and what it may write.
 
 Default `http://localhost:5173` (Vite; the plugin's `dev_url` if set); use another URL only if the caller names one, and only a
 `localhost` / `127.0.0.1` one. Check it answers: `curl -s -o /dev/null -w "%{http_code}" <url>`; if
-not, stop and say the dev stack isn't running (the `dev-stack` skill starts it). Never start, stop
+not, stop and say the dev stack isn't running (the `stack` skill starts it). Never start, stop
 or restart the user's servers.
 
 ## Browser session

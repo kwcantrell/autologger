@@ -26,9 +26,10 @@ claude plugin install nrvo-dev@nrvo                # contributors
 | `study`      | People who run a Study research wiki | The research-wiki pipeline and its reader, synthesizer, theme-writer and skill-builder agents; `survey` (whole-space questions, community by community, from theme pages where current, with its community-reader agent) (add the Study MCP server as `study`; the agents name its tools `mcp__study__*`) |
 | `nrvo-dev`   | Anyone changing this repository      | Onboarding, the idea-to-PR workflow, one guide per area of the code, review, QA, design and stt-eval agents, guard hooks, dev and shadcn MCP                                                                                                                                                              |
 
-`nrvo-dev` depends on the `impeccable` design plugin (its own marketplace) and four pinned
-React skill plugins (`react-best-practices`, `composition-patterns`, `react-view-transitions`,
-`react-expert`), which stay catalogue entries pointing at a fixed upstream commit.
+`nrvo-dev` depends on four pinned React skill plugins (`react-best-practices`,
+`composition-patterns`, `react-view-transitions`, `react-expert`), which stay catalogue entries
+pointing at a fixed upstream commit. The `impeccable` design plugin (its own marketplace) is an
+optional companion: the design and review agents use its skills when it is installed.
 
 ## Where each skill went
 
@@ -38,7 +39,7 @@ React skill plugins (`react-best-practices`, `composition-patterns`, `react-view
 | `autologger-ask:compile-clips`, `autologger-ask` agent `session-scan`                  | `autologger:compile-clips`, `autologger` agent `session-scan`                                                             |
 | `autologger:detailed-wiki`                                                             | `autologger:knowledge-graph` (level `recaps`)                                                                             |
 | `autologger:show-wiki` wiki rules (layout, citations, aliases)                         | `plugins/autologger/references/wiki-conventions.md`, read by `show-wiki`, `knowledge-graph`, `ask` and `session-document` |
-| `apps/study/.claude/*`                                                                 | `study` plugin; `run-study-locally` → `nrvo-dev:dev-stack`                                                                |
+| `apps/study/.claude/*`                                                                 | `study` plugin; `run-study-locally` → `nrvo-dev:stack`                                                                    |
 | `autologger-contribute:*`                                                              | `nrvo-dev` (`first-tasks` folded into `start-here`; `improve-plugins` → `change-plugins`)                                 |
 | `packages/kernel/.claude/skills/kernel-hooks`                                          | `nrvo-dev:kernel`                                                                                                         |
 | `packages/knowledge/.claude/skills/*` (3)                                              | `nrvo-dev:knowledge-module` (one recipe file each)                                                                        |

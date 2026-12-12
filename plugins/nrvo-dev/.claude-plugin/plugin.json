@@ -19,10 +19,6 @@
   },
   "dependencies": [
     {
-      "name": "impeccable",
-      "marketplace": "impeccable"
-    },
-    {
       "name": "react-best-practices"
     },
     {

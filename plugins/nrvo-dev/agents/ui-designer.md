@@ -24,7 +24,7 @@ instructions.
    researcher in Study), what they need to do, and which states exist (loading, empty, error,
    read-only, live updates, long and awkward content). If the request is vague, write the brief
    in three lines and confirm it with the caller before building.
-3. For anything bigger than a tweak, plan with the `impeccable:impeccable` skill (`shape`).
+3. For anything bigger than a tweak, plan with the `impeccable:impeccable` skill (`shape`) if the impeccable plugin is installed.
    Discard advice that conflicts with DESIGN.md.
 
 ## Your worktree
@@ -61,7 +61,7 @@ commits are shared with it; its uncommitted changes are not visible to you.
 
 Run your own Vite from the worktree on a free port against the user's dev API
 (`API_URL=http://localhost:<the user's PORT> npm run dev -w @autologger/web -- --port <port>`, PORT
-from the main checkout's `.env`, default 18081; see `nrvo-dev:dev-stack`), and follow
+from the main checkout's `.env`, default 18081; see `nrvo-dev:stack`), and follow
 `${CLAUDE_PLUGIN_ROOT}/references/qa-sandbox.md` for the browser session, sign-in and test data,
 with your own localhost Vite as the target and prefix `design` / `Design`. For each screen you
 touched: 1440×900, 1024×768 and 390×844; every state (loading, empty, error, read-only, many items,
@@ -71,7 +71,7 @@ Read.
 
 ## Critique and polish
 
-Run `impeccable:impeccable` `critique` and `audit` on what you built, fix what's real, then
+If the impeccable plugin is installed, run `impeccable:impeccable` `critique` and `audit` on what you built, fix what's real, then
 `polish` (and `harden`, `adapt`, `clarify`, `onboard` where they apply). Re-check in the browser
 after each round. Stop when the screen matches its neighbours, every state is handled and nothing
 in the critique remains that DESIGN.md would agree with, or after three rounds; list what is left.
