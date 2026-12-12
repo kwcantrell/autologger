@@ -193,70 +193,83 @@ const pidAlive = (pid) => {
   }
 };
 
-// Exclusive per-app lock: a directory holding the owner's pid. A dead owner's lock is taken over
-// by renaming it to a unique name (atomic: one waiter wins) and re-checking that what was moved is
-// the dead lock we saw; a live lock moved by mistake is put back.
+// Exclusive per-app lock: a directory holding an `owner` file with a unique token
+// `<pid>:<random>`. A lock whose owner is dead (or whose owner file never appeared and the
+// directory is older than STALE_MS) is removed under a second mutex, `<lock>.takeover`, after
+// re-reading the owner: only the very lock we judged stale is removed, and ownership is never
+// assumed after a removal (the acquire loop starts over). Release removes the lock only when the
+// token is still ours.
+const STALE_MS = 10_000;
+
 export async function withLock(
   lockDir,
   fn,
-  { waitMs = 30 * 60 * 1000, pollMs = 100, isAlive = pidAlive } = {},
+  { waitMs = 30 * 60 * 1000, pollMs = 100, isAlive = pidAlive, onTakeover } = {},
 ) {
   const started = Date.now();
-  const readPid = () => {
+  const takeoverDir = `${lockDir}.takeover`;
+  const token = `${process.pid}:${randomBytes(8).toString('hex')}`;
+  const readOwner = () => {
     try {
-      return Number(readFileSync(join(lockDir, 'pid'), 'utf8')) || null;
+      return readFileSync(join(lockDir, 'owner'), 'utf8').trim() || null;
     } catch {
       return null;
     }
   };
+  const ageMs = (path) => {
+    try {
+      return Date.now() - statSync(path).mtimeMs;
+    } catch {
+      return null; // gone
+    }
+  };
+  // 'live' | 'dead' | 'gone' for the lock as it is now
+  const judge = (owner) => {
+    if (owner) return isAlive(Number(owner.split(':')[0])) ? 'live' : 'dead';
+    const age = ageMs(lockDir);
+    if (age === null) return 'gone';
+    return age > STALE_MS ? 'dead' : 'live';
+  };
+  const sleep = () => new Promise((r) => setTimeout(r, pollMs));
+
   for (;;) {
     try {
       mkdirSync(lockDir);
-      writeFileSync(join(lockDir, 'pid'), String(process.pid));
+      writeFileSync(join(lockDir, 'owner'), token);
       break;
     } catch (e) {
       if (e.code !== 'EEXIST') throw e;
-      const pid = readPid();
-      let dead = false;
-      if (pid) dead = !isAlive(pid);
-      else {
-        // no pid yet: the owner may be between mkdir and writing it; give it a moment
-        try {
-          dead = Date.now() - statSync(lockDir).mtimeMs > 10_000;
-        } catch {
-          continue; // released meanwhile
-        }
-      }
-      if (dead) {
-        const moved = `${lockDir}.stale.${process.pid}.${randomBytes(4).toString('hex')}`;
-        try {
-          renameSync(lockDir, moved);
-        } catch {
-          continue; // another waiter took it over first
-        }
-        let movedPid = null;
-        try {
-          movedPid = Number(readFileSync(join(moved, 'pid'), 'utf8')) || null;
-        } catch {}
-        if (movedPid === pid) rmSync(moved, { recursive: true, force: true });
-        else {
-          // we moved a lock that was not the dead one: put it back
-          try {
-            renameSync(moved, lockDir);
-          } catch {
-            rmSync(moved, { recursive: true, force: true });
-          }
-        }
-        continue;
-      }
+    }
+    const owner = readOwner();
+    const verdict = judge(owner);
+    if (verdict === 'gone') continue;
+    if (verdict === 'live') {
       if (Date.now() - started > waitMs) throw new Error(`timed out waiting for ${lockDir}`);
-      await new Promise((r) => setTimeout(r, pollMs));
+      await sleep();
+      continue;
+    }
+    try {
+      mkdirSync(takeoverDir);
+    } catch (e) {
+      if (e.code !== 'EEXIST') throw e;
+      if ((ageMs(takeoverDir) ?? 0) > STALE_MS)
+        rmSync(takeoverDir, { recursive: true, force: true });
+      else await sleep();
+      continue;
+    }
+    try {
+      onTakeover?.();
+      // still the same stale lock?
+      const now = readOwner();
+      if (now === owner && judge(now) === 'dead') rmSync(lockDir, { recursive: true, force: true });
+    } finally {
+      rmSync(takeoverDir, { recursive: true, force: true });
     }
   }
   try {
     return await fn();
   } finally {
-    rmSync(lockDir, { recursive: true, force: true });
+    if (readOwner() === token) rmSync(lockDir, { recursive: true, force: true });
   }
 }
 

@@ -1,6 +1,14 @@
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
+import {
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  rmSync,
+  utimesSync,
+  writeFileSync,
+} from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
@@ -213,7 +221,7 @@ test('a dead owner leaves a stale lock that is taken over', async () => {
   const { root } = tempRepo();
   const dataDir = mkdtempSync(join(tmpdir(), 'nrvo-data-'));
   mkdirSync(join(dataDir, 'fixture', 'autologger', '.lock'), { recursive: true });
-  writeFileSync(join(dataDir, 'fixture', 'autologger', '.lock', 'pid'), '2147483646');
+  writeFileSync(join(dataDir, 'fixture', 'autologger', '.lock', 'owner'), '2147483646:abc');
   const { run } = stubRun({ templateExists: true });
   await ensureFixture(root, 'autologger', { dataDir, ref: 'HEAD', run, s3: noS3 });
 });
@@ -265,7 +273,7 @@ test('defaultRun rejects when the reader fails without consuming stdin', async (
 test('two waiters on a dead-pid lock never hold it together', async () => {
   const lock = join(mkdtempSync(join(tmpdir(), 'nrvo-lock-')), '.lock');
   mkdirSync(lock);
-  writeFileSync(join(lock, 'pid'), '999999');
+  writeFileSync(join(lock, 'owner'), '999999:dead');
   let holders = 0;
   let maxHolders = 0;
   let runs = 0;
@@ -315,13 +323,14 @@ test('settings credentials beat the env file; the env file is read from the main
   assert.equal(seed.opts.env.S3_SECRET_ACCESS_KEY, 'setsecret');
 });
 
-test('with no settings credentials the main checkout env file is found from a worktree', async () => {
+test('with no settings credentials the main checkout env file is found from a worktree', async (t) => {
   const { root } = tempRepo();
   writeFileSync(
     join(root, '.env.study'),
     'S3_ACCESS_KEY_ID=envkey\nS3_SECRET_ACCESS_KEY=envsecret\n',
   );
   git(root, 'worktree', 'add', '--detach', `${root}-wt`, 'HEAD');
+  t.after(() => rmSync(`${root}-wt`, { recursive: true, force: true }));
   const dataDir = mkdtempSync(join(tmpdir(), 'nrvo-data-'));
   const s3 = {
     ...noS3,
@@ -335,4 +344,56 @@ test('with no settings credentials the main checkout env file is found from a wo
     (c) => c.cmd === 'npm' && c.args[0] === 'run' && !c.args.includes('--answers'),
   );
   assert.equal(seed.opts.env.S3_ACCESS_KEY_ID, 'envkey');
+});
+
+const tempLock = () => join(mkdtempSync(join(tmpdir(), 'nrvo-lock-')), '.lock');
+
+test('a takeover that finds a new live owner does not remove it', async () => {
+  const lock = tempLock();
+  mkdirSync(lock);
+  writeFileSync(join(lock, 'owner'), '999999:dead');
+  let ran = false;
+  let sawLive = false;
+  await withLock(
+    lock,
+    async () => {
+      ran = true;
+    },
+    {
+      pollMs: 1,
+      isAlive: (pid) => pid !== 999999,
+      onTakeover: () => {
+        if (sawLive) return;
+        sawLive = true;
+        // another process replaced the dead lock between our read and our takeover
+        rmSync(lock, { recursive: true });
+        mkdirSync(lock);
+        writeFileSync(join(lock, 'owner'), `${process.pid}:other`);
+        setTimeout(() => rmSync(lock, { recursive: true, force: true }), 30);
+      },
+    },
+  );
+  assert.ok(sawLive && ran);
+});
+
+test('release leaves a lock that is no longer ours', async () => {
+  const lock = tempLock();
+  await withLock(lock, async () => {
+    rmSync(lock, { recursive: true });
+    mkdirSync(lock);
+    writeFileSync(join(lock, 'owner'), '1:someoneelse');
+  });
+  assert.equal(readFileSync(join(lock, 'owner'), 'utf8'), '1:someoneelse');
+});
+
+test('a takeover dir older than 10 s is cleared', async () => {
+  const lock = tempLock();
+  mkdirSync(lock);
+  writeFileSync(join(lock, 'owner'), '999999:dead');
+  mkdirSync(`${lock}.takeover`);
+  const old = new Date(Date.now() - 60_000);
+  utimesSync(`${lock}.takeover`, old, old);
+  await withLock(lock, async () => {}, { pollMs: 1, isAlive: (pid) => pid !== 999999 });
+  assert.equal(existsSync(`${lock}.takeover`), false);
+  assert.equal(existsSync(lock), false);
 });
