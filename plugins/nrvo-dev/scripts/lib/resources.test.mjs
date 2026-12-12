@@ -123,3 +123,57 @@ test('portIsFree', async () => {
   await new Promise((r) => srv.close(r));
   assert.equal(await portIsFree(port), true);
 });
+
+test('assertOurs pid: path boundary and sane worktree path', () => {
+  const base = mkdtempSync(join(tmpdir(), 'nrvo-bnd-'));
+  const sib = join(base, 'agent-10');
+  const mine = join(base, 'agent-1');
+  mkdirSync(sib);
+  mkdirSync(mine);
+  const child = spawn(process.execPath, ['-e', 'setTimeout(() => {}, 20000)', sib], {
+    stdio: 'ignore',
+  });
+  try {
+    const wt = { name: 'agent-1', path: mine, pids: [child.pid] };
+    assert.throws(() => assertOurs('pid', child.pid, wt), NotOursError);
+    assert.doesNotThrow(() => assertOurs('pid', child.pid, { ...wt, name: 'agent-10', path: sib }));
+    for (const path of ['/', 'relative/path/x', '/tmp', '']) {
+      assert.throws(() => assertOurs('pid', child.pid, { ...wt, path }), NotOursError);
+    }
+  } finally {
+    child.kill();
+  }
+});
+
+test('port_range is validated and reserved ports are skipped', async () => {
+  const cfg = (port_range) => {
+    const repo = fakeRepo();
+    writeSettings(join(repo, '.claude', 'nrvo-dev.local.md'), { port_range });
+    return repo;
+  };
+  for (const bad of ['20999-20000', 'abc', '80-2000', '20000-70000', '20000'])
+    await assert.rejects(allocateBlock(cfg(bad), 'agent-a', allFree), /port_range/, bad);
+  // blocks 5170, 5180, 8790 and 18080 hold reserved ports (5173, 5183, 8790, 18081)
+  const a = await allocateBlock(cfg('5170-5199'), 'agent-a', allFree);
+  assert.equal(a.autologger_api, 5190);
+  await assert.rejects(allocateBlock(cfg('8790-8799'), 'agent-a', allFree), /no free port block/);
+  const c = await allocateBlock(cfg('18080-18099'), 'agent-a', allFree);
+  assert.equal(c.autologger_api, 18090);
+});
+
+test('liveness comes from the worktree list, wherever the worktree is', async () => {
+  const repo = fakeRepo();
+  const elsewhere = mkdtempSync(join(tmpdir(), 'nrvo-elsewhere-'));
+  const live = join(elsewhere, 'agent-live');
+  mkdirSync(live);
+  writeSettings(join(repo, '.claude', 'nrvo-dev.local.md'), {
+    allocations: { 'agent-live': 20000, 'agent-gone': 20010, 'agent-unlisted': 20020 },
+  });
+  liveWorktree(repo, 'agent-unlisted'); // dir exists but git does not list it: dead
+  const b = await allocateBlock(repo, 'agent-new', allFree, () => [
+    live,
+    join(elsewhere, 'agent-gone'),
+  ]);
+  assert.equal(b.autologger_api, 20010);
+  assert.deepEqual(mainSettings(repo).allocations, { 'agent-live': 20000, 'agent-new': 20010 });
+});

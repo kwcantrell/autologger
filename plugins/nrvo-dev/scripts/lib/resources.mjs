@@ -13,7 +13,7 @@ import {
   unlinkSync,
 } from 'node:fs';
 import { createServer } from 'node:net';
-import { join } from 'node:path';
+import { basename, isAbsolute, join } from 'node:path';
 import { mainSettings, readSettings, writeSettings } from './settings.mjs';
 
 const MAX_NAME = 48;
@@ -50,6 +50,17 @@ function commandLine(pid) {
   }
 }
 
+// True when `path` appears in `cmd` as a whole path: not followed by more name characters, so
+// .../agent-1 does not match a process of .../agent-10.
+function pathInCommand(cmd, path) {
+  const p = path.replace(/\/+$/, '');
+  for (let i = cmd.indexOf(p); i >= 0; i = cmd.indexOf(p, i + 1)) {
+    const next = cmd[i + p.length];
+    if (next === undefined || next === '/' || /\s/.test(next)) return true;
+  }
+  return false;
+}
+
 export function assertOurs(kind, value, wt) {
   if (!wt || typeof wt.name !== 'string' || wt.name === '')
     throw new NotOursError('no worktree given');
@@ -63,7 +74,11 @@ export function assertOurs(kind, value, wt) {
     const pid = Number(value);
     if (!Number.isInteger(pid) || pid <= 1 || !(wt.pids ?? []).includes(pid))
       throw new NotOursError(`pid ${value} is not recorded for ${wt.name}`);
-    if (!wt.path || !commandLine(pid).includes(wt.path))
+    if (
+      !isAbsolute(wt.path ?? '') ||
+      wt.path.length < 8 ||
+      !pathInCommand(commandLine(pid), wt.path)
+    )
       throw new NotOursError(`pid ${value} does not run inside ${wt.path}`);
     return;
   }
@@ -105,6 +120,27 @@ async function withLock(repoRoot, fn) {
   }
 }
 
+const RESERVED = [5173, 18081, 5183, 8790]; // the user's own stack
+
+function parseRange(raw) {
+  const m = /^(\d+)-(\d+)$/.exec(String(raw));
+  const [lo, hi] = m ? [Number(m[1]), Number(m[2])] : [0, 0];
+  if (!m || lo < 1024 || hi > 65535 || lo > hi)
+    throw new Error(`port_range must be LO-HI with 1024 <= LO <= HI <= 65535, got: ${raw}`);
+  return [lo, hi];
+}
+
+function gitWorktrees(repoRoot) {
+  const out = execFileSync('git', ['-C', repoRoot, 'worktree', 'list', '--porcelain'], {
+    encoding: 'utf8',
+    stdio: ['ignore', 'pipe', 'pipe'],
+  });
+  return out
+    .split('\n')
+    .filter((l) => l.startsWith('worktree '))
+    .map((l) => l.slice('worktree '.length));
+}
+
 const portsOf = (base) => ({
   autologger_api: base,
   autologger_web: base + 1,
@@ -112,16 +148,28 @@ const portsOf = (base) => ({
   study_web: base + 3,
 });
 
-export async function allocateBlock(repoRoot, worktreeName, isFree = portIsFree) {
+export async function allocateBlock(
+  repoRoot,
+  worktreeName,
+  isFree = portIsFree,
+  listWorktrees = gitWorktrees,
+) {
   return withLock(repoRoot, async () => {
     const data = mainSettings(repoRoot);
-    const [lo, hi] = String(data.port_range ?? '20000-20999')
-      .split('-')
-      .map(Number);
+    const [lo, hi] = parseRange(data.port_range ?? '20000-20999');
+    let listed = null;
+    try {
+      listed = listWorktrees(repoRoot);
+    } catch {} // not a git checkout or git failed: fall back to the default worktree folder
     const file = join(repoRoot, '.claude', 'nrvo-dev.local.md');
     const live = {};
     for (const [name, base] of Object.entries(data.allocations ?? {}))
-      if (name === worktreeName || existsSync(join(repoRoot, '.claude', 'worktrees', name)))
+      if (
+        name === worktreeName ||
+        (listed
+          ? listed.some((p) => basename(p) === name && existsSync(p))
+          : existsSync(join(repoRoot, '.claude', 'worktrees', name)))
+      )
         live[name] = base;
     const taken = new Set(Object.values(live));
     let base = live[worktreeName];
@@ -129,6 +177,7 @@ export async function allocateBlock(repoRoot, worktreeName, isFree = portIsFree)
       for (let b = lo; b + BLOCK - 1 <= hi; b += BLOCK) {
         if (taken.has(b)) continue;
         const ports = Object.values(portsOf(b));
+        if (RESERVED.some((r) => r >= b && r < b + BLOCK)) continue;
         if ((await Promise.all(ports.map((p) => isFree(p)))).every(Boolean)) {
           base = b;
           break;
