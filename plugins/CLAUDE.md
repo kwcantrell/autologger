@@ -50,7 +50,9 @@ real Claude run on your account; the full `nrvo-dev` suite costs about $12–20)
 
 ```bash
 claude plugin eval plugins/autologger -j 8 --judge-model sonnet
-node plugins/nrvo-dev/scripts/eval-nodeps.mjs -j 8 --judge-model sonnet --ablation none --trust-plugin --scaffold --allow-tools Bash,Agent --no-isolation
+node plugins/nrvo-dev/scripts/eval-nodeps.mjs -j 8 --judge-model sonnet --ablation none --trust-plugin --scaffold --allow-tools Bash,Agent
+# the feature-lead behaviour case (agents edit files, no worktree isolation)
+node plugins/nrvo-dev/scripts/eval-nodeps.mjs --case feature-lead-behaviour-report --ablation none --trust-plugin --scaffold --no-isolation --allow-tools Bash,Agent,Write,Edit
 ```
 
 **`nrvo-dev` goes through `eval-nodeps.mjs`**, which passes every argument to `claude plugin eval`

@@ -44,7 +44,7 @@ Review each changed tool as an agent would:
 
 ## Full flow
 
-From `apps/autologger/server`:
+From `apps/autologger/server` (`mcp-smoke.ts` logs in as `owner@example.com` and creates a team, show and session it leaves behind: fine on a worktree stack, which `stack down` drops):
 
 ```bash
 node scripts/mcp-smoke.ts $B           # PAT + OAuth: register → authorize → consent → token → refresh → revoke

@@ -116,6 +116,6 @@ change. CI (`.github/workflows/plugins.yml`) runs `claude plugin validate --stri
 catalogue and every plugin, and tests the hook scripts. Evals are run by hand before a release, in
 the background with `-j 8 --judge-model sonnet`: `claude plugin eval plugins/<name> …` for
 `autologger` and `study`, and for `nrvo-dev`
-`node plugins/nrvo-dev/scripts/eval-nodeps.mjs --scaffold --allow-tools Bash,Agent …` (it
+`node plugins/nrvo-dev/scripts/eval-nodeps.mjs -j 8 --judge-model sonnet --ablation none --trust-plugin --scaffold --allow-tools Bash,Agent` (it
 evaluates a copy without `dependencies`, which the eval sandbox cannot install). `plugins/CLAUDE.md`
 has the case formats.

@@ -39,7 +39,7 @@ in one of the two leaves that app's database behind.
      (`packages/kernel/recipes/change-entity.md`). Generated columns are skipped automatically.
 2. A **new table** in the kernel or a module (not a column): add it to the re-export list in
    `apps/autologger/server/src/db/schema.ts` (the `export { … } from '@nrvo/<package>/schema'`
-   block of that package); without it AutoLogger's drizzle-kit never sees the table. Study's
+   block of that package; the kernel's is `from '@nrvo/kernel'`, with no `/schema`); without it AutoLogger's drizzle-kit never sees the table. Study's
    config reads the package files directly, so it needs nothing.
 3. Generate in every folder the table above names. Read the SQL it produced. A column that must
    be NOT NULL on existing data: add it nullable or with a default first. Moving a table between
