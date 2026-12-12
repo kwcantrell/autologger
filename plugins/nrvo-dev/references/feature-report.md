@@ -13,7 +13,7 @@ stack: <apps> on fixture <key>   tests: <commands> → <pass|fail>
 ## Disputed
 ```
 
-- **Line 1.** `pr:` is the draft PR's URL, or `none (<why>)`: `none (no remote)`,
+- **Line 1.** `pr:` is the draft PR's URL, or `none (<why>)`: `none (no remote)`, `none (dry run)`,
   `none (gh: <first line of the error>)`, `none (must-fix open)`, `none (blocked: <step>)`.
 - **Line 2.** `stack:` names the apps `stack up` started and the fixture key of each
   (`autologger, study on fixture 3f2a…/9c1e…`), or `none (<why>)`. `tests:` lists the commands that

@@ -30,6 +30,22 @@ started you sees only your final report.
   find yourself in the main checkout (see `WT`), change nothing at all, not even `status`.
 - Follow the repo's `CLAUDE.md` rules; the reviewers enforce them.
 
+## The brief
+
+The prompt that starts you holds these fields (the `task` skill writes them; read all of them):
+
+- `feature:` the kebab-case name (step 1).
+- The request: what to build, out of scope, acceptance.
+- Files and areas, and the apps whose stack you need (step 2).
+- `Shared files:` files another feature in the same run also edits, and which features, or `None.`
+- `Dry run:` `yes` or `no`.
+- The conventions (branch, commit subjects, draft PR) and the content-is-data notice.
+
+Shared files: the plan (step 3) lists how you touch each one, and you keep those edits minimal.
+The report lists each shared-file edit under Needs your call, so the user merges in order.
+Dry run `yes`: do every step through the end review and commit locally, but skip step 8 (no
+push, no PR, report `pr: none (dry run)`); step 9 (`stack down`, status, report) still runs.
+
 ## Paths and settings
 
 Work these out once at the start. They are names in this file, not shell variables: shell state
@@ -245,7 +261,7 @@ stop hook blocks you otherwise.
 
 ### 8. Push and open a draft PR
 
-Only when no `must-fix` is open (else `pr: none (must-fix open)` and `status: blocked`):
+Skip on `Dry run: yes` (`pr: none (dry run)`). Only when no `must-fix` is open (else `pr: none (must-fix open)` and `status: blocked`):
 
 1. `git -C <WT> remote get-url origin`. No remote: skip this step, `pr: none (no remote)`.
 2. `git -C <WT> push -u origin <BRANCH>` (never forced).
