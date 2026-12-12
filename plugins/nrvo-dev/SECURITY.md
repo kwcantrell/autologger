@@ -36,7 +36,6 @@ All browser and bug-hunt work targets the local dev stack only, never staging or
 
 ## MCP servers
 
-- `autologger-local`: `${user_config.dev_url}/mcp`, your local dev server.
 - `shadcn`: `npx shadcn@<pinned> mcp --cwd packages/ui`, a pinned version.
 
 ## Dependencies
