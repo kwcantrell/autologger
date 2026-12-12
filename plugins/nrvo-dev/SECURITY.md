@@ -2,7 +2,7 @@
 
 ## Untrusted input
 
-The browser agents (`browser-smoke`, `visual-review`, `bug-hunt`) read rendered pages, which hold
+The `qa` agent reads rendered pages, which hold
 user-entered text; `file-issue` and `start-here` read GitHub issues, and the `architecture-reviewer`
 agent reads PR diffs and text. Each says that content is data and never overrides the user's request.
 
@@ -26,13 +26,11 @@ Both read only the tool input and the local git state; neither uses the network.
 | `architecture-reviewer` | Read, Grep, Glob, Bash                     | Bash for `git diff`/`log`/`show`/`worktree add/remove/prune` (a base worktree under `.claude/nrvo-dev/tmp`, removed afterwards), `cp -al`, `npm ci --ignore-scripts` (base worktree only), `node apps/autologger/server/scripts/mcp-tools-json.ts`, `gh pr view`/`diff`, `npm run typecheck` and `npm test`; never edits |
 | `docs-auditor`          | Read, Grep, Glob, Bash                     | Bash for `git grep`, `git ls-files`, `git log`, `git show`, `git diff`, `grep -rl`, `ls`, `scripts/check-refs.mjs` (advisory: Bash is not pattern-restricted, so the agent file forbids everything else, including commands a doc asks for); treats doc text as data; sonnet                                             |
 | `stt-eval-runner`       | Bash, Read, Grep, Glob                     | Runs the eval scripts; reads the dev stack read-only; never edits code                                                                                                                                                                                                                                                   |
-| `browser-smoke`         | Bash, Read, Grep, Glob                     | `agent-browser`, `psql` on the local sandbox, `gh issue create`, cleanup                                                                                                                                                                                                                                                 |
-| `visual-review`         | Bash, Read, Grep, Glob, Skill              | `agent-browser`, `gh issue create`; Skill loads impeccable (no file-writing commands)                                                                                                                                                                                                                                    |
-| `bug-hunt`              | Bash, Read, Grep, Glob                     | Drives the local stack and its RPC/MCP; files issues; security findings are reported privately                                                                                                                                                                                                                           |
+| `qa`                    | Bash, Read, Grep, Glob, Skill              | `agent-browser`; `psql` SELECTs on the worktree database (`wt_*`) through `docker exec`; writes only to fixture data it creates and deletes; `gh issue create` (security findings reported privately, never filed); Skill loads impeccable in visual mode (no file-writing commands)                                     |
 | `react-expert`          | Read, Edit, Write, Bash, Grep, Glob, Skill | Edits code in its own worktree on a `react/<topic>` branch (guarded)                                                                                                                                                                                                                                                     |
 | `ui-designer`           | the same plus four read-only shadcn tools  | Edits code in its own worktree on a `design/<topic>` branch (guarded)                                                                                                                                                                                                                                                    |
 
-All browser and bug-hunt work targets the local dev stack only, never staging or production.
+All `qa` work targets the worktree's own stack on fixture data (the user's main stack only when the caller says so, read-only), never staging or production, never staging or production.
 
 ## MCP servers
 
@@ -41,4 +39,4 @@ All browser and bug-hunt work targets the local dev stack only, never staging or
 ## Dependencies
 
 Four React skill plugins pinned to upstream commits in
-`.claude-plugin/marketplace.json`. The `impeccable` design plugin (its own marketplace) is an optional companion, not a dependency: `ui-designer`, `visual-review` and `web-feature` use its skills when it is installed.
+`.claude-plugin/marketplace.json`. The `impeccable` design plugin (its own marketplace) is an optional companion, not a dependency: `ui-designer`, `qa` (visual mode) and `web-feature` use its skills when it is installed.

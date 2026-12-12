@@ -49,6 +49,7 @@ optional companion: the design and review agents use its skills when it is insta
 | `apps/stt/.claude/skills/stt-eval`, agent `stt-eval-runner`                            | `nrvo-dev:stt`, agent `nrvo-dev:stt-eval-runner`                                                                                        |
 | `packages/ui/.claude/skills/*` (2)                                                     | `nrvo-dev:ui-package`                                                                                                                   |
 | `nrvo-dev:audit-docs`, `nrvo-dev:mcp-check` (skills)                                   | agents `nrvo-dev:docs-auditor` (takes files or `diff: <base>`) and `nrvo-dev:architecture-reviewer` (plan or diff mode, tool-list diff) |
+| agents `nrvo-dev:browser-smoke`, `visual-review`, `bug-hunt`                           | agent `nrvo-dev:qa` (modes `smoke`, `visual`, `break`; tests the worktree stack on fixture data)                                        |
 | agent `nrvo-dev:ops-reviewer`                                                          | `nrvo-dev:architecture-reviewer` (also checks module and kernel boundaries)                                                             |
 | `*/.claude/settings.proposed.json`                                                     | merged into the root `.claude/settings.json`                                                                                            |
 

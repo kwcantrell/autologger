@@ -27,14 +27,14 @@ deliberate pattern, with a `biome-ignore` comment that says why. Don't fix unrel
 
 Then by area:
 
-| Changed                                                                | Also run                                                                                                             |
-| ---------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------- |
-| `apps/autologger/web`, `packages/ui`, `apps/autologger/docs/`, `docs/` | `npm run build -w @autologger/web` (bad docs front matter fails it); the `browser-smoke` agent against the dev stack |
-| `packages/ui`                                                          | also `npm run build -w @nrvo/study-web` (Study shares the package)                                                   |
-| `apps/study/*`                                                         | `npm run build -w @nrvo/study-web`                                                                                   |
-| `apps/autologger/companion`                                            | `npm run build -w companion-module-autologger`                                                                       |
-| `apps/stt`, `packages/transcripts/src/contract`                        | in `apps/stt`: `uv run ruff check src tests scripts` and `uv run pytest -q` (the `stt` skill)                        |
-| `plugins/**`, `.claude-plugin/**`                                      | `claude plugin validate --strict .` and each changed plugin (`nrvo-dev:change-plugins`)                              |
+| Changed                                                                | Also run                                                                                                                    |
+| ---------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------- |
+| `apps/autologger/web`, `packages/ui`, `apps/autologger/docs/`, `docs/` | `npm run build -w @autologger/web` (bad docs front matter fails it); the `qa` agent (smoke mode) against the worktree stack |
+| `packages/ui`                                                          | also `npm run build -w @nrvo/study-web` (Study shares the package)                                                          |
+| `apps/study/*`                                                         | `npm run build -w @nrvo/study-web`                                                                                          |
+| `apps/autologger/companion`                                            | `npm run build -w companion-module-autologger`                                                                              |
+| `apps/stt`, `packages/transcripts/src/contract`                        | in `apps/stt`: `uv run ruff check src tests scripts` and `uv run pytest -q` (the `stt` skill)                               |
+| `plugins/**`, `.claude-plugin/**`                                      | `claude plugin validate --strict .` and each changed plugin (`nrvo-dev:change-plugins`)                                     |
 
 ## 3. Review
 

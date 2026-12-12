@@ -59,7 +59,7 @@ changing that module.
   `apps/autologger/server/src/test`; documents: `packages/documents/test`) —
   happy path, a permission failure, undo when it writes content. Real Postgres; keep it lean.
 - UI: check it in the browser against the dev stack, with a second tab for live updates and a
-  390 px wide window (`browser-smoke` agent for the main flows).
+  390 px wide window (`qa` agent for the main flows).
 - MCP-exposed ops: `architecture-reviewer` diffs the tool list and reads each description as an agent will.
 - Docs: a change users, agents or operators would notice updates its page in the same PR: the
   app's `apps/<name>/docs/` (AutoLogger: `guide/`, `agents/`, `developers/`) or the platform's

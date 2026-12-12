@@ -89,5 +89,5 @@ Both serve `DESIGN.md`, never the other way round.
    (Study: the same with `-w @nrvo/study-web`). `node_modules/.bin/biome check <changed files>`.
 2. Load the page against the dev stack (`nrvo-dev:stack`) and look
    at it in a browser at 1440 and 390 px, with a second tab open to see live updates arrive.
-3. For apps/autologger/web, run the `nrvo-dev:browser-smoke` agent for a regression pass.
+3. For apps/autologger/web, run the `nrvo-dev:qa` agent (smoke mode) for a regression pass.
 4. Report what changed, the checks run and the screenshots taken.

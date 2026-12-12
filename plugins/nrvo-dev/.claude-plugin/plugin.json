@@ -1,22 +1,13 @@
 {
   "name": "nrvo-dev",
   "version": "3.0.9",
-  "description": "Build Nrvo and its apps (the kernel, modules, AutoLogger and Study): onboarding and the idea-to-PR workflow, one guide per area of the code (ops, schema, kernel, knowledge, transcripts, media, documents, stt, UI, web, Companion, plugins), the dev stack, architecture-review, browser smoke, visual-review, bug-hunt, UI-design, React and stt-eval agents, hooks that protect generated migrations and secrets and keep follow-ups tracked, and MCP connections to your dev server and shadcn/ui. Depends on four pinned React skill plugins; the impeccable design plugin is an optional companion.",
+  "description": "Build Nrvo and its apps (the kernel, modules, AutoLogger and Study): onboarding and the idea-to-PR workflow, one guide per area of the code (ops, schema, kernel, knowledge, transcripts, media, documents, stt, UI, web, Companion, plugins), the dev stack, architecture-review, the qa agent (smoke, visual and break modes on the worktree's own stack), UI-design, React and stt-eval agents, hooks that protect generated migrations and secrets and keep follow-ups tracked, and a shadcn/ui MCP connection. Depends on four pinned React skill plugins; the impeccable design plugin is an optional companion.",
   "author": {
     "name": "Nrvo"
   },
   "homepage": "https://github.com/nrvo-ai/nrvo/tree/main/plugins/nrvo-dev",
   "repository": "https://github.com/nrvo-ai/nrvo",
   "keywords": ["nrvo", "development", "contributing", "typescript", "drizzle", "react", "stt"],
-  "userConfig": {
-    "dev_url": {
-      "type": "string",
-      "title": "Dev server URL",
-      "description": "Origin of your local AutoLogger dev server (the Vite URL that proxies the API), used for the autologger-local MCP server and the seed script.",
-      "required": true,
-      "default": "http://localhost:5173"
-    }
-  },
   "dependencies": [
     {
       "name": "react-best-practices"
