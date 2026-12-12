@@ -21,9 +21,12 @@ import ipaddr from 'ipaddr.js';
 
 export class FetchRefused extends Error {
   readonly code: string;
-  constructor(code: string, message: string) {
+  /** A redirect refused because of its target (code `host`): the URL it pointed to. */
+  readonly redirectedTo: string | null;
+  constructor(code: string, message: string, redirectedTo: string | null = null) {
     super(message);
     this.code = code;
+    this.redirectedTo = redirectedTo;
   }
 }
 
@@ -268,7 +271,13 @@ export async function guardedFetch(rawUrl: string, policy: FetchPolicy): Promise
     if (url.username || url.password)
       throw new FetchRefused('credentials', 'URLs with credentials are refused');
     if (!policy.allowHost(url.hostname))
-      throw new FetchRefused('host', `${url.hostname} is not on the space's allowlist`);
+      throw hop === 0
+        ? new FetchRefused('host', `${url.hostname} is not on the space's allowlist`)
+        : new FetchRefused(
+            'host',
+            `Redirected to ${url} (${url.hostname} is not on the space's allowlist)`,
+            url.toString(),
+          );
     await policy.onHop?.(url);
     const res = await oneRequest(url, policy, deadline);
     if ([301, 302, 303, 307, 308].includes(res.status)) {

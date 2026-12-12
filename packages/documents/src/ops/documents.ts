@@ -12,7 +12,19 @@ import {
   notFound,
   snapshot,
 } from '@nrvo/kernel';
-import { and, asc, count, desc, eq, ilike, inArray, notInArray, or, sql } from 'drizzle-orm';
+import {
+  and,
+  asc,
+  count,
+  desc,
+  eq,
+  ilike,
+  inArray,
+  isNull,
+  notInArray,
+  or,
+  sql,
+} from 'drizzle-orm';
 import { reanchor } from '../anchors.ts';
 import {
   DOCUMENT_DECISION_FIELDS,
@@ -24,12 +36,14 @@ import { documentsHost } from '../config.ts';
 import { MAX_SOURCES_PER_SPACE } from '../contract/ops.ts';
 import type { DocumentStatus, SectionDiff, SectionText } from '../contract/types.ts';
 import {
+  AUTO_APPROVE_KINDS,
   bestDomainSource,
   type DocumentRow,
   defaultApproval,
   insertDocument,
   liveTrust,
   normalizeSourceValue,
+  POLLED_KINDS,
   spaceSources,
   toDocumentInfos,
   toSnapshotInfo,
@@ -239,9 +253,9 @@ defineOp({
 defineOp({
   name: 'documents.note',
   description:
-    'Triage a proposed document (documentId from documents_list with status "proposed"): set a note for the person who will approve or reject it, and optionally a topic hint — the topic hub it would feed (as titled in the space\'s topic map) or "off-topic". ' +
+    'Triage a proposed document (documentId from documents_list with status "proposed"): set a note for the person who will approve or reject it, optionally a topic hint — the topic hub it would feed (as titled in the space\'s topic map) or "off-topic" — and a verdict: "relevant", "maybe" or "off-topic" (people filter and bulk-approve or reject the queue by it, and documents_list filters by it: always set one). ' +
     'Use it to work through many feed proposals (arXiv queries propose dozens): agents cannot approve or reject, but a note like "off-topic: about protein folding, not agents" or "relevant: first eval of tool-use reliability" lets a person decide quickly; the web app shows notes in the proposal queue. ' +
-    'note replaces the previous triage note ("" clears it); topic replaces the hint ("" clears it; omit to keep it). The proposer\'s own note (documents.propose `note`) is kept. Only proposed documents can be triaged (bad_request otherwise). Same access as documents.propose. Recorded in the change log (undoable). Returns the document with triageNote, triageTopic, triagedBy and triagedAt.',
+    'note replaces the previous triage note ("" clears it); topic replaces the hint ("" clears it; omit to keep it); verdict replaces the verdict (null clears it; omit to keep it). The proposer\'s own note (documents.propose `note`) is kept. Only proposed documents can be triaged (bad_request otherwise). Same access as documents.propose. Recorded in the change log (undoable). Returns the document with triageNote, triageTopic, triageVerdict, triagedBy and triagedAt.',
   kind: 'write',
   surfaces: WRITE_SURFACES,
   async run(ctx, input) {
@@ -253,6 +267,7 @@ defineOp({
       .set({
         triageNote: input.note || null,
         ...(input.topic !== undefined ? { triageTopic: input.topic || null } : {}),
+        ...(input.verdict !== undefined ? { triageVerdict: input.verdict } : {}),
         triagedBy: ctx.actor.user.id,
         triagedAt: new Date(),
         updatedAt: new Date(),
@@ -296,7 +311,7 @@ defineOp({
 defineOp({
   name: 'documents.list',
   description:
-    "List a space's documents, newest first: id, url, title, status (proposed/approved/rejected/withdrawn — withdrawn: approved once, then taken back by a person; never cite it), trust: the tier it counts at now, the higher of its own allowlist entry (while that still covers its URL) and the best domain entry covering its URL (null when none does), latestSnapshotId (null until fetched), lastFetchedAt and fetchError. Filter by status or by `query` (case-insensitive, in title or URL); page with limit/offset (total = all matches).",
+    "List a space's documents, newest first: id, url, title, status (proposed/approved/rejected/withdrawn — withdrawn: approved once, then taken back by a person; never cite it), trust: the tier it counts at now, the higher of its own allowlist entry (while that still covers its URL) and the best domain entry covering its URL (null when none does), latestSnapshotId (null until fetched), lastFetchedAt and fetchError, and the triage (documents.note: triageNote, triageTopic, triageVerdict). Filter by status, by `verdict` (relevant, maybe, off-topic, or none for documents without one) or by `query` (case-insensitive, in title or URL); page with limit/offset (total = all matches).",
   kind: 'read',
   surfaces: WRITE_SURFACES,
   async run(ctx, input) {
@@ -304,6 +319,11 @@ defineOp({
     const where = and(
       eq(documents.spaceId, input.spaceId),
       input.status ? eq(documents.status, input.status) : undefined,
+      input.verdict === 'none'
+        ? isNull(documents.triageVerdict)
+        : input.verdict
+          ? eq(documents.triageVerdict, input.verdict)
+          : undefined,
       input.query
         ? or(
             ilike(documents.title, likeLiteral(input.query)),
@@ -749,7 +769,7 @@ defineOp({
 defineOp({
   name: 'sources.list',
   description:
-    'A space\'s allowlist: what it trusts. kind "domain" (value: a domain such as anthropic.com — pages there and on its subdomains may be fetched; *.anthropic.com says "every subdomain" explicitly; a path entry such as github.com/anthropics covers only pages under that path on that host (its port, case-sensitive path) — and matching pages are approved at once when trust is primary or reputable, within the variant\'s approval rule), "rss"/"atom" (a feed URL), "arxiv_query" (an arXiv API search such as cat:cs.CR AND abs:"prompt injection") "changelog" (one page re-fetched on every poll) or "youtube_channel" (a YouTube channel id or URL: the variant\'s recording imports from it are approved at once at primary or reputable trust; never polled here); trust "primary" (the vendor\'s own docs and research), "reputable" (peer-reviewed, standards bodies, major labs) or "community". Feeds are polled every pollIntervalMin minutes (at least 15; lastPolledAt, pollError). At most 200 entries. Only owners/admins change it, in the web app.',
+    'A space\'s allowlist: what it trusts. kind "domain" (value: a domain such as anthropic.com — pages there and on its subdomains may be fetched; *.anthropic.com says "every subdomain" explicitly; a path entry such as github.com/anthropics covers only pages under that path on that host (its port, case-sensitive path) — and matching pages are approved at once when trust is primary or reputable, within the variant\'s approval rule), "rss"/"atom" (a feed URL), "arxiv_query" (an arXiv API search such as cat:cs.CR AND abs:"prompt injection") "changelog" (one page re-fetched on every poll) or "youtube_channel" (a YouTube channel id or URL: the variant\'s recording imports from it are approved at once at primary or reputable trust; never polled here); trust "primary" (the vendor\'s own docs and research), "reputable" (peer-reviewed, standards bodies, major labs) or "community". Feeds are polled every pollIntervalMin minutes (at least 15; lastPolledAt, pollError). A feed\'s new items become documents that wait as "proposed" for a person, unless the feed has autoApprove: true (set by a person in the web app; rss, atom and arxiv_query only): then items of a primary or reputable feed whose URL a domain entry covers are approved at once (a domain entry alone never approves a feed\'s items). At most 200 entries. Only owners/admins change it, in the web app.',
   kind: 'read',
   surfaces: WRITE_SURFACES,
   async run(ctx, input) {
@@ -764,9 +784,40 @@ defineOp({
 });
 
 defineOp({
+  name: 'sources.poll',
+  description:
+    'Poll one feed of a space now instead of waiting for its nextPollAt (sourceId from sources.list; kinds rss, atom, arxiv_query and changelog — bad_request for domain and youtube_channel entries, which are never polled): queues the same background feed_poll the scheduler would. Its new items become documents as on a scheduled poll (proposed unless the feed has autoApprove), lastPolledAt, nextPollAt and pollError update when it finishes, and arXiv API requests stay at least 3 s apart. ' +
+    'Refused (conflict) while a poll of this feed is already queued or running — wait for it with jobs_list (kinds ["feed_poll"], status ["queued","running"], waitSec 30) instead. ' +
+    'Harmless like documents.refetch (it fetches only what the allowlist already allows), so agents may call it; same access as documents.propose. Not in the change log (nothing to undo: poll results are source data). Returns the source as it is before the poll.',
+  kind: 'write',
+  surfaces: WRITE_SURFACES,
+  async run(ctx, input) {
+    const [source] = await ctx.db
+      .select()
+      .from(docSources)
+      .where(eq(docSources.id, input.sourceId));
+    if (!source) throw notFound('Source');
+    const { teamId } = await host().requireSpace(ctx, source.spaceId, 'write');
+    if (!POLLED_KINDS.includes(source.kind))
+      throw badRequest(`Only feeds are polled; this entry is a ${source.kind} entry.`);
+    if (await host().hasActiveFeedPoll(ctx.db, source.id))
+      throw conflict('A poll of this feed is already queued or running.');
+    await host().enqueue(ctx.db, {
+      kind: 'feed_poll',
+      payload: { sourceId: source.id },
+      spaceId: source.spaceId,
+      teamId,
+      actorId: ctx.actor.user.id,
+    });
+    host().publish(ctx, source.spaceId, { entity: 'doc_source', id: source.id });
+    return toSourceInfo(source);
+  },
+});
+
+defineOp({
   name: 'sources.save',
   description:
-    "Change a space's allowlist (space owner/admin, web app only), in one of two forms. Replace: `sources` is the whole list — entries with an id are updated, entries without one added, and existing entries left out are removed. Add/remove: `add` adds entries (no id) or updates them (with id) and `remove` lists ids to remove; every other entry stays as it is. Domain entries are stored bare (no scheme, www., port, query or trailing slash) as a domain (anthropic.com), a whole-domain wildcard (*.anthropic.com) or a domain with a path prefix (github.com/anthropics, the path matched case-sensitively at segment boundaries, on the default port unless the entry names one (paths.example:8443/docs), never through an encoded / or \\ (%2F, %5C)); anything else is a bad request. A document counts at the most trusted of its own entry (while that still covers it) and any domain entry covering its URL, so changing an entry's trust or removing it changes what its documents count at in wiki.lint at once. At most 200 entries (more is a bad request). Each added, changed or removed entry is one change in the log. Returns the whole allowlist.",
+    "Change a space's allowlist (space owner/admin, web app only), in one of two forms. Replace: `sources` is the whole list — entries with an id are updated, entries without one added, and existing entries left out are removed. Add/remove: `add` adds entries (no id) or updates them (with id) and `remove` lists ids to remove; every other entry stays as it is. Domain entries are stored bare (no scheme, www., port, query or trailing slash) as a domain (anthropic.com), a whole-domain wildcard (*.anthropic.com) or a domain with a path prefix (github.com/anthropics, the path matched case-sensitively at segment boundaries, on the default port unless the entry names one (paths.example:8443/docs), never through an encoded / or \\ (%2F, %5C)); anything else is a bad request. A document counts at the most trusted of its own entry (while that still covers it) and any domain entry covering its URL, so changing an entry's trust or removing it changes what its documents count at in wiki.lint at once. At most 200 entries (more is a bad request). `autoApprove` (feeds only: rss, atom, arxiv_query; bad request on other kinds) approves a feed's new items at once when the feed is primary or reputable and a domain entry covers the item's URL; off by default (items wait as proposed), and omitting it keeps an entry's current setting. Each added, changed or removed entry is one change in the log. Returns the whole allowlist.",
   kind: 'write',
   surfaces: HUMAN_ONLY,
   async run(ctx, input) {
@@ -795,6 +846,7 @@ defineOp({
                 label: s.label ?? undefined,
                 notes: s.notes ?? undefined,
                 pollIntervalMin: s.pollIntervalMin,
+                autoApprove: s.autoApprove,
               },
           ),
         ...add.filter((a) => !a.id || !byId.has(a.id)),
@@ -812,6 +864,10 @@ defineOp({
       } catch (e) {
         throw badRequest(`Invalid ${s.kind} source "${s.value}": ${(e as Error).message}`);
       }
+      if (s.autoApprove && !AUTO_APPROVE_KINDS.includes(s.kind))
+        throw badRequest(
+          `autoApprove applies to feeds (rss, atom, arxiv_query) only, not ${s.kind} ${value}.`,
+        );
       const key = `${s.kind}\u0000${value}`;
       if (seen.has(key)) throw badRequest(`Duplicate source ${s.kind} ${value}.`);
       seen.add(key);
@@ -822,6 +878,7 @@ defineOp({
         label: s.label ?? null,
         notes: s.notes ?? null,
         ...(s.pollIntervalMin ? { pollIntervalMin: s.pollIntervalMin } : {}),
+        ...(s.autoApprove !== undefined ? { autoApprove: s.autoApprove } : {}),
         updatedAt: now,
       };
       const old = s.id ? byId.get(s.id) : undefined;

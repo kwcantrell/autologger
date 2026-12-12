@@ -1,0 +1,1 @@
+ALTER TABLE "documents"."doc_sources" ADD COLUMN "auto_approve" boolean DEFAULT false NOT NULL;

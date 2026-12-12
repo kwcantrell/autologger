@@ -43,6 +43,20 @@
       "when": 1796966557520,
       "tag": "0005_section_context_backfill",
       "breakpoints": true
+    },
+    {
+      "idx": 6,
+      "version": "7",
+      "when": 1797037884370,
+      "tag": "0006_feed_auto_approve",
+      "breakpoints": true
+    },
+    {
+      "idx": 7,
+      "version": "7",
+      "when": 1797037884781,
+      "tag": "0007_triage_verdict",
+      "breakpoints": true
     }
   ]
 }

@@ -9,6 +9,7 @@
 import { sql } from 'drizzle-orm';
 import {
   bigint,
+  boolean,
   customType,
   index,
   integer,
@@ -35,6 +36,7 @@ export const SOURCE_KINDS = [
 ] as const;
 export const TRUST_TIERS = ['primary', 'reputable', 'community'] as const;
 export const DOCUMENT_STATUSES = ['proposed', 'approved', 'rejected', 'withdrawn'] as const;
+export const TRIAGE_VERDICTS = ['relevant', 'maybe', 'off-topic'] as const;
 
 /**
  * The allowlist: what a space trusts. `domain` entries (`example.com`, `*.example.com`, or a path
@@ -54,6 +56,12 @@ export const docSources = documentsSchema.table(
     trust: text('trust', { enum: TRUST_TIERS }).notNull(),
     label: text('label'),
     notes: text('notes'),
+    /**
+     * Feeds: approve new items at once (a person's opt-in, sources.save). Off by default: items wait
+     * as proposed. Even on, an item is approved only when the feed is primary/reputable and a
+     * `domain` entry covers its URL.
+     */
+    autoApprove: boolean('auto_approve').notNull().default(false),
     /** Feeds: how often to poll. */
     pollIntervalMin: integer('poll_interval_min').notNull().default(360),
     lastPolledAt: ts('last_polled_at'),
@@ -96,6 +104,8 @@ export const documents = documentsSchema.table(
     /** Triage of a proposal (documents.note, agents too): a note for the reviewer and a topic hint. */
     triageNote: text('triage_note'),
     triageTopic: text('triage_topic'),
+    /** Triage verdict (documents.note): relevant, maybe or off-topic; null when none was given. */
+    triageVerdict: text('triage_verdict', { enum: TRIAGE_VERDICTS }),
     triagedBy: text('triaged_by'),
     triagedAt: ts('triaged_at'),
     latestSnapshotId: text('latest_snapshot_id'),

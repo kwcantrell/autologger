@@ -82,6 +82,20 @@ export const studyDocumentsHost: DocumentsHost = {
       .limit(1);
     return !!row;
   },
+  async hasActiveFeedPoll(db, sourceId) {
+    const [row] = await db
+      .select({ id: jobs.id })
+      .from(jobs)
+      .where(
+        and(
+          eq(jobs.kind, 'feed_poll'),
+          inArray(jobs.status, ['queued', 'running']),
+          sql`${jobs.payload}->>'sourceId' = ${sourceId}`,
+        ),
+      )
+      .limit(1);
+    return !!row;
+  },
   storageKey: (spaceId, documentId, snapshotId, ext) =>
     `spaces/${spaceId}/documents/${documentId}/${snapshotId}.${ext}`,
   approvalPolicy: agentApproval,

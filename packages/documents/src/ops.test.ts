@@ -631,6 +631,7 @@ describe('feeds', () => {
       body: rss,
     }));
     const [source] = await sqlClient`select id from documents.doc_sources where kind = 'rss'`;
+    await sqlClient`update documents.doc_sources set auto_approve = true where id = ${source!.id}`;
 
     expect(await runFeedPoll({ sourceId: source!.id })).toBe(
       'Feed: 3 items, 3 new documents, 2 queued',
@@ -645,6 +646,114 @@ describe('feeds', () => {
       'Feed: 3 items, 0 new documents, 0 queued',
     );
     expect(await db.select().from(feedItems)).toHaveLength(3);
+  });
+});
+
+describe('feed review', () => {
+  it('proposes the items of a trusted feed on a trusted domain unless the feed opts in', async () => {
+    const owner = await spaceWithAllowlist();
+    const rss = (path: string) =>
+      `<rss><channel><item><link>${srv.url('docs.test', path)}</link></item></channel></rss>`;
+    let item = '/posts/one';
+    srv.routes.set('docs.test/feed.xml', () => ({
+      headers: { 'content-type': 'application/rss+xml' },
+      body: rss(item),
+    }));
+    const { sources } = await call(owner, 'sources.list', { spaceId: 'spc_1' });
+    const feed = sources.find((s) => s.kind === 'rss')!;
+    expect(feed).toMatchObject({ autoApprove: false, lastPolledAt: null });
+    // Never polled: due since it was added.
+    expect(Date.parse(feed.nextPollAt!)).toBeLessThanOrEqual(Date.now());
+    expect(sources.find((s) => s.kind === 'domain')!.nextPollAt).toBeNull();
+
+    expect(await runFeedPoll({ sourceId: feed.id })).toBe('Feed: 1 item, 1 new document, 0 queued');
+    const [first] = await db.select().from(documents).where(eq(documents.spaceId, 'spc_1'));
+    expect(first).toMatchObject({ status: 'proposed', trust: 'primary' });
+
+    // Domain entries cannot opt in; feeds can, and the opt-in is change-logged.
+    const domain = sources.find((s) => s.kind === 'domain')!;
+    expect(
+      await codeOf(
+        call(owner, 'sources.save', {
+          spaceId: 'spc_1',
+          add: [
+            {
+              id: domain.id,
+              kind: 'domain',
+              value: domain.value,
+              trust: 'primary',
+              autoApprove: true,
+            },
+          ],
+        }),
+      ),
+    ).toBe('bad_request');
+    const saved = await call(owner, 'sources.save', {
+      spaceId: 'spc_1',
+      add: [{ id: feed.id, kind: 'rss', value: feed.value, trust: 'primary', autoApprove: true }],
+    });
+    const optedIn = saved.sources.find((s) => s.id === feed.id)!;
+    expect(optedIn.autoApprove).toBe(true);
+    expect(Date.parse(optedIn.nextPollAt!) - Date.parse(optedIn.lastPolledAt!)).toBe(360 * 60_000);
+    // Saving again without autoApprove keeps it.
+    const kept = await call(owner, 'sources.save', {
+      spaceId: 'spc_1',
+      add: [{ id: feed.id, kind: 'rss', value: feed.value, trust: 'primary', label: 'Blog' }],
+    });
+    expect(kept.sources.find((s) => s.id === feed.id)!.autoApprove).toBe(true);
+
+    item = '/posts/two';
+    await sqlClient`update documents.doc_sources set etag = null, last_modified = null`;
+    expect(await runFeedPoll({ sourceId: feed.id })).toBe('Feed: 1 item, 1 new document, 1 queued');
+    const [second] = await db
+      .select()
+      .from(documents)
+      .where(eq(documents.url, srv.url('docs.test', '/posts/two')));
+    expect(second!.status).toBe('approved');
+  });
+
+  it('sources.poll queues one poll of a feed now, for agents too, never twice', async () => {
+    const owner = await spaceWithAllowlist();
+    const agent = await makeActor('mcp');
+    const stranger = await makeActor('mcp');
+    grant('spc_1', agent, 'write');
+    const { sources } = await call(owner, 'sources.list', { spaceId: 'spc_1' });
+    const feed = sources.find((s) => s.kind === 'rss')!;
+    const domain = sources.find((s) => s.kind === 'domain')!;
+
+    expect(await codeOf(call(stranger, 'sources.poll', { sourceId: feed.id }, 'mcp'))).toBe(
+      'not_found',
+    );
+    expect(await codeOf(call(agent, 'sources.poll', { sourceId: domain.id }, 'mcp'))).toBe(
+      'bad_request',
+    );
+    const polled = await call(agent, 'sources.poll', { sourceId: feed.id }, 'mcp');
+    expect(polled.id).toBe(feed.id);
+    expect(queued).toEqual([
+      expect.objectContaining({ kind: 'feed_poll', payload: { sourceId: feed.id } }),
+    ]);
+    expect(await codeOf(call(agent, 'sources.poll', { sourceId: feed.id }, 'mcp'))).toBe(
+      'conflict',
+    );
+    const changes =
+      await sqlClient`select 1 from kernel.changes where entity_id = ${feed.id} and kind = 'update'`;
+    expect(changes).toHaveLength(0);
+  });
+
+  it('names the target when a feed redirects to a host off the allowlist', async () => {
+    await spaceWithAllowlist();
+    srv.routes.set('docs.test/feed.xml', () => ({
+      status: 301,
+      headers: { location: srv.url('moved.test', '/feed/') },
+    }));
+    const [source] = await db.select().from(docSources).where(eq(docSources.kind, 'rss'));
+    const target = srv.url('moved.test', '/feed/');
+    expect(await codeOf(runFeedPoll({ sourceId: source!.id }))).toBe(
+      `feed moved to ${target} (host not on the allowlist)`,
+    );
+    const [after] = await db.select().from(docSources).where(eq(docSources.id, source!.id));
+    expect(after!.pollError).toBe(`feed moved to ${target} (host not on the allowlist)`);
+    expect(srv.requests.some((r) => r.host === 'moved.test')).toBe(false);
   });
 });
 

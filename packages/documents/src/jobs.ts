@@ -11,9 +11,9 @@
 //   unchanged bytes are extracted again (documents.refetch retries a failed extraction this way).
 // - doc_extract {snapshotId, documentId}: bytes → text + sections, in a worker thread with a timeout and a
 //   memory cap (extractRun.ts); the newest extracted snapshot becomes the document's latest.
-// - feed_poll {sourceId}: a feed's new items become documents — approved when the feed is
-//   primary/reputable AND the item's URL falls under one of the space's `domain` entries, else proposed —
-//   and approved ones are queued for fetching. A `changelog` source is one page re-fetched on
+// - feed_poll {sourceId}: a feed's new items become documents — proposed, unless a person opted
+//   the feed in (`autoApprove`) AND the feed is primary/reputable AND the item's URL falls under one
+//   of the space's `domain` entries: then approved and queued for fetching. A `changelog` source is one page re-fetched on
 //   every poll. arXiv API requests are spaced ≥ 3 s apart across all spaces and workers
 //   (rateLimit.ts).
 
@@ -397,12 +397,17 @@ export async function runFeedPoll(payload: { sourceId?: string }): Promise<strin
       lastModified: source.lastModified,
     });
   } catch (e) {
+    // A feed redirected to a host off the allowlist (github.blog/feed → blog.github.com/feed/):
+    // name the target, so the fix (update the feed URL or add the host) is plain.
+    const message =
+      e instanceof FetchRefused && e.redirectedTo
+        ? `feed moved to ${e.redirectedTo} (host not on the allowlist)`
+        : (e as Error).message;
     await db
       .update(docSources)
-      .set({ ...polled, pollError: (e as Error).message.slice(0, 1000) })
+      .set({ ...polled, pollError: message.slice(0, 1000) })
       .where(eq(docSources.id, source.id));
-    if (e instanceof FetchRefused && permanentCodes.has(e.code))
-      throw new PermanentError((e as Error).message);
+    if (e instanceof FetchRefused && permanentCodes.has(e.code)) throw new PermanentError(message);
     throw e;
   }
   if (res.notModified) {
@@ -416,7 +421,10 @@ export async function runFeedPoll(payload: { sourceId?: string }): Promise<strin
     0,
     settings.maxItemsPerPoll,
   );
-  const trusted = source.trust === 'primary' || source.trust === 'reputable';
+  // Items wait for a person unless the feed itself opted in: a domain entry trusted for citing a
+  // few pages must not approve every post of that site's feed.
+  const autoApprove =
+    source.autoApprove && (source.trust === 'primary' || source.trust === 'reputable');
   let added = 0;
   let queued = 0;
   for (const item of items) {
@@ -438,7 +446,7 @@ export async function runFeedPoll(payload: { sourceId?: string }): Promise<strin
       .onConflictDoNothing({ target: [feedItems.sourceId, feedItems.url] })
       .returning();
     if (!fresh) continue;
-    // An item off the allowlist's hosts is only proposed, whatever the feed's trust.
+    // An item off the allowlist's hosts is only proposed, whatever the feed's trust and opt-in.
     const onList = sources.some((s) => s.kind === 'domain' && entryMatches(url, s.value));
     const { row, created } = await insertDocument(db, {
       spaceId: source.spaceId,
@@ -449,7 +457,7 @@ export async function runFeedPoll(payload: { sourceId?: string }): Promise<strin
       publishedAt: item.publishedAt,
       sourceId: source.id,
       trust: source.trust,
-      status: trusted && onList ? 'approved' : 'proposed',
+      status: autoApprove && onList ? 'approved' : 'proposed',
       proposedBy: null,
       proposedVia: 'feed',
     });
