@@ -52,7 +52,7 @@ the existing apps' entries; for a move, rewrite the old paths. Then sweep with `
   (`apps/autologger/docs/ui-inventory.md` is history of the old repo: leave its paths alone).
 - Every `packages/*/CLAUDE.md` that names the app's files as the host implementation.
   They also quote test paths from the app's folder (`vi.mock('../../../../../packages/…')` from
-  `apps/<name>/server/src/test`): one folder deeper is one more `../`. The `audit-docs` skill finds
+  `apps/<name>/server/src/test`): one folder deeper is one more `../`. The `docs-auditor` agent finds
   the rest.
 - Plugins: `plugins/*/skills/**` and `plugins/*/agents/*` that name app paths;
   `plugins/nrvo-dev/scripts/guard-edits.mjs` (protects every `drizzle/` output folder, and

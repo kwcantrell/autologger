@@ -104,7 +104,7 @@ socket) and `liveShow.ts` (show socket). Screens: `nrvo-dev:web-feature`.
 
 1. `npm run typecheck && npm test && npm run lint` (all workspaces; bad front matter in `docs/`
    fails the web build).
-2. For MCP-exposed ops, run `nrvo-dev:mcp-check` to read the tool as an agent sees it.
+2. For MCP-exposed ops, have the `nrvo-dev:architecture-reviewer` agent diff the MCP tool list and read the tool as an agent sees it.
 3. If users or agents rely on the change, update the matching page under `apps/autologger/docs/guide/`,
    `apps/autologger/docs/agents/` or `docs/developers/` (served at `/docs`) in the same PR.
 4. Report: op name, surfaces, files changed, tests run and their result.

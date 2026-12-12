@@ -33,23 +33,24 @@ optional companion: the design and review agents use its skills when it is insta
 
 ## Where each skill went
 
-| Was                                                                                    | Now                                                                                                                       |
-| -------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------- |
-| `autologger:find-moments`, `autologger-ask:ask`                                        | `autologger:ask` (answer in chat; save a question page when it spans 2+ sessions)                                         |
-| `autologger-ask:compile-clips`, `autologger-ask` agent `session-scan`                  | `autologger:compile-clips`, `autologger` agent `session-scan`                                                             |
-| `autologger:detailed-wiki`                                                             | `autologger:knowledge-graph` (level `recaps`)                                                                             |
-| `autologger:show-wiki` wiki rules (layout, citations, aliases)                         | `plugins/autologger/references/wiki-conventions.md`, read by `show-wiki`, `knowledge-graph`, `ask` and `session-document` |
-| `apps/study/.claude/*`                                                                 | `study` plugin; `run-study-locally` → `nrvo-dev:stack`                                                                    |
-| `autologger-contribute:*`                                                              | `nrvo-dev` (`first-tasks` folded into `start-here`; `improve-plugins` → `change-plugins`)                                 |
-| `packages/kernel/.claude/skills/kernel-hooks`                                          | `nrvo-dev:kernel`                                                                                                         |
-| `packages/knowledge/.claude/skills/*` (3)                                              | `nrvo-dev:knowledge-module` (one recipe file each)                                                                        |
-| `packages/transcripts/.claude/skills/*`, `apps/stt/.claude/skills/stt-contract-change` | `nrvo-dev:transcripts-module` and `nrvo-dev:stt`                                                                          |
-| `packages/media/.claude/skills/add-import-path`                                        | `nrvo-dev:media-module`                                                                                                   |
-| `packages/documents/.claude/skills/*` (2)                                              | `nrvo-dev:documents-module`                                                                                               |
-| `apps/stt/.claude/skills/stt-eval`, agent `stt-eval-runner`                            | `nrvo-dev:stt`, agent `nrvo-dev:stt-eval-runner`                                                                          |
-| `packages/ui/.claude/skills/*` (2)                                                     | `nrvo-dev:ui-package`                                                                                                     |
-| agent `nrvo-dev:ops-reviewer`                                                          | `nrvo-dev:architecture-reviewer` (also checks module and kernel boundaries)                                               |
-| `*/.claude/settings.proposed.json`                                                     | merged into the root `.claude/settings.json`                                                                              |
+| Was                                                                                    | Now                                                                                                                                     |
+| -------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------- |
+| `autologger:find-moments`, `autologger-ask:ask`                                        | `autologger:ask` (answer in chat; save a question page when it spans 2+ sessions)                                                       |
+| `autologger-ask:compile-clips`, `autologger-ask` agent `session-scan`                  | `autologger:compile-clips`, `autologger` agent `session-scan`                                                                           |
+| `autologger:detailed-wiki`                                                             | `autologger:knowledge-graph` (level `recaps`)                                                                                           |
+| `autologger:show-wiki` wiki rules (layout, citations, aliases)                         | `plugins/autologger/references/wiki-conventions.md`, read by `show-wiki`, `knowledge-graph`, `ask` and `session-document`               |
+| `apps/study/.claude/*`                                                                 | `study` plugin; `run-study-locally` → `nrvo-dev:stack`                                                                                  |
+| `autologger-contribute:*`                                                              | `nrvo-dev` (`first-tasks` folded into `start-here`; `improve-plugins` → `change-plugins`)                                               |
+| `packages/kernel/.claude/skills/kernel-hooks`                                          | `nrvo-dev:kernel`                                                                                                                       |
+| `packages/knowledge/.claude/skills/*` (3)                                              | `nrvo-dev:knowledge-module` (one recipe file each)                                                                                      |
+| `packages/transcripts/.claude/skills/*`, `apps/stt/.claude/skills/stt-contract-change` | `nrvo-dev:transcripts-module` and `nrvo-dev:stt`                                                                                        |
+| `packages/media/.claude/skills/add-import-path`                                        | `nrvo-dev:media-module`                                                                                                                 |
+| `packages/documents/.claude/skills/*` (2)                                              | `nrvo-dev:documents-module`                                                                                                             |
+| `apps/stt/.claude/skills/stt-eval`, agent `stt-eval-runner`                            | `nrvo-dev:stt`, agent `nrvo-dev:stt-eval-runner`                                                                                        |
+| `packages/ui/.claude/skills/*` (2)                                                     | `nrvo-dev:ui-package`                                                                                                                   |
+| `nrvo-dev:audit-docs`, `nrvo-dev:mcp-check` (skills)                                   | agents `nrvo-dev:docs-auditor` (takes files or `diff: <base>`) and `nrvo-dev:architecture-reviewer` (plan or diff mode, tool-list diff) |
+| agent `nrvo-dev:ops-reviewer`                                                          | `nrvo-dev:architecture-reviewer` (also checks module and kernel boundaries)                                                             |
+| `*/.claude/settings.proposed.json`                                                     | merged into the root `.claude/settings.json`                                                                                            |
 
 ## Design rules
 

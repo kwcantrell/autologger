@@ -52,5 +52,5 @@ existing key shape.
 
 `npm run typecheck`, `npm run lint`, `npm test -w @nrvo/media`, the server tests on your own
 `TEST_DATABASE_URL` (`npm test -w @nrvo/study-server` too if the module changed), and a
-diff of the MCP tool list (`nrvo-dev:mcp-check`) if you added ops. Report the new origin,
+diff of the MCP tool list (`nrvo-dev:architecture-reviewer` does it) if you added ops. Report the new origin,
 op, job kind, and tests run.

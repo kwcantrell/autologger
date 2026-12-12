@@ -1,6 +1,6 @@
 ---
 name: stack
-description: Starts, checks and tears down Nrvo dev stacks, either a worktree's own AutoLogger and Study on fixture data (up, down, status, prune, fixture), or the user's main stack (compose files, npm dev scripts, stt). Use when asked to run autologger or Study locally, get a dev environment or a stack for this worktree up, sign in with the dev login, work out why the dev servers are down, or find the fixture answers to check a result against. Not for running tests (the CLAUDE.md test commands), checking MCP tools on a running stack (use nrvo-dev:mcp-check) or the first codebase tour (use nrvo-dev:start-here).
+description: Starts, checks and tears down Nrvo dev stacks, either a worktree's own AutoLogger and Study on fixture data (up, down, status, prune, fixture), or the user's main stack (compose files, npm dev scripts, stt). Use when asked to run autologger or Study locally, get a dev environment or a stack for this worktree up, sign in with the dev login, work out why the dev servers are down, or find the fixture answers to check a result against. Not for running tests (the CLAUDE.md test commands), reading or diffing MCP tool descriptions (use the nrvo-dev:architecture-reviewer agent) or the first codebase tour (use nrvo-dev:start-here).
 argument-hint: "[up|down|status|prune|fixture] [--apps …] | main [start|status|seed]"
 ---
 

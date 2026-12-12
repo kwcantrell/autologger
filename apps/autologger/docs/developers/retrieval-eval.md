@@ -63,7 +63,7 @@ of the repo, with their baseline, next to your dev data.
 ## Run
 
 Start the dev stack with embeddings (`EMBED_URL`, see [Knowledge graph](/docs/developers/knowledge-graph))
-and wait for the `embed` jobs, then create a token (`nrvo-dev:mcp-check` → Get a token). From
+and wait for the `embed` jobs, then create a personal access token (dev login, then the `tokens.createPat` op; revoke it afterwards). From
 `apps/autologger/server`:
 
 ```bash

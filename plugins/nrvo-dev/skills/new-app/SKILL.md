@@ -94,7 +94,7 @@ catch what the list missed, and add what you found to touchpoints.md.
       after) and migrations are unchanged (`git diff --stat` shows renames only under `drizzle/`).
 - [ ] The dev stack boots from a clean checkout following the docs exactly: migrate, seed, API,
       worker, Vite; dev sign-in works; `/healthz` answers; MCP `tools/list` shows the app's tools
-      under its server name (`nrvo-dev:mcp-check`).
+      under its server name (curl `POST /mcp` with a personal access token).
 - [ ] A browser pass over sign-in and the main screens at desktop and phone width, scrolling a
       long page (the `browser-smoke` agent or `agent-browser`).
 - [ ] Docker: `docker build` of every target that changed; compose files still `config` cleanly.

@@ -4,7 +4,7 @@
 // exits 1 when it finds any (a summary line goes to stderr either way). Run it from anywhere in
 // the repo; file arguments are relative to where you run it:
 //
-//   node plugins/nrvo-dev/skills/audit-docs/check-refs.mjs [files…]
+//   node plugins/nrvo-dev/scripts/check-refs.mjs [files…]
 //
 // With no files it checks every CLAUDE.md, README.md, ARCHITECTURE.md, docs/**/*.md,
 // apps/*/docs/**/*.md and the plugins' skills, agents, references and SECURITY.md (not their

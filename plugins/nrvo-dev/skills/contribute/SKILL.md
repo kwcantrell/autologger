@@ -39,10 +39,10 @@ All in the `nrvo-dev` plugin:
 | AutoLogger screens in `apps/autologger/web`, docs pages | `web-feature` skill                                      |
 | Hardware control                                        | `companion-module` skill                                 |
 | A new app on the platform, or an app's folder layout    | `new-app` skill                                          |
-| Out-of-date or wrong CLAUDE.md, skills, agents or docs  | `audit-docs` skill (`docs-auditor` agents)               |
+| Out-of-date or wrong CLAUDE.md, skills, agents or docs  | `docs-auditor` agent                                     |
 | These Claude Code plugins                               | `change-plugins` skill                                   |
 | Running AutoLogger or Study locally, seeding            | `stack` skill                                            |
-| Checking an MCP tool as an agent sees it                | `mcp-check` skill                                        |
+| Checking an MCP tool as an agent sees it                | `architecture-reviewer` agent (diffs the tool list)      |
 | Designing or restyling a screen                         | `ui-designer` agent (with the `impeccable` skill)        |
 | React structure, re-renders, simplification             | `react-expert` agent                                     |
 
@@ -60,7 +60,7 @@ changing that module.
   happy path, a permission failure, undo when it writes content. Real Postgres; keep it lean.
 - UI: check it in the browser against the dev stack, with a second tab for live updates and a
   390 px wide window (`browser-smoke` agent for the main flows).
-- MCP-exposed ops: `mcp-check`.
+- MCP-exposed ops: `architecture-reviewer` diffs the tool list and reads each description as an agent will.
 - Docs: a change users, agents or operators would notice updates its page in the same PR: the
   app's `apps/<name>/docs/` (AutoLogger: `guide/`, `agents/`, `developers/`) or the platform's
   `docs/developers/`.

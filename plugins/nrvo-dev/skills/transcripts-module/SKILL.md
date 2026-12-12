@@ -38,6 +38,6 @@ publish rule for every read and write) and, for anything about runs or edits,
    `transcriptV2Undo`, `transcriptRules`, `transcriptImport`, `retranscribe`, `sttIntegration`, …)
    on your own `TEST_DATABASE_URL`, and `npm test -w @nrvo/study-server` (Study uses the
    module for its recordings).
-3. If an op's description changed, read it as an agent will (`nrvo-dev:mcp-check`), and
+3. If an op's description changed, read it as an agent will (`nrvo-dev:architecture-reviewer` diffs the tool list), and
    update `plugins/autologger` skills that rely on it (`transcript-cleanup`).
 4. Report: what changed, tests run, and any contract change paired with apps/stt.
