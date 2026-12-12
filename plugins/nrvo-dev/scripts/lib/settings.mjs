@@ -17,8 +17,20 @@ const DEFAULTS = {
   max_parallel_features: 3,
   review: { plan: true, end: true, max_fix_rounds: 2 },
   apps: {
-    autologger: { postgres: 'autologger-postgres-1', pg_port: 54329, s3: 'http://localhost:9000' },
-    study: { postgres: 'study-postgres-1', pg_port: 54339, s3: 'http://localhost:9010' },
+    autologger: {
+      postgres: 'autologger-postgres-1',
+      pg_port: 54329,
+      s3: 'http://localhost:9000',
+      s3_key: 'autologger',
+      s3_secret: 'autologger-secret',
+    },
+    study: {
+      postgres: 'study-postgres-1',
+      pg_port: 54339,
+      s3: 'http://localhost:9010',
+      s3_key: 'study',
+      s3_secret: 'study-secret',
+    },
   },
   stt: 'http://localhost:8090',
   embed: 'http://localhost:11434/v1',

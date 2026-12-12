@@ -1,0 +1,156 @@
+import assert from 'node:assert/strict';
+import { execFileSync } from 'node:child_process';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { test } from 'node:test';
+import { ensureFixture, fixtureKey } from './fixture.mjs';
+import { signRequest } from './s3.mjs';
+
+const git = (cwd, ...args) => execFileSync('git', args, { cwd, encoding: 'utf8' });
+
+function tempRepo() {
+  const root = mkdtempSync(join(tmpdir(), 'nrvo-fixture-'));
+  git(root, 'init', '-q', '-b', 'main');
+  git(root, 'config', 'user.email', 't@example.com');
+  git(root, 'config', 'user.name', 't');
+  const put = (rel, text) => {
+    mkdirSync(join(root, rel, '..'), { recursive: true });
+    writeFileSync(join(root, rel), text);
+  };
+  put('apps/autologger/server/scripts/fixture.ts', 'seed v1');
+  put('apps/autologger/server/drizzle/0000_init.sql', 'create table a();');
+  put('apps/study/server/drizzle/0000_init.sql', 'create table s();');
+  put('packages/documents/drizzle/0000_docs.sql', 'create table d();');
+  put('README.md', 'x');
+  put('package-lock.json', '{}');
+  const commit = (msg) => {
+    git(root, 'add', '-A');
+    git(root, 'commit', '-q', '-m', msg);
+  };
+  commit('one');
+  return { root, put, commit };
+}
+
+test('key changes when a migration is added', () => {
+  const { root, put, commit } = tempRepo();
+  const before = fixtureKey(root, 'autologger', 'HEAD');
+  assert.match(before, /^[0-9a-f]{16}$/);
+  put('apps/autologger/server/drizzle/0001_more.sql', 'alter table a();');
+  commit('migration');
+  assert.notEqual(fixtureKey(root, 'autologger', 'HEAD'), before);
+});
+
+test('key ignores unrelated files and the other app', () => {
+  const { root, put, commit } = tempRepo();
+  const before = fixtureKey(root, 'autologger', 'HEAD');
+  put('README.md', 'changed');
+  put('apps/study/server/drizzle/0001_x.sql', 'x');
+  commit('unrelated');
+  assert.equal(fixtureKey(root, 'autologger', 'HEAD'), before);
+});
+
+test('study key follows the documents package migrations', () => {
+  const { root, put, commit } = tempRepo();
+  const before = fixtureKey(root, 'study', 'HEAD');
+  put('packages/documents/drizzle/0001_x.sql', 'x');
+  commit('docs migration');
+  assert.notEqual(fixtureKey(root, 'study', 'HEAD'), before);
+});
+
+// A command runner that records calls and answers the few queries ensureFixture makes.
+function stubRun({ templateExists = false } = {}) {
+  const calls = [];
+  const run = async (cmd, args, opts = {}) => {
+    calls.push({ cmd, args, opts });
+    if (opts.stdoutFile) writeFileSync(opts.stdoutFile, 'stub');
+    if (cmd === 'docker' && args.includes('psql')) return { stdout: templateExists ? '1\n' : '' };
+    return { stdout: '' };
+  };
+  return { run, calls };
+}
+
+const noS3 = {
+  reachable: async () => false,
+  createBucket: async () => assert.fail('no bucket without storage'),
+  deleteBucket: async () => {},
+  list: async () => [],
+  get: async () => Buffer.alloc(0),
+};
+
+test('ensureFixture skips the build when done exists', async () => {
+  const { root } = tempRepo();
+  const dataDir = mkdtempSync(join(tmpdir(), 'nrvo-data-'));
+  const key = fixtureKey(root, 'autologger', 'HEAD');
+  const dir = join(dataDir, 'fixture', 'autologger', key);
+  mkdirSync(dir, { recursive: true });
+  writeFileSync(join(dir, 'done'), '');
+  const { run, calls } = stubRun({ templateExists: true });
+  const out = await ensureFixture(root, 'autologger', { dataDir, ref: 'HEAD', run, s3: noS3 });
+  assert.deepEqual(out, { key, template: `nrvo_fixture_${key}`, dir });
+  assert.equal(calls.filter((c) => c.cmd === 'npm').length, 0);
+  assert.equal(calls.filter((c) => c.args.includes('pg_restore')).length, 0);
+  assert.equal(calls.filter((c) => c.args.includes('createdb')).length, 0);
+});
+
+test('ensureFixture restores the template when done exists but the template is gone', async () => {
+  const { root } = tempRepo();
+  const dataDir = mkdtempSync(join(tmpdir(), 'nrvo-data-'));
+  const key = fixtureKey(root, 'autologger', 'HEAD');
+  const dir = join(dataDir, 'fixture', 'autologger', key);
+  mkdirSync(dir, { recursive: true });
+  writeFileSync(join(dir, 'done'), '');
+  writeFileSync(join(dir, 'dump.pgc'), 'x');
+  const { run, calls } = stubRun({ templateExists: false });
+  await ensureFixture(root, 'autologger', { dataDir, ref: 'HEAD', run, s3: noS3 });
+  assert.equal(calls.filter((c) => c.cmd === 'npm').length, 0);
+  assert.equal(calls.filter((c) => c.args.includes('createdb')).length, 1);
+  const restore = calls.find((c) => c.args.includes('pg_restore'));
+  assert.ok(restore.args.includes(`nrvo_fixture_${key}`));
+  assert.equal(restore.opts.stdinFile, join(dir, 'dump.pgc'));
+});
+
+test('build without reachable storage seeds without S3 and records storage: false', async () => {
+  const { root } = tempRepo();
+  const dataDir = mkdtempSync(join(tmpdir(), 'nrvo-data-'));
+  const { run, calls } = stubRun();
+  const out = await ensureFixture(root, 'autologger', { dataDir, ref: 'HEAD', run, s3: noS3 });
+  const seed = calls.find(
+    (c) => c.cmd === 'npm' && c.args[0] === 'run' && !c.args.includes('--answers'),
+  );
+  assert.ok(seed, 'the fixture CLI ran');
+  assert.deepEqual(seed.args.slice(0, 4), ['run', '-s', 'fixture', '-w']);
+  assert.match(seed.opts.env.DATABASE_URL, /\/nrvo_fixture_build_[0-9a-f]{16}$/);
+  assert.equal(seed.opts.env.S3_BUCKET, undefined);
+  assert.equal(seed.opts.env.S3_ENDPOINT, undefined);
+  const meta = JSON.parse(readFileSync(join(out.dir, 'meta.json'), 'utf8'));
+  assert.equal(meta.storage, false);
+  assert.equal(meta.app, 'autologger');
+  assert.equal(meta.key, out.key);
+  assert.ok(existsSync(join(out.dir, 'done')));
+  assert.ok(existsSync(join(out.dir, 'answers.json')));
+  // every database it creates or drops is a nrvo_fixture_ one
+  for (const c of calls.filter((x) => x.args.some((a) => /^(createdb|dropdb)$/.test(a)))) {
+    assert.ok(
+      c.args.some((a) => a.startsWith('nrvo_fixture_')),
+      c.args.join(' '),
+    );
+  }
+});
+
+test('signRequest produces an AWS4 authorization with signed host and date', () => {
+  const h = signRequest({
+    method: 'GET',
+    url: new URL('http://localhost:9000/bucket?list-type=2'),
+    key: 'AKID',
+    secret: 'SECRET',
+    region: 'us-east-1',
+    body: Buffer.alloc(0),
+    now: new Date('2026-01-02T03:04:05Z'),
+  });
+  assert.equal(h['x-amz-date'], '20260102T030405Z');
+  assert.match(
+    h.authorization,
+    /^AWS4-HMAC-SHA256 Credential=AKID\/20260102\/us-east-1\/s3\/aws4_request, SignedHeaders=host;x-amz-content-sha256;x-amz-date, Signature=[0-9a-f]{64}$/,
+  );
+});
