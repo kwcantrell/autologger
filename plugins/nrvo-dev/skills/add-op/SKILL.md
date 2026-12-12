@@ -1,6 +1,6 @@
 ---
 name: add-op
-description: Add or change a capability in AutoLogger as one op in the registry — contract schema, authorization, change-log recording, realtime publish, an agent-quality description and a test. Use when a task needs a new endpoint, MCP tool, RPC call, Companion action or server behaviour. Not for new tables or columns (use `nrvo-dev:schema-change`), ops inside a module package (use that module's `CLAUDE.md`, e.g. `packages/transcripts/CLAUDE.md`), or Companion module code (use `nrvo-dev:companion-module`).
+description: Add or change a capability in AutoLogger as one op in the registry — contract schema, authorization, change-log recording, realtime publish, an agent-quality description and a test. Use when a task needs a new endpoint, MCP tool, RPC call, Companion action or server behaviour. Not for new tables or columns (use `nrvo-dev:schema-change`), ops inside a module package (use that module's `CLAUDE.md`, e.g. `packages/transcripts/CLAUDE.md`), or Companion module code (read `apps/autologger/companion/CLAUDE.md`).
 argument-hint: "<what the op should do>"
 ---
 
@@ -87,7 +87,7 @@ lean. Run `npm test -w @autologger/server` against your own `TEST_DATABASE_URL`.
 
 Call it with `rpc('<name>', input)` (`apps/autologger/web/src/api/rpc.ts`) and add a query or mutation hook
 in `apps/autologger/web/src/api/queries.ts`. Live updates arrive through `apps/autologger/web/src/api/live.ts` (session
-socket) and `liveShow.ts` (show socket). Screens: `nrvo-dev:web-feature`.
+socket) and `liveShow.ts` (show socket). Screens: `docs/developers/recipes/web-feature.md`.
 
 ## 5. Other callers
 
@@ -97,7 +97,7 @@ socket) and `liveShow.ts` (show socket). Screens: `nrvo-dev:web-feature`.
 - **Importer:** `apps/autologger/importer/autologger-import.mjs` is an untyped RPC client (`media.*`,
   `compilations.*` uploads, playlist import). If those ops' inputs or outputs change, update it
   and run `npm test -w @autologger/importer`.
-- **Companion:** ops with the `companion` surface → `nrvo-dev:companion-module`.
+- **Companion:** ops with the `companion` surface → `apps/autologger/companion/CLAUDE.md`.
 - **User plugin:** if an `autologger` plugin skill names the op, update it (`plugins/autologger`).
 
 ## 6. Verify and report

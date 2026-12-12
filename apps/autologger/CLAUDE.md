@@ -18,11 +18,11 @@ server/     @autologger/server — API, WebSockets, MCP, worker, migrations (Nod
   src/mcp/           configureMcp: server instructions and prompts
   src/worker/        job handlers, media sweep, orphans, embeddings, nightly re-runs
   drizzle/           AutoLogger's migrations (kernel + knowledge + transcripts + media + app)
-web/        @autologger/web — Vite + React on @nrvo/ui with AutoLogger's adapter; /docs
+web/        @autologger/web — Vite + React on @nrvo/ui with AutoLogger's adapter; /docs (own CLAUDE.md)
             is built from docs/ here plus the repo's docs/ (contributing, plugins)
 contract/   @autologger/contract — op inputs and outputs, entities, dashboard spec, WebSocket
             messages, timecode math; re-exports the module contracts (web, server, companion)
-companion/  companion-module-autologger — the Bitfocus Companion module (/ws/companion)
+companion/  companion-module-autologger — the Bitfocus Companion module (/ws/companion; own CLAUDE.md)
 importer/   @autologger/importer — autologger-import.mjs, the local import helper the server
             serves at /api/importer/autologger-import.mjs
 docs/       the docs site at /docs: index.md, guide/ (users), agents/ (MCP and plugins),

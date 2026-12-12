@@ -21,6 +21,23 @@ Never overwrite an existing primitive with the registry version.
    collides with another primitive's export (TypeScript fails on duplicate `export *` names).
 5. **Test** in `src/primitives/primitives.test.tsx` with `renderToStaticMarkup` when it has logic
    (variants, slots); skip pure styling.
-6. **Check both apps.** Run the checks in `SKILL.md`. If you changed an existing primitive,
-   screenshot the screens that use it before and after (`grep -rn "<Name"` in `apps/autologger/web/src` and
-   `apps/study/web/src`): every variant gets the change.
+6. **Check every app.** If you changed an existing primitive, find where it renders
+   (`grep -rn "<Name" apps/autologger/web/src apps/study/web/src`) and look at those screens
+   before and after: every variant gets the change.
+
+## Verify
+
+```sh
+npm run typecheck -w @nrvo/ui
+npm test -w @nrvo/ui                   # renderToStaticMarkup tests, no DOM
+npm test -w @autologger/web && npm test -w @nrvo/study-web
+npm run build -w @autologger/web       # the real check that the package works in an app
+npm run build -w @nrvo/study-web
+node_modules/.bin/biome check packages/ui
+```
+
+Both apps' server suites are not reached: this package ships no server code. For a visual change,
+have the `nrvo-dev:qa` agent (mode `visual`) look at the screens that use the primitive on the
+worktree's stack (`nrvo-dev:stack`), for AutoLogger and for Study.
+
+Report what changed, which apps render it, the checks run and the screenshot paths.

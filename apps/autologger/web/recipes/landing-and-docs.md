@@ -44,3 +44,15 @@ waveform, and the Stream Deck page. Change their real look and you update the mo
   `apps/autologger/docs/guide/` page in the same PR. Renaming a slug also means updating `DOC_PAGES`
   in `src/lib/docsLinks.ts`.
 - The docs pages reuse the landing header and footer (`routes/landing/chrome.tsx`).
+
+## Verify
+
+```sh
+npm test -w @autologger/web      # includes routes/landing/sharedPieces.test.tsx
+npm run build -w @autologger/web # fails on bad docs front matter
+node_modules/.bin/biome check <changed files>
+```
+
+Study's web app has no landing page or docs site; its suite (`npm test -w @nrvo/study-web`) runs
+only when a shared `packages/ui` piece changed too. Report the landing sizes you re-measured and
+the docs pages you updated.

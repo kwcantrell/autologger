@@ -1,8 +1,8 @@
 // End-to-end smoke test of /ws/companion against a running dev server (DEV_LOGIN=1).
-//   node apps/autologger/companion/scripts/smoke.mjs http://localhost:18084
+//   node apps/autologger/companion/scripts/smoke.mjs http://localhost:5173
 import WebSocket from 'ws';
 
-const base = process.argv[2] ?? 'http://localhost:18084';
+const base = process.argv[2] ?? 'http://localhost:5173';
 let cookie = '';
 async function http(path, body) {
   const res = await fetch(base + path, {

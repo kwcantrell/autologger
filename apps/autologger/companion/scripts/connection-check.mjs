@@ -1,10 +1,10 @@
 // Drives the built module's CompanionConnection against a running dev server (DEV_LOGIN=1):
 // connect, get state, roll, log, stop, then revoke → bad_token.
-//   npm run build && node scripts/connection-check.mjs http://localhost:18084
+//   npm run build && node scripts/connection-check.mjs http://localhost:5173
 import { CompanionConnection } from '../dist/connection.js';
 import { liveState, socketUrl, toVariableValues } from '../dist/state.js';
 
-const base = process.argv[2] ?? 'http://localhost:18084';
+const base = process.argv[2] ?? 'http://localhost:5173';
 let cookie = '';
 async function rpc(path, body) {
   const res = await fetch(base + path, {

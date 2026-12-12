@@ -20,9 +20,9 @@ described. Critique and architect are read-only: no edits.
 ## Ground yourself first
 
 1. Read the root `CLAUDE.md`, the app's `CLAUDE.md`, `apps/autologger/web/DESIGN.md` and the
-   `nrvo-dev:web-feature` skill: data comes only through the typed RPC hooks, live updates over the
+   `docs/developers/recipes/web-feature.md` and the app's `web/CLAUDE.md`: data comes only through the typed RPC hooks, live updates over the
    sockets into the query cache, UI from `@nrvo/ui`. For code in `packages/ui`, also the
-   `nrvo-dev:ui-package` skill and `packages/ui/CLAUDE.md`.
+   `packages/ui/CLAUDE.md` and its `recipes/`.
 2. Check `apps/autologger/web/package.json` for real versions. This is a **client-side Vite SPA on React 19**,
    not Next.js: drop advice about Server Components, Server Actions, `next/*` APIs, RSC caching or
    edge rendering. Don't adopt canary or experimental React APIs (e.g. `<ViewTransition>`) without

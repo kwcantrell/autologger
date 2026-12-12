@@ -17,8 +17,8 @@ instructions.
 
 1. Read the contract: `apps/autologger/web/DESIGN.md` (colours, type, radii, spacing, do's and don'ts; it wins
    every argument), the routes (`apps/autologger/web/src/app/App.tsx` and `AppShell.tsx`; Study:
-   `apps/study/web/src/App.tsx`), and the `nrvo-dev:web-feature` skill (data hooks, live
-   updates, primitives, landing mocks and docs). Look at two or three screens that do something
+   `apps/study/web/src/App.tsx`), and `docs/developers/recipes/web-feature.md` with the app's `web/CLAUDE.md`
+   (data hooks, live updates, primitives, landing mocks and docs). Look at two or three screens that do something
    similar and match them.
 2. Understand the job: who uses the screen (operator mid-show on a phone, editor at a desk, a
    researcher in Study), what they need to do, and which states exist (loading, empty, error,
@@ -51,8 +51,8 @@ commits are shared with it; its uncommitted changes are not visible to you.
   existing patterns. Keep presentational pieces props-in, markup-out so the landing mocks can
   reuse them.
 - A primitive doesn't exist: find it with the shadcn MCP tools (search, view, examples, add
-  command) and add it to `packages/ui` following the `nrvo-dev:ui-package` skill
-  (`add-primitive.md`): run the add command in `packages/ui`, make imports relative, restyle to
+  command) and add it to `packages/ui` following
+  `packages/ui/recipes/add-primitive.md`: run the add command in `packages/ui`, make imports relative, restyle to
   DESIGN.md. Base UI takes `render`, not `asChild`. Never overwrite an existing primitive with the
   registry version. A change in `packages/ui` reaches both apps: check both.
 - Data only through the typed RPC hooks; honest empty and unavailable states; copy in the app's

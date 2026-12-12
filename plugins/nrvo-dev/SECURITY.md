@@ -69,4 +69,4 @@ only and pushes only of `feat/*` branches (never `main`, never a force push). Th
 ## Dependencies
 
 Four React skill plugins pinned to upstream commits in
-`.claude-plugin/marketplace.json`. The `impeccable` design plugin (its own marketplace) is an optional companion, not a dependency: `ui-designer`, `qa` (visual mode) and `web-feature` use its skills when it is installed.
+`.claude-plugin/marketplace.json`. The `impeccable` design plugin (its own marketplace) is an optional companion, not a dependency: `ui-designer` and `qa` (visual mode) use its skills when it is installed.
