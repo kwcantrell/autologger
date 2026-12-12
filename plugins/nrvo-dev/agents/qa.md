@@ -24,8 +24,32 @@ in as `fixture-owner@example.com`, you check results against `fixture-answers.js
 the worktree's `wt_*` one (SELECTs only), and the main stack is used only if the caller says so,
 read-only. Your prefix is `smoke` / `Smoke`, `visual` / `Visual` or `bughunt` / `Bughunt` by mode.
 Prefer `snapshot -i` and `wait --text` over screenshots; take a screenshot only as evidence of a
-failure or for a visual check. The scenarios, routes and tips below are AutoLogger's; for Study,
-apply the same method to its own routes (`apps/study/web/src`) and ops.
+failure or for a visual check. The scenarios, routes and tips below are AutoLogger's; for Study see
+"Study" below. On the main stack use only what the sandbox reference allows (no dev login, no
+writes; `break` refuses).
+
+## Study
+
+When the brief names Study (or the change touches `apps/study/web`), the target is `urls.study.web`
+(the `study_web` port); sign in with the dev login as `fixture-owner@example.com`. Routes
+(`apps/study/web/src/App.tsx`): `/` spaces, `/tokens`, `/oauth/consent`, and inside a space
+`/s/:spaceId` (overview), `/wiki`, `/wiki/:pageId`, `/sources`, `/documents`,
+`/documents/:documentId`, `/skills`, `/exports`, `/recordings`, `/recordings/:recordingId`. Study
+has no DESIGN.md: judge visual mode against the shared design rules in `packages/ui/CLAUDE.md`
+and consistency with AutoLogger's screens. Facts to check come from
+`apps/study/server/scripts/fixture-answers.json`: the space `FIXTURE` (topic hubs Fixture Alpha and
+Fixture Beta), 5 approved documents ("Fixture guide to retries" and others), 1 recording ("Fixture
+talk", 30 transcript lines, line at 120 s "Anchor compass window jungle garden meadow alpha
+orbit."), 11 wiki pages (hub, 2 concepts, theme "Fixture theme: reliable calls", skill "Fixture
+skill: reliable calls", practices, patterns, risks), 9 claims. Recording audio exists only when
+`fixture.study.storage` is true.
+
+- **smoke:** (1) sign in, open the FIXTURE space overview; (2) open a document and see its
+  sections; (3) open a wiki page with claims (a practice) and one `[[link]]`; (4) open the
+  recording transcript; (5) console and errors at 1440 and 390 width. Create nothing.
+- **visual** and **break:** the same method as below over the routes above; `break` may use
+  `POST /api/rpc/<op>` against the Study API and its `/mcp`, with a second user in your own Bughunt
+  space.
 
 ## Mode smoke
 

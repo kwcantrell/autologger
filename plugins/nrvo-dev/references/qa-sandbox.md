@@ -15,7 +15,12 @@ it yourself only if the caller's brief says so.
 
 The user's main stack (`http://localhost:5173` AutoLogger, `http://localhost:5183` Study) is a
 target only when the caller says so explicitly, and then you stay **read-only**: no writes, no
-second user, no fixture data (it has the user's real data). Use only a `localhost` / `127.0.0.1`
+second user, no fixture data (it has the user's real data), and you **never use the dev login**
+there (it would create the fixture account in the user's real database). Work signed out, or ask
+the caller to sign in a browser session you can reuse. On the main stack `smoke` runs only its
+read-only scenarios (1 landing, 7 read-only views if you can sign in via the caller, 8 phone width,
+9 console), `visual` looks at read-only pages only (no Visual session), and `break` refuses the
+main stack. Use only a `localhost` / `127.0.0.1`
 URL. Check it answers: `curl -s -o /dev/null -w "%{http_code}" <url>`. Never start, stop or restart
 the user's servers.
 
@@ -29,8 +34,9 @@ the end: `agent-browser --session <name> close`.
 ## Database (read-only)
 
 A worktree stack has its own database. Query it through the app's Postgres container, SELECTs only:
-`docker exec autologger-postgres-1 psql -U autologger -d <db> -At -c "<sql>"` (Study:
-`study-postgres-1`, user `study`; `<db>` is `db` from the settings, `wt_*`). Never connect to the
+`docker exec <container> psql -U autologger -d <db> -At -c "<sql>"` (container from the main
+settings `apps.<app>.postgres`, default `autologger-postgres-1`; Study: `study-postgres-1`, user
+`study`; `<db>` is `db` from the settings, `wt_*`). Never connect to the
 user's `autologger` or `study` databases from a worktree stack, and never read or print `.env`
 values. Users, teams and memberships live in the `kernel` schema; module tables in `knowledge`,
 `transcripts` and `media`; the app's own (shows, sessions, events…) in `public`. psql has no search
@@ -39,7 +45,7 @@ file allows inside fixture data (see Writing).
 
 ## Sign in and fixture data
 
-Sign in with the dev login as the fixture owner, `fixture-owner@example.com`, who owns **Fixture
+In a worktree stack, sign in with the dev login as the fixture owner, `fixture-owner@example.com`, who owns **Fixture
 Team** with **Fixture Show** and three sessions (A, B, C). Known facts to check against
 (counts, titles, transcript lines, wiki pages) are in
 `apps/<app>/server/scripts/fixture-answers.json`; the `fixture` entry of `stack status --json`
@@ -58,7 +64,8 @@ Only in a worktree stack, only inside fixture data (Fixture Team), only things y
 `<Your prefix> <YYYY-MM-DD HH:MM> …`. Never change or delete anything you didn't create (the
 fixture sessions A, B and C stay as they are, unless the caller's brief allows changing them).
 Before finishing, delete what you created and confirm with a SELECT on your prefix that nothing is
-left. On the main stack you write nothing.
+left. `break` mode may also sign in a second dev user `bughunt-<n>@example.test` (worktree stack
+only) and deletes it at the end. On the main stack you write nothing.
 
 ## Filing issues
 
