@@ -4,7 +4,7 @@ import { existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
-import { defaultRun, ensureFixture, envFileS3, fixtureKey } from './fixture.mjs';
+import { defaultRun, ensureFixture, envFileS3, fixtureKey, withLock } from './fixture.mjs';
 import { signRequest } from './s3.mjs';
 
 const git = (cwd, ...args) => execFileSync('git', args, { cwd, encoding: 'utf8' });
@@ -260,4 +260,79 @@ test('defaultRun rejects when the reader fails without consuming stdin', async (
   const big = join(dir, 'big');
   writeFileSync(big, Buffer.alloc(8 * 1024 * 1024));
   await assert.rejects(defaultRun('false', [], { stdinFile: big }));
+});
+
+test('two waiters on a dead-pid lock never hold it together', async () => {
+  const lock = join(mkdtempSync(join(tmpdir(), 'nrvo-lock-')), '.lock');
+  mkdirSync(lock);
+  writeFileSync(join(lock, 'pid'), '999999');
+  let holders = 0;
+  let maxHolders = 0;
+  let runs = 0;
+  const opts = { pollMs: 1, isAlive: (pid) => pid !== 999999 };
+  const job = () =>
+    withLock(
+      lock,
+      async () => {
+        runs++;
+        holders++;
+        maxHolders = Math.max(maxHolders, holders);
+        await new Promise((r) => setTimeout(r, 20));
+        holders--;
+      },
+      opts,
+    );
+  await Promise.all([job(), job(), job()]);
+  assert.equal(runs, 3);
+  assert.equal(maxHolders, 1);
+  assert.equal(existsSync(lock), false);
+});
+
+test('settings credentials beat the env file; the env file is read from the main checkout', async () => {
+  const { root } = tempRepo();
+  mkdirSync(join(root, '.claude'), { recursive: true });
+  writeFileSync(
+    join(root, '.claude', 'nrvo-dev.local.md'),
+    '---\napps:\n  study: { s3_key: setkey, s3_secret: setsecret }\n---\n',
+  );
+  writeFileSync(
+    join(root, '.env.study'),
+    'S3_ACCESS_KEY_ID=envkey\nS3_SECRET_ACCESS_KEY=envsecret\n',
+  );
+  const dataDir = mkdtempSync(join(tmpdir(), 'nrvo-data-'));
+  const s3 = {
+    ...noS3,
+    reachable: async () => true,
+    createBucket: async () => {},
+    deleteBucket: async () => {},
+  };
+  const { run, calls } = stubRun();
+  await ensureFixture(root, 'study', { dataDir, ref: 'HEAD', run, s3 });
+  const seed = calls.find(
+    (c) => c.cmd === 'npm' && c.args[0] === 'run' && !c.args.includes('--answers'),
+  );
+  assert.equal(seed.opts.env.S3_ACCESS_KEY_ID, 'setkey');
+  assert.equal(seed.opts.env.S3_SECRET_ACCESS_KEY, 'setsecret');
+});
+
+test('with no settings credentials the main checkout env file is found from a worktree', async () => {
+  const { root } = tempRepo();
+  writeFileSync(
+    join(root, '.env.study'),
+    'S3_ACCESS_KEY_ID=envkey\nS3_SECRET_ACCESS_KEY=envsecret\n',
+  );
+  git(root, 'worktree', 'add', '--detach', `${root}-wt`, 'HEAD');
+  const dataDir = mkdtempSync(join(tmpdir(), 'nrvo-data-'));
+  const s3 = {
+    ...noS3,
+    reachable: async () => true,
+    createBucket: async () => {},
+    deleteBucket: async () => {},
+  };
+  const { run, calls } = stubRun();
+  await ensureFixture(`${root}-wt`, 'study', { dataDir, ref: 'HEAD', run, s3 });
+  const seed = calls.find(
+    (c) => c.cmd === 'npm' && c.args[0] === 'run' && !c.args.includes('--answers'),
+  );
+  assert.equal(seed.opts.env.S3_ACCESS_KEY_ID, 'envkey');
 });

@@ -10,7 +10,7 @@
 // dropped here, never the user's own.
 
 import { execFileSync, spawn } from 'node:child_process';
-import { createHash } from 'node:crypto';
+import { createHash, randomBytes } from 'node:crypto';
 import {
   appendFileSync,
   closeSync,
@@ -19,13 +19,14 @@ import {
   mkdirSync,
   openSync,
   readFileSync,
+  renameSync,
   rmSync,
   statSync,
   writeFileSync,
 } from 'node:fs';
 import { dirname, join, resolve, sep } from 'node:path';
 import { makeS3 } from './s3.mjs';
-import { mainSettings, dataDir as resolveDataDir } from './settings.mjs';
+import { mainSettings, repoRootOf, dataDir as resolveDataDir } from './settings.mjs';
 
 const APPS = {
   autologger: {
@@ -124,6 +125,7 @@ export function defaultRun(cmd, args, opts = {}) {
       env: opts.env ?? process.env,
       stdio: [opts.stdinFile ? 'pipe' : 'ignore', stdoutFd ?? 'pipe', 'pipe'],
     });
+    // note: killing `docker exec` does not stop the process inside the container
     const timer = setTimeout(() => {
       child.kill('SIGKILL');
       reject(new Error(`${cmd} timed out after ${timeoutMs} ms`));
@@ -182,9 +184,31 @@ function assertBucket(name) {
   return name;
 }
 
-// Exclusive per-app lock: a directory holding the owner's pid; a dead owner's lock is taken over.
-async function withLock(lockDir, fn, { waitMs = 30 * 60 * 1000, pollMs = 100 } = {}) {
+const pidAlive = (pid) => {
+  try {
+    process.kill(pid, 0);
+    return true;
+  } catch (err) {
+    return err.code === 'EPERM';
+  }
+};
+
+// Exclusive per-app lock: a directory holding the owner's pid. A dead owner's lock is taken over
+// by renaming it to a unique name (atomic: one waiter wins) and re-checking that what was moved is
+// the dead lock we saw; a live lock moved by mistake is put back.
+export async function withLock(
+  lockDir,
+  fn,
+  { waitMs = 30 * 60 * 1000, pollMs = 100, isAlive = pidAlive } = {},
+) {
   const started = Date.now();
+  const readPid = () => {
+    try {
+      return Number(readFileSync(join(lockDir, 'pid'), 'utf8')) || null;
+    } catch {
+      return null;
+    }
+  };
   for (;;) {
     try {
       mkdirSync(lockDir);
@@ -192,23 +216,37 @@ async function withLock(lockDir, fn, { waitMs = 30 * 60 * 1000, pollMs = 100 } =
       break;
     } catch (e) {
       if (e.code !== 'EEXIST') throw e;
-      let pid = null;
-      try {
-        pid = Number(readFileSync(join(lockDir, 'pid'), 'utf8'));
-      } catch {}
-      let alive = true;
-      if (pid) {
+      const pid = readPid();
+      let dead = false;
+      if (pid) dead = !isAlive(pid);
+      else {
+        // no pid yet: the owner may be between mkdir and writing it; give it a moment
         try {
-          process.kill(pid, 0);
-        } catch (err) {
-          alive = err.code === 'EPERM';
+          dead = Date.now() - statSync(lockDir).mtimeMs > 10_000;
+        } catch {
+          continue; // released meanwhile
         }
-      } else {
-        // the owner may be between mkdir and writing its pid
-        alive = Date.now() - started < 2000 || !(await stale(lockDir));
       }
-      if (!alive) {
-        rmSync(lockDir, { recursive: true, force: true });
+      if (dead) {
+        const moved = `${lockDir}.stale.${process.pid}.${randomBytes(4).toString('hex')}`;
+        try {
+          renameSync(lockDir, moved);
+        } catch {
+          continue; // another waiter took it over first
+        }
+        let movedPid = null;
+        try {
+          movedPid = Number(readFileSync(join(moved, 'pid'), 'utf8')) || null;
+        } catch {}
+        if (movedPid === pid) rmSync(moved, { recursive: true, force: true });
+        else {
+          // we moved a lock that was not the dead one: put it back
+          try {
+            renameSync(moved, lockDir);
+          } catch {
+            rmSync(moved, { recursive: true, force: true });
+          }
+        }
         continue;
       }
       if (Date.now() - started > waitMs) throw new Error(`timed out waiting for ${lockDir}`);
@@ -221,16 +259,14 @@ async function withLock(lockDir, fn, { waitMs = 30 * 60 * 1000, pollMs = 100 } =
     rmSync(lockDir, { recursive: true, force: true });
   }
 }
-async function stale(lockDir) {
-  return Date.now() - statSync(lockDir).mtimeMs > 10_000;
-}
 
 function lockSha(file) {
   return existsSync(file) ? createHash('sha256').update(readFileSync(file)).digest('hex') : null;
 }
 
 export async function ensureFixture(repoRoot, app, opts = {}) {
-  const cfg = appConfig(repoRoot, app, opts.envRoot);
+  // env files live in the main checkout, even when called from a worktree
+  const cfg = appConfig(repoRoot, app, opts.envRoot ?? repoRootOf(repoRoot).root);
   const ref = assertRef(opts.ref ?? cfg.fixtureRef);
   const run = opts.run ?? defaultRun;
   const data = resolve(resolveDataDir(opts.dataDir));

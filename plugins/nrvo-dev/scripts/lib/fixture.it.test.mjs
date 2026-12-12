@@ -16,8 +16,6 @@ const root = execFileSync('git', ['rev-parse', '--show-toplevel'], {
   encoding: 'utf8',
 }).trim();
 const dataDir = process.env.NRVO_IT_DATA_DIR || mkdtempSync(join(tmpdir(), 'nrvo-fixture-it-'));
-// S3 credentials come from the main checkout's .env / .env.study (only the two S3 keys are read).
-const envRoot = process.env.NRVO_IT_ENV_ROOT || '/home/ymh/nrvo';
 const ref = process.env.NRVO_IT_REF || 'HEAD';
 
 const psql = (container, user, db, sql) =>
@@ -28,7 +26,7 @@ const psql = (container, user, db, sql) =>
 test('builds and restores the AutoLogger template', {
   skip: !process.env.NRVO_STACK_IT,
 }, async () => {
-  const out = await ensureFixture(root, 'autologger', { dataDir, ref, envRoot });
+  const out = await ensureFixture(root, 'autologger', { dataDir, ref });
   assert.ok(existsSync(join(out.dir, 'done')));
   const meta = JSON.parse(readFileSync(join(out.dir, 'meta.json'), 'utf8'));
   assert.equal(meta.app, 'autologger');
@@ -38,12 +36,12 @@ test('builds and restores the AutoLogger template', {
     '3',
   );
   // a second call finds everything in place
-  const again = await ensureFixture(root, 'autologger', { dataDir, ref, envRoot });
+  const again = await ensureFixture(root, 'autologger', { dataDir, ref });
   assert.equal(again.template, out.template);
 });
 
 test('builds and restores the Study template', { skip: !process.env.NRVO_STACK_IT }, async () => {
-  const out = await ensureFixture(root, 'study', { dataDir, ref, envRoot });
+  const out = await ensureFixture(root, 'study', { dataDir, ref });
   assert.ok(existsSync(join(out.dir, 'done')));
   assert.ok(JSON.parse(readFileSync(join(out.dir, 'answers.json'), 'utf8')));
   assert.equal(
