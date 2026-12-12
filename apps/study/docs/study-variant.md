@@ -401,7 +401,7 @@ real shows, main vs branch).
 - **Documents without a source page** (`study.docsWithoutSourcePage`, with `extensions.sourceKind`
   set): approved documents with text (not `no_text`) cited on some page that no `source` page describes, each
   `{ documentId, title, citedBy }` (citing page titles), and `counts.docsWithoutSourcePage`. A
-  source page describes the document its `**Document:** [title](url)` line links (URL compared
+  source page describes the document its `**Document:**` line (a link to the document's URL) line links (URL compared
   without scheme, `www.`, fragment or trailing slash); one whose line matches no cited document
   describes the documents it cites itself.
 - **Theme pages**: a `## Key claims` list with fewer than 5 or more than 12 items is a `layout`
