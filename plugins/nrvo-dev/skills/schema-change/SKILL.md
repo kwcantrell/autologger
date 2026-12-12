@@ -1,6 +1,6 @@
 ---
 name: schema-change
-description: Change the AutoLogger or Study Postgres schema with Drizzle — edit the right schema.ts (app, kernel or module), generate the migration in every app that owns one, apply it, then update mappers, entities and tests; also data migrations (backfills). Use for any new table, column, index, constraint or backfill. Not for registering undo or scopes for a new table (use `nrvo-dev:kernel`) or the op that uses it (use `nrvo-dev:add-op`).
+description: Change the AutoLogger or Study Postgres schema with Drizzle — edit the right schema.ts (app, kernel or module), generate the migration in every app that owns one, apply it, then update mappers, entities and tests; also data migrations (backfills). Use for any new table, column, index, constraint or backfill. Not for registering undo or scopes for a new table (see `packages/kernel/CLAUDE.md`) or the op that uses it (use `nrvo-dev:add-op`).
 argument-hint: "<schema change>"
 ---
 
@@ -38,7 +38,7 @@ that app's database behind. Read the package's `CLAUDE.md` before changing a mod
    - full-text search: a generated `tsvector` column plus a GIN index (see `sessions.search`).
    - every content table agents can write needs undo: a `TABLES` entry in
      `apps/autologger/server/src/ops/changes.ts`, or a module's exported change entity
-     (`nrvo-dev:kernel`). Generated columns are skipped automatically.
+     (`packages/kernel/recipes/change-entity.md`). Generated columns are skipped automatically.
 2. Generate in every folder the table above names. Read the SQL it produced. A column that must
    be NOT NULL on existing data: add it nullable or with a default first. Moving a table between
    Postgres schemas prompts interactively ("renamed from …"); answer it, don't script around it.

@@ -7,7 +7,7 @@
 //   node plugins/nrvo-dev/scripts/check-refs.mjs [files…]
 //
 // With no files it checks every CLAUDE.md, README.md, ARCHITECTURE.md, docs/**/*.md,
-// apps/*/docs/**/*.md and the plugins' skills, agents, references and SECURITY.md (not their
+// apps/*/docs/**/*.md, the recipes (packages/*/recipes, apps/*/recipes, docs/developers/recipes) and the plugins' skills, agents, references and SECURITY.md (not their
 // evals). Checks:
 //   path    a repo path (apps/…, packages/…, plugins/…, docs/…, .github/…) that doesn't exist
 //   link    a relative Markdown link (not a URL, `#anchor` or `/site` path) that doesn't resolve;
@@ -44,6 +44,8 @@ const defaultFiles = () =>
         /(^|\/)(CLAUDE|README|ARCHITECTURE|SECURITY)\.md$/.test(f) ||
         f.startsWith('docs/') ||
         /^apps\/[^/]+\/docs\//.test(f) ||
+        /^(packages|apps)\/[^/]+\/recipes\//.test(f) ||
+        /^docs\/developers\/recipes\//.test(f) ||
         (/^plugins\/[^/]+\/(skills|agents|references)\//.test(f) && !f.includes('/evals/')),
     )
     .filter((f) => !f.includes('node_modules/') && !f.startsWith('docs/superpowers/'));

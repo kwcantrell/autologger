@@ -53,7 +53,7 @@ defineOp({
   (`apps/autologger/server/src/core/authz.ts`). Missing access is `not_found`.
 - **Record every content write** with `snapshot(...)` before/after (kernel `op.ts`). A new
   entity kind needs a `TABLES` entry in `apps/autologger/server/src/ops/changes.ts` (see
-  `nrvo-dev:kernel` for the change-entity options).
+  `packages/kernel/recipes/change-entity.md` for the change-entity options).
 - **Publish** with `ctx.publish` (sent after commit); use `invalidate` when many rows change.
   Session content goes on `sessionTopic(id)`, show-level things (jobs, sessions, compilations,
   changes, devices) on `showTopic(id)` (`core/bus.ts`; message types in the contract's `ws.ts`).

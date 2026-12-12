@@ -5,8 +5,46 @@ revisions, `[[links]]`, body uploads, citations of source time ranges, lint, and
 graph built from them. Design: `docs/developers/platform-modules.md` (step 2). It is the template
 for the transcripts and media modules, so keep its shape.
 
-Step-by-step recipes (page kinds, citation syntax, export gates): the
-`nrvo-dev:knowledge-module` skill in `plugins/nrvo-dev`.
+## Recipes
+
+- Read [recipes/add-page-kind.md](recipes/add-page-kind.md) when adding a page kind or changing a
+  kind's fixed `##` sections.
+- Read [recipes/change-citation-syntax.md](recipes/change-citation-syntax.md) when adding a
+  citation form or kind, or changing how citations parse, index, clamp, re-anchor or lint.
+- Read [recipes/add-gate.md](recipes/add-gate.md) when changing what must be true before
+  `knowledge.export` ships a skill or agent page (Study).
+- Read [recipes/host-and-ops.md](recipes/host-and-ops.md) when you need a new host function, a new
+  `wiki.*` op, or new columns or tables.
+
+Whatever you change, finish with the plugin sync below.
+
+## Communities, themes and search (Study)
+
+Three features read the wiki as a whole rather than page by page:
+
+- **Communities** (`src/communities.ts`, op `wiki.communities` in `src/ops/study.ts`):
+  `detectCommunities` groups a space's pages by their links and shared sources (Louvain, then a
+  connected-parts split; pure and deterministic). The `study:survey` skill reads a space community
+  by community.
+- **Themes**: one `theme` page per community (`themeKind` in `src/config.ts`), a summary of the
+  community's claims written by the study plugin's `theme-writer` agent, so whole-space
+  questions read one page instead of every claim.
+- **Search by meaning** (`src/meaning.ts`, op `wiki.search` in `src/ops/search.ts`): page
+  sections and chunks are embedded (title and heading trail in front) into the kernel's
+  `text_vectors`; `meaningRank` ranks pages with their best section and `embedWikiBacklog` fills
+  vectors for pages that have none. Study only; AutoLogger's own `search` covers its wiki.
+
+## Plugin sync (every change)
+
+When agents write the changed format (page sections, citations, ops, gates), update the plugins
+that teach it in the same PR:
+
+- AutoLogger: `plugins/autologger/references/wiki-conventions.md` and the skills that write pages
+  (`show-wiki`, `knowledge-graph`).
+- Study: `plugins/study/skills/research-wiki` (`pages.md`, `skills.md`, `verify.md`) and
+  `plugins/study/skills/survey`, and the agents that write or read pages:
+  `plugins/study/agents/source-reader.md`, `synthesizer.md`, `theme-writer.md`,
+  `community-reader.md` and `skill-builder.md`.
 
 ## Vocabulary
 
@@ -89,6 +127,12 @@ features: `@doc:` quote citations (`wiki_doc_citations`), `## Claims` (`wiki_cla
   optional host functions `docAnchors`, `pushExport`, `enqueueExport`.
 
 ## Testing
+
+Every change: `npm test -w @nrvo/knowledge`, `npm test -w @autologger/server` (including
+`knowledgeStudyOff.test.ts`) and `npm test -w @nrvo/study-server`, on your own `TEST_DATABASE_URL`
+(a feature lead's stack provides `test_database_url`); `packages/ui` wiki tests
+(`npm test -w @nrvo/ui`) when parsing moved. For any op or description change, diff the MCP tool
+list (`listOps`) against `main`: AutoLogger's must not move.
 
 - `npm test -w @nrvo/knowledge`: parsing (contract) and the module against a **fake host**
   (`src/host.test.ts`, a course/lecture variant); the Study extension tests in the same run need

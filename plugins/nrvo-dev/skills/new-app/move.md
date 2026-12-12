@@ -50,7 +50,7 @@ decision, not part of a move.
 
 Move the generic code into the package, behind the package's public `exports`; the app imports it
 back. Keep names, op names, descriptions and wire shapes byte-identical. Follow the package's
-skill (`nrvo-dev:kernel`, `knowledge-module`, `ui-package`…). Add or move the tests with the
+guide (`packages/kernel/CLAUDE.md`, `packages/knowledge/CLAUDE.md`, `nrvo-dev:ui-package`…). Add or move the tests with the
 code (package tests use a fake host). Don't switch the other apps over in the same commit unless
 it's a one-line import change with identical behaviour; otherwise file an issue for it.
 
