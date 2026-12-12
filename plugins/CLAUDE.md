@@ -50,7 +50,7 @@ real Claude run on your account; the full `nrvo-dev` suite costs about $12–20)
 
 ```bash
 claude plugin eval plugins/autologger -j 8 --judge-model sonnet
-node plugins/nrvo-dev/scripts/eval-nodeps.mjs -j 8 --judge-model sonnet --scaffold --allow-tools Bash,Agent
+node plugins/nrvo-dev/scripts/eval-nodeps.mjs -j 8 --judge-model sonnet --ablation none --trust-plugin --scaffold --allow-tools Bash,Agent --no-isolation
 ```
 
 **`nrvo-dev` goes through `eval-nodeps.mjs`**, which passes every argument to `claude plugin eval`
@@ -58,6 +58,9 @@ on a temporary copy with `dependencies: []`: the eval sandbox cannot install mar
 dependencies, and a plugin with an unsatisfied dependency loads nothing, so every should-trigger
 case would fail. Its `--no-isolation` flag drops `isolation: worktree` from the copy's agents,
 because agents cannot create worktrees, or write `.git` and `.claude` folders, inside the harness.
+`--ablation none` scores `tool_used: Skill` graders (the default adds a no-plugin arm, doubles the
+cost and turns them into indicators); `--trust-plugin` is needed when a script runs the eval; a
+case whose agents edit files also needs `--allow-tools …,Write,Edit` (the feature-lead case does).
 Flags: `--case <glob>` (one glob), `--tag trigger|behaviour|<skill>`, `--runs 1 --ablation none
 --trust-plugin` for a quick pass, `--json <file>` for per-case results.
 
