@@ -1,0 +1,143 @@
+// Names, port blocks and ownership guards for worktree dev stacks. Everything that drops a
+// database, deletes a bucket or kills a process goes through assertOurs first: it refuses
+// anything that is not provably a resource of that worktree (the user's own stack included).
+
+import { execFileSync } from 'node:child_process';
+import {
+  closeSync,
+  existsSync,
+  mkdirSync,
+  openSync,
+  readFileSync,
+  statSync,
+  unlinkSync,
+} from 'node:fs';
+import { createServer } from 'node:net';
+import { join } from 'node:path';
+import { mainSettings, readSettings, writeSettings } from './settings.mjs';
+
+const MAX_NAME = 48;
+const BLOCK = 10;
+
+export class NotOursError extends Error {
+  constructor(message) {
+    super(message);
+    this.name = 'NotOursError';
+    this.exitCode = 3;
+  }
+}
+
+export function resourceNames(worktreeName) {
+  const clean = String(worktreeName ?? '')
+    .toLowerCase()
+    .replace(/[^a-z0-9_-]/g, '_');
+  if (!/[a-z0-9]/.test(clean)) throw new NotOursError(`bad worktree name: ${worktreeName}`);
+  return {
+    db: `wt_${clean.replace(/-/g, '_')}`.slice(0, MAX_NAME),
+    bucket: `wt-${clean.replace(/_/g, '-')}`.slice(0, MAX_NAME),
+  };
+}
+
+function commandLine(pid) {
+  try {
+    return readFileSync(`/proc/${pid}/cmdline`, 'utf8').replace(/\0/g, ' ');
+  } catch {
+    try {
+      return execFileSync('ps', ['-o', 'args=', '-p', String(pid)], { encoding: 'utf8' });
+    } catch {
+      return '';
+    }
+  }
+}
+
+export function assertOurs(kind, value, wt) {
+  if (!wt || typeof wt.name !== 'string' || wt.name === '')
+    throw new NotOursError('no worktree given');
+  if (kind === 'db' || kind === 'bucket') {
+    const expected = resourceNames(wt.name)[kind];
+    if (value !== expected)
+      throw new NotOursError(`${kind} ${value} is not ${wt.name}'s (expected ${expected})`);
+    return;
+  }
+  if (kind === 'pid') {
+    const pid = Number(value);
+    if (!Number.isInteger(pid) || pid <= 1 || !(wt.pids ?? []).includes(pid))
+      throw new NotOursError(`pid ${value} is not recorded for ${wt.name}`);
+    if (!wt.path || !commandLine(pid).includes(wt.path))
+      throw new NotOursError(`pid ${value} does not run inside ${wt.path}`);
+    return;
+  }
+  throw new NotOursError(`unknown kind: ${kind}`);
+}
+
+export function portIsFree(port) {
+  return new Promise((resolve) => {
+    const srv = createServer();
+    srv.once('error', () => resolve(false));
+    srv.listen(port, '127.0.0.1', () => srv.close(() => resolve(true)));
+  });
+}
+
+async function withLock(repoRoot, fn) {
+  const dir = join(repoRoot, '.claude', 'nrvo-dev');
+  mkdirSync(dir, { recursive: true });
+  const lock = join(dir, 'alloc.lock');
+  const deadline = Date.now() + 10_000;
+  for (;;) {
+    try {
+      closeSync(openSync(lock, 'wx'));
+      break;
+    } catch (e) {
+      if (e.code !== 'EEXIST') throw e;
+      try {
+        if (Date.now() - statSync(lock).mtimeMs > 30_000) unlinkSync(lock); // abandoned lock
+      } catch {}
+      if (Date.now() > deadline) throw new Error(`could not take ${lock} within 10 s`);
+      await new Promise((r) => setTimeout(r, 25 + Math.random() * 25));
+    }
+  }
+  try {
+    return await fn();
+  } finally {
+    try {
+      unlinkSync(lock);
+    } catch {}
+  }
+}
+
+const portsOf = (base) => ({
+  autologger_api: base,
+  autologger_web: base + 1,
+  study_api: base + 2,
+  study_web: base + 3,
+});
+
+export async function allocateBlock(repoRoot, worktreeName, isFree = portIsFree) {
+  return withLock(repoRoot, async () => {
+    const data = mainSettings(repoRoot);
+    const [lo, hi] = String(data.port_range ?? '20000-20999')
+      .split('-')
+      .map(Number);
+    const file = join(repoRoot, '.claude', 'nrvo-dev.local.md');
+    const live = {};
+    for (const [name, base] of Object.entries(data.allocations ?? {}))
+      if (name === worktreeName || existsSync(join(repoRoot, '.claude', 'worktrees', name)))
+        live[name] = base;
+    const taken = new Set(Object.values(live));
+    let base = live[worktreeName];
+    if (base === undefined) {
+      for (let b = lo; b + BLOCK - 1 <= hi; b += BLOCK) {
+        if (taken.has(b)) continue;
+        const ports = Object.values(portsOf(b));
+        if ((await Promise.all(ports.map((p) => isFree(p)))).every(Boolean)) {
+          base = b;
+          break;
+        }
+      }
+      if (base === undefined) throw new Error(`no free port block in ${lo}-${hi}`);
+      live[worktreeName] = base;
+    }
+    writeSettings(file, { ...data, allocations: live }, readSettings(file)?.body ?? '');
+    return portsOf(base);
+  });
+}
