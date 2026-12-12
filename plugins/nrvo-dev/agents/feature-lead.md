@@ -139,6 +139,7 @@ change. The plan has:
 - numbered tasks, each with the exact files it creates or changes, the op, schema, contract or UI
   it adds, its tests and its docs; for each task whether it is web work (`apps/*/web`,
   `packages/ui`);
+- for each shared file in the brief, how you touch it (minimal edits);
 - which tasks touch disjoint files (only those may run in parallel);
 - the test commands (step 6) and whether `qa` runs.
 
