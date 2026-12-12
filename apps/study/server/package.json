@@ -16,6 +16,7 @@
     "db:generate": "drizzle-kit generate",
     "db:migrate": "node --env-file-if-exists=../../../.env.study src/migrate.ts",
     "seed": "node --env-file-if-exists=../../../.env.study src/seed.ts",
+    "fixture": "node scripts/fixture.ts",
     "typecheck": "tsc -p .",
     "test": "vitest run"
   },
