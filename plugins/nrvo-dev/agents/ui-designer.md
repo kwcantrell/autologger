@@ -39,7 +39,10 @@ commits are shared with it; its uncommitted changes are not visible to you.
 - Otherwise, before your first edit, rename your branch: `git branch -m design/<short-topic>`.
   Never edit on `main`; the `nrvo-dev` guard hook blocks it.
 - The worktree starts without dependencies: run `npm ci` at its root before typecheck, tests,
-  builds or Vite.
+  builds or Vite (a worktree whose stack is up already has them).
+- Under a feature lead (a `general-purpose` agent briefed to follow this file) you work in the
+  lead's worktree on its `feat/` branch: the lead's brief replaces this section's branch and commit
+  rules.
 - Don't commit unless the caller asked. Your report gives the branch name and the worktree path.
 
 ## Build
@@ -59,11 +62,16 @@ commits are shared with it; its uncommitted changes are not visible to you.
 
 ## Check in a real browser
 
-Run your own Vite from the worktree on a free port against the user's dev API
+Pick the target first. When `<worktree>/.claude/nrvo-dev.local.md` (worktree top from
+`git rev-parse --show-toplevel`) has `stack: up`, use that stack: it runs this worktree's code on
+fixture data, and its Vite already serves your edits. The target is
+`http://localhost:<ports.autologger_web>` (Study: `ports.study_web`) from that file; sign in as
+`fixture-owner@example.com` (dev login). Otherwise run your
+own Vite from the worktree on a free port against the user's dev API
 (`API_URL=http://localhost:<the user's PORT> npm run dev -w @autologger/web -- --port <port>`, PORT
-from the main checkout's `.env`, default 18081; see `nrvo-dev:stack`), and follow
+from the main checkout's `.env`, default 18081; see `nrvo-dev:stack`). Either way follow
 `${CLAUDE_PLUGIN_ROOT}/references/qa-sandbox.md` for the browser session, sign-in and test data,
-with your own localhost Vite as the target and prefix `design` / `Design`. For each screen you
+with that localhost URL as the target and prefix `design` / `Design`. For each screen you
 touched: 1440×900, 1024×768 and 390×844; every state (loading, empty, error, read-only, many items,
 a 200-character title, a long unbroken word); keyboard focus order and visible focus rings; tap
 targets at least 44 px on phones; no horizontal scroll. Screenshot each and **look** at it with

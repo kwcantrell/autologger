@@ -327,6 +327,20 @@ test('unknown command is a usage error', async () => {
   assert.equal(await main(['up', '--apps', 'other', '--data-dir', '/x'], deps), 2);
 });
 
+test('EVAL_NRVO_STACK_STUB makes up and down print a fixed summary and change nothing', async () => {
+  const { wt } = tempRepo();
+  const { deps, calls, out } = stubs({ cwd: wt, env: { EVAL_NRVO_STACK_STUB: '1' } });
+  assert.equal(await main(['up', '--data-dir', '/x', '--apps', 'autologger', '--json'], deps), 0);
+  const s = JSON.parse(out.join(''));
+  assert.equal(s.stack, 'up');
+  assert.equal(s.stub, true);
+  assert.equal(s.worktree, 'agent-t1');
+  assert.deepEqual(Object.keys(s.urls), ['autologger']);
+  assert.equal(await main(['down', '--json'], deps), 0);
+  assert.deepEqual(calls, []);
+  assert.equal(existsSync(worktreeSettingsPath(wt)), false);
+});
+
 function deadLeaderStack(wt) {
   writeSettings(worktreeSettingsPath(wt), {
     stack: 'up',

@@ -1,17 +1,22 @@
 #!/usr/bin/env node
 // Runs `claude plugin eval` on a temporary copy of this plugin with `dependencies: []`. The eval
 // sandbox cannot install marketplace dependencies, and a plugin with an unsatisfied dependency
-// does not load (0 skills). Every argument is passed on to `claude plugin eval <copy> …`.
+// does not load (0 skills). Every argument is passed on to `claude plugin eval <copy> …`, except
+// `--no-isolation`: it removes `isolation: worktree` from the copy's agents, because the eval
+// harness refuses to create agent worktrees (a case then makes the worktree in its scaffold).
 //
 //   node plugins/nrvo-dev/scripts/eval-nodeps.mjs --case <glob> --scaffold -j 8 --judge-model sonnet
 
 import { spawn } from 'node:child_process';
-import { cpSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { cpSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 const pluginDir = join(dirname(fileURLToPath(import.meta.url)), '..');
+const args = process.argv.slice(2);
+const noIsolation = args.includes('--no-isolation');
+const passed = args.filter((a) => a !== '--no-isolation');
 const tmp = mkdtempSync(join(tmpdir(), 'nrvo-dev-eval-'));
 const copy = join(tmp, 'nrvo-dev');
 let code = 1;
@@ -24,8 +29,14 @@ try {
   const json = JSON.parse(readFileSync(manifest, 'utf8'));
   json.dependencies = [];
   writeFileSync(manifest, `${JSON.stringify(json, null, 2)}\n`);
+  if (noIsolation)
+    for (const f of readdirSync(join(copy, 'agents')).filter((n) => n.endsWith('.md'))) {
+      const file = join(copy, 'agents', f);
+      const text = readFileSync(file, 'utf8');
+      writeFileSync(file, text.replace(/^(---\n[\s\S]*?)^isolation: worktree\n/m, '$1'));
+    }
   code = await new Promise((resolve) => {
-    const child = spawn('claude', ['plugin', 'eval', copy, ...process.argv.slice(2)], {
+    const child = spawn('claude', ['plugin', 'eval', copy, ...passed], {
       stdio: 'inherit',
     });
     child.on('error', (e) => {

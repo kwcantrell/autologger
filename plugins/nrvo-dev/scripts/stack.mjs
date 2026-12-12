@@ -211,6 +211,8 @@ export async function main(argv, deps = {}) {
   try {
     const o = parseArgs(argv);
     const here = where(d.cwd);
+    if (d.env.EVAL_NRVO_STACK_STUB === '1' && (o.cmd === 'up' || o.cmd === 'down'))
+      return evalStub(o, here, d);
     const cmds = { up, down, status, prune, fixture };
     return (await cmds[o.cmd](o, here, d)) ?? 0;
   } catch (e) {
@@ -225,6 +227,37 @@ export async function main(argv, deps = {}) {
     d.err(`stack: ${e.message}\n`);
     return 1;
   }
+}
+
+// `claude plugin eval` cases set EVAL_NRVO_STACK_STUB=1 (a case's `execution.env`): `up` and
+// `down` then print a fixed summary and change nothing (no Docker, processes, ports or settings),
+// so an agent that runs the stack can be evaluated in a scaffold repo without the apps.
+function evalStub(o, here, d) {
+  const s =
+    o.cmd === 'up'
+      ? {
+          worktree: here.name,
+          path: here.top,
+          stack: 'up',
+          stub: true,
+          apps: o.apps,
+          db: 'wt_stub',
+          ports: { autologger_api: 20000, autologger_web: 20001 },
+          urls: Object.fromEntries(
+            o.apps.map((a, i) => [
+              a,
+              {
+                web: `http://localhost:${20001 + 2 * i}`,
+                api: `http://localhost:${20000 + 2 * i}`,
+              },
+            ]),
+          ),
+          fixture: Object.fromEntries(o.apps.map((a) => [a, { key: 'stub', storage: false }])),
+          sign_in: 'fixture-owner@example.com (dev login)',
+        }
+      : { worktree: here.name, stack: 'down', stub: true, killed: [] };
+  d.out(o.json ? `${JSON.stringify(s, null, 2)}\n` : `stack ${s.stack} (stub) for ${s.worktree}\n`);
+  return 0;
 }
 
 const psql = (cfg, sql) => [
