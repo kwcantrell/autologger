@@ -6,7 +6,12 @@ import { type Actor, executeOp } from '@nrvo/kernel';
 import { sql } from 'drizzle-orm';
 import postgres from 'postgres';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import { expectedAnswers, seedFixture, silentWav } from '../scripts/fixture.ts';
+import {
+  assertFixtureTarget,
+  expectedAnswers,
+  seedFixture,
+  silentWav,
+} from '../scripts/fixture.ts';
 import { db, schema, sqlClient } from './db.ts';
 import { runMigrations } from './migrate.ts';
 
@@ -145,5 +150,25 @@ describe('fixture', () => {
     expect(wav.readUInt32LE(24)).toBe(8000);
     expect(wav.length).toBe(44 + 16000);
     expect(wav.subarray(44).every((b) => b === 128)).toBe(true);
+  });
+});
+
+describe('assertFixtureTarget', () => {
+  const ok = { STUDY_DATABASE_URL: 'postgres://u:p@localhost:5432/wt_agent_1' };
+  it('allows wt_ and nrvo_fixture_ databases and wt-/nrvo-fixture- buckets', () => {
+    expect(() => assertFixtureTarget(ok)).not.toThrow();
+    expect(() =>
+      assertFixtureTarget({
+        STUDY_DATABASE_URL: 'postgres://u@h/nrvo_fixture_x',
+        S3_BUCKET: 'wt-agent-1',
+      }),
+    ).not.toThrow();
+    expect(() => assertFixtureTarget({ ...ok, S3_BUCKET: 'nrvo-fixture-x' })).not.toThrow();
+  });
+  it('refuses unset, user databases and other buckets', () => {
+    expect(() => assertFixtureTarget({})).toThrow(/not set/);
+    for (const n of ['autologger', 'study', 'autologger_test'])
+      expect(() => assertFixtureTarget({ STUDY_DATABASE_URL: `postgres://u@h/${n}` })).toThrow(n);
+    expect(() => assertFixtureTarget({ ...ok, S3_BUCKET: 'autologger' })).toThrow(/bucket/);
   });
 });

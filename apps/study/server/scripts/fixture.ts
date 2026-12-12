@@ -8,7 +8,8 @@
 //
 // Seeds through executeOp (as src/seed.ts does); documents, their snapshots and the recording are
 // direct rows because no op stores a snapshot without fetching a URL. No embeddings are made.
-// Nothing is random. The recording's audio is a silent WAV (pure Node, at most 30 s), uploaded
+// Direct document rows write no change-log entries, and the audio row points at a missing object
+// when storage is off. Nothing is random. The recording's audio is a silent WAV (pure Node, at most 30 s), uploaded
 // only when object storage is configured.
 
 import { readFileSync } from 'node:fs';
@@ -564,10 +565,47 @@ async function seedRecording(
   });
 }
 
+/**
+ * The CLI seeds only throw-away stacks: the database must be named by STUDY_DATABASE_URL and be a worktree
+ * stack's (`wt_…`) or a fixture build's (`nrvo_fixture_…`), and an S3 bucket (when set) likewise
+ * (`wt-…`, `nrvo-fixture-…`). Never the user's `autologger` / `study` databases or buckets.
+ * Throws a FixtureTargetError; the CLI exits 3.
+ */
+export class FixtureTargetError extends Error {}
+export function assertFixtureTarget(env: Record<string, string | undefined>): void {
+  const url = env.STUDY_DATABASE_URL?.trim();
+  if (!url)
+    throw new FixtureTargetError(
+      'STUDY_DATABASE_URL is not set: the fixture needs an explicit database.',
+    );
+  let name = '';
+  try {
+    name = decodeURIComponent(new URL(url).pathname.slice(1));
+  } catch {
+    throw new FixtureTargetError('STUDY_DATABASE_URL is not a valid database URL.');
+  }
+  if (!/^(wt_|nrvo_fixture_)/.test(name))
+    throw new FixtureTargetError(
+      `Refusing to seed database "${name}": only wt_* and nrvo_fixture_* databases (never autologger or study).`,
+    );
+  const bucket = env.S3_BUCKET?.trim();
+  if (bucket && !/^(wt-|nrvo-fixture-)/.test(bucket))
+    throw new FixtureTargetError(
+      `Refusing to use bucket "${bucket}": only wt-* and nrvo-fixture-* buckets.`,
+    );
+}
+
 if (import.meta.url === `file://${process.argv[1]}`) {
   if (process.argv.includes('--answers')) {
     process.stdout.write(`${JSON.stringify(expectedAnswers(), null, 2)}\n`);
   } else {
+    try {
+      assertFixtureTarget(process.env);
+    } catch (e) {
+      if (!(e instanceof FixtureTargetError)) throw e;
+      console.error(e.message);
+      process.exit(3);
+    }
     await seedFixture();
     const { sqlClient } = await import('../src/db.ts');
     await sqlClient.end();

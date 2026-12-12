@@ -340,10 +340,47 @@ async function uploadAudio(run: Run, sessionId: string, spec: SessionSpec): Prom
   });
 }
 
+/**
+ * The CLI seeds only throw-away stacks: the database must be named by DATABASE_URL and be a worktree
+ * stack's (`wt_…`) or a fixture build's (`nrvo_fixture_…`), and an S3 bucket (when set) likewise
+ * (`wt-…`, `nrvo-fixture-…`). Never the user's `autologger` / `study` databases or buckets.
+ * Throws a FixtureTargetError; the CLI exits 3.
+ */
+export class FixtureTargetError extends Error {}
+export function assertFixtureTarget(env: Record<string, string | undefined>): void {
+  const url = env.DATABASE_URL?.trim();
+  if (!url)
+    throw new FixtureTargetError(
+      'DATABASE_URL is not set: the fixture needs an explicit database.',
+    );
+  let name = '';
+  try {
+    name = decodeURIComponent(new URL(url).pathname.slice(1));
+  } catch {
+    throw new FixtureTargetError('DATABASE_URL is not a valid database URL.');
+  }
+  if (!/^(wt_|nrvo_fixture_)/.test(name))
+    throw new FixtureTargetError(
+      `Refusing to seed database "${name}": only wt_* and nrvo_fixture_* databases (never autologger or study).`,
+    );
+  const bucket = env.S3_BUCKET?.trim();
+  if (bucket && !/^(wt-|nrvo-fixture-)/.test(bucket))
+    throw new FixtureTargetError(
+      `Refusing to use bucket "${bucket}": only wt-* and nrvo-fixture-* buckets.`,
+    );
+}
+
 if (import.meta.url === `file://${process.argv[1]}`) {
   if (process.argv.includes('--answers')) {
     process.stdout.write(`${JSON.stringify(expectedAnswers(), null, 2)}\n`);
   } else {
+    try {
+      assertFixtureTarget(process.env);
+    } catch (e) {
+      if (!(e instanceof FixtureTargetError)) throw e;
+      console.error(e.message);
+      process.exit(3);
+    }
     await seedFixture();
     const { sqlClient } = await import('../src/db/client.ts');
     await sqlClient.end();
