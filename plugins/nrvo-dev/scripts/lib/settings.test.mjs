@@ -36,6 +36,17 @@ test('round-trips frontmatter and body', () => {
   assert.equal(readSettings(join(tmp(), 'missing.md')), null);
 });
 
+test('round-trips nested maps, lists and escaped quotes', () => {
+  const file = join(tmp(), 'n.md');
+  const data = {
+    e: { allocations: { f1: { a: 1, b: null } }, n: [1, [2, 3]], q: { s: 'say "hi: you", ok' } },
+    top: { l: [{ x: 1 }, { y: [2] }] },
+    path: 'C:\\dir\\"x"',
+  };
+  writeSettings(file, data);
+  assert.deepEqual(readSettings(file).data, data);
+});
+
 test('reads inline maps and lists', () => {
   const file = join(tmp(), 's.md');
   writeFileSync(

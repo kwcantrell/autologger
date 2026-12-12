@@ -36,36 +36,43 @@ function scalar(raw) {
   return s;
 }
 
-// Splits on top-level commas, ignoring commas inside quotes.
-function splitTop(s) {
-  const out = [];
-  let cur = '';
+// Walks `s` calling fn(ch, i) for each character outside quotes at bracket depth 0 ({}, []).
+// Double quotes honour backslash escapes; single quotes only open after a non-word character.
+// fn may return true to stop; the walk returns that index (else -1).
+function scanTop(s, fn) {
   let quote = null;
-  for (const ch of s) {
-    if (quote) {
-      if (ch === quote) quote = null;
-    } else if (ch === '"' || ch === "'") quote = ch;
-    else if (ch === ',') {
-      out.push(cur);
-      cur = '';
-      continue;
-    }
-    cur += ch;
-  }
-  if (cur.trim() !== '') out.push(cur);
-  return out;
-}
-
-function colon(s) {
-  let quote = null;
+  let depth = 0;
   for (let i = 0; i < s.length; i++) {
     const ch = s[i];
     if (quote) {
-      if (ch === quote) quote = null;
-    } else if (ch === '"' || ch === "'") quote = ch;
-    else if (ch === ':' && (i === s.length - 1 || s[i + 1] === ' ')) return i;
+      if (quote === '"' && ch === '\\') i++;
+      else if (ch === quote) quote = null;
+    } else if (ch === '"' || (ch === "'" && (i === 0 || !/\w/.test(s[i - 1])))) quote = ch;
+    else if (ch === '{' || ch === '[') depth++;
+    else if (ch === '}' || ch === ']') depth--;
+    else if (depth === 0 && fn(ch, i)) return i;
   }
   return -1;
+}
+
+// Splits on top-level commas.
+function splitTop(s) {
+  const out = [];
+  let from = 0;
+  scanTop(s, (ch, i) => {
+    if (ch === ',') {
+      out.push(s.slice(from, i));
+      from = i + 1;
+    }
+    return false;
+  });
+  if (s.slice(from).trim() !== '') out.push(s.slice(from));
+  return out;
+}
+
+// Index of the first top-level `:` that ends a key (followed by a space or the end), else -1.
+function colon(s) {
+  return scanTop(s, (ch, i) => ch === ':' && (i === s.length - 1 || s[i + 1] === ' '));
 }
 
 function value(raw) {
