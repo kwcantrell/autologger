@@ -241,6 +241,13 @@ export function parseClaims(bodyMd: string, pageSessionId?: string | null): Pars
       );
     if (status === 'superseded' && !SUPERSEDED_BY.test(line))
       problems.push('superseded with no "superseded by [[Page#claim-M]]" link to what replaced it');
+    // Its figures must come from what it quotes (recording citations carry no quote: skipped).
+    if (docCites.length && !sourceCites)
+      for (const n of claimNumbersNotQuoted(
+        text,
+        docCites.map((c) => c.exact),
+      ))
+        problems.push(`number "${n}" is in none of its quotes`);
     out.push({
       anchor,
       ord: i + 1,
@@ -264,6 +271,341 @@ export function parseClaims(bodyMd: string, pageSessionId?: string | null): Pars
     seen.add(c.anchor);
   }
   return out;
+}
+
+// ── Numbers in a claim ───────────────────────────────────────────────────
+
+const NUM = String.raw`\d{1,3}(?:,\d{3})+(?:\.\d+)?|\d+(?:\.\d+)?`;
+/**
+ * A figure in claim text: optional currency, a number, then a percent sign, "N of M" /
+ * "N out of M" / "N/M", or a short suffix (10x, 5k, 70B, 200ms; "529s" reads as a word).
+ * Numbers glued to letters, hyphens, dashes, dots or slashes (GPT-4o, claude-3-5-sonnet-20241022,
+ * v2.1, 1.2.3, the ends of a range such as 40-60% or 40–60%) are not figures.
+ */
+const CLAIM_NUMBER = new RegExp(
+  String.raw`(?<![\w.\-–—/@#$€£:])([$€£]\s?)?(${NUM})(?:\s*(%|\s(?:per\s?cent|percent)\b)|\s+(?:of|out of)\s+(${NUM})\b|\/(${NUM})\b)?(x|k|ms|bn|m|b)?(?:\s+(thousand|million|billion)\b)?(?![\w\-–—]|\.\d)`,
+  'gi',
+);
+const SMALL_WORDS = [
+  'zero',
+  'one',
+  'two',
+  'three',
+  'four',
+  'five',
+  'six',
+  'seven',
+  'eight',
+  'nine',
+  'ten',
+  'eleven',
+  'twelve',
+  'thirteen',
+  'fourteen',
+  'fifteen',
+  'sixteen',
+  'seventeen',
+  'eighteen',
+  'nineteen',
+];
+const TENS_WORDS = ['twenty', 'thirty', 'forty', 'fifty', 'sixty', 'seventy', 'eighty', 'ninety'];
+const SCALES: Record<string, number> = {
+  thousand: 1e3,
+  million: 1e6,
+  billion: 1e9,
+  k: 1e3,
+  m: 1e6,
+  b: 1e9,
+  bn: 1e9,
+};
+/** Fractions in words, as a share and as a percentage. */
+const FRACTIONS: Record<string, number[]> = {
+  half: [0.5, 50],
+  third: [1 / 3, 100 / 3],
+  thirds: [2 / 3, 200 / 3],
+  quarter: [0.25, 25],
+};
+const MONTHS =
+  /^(?:jan(?:uary)?|feb(?:ruary)?|mar(?:ch)?|apr(?:il)?|may|june?|july?|aug(?:ust)?|sep(?:t(?:ember)?)?|oct(?:ober)?|nov(?:ember)?|dec(?:ember)?)$/i;
+/** Lower-case product names a version number follows ("gpt 4", "python 3.12"). */
+const PRODUCT_WORDS =
+  /^(?:gpt|llama|claude|gemini|mistral|opus|sonnet|haiku|python|node|ios|android|version|v|ver|release|rfc|iso|pep)$/i;
+const numValue = (s: string) => Number(s.replace(/,/g, ''));
+
+/**
+ * The numbers a quote holds: digits (commas dropped), a number with a scale ("1.2 million",
+ * "3 billion", "5k": both 1.2 and 1,200,000), number words ("forty", "twenty-five", "two
+ * hundred", "a thousand") and fractions ("half" = 0.5 and 50, "a third", "a quarter").
+ */
+function quoteNumbers(quote: string): number[] {
+  const out: number[] = [];
+  for (const m of quote.matchAll(new RegExp(NUM, 'g'))) out.push(numValue(m[0]));
+  for (const m of quote.matchAll(
+    new RegExp(String.raw`(${NUM})\s*(thousand|million|billion|bn|k|m|b)\b`, 'gi'),
+  ))
+    out.push(numValue(m[1]!) * SCALES[m[2]!.toLowerCase()]!);
+  let total = 0;
+  let cur: number | null = null;
+  const flush = () => {
+    if (cur !== null || total) out.push(total + (cur ?? 0));
+    total = 0;
+    cur = null;
+  };
+  for (const w of quote.toLowerCase().match(/[a-z]+/g) ?? []) {
+    const small = SMALL_WORDS.indexOf(w);
+    const tens = TENS_WORDS.indexOf(w);
+    if (small >= 0 || tens >= 0) {
+      const v = small >= 0 ? small : (tens + 2) * 10;
+      out.push(v);
+      cur = (cur ?? 0) + v;
+    } else if (w === 'hundred') cur = (cur ?? 1) * 100;
+    else if (w === 'thousand' || w === 'million' || w === 'billion') {
+      total += (cur ?? 1) * SCALES[w]!;
+      cur = 0;
+    } else if (w === 'and' && (cur !== null || total)) continue;
+    else {
+      flush();
+      if (FRACTIONS[w]) out.push(...FRACTIONS[w]);
+    }
+  }
+  flush();
+  return out;
+}
+
+/** Whether a quote's number states a claim's: equal, or equal once rounded as the claim writes it. */
+function sameNumber(claim: number, quoted: number): boolean {
+  if (claim === quoted) return true;
+  const decimals = String(claim).split('.')[1]?.length ?? 0;
+  return Math.abs(Number(quoted.toFixed(decimals)) - claim) < 1e-9;
+}
+
+/**
+ * The figures of a claim's text that appear in none of its quotes, as written: percentages,
+ * money, "N of M" (both in one quote; "3 of 39", "3 out of 39" and "3/39" alike), decimals and
+ * integers of two or more digits. Tolerant (false negatives over false positives): 1,200 = 1200;
+ * 40% = 40 percent = forty percent = 40.0%; 1,200,000 = 1.2 million; 20x = twenty times; 33% = a
+ * third. Left out: single-digit integers, citations, [[links]], `code`, URLs, ranges (40-60%),
+ * dates (March 2025, 12 Dec), N/M that is not a count ratio (24/7, 3/10, 1/2025), numbers glued
+ * to letters or hyphens (GPT-4o, claude-3-5-sonnet-20241022) and a number right after a
+ * capitalised word mid-sentence ("Claude 3.5") or a product word ("gpt 4", "python 3.12").
+ */
+export function claimNumbersNotQuoted(text: string, quotes: string[]): string[] {
+  const clean = stripCitations(text)
+    .replace(/\[\[[^\]\n]*\]\]/g, ' ')
+    .replace(/`[^`\n]*`/g, ' ')
+    .replace(/\]\([^)\n]*\)/g, ']')
+    .replace(/https?:\/\/\S+/g, ' ')
+    .replace(ANCHOR, ' ');
+  const lists = quotes.map(quoteNumbers);
+  const out: string[] = [];
+  for (const m of clean.matchAll(CLAIM_NUMBER)) {
+    const [whole, currency, num, percent, of, slash, suffix, scaleWord] = m;
+    const n = num!;
+    if (slash) {
+      // Only a ratio of counts: not 24/7, a date (3/10, 12/31) or a year (1/2025).
+      const [a, b] = [numValue(n), numValue(slash)];
+      if (a > b || b === 7 || b <= 31 || (b >= 1900 && b <= 2100) || n.includes('.')) continue;
+    }
+    const pairWith = of ?? slash;
+    const decimal = n.includes('.');
+    const digits = n.replace(/[,.]/g, '').length;
+    const scale = SCALES[(scaleWord ?? suffix ?? '').toLowerCase()];
+    if (!currency && !percent && !pairWith && !decimal && !scale && digits < 2) continue;
+    const before = clean.slice(0, m.index);
+    const after = clean.slice(m.index! + whole.length);
+    const prev = /([A-Za-z][\w-]*)\.?\s+$/.exec(before);
+    const next = /^\s+([A-Za-z]+)/.exec(after)?.[1];
+    // Dates: a month name next to the number.
+    const month = (w: string | undefined) => !!w && MONTHS.test(w) && w !== 'may';
+    if (month(prev?.[1]) || month(next)) continue;
+    if (!currency && !percent && !pairWith && prev) {
+      // A version after a product name: "Claude 3.5" mid-sentence, "gpt 4", "python 3.12".
+      const sentenceStart = /(^|[.!?:;]\s+)$/.test(before.slice(0, prev.index));
+      if (PRODUCT_WORDS.test(prev[1]!)) continue;
+      if (/^[A-Z]/.test(prev[1]!) && !sentenceStart) continue;
+    }
+    const value = numValue(n);
+    const alternatives = [[value, ...(pairWith ? [numValue(pairWith)] : [])]];
+    if (scale) alternatives.push([value * scale]);
+    const stated = lists.some((list) =>
+      alternatives.some((want) => want.every((v) => list.some((q) => sameNumber(v, q)))),
+    );
+    if (stated) continue;
+    const shown = whole.trim();
+    if (!out.includes(shown)) out.push(shown);
+  }
+  return out;
+}
+
+// ── Publishers ───────────────────────────────────────────────────────────
+
+/**
+ * Two-label public suffixes and hosting platforms: a registrable domain under them has three
+ * labels (each subdomain is its own publisher). Any `co|com|org|net|ac|gov|edu.<cc>` counts too.
+ */
+const TWO_LABEL_SUFFIXES = new Set([
+  'github.io',
+  'gitlab.io',
+  'pages.dev',
+  'vercel.app',
+  'netlify.app',
+  'herokuapp.com',
+  'substack.com',
+  'blogspot.com',
+  'wordpress.com',
+  'readthedocs.io',
+  'notion.site',
+  'hashnode.dev',
+  'ghost.io',
+]);
+/**
+ * Hosts where the publisher is an account (the first path segment), with the sections of the
+ * host that are not accounts: github.com/anthropics is one publisher, huggingface.co/papers
+ * is not. `minSegments`: how deep a path must be to name an account's work.
+ */
+const HOSTS_BY_ACCOUNT: Record<
+  string,
+  { reserved: Set<string>; minSegments: number; at?: boolean }
+> = {
+  'github.com': {
+    reserved: new Set(['topics', 'collections', 'marketplace', 'features', 'sponsors', 'orgs']),
+    minSegments: 1,
+  },
+  'gitlab.com': { reserved: new Set(['explore', 'groups', 'help']), minSegments: 1 },
+  'huggingface.co': {
+    reserved: new Set([
+      'papers',
+      'blog',
+      'docs',
+      'spaces',
+      'datasets',
+      'models',
+      'learn',
+      'posts',
+      'collections',
+      'organizations',
+      'tasks',
+    ]),
+    minSegments: 2,
+  },
+  // Only @user accounts: other first segments are publications with many authors.
+  'medium.com': { reserved: new Set(), minSegments: 2, at: true },
+  'x.com': { reserved: new Set(['i', 'search', 'hashtag', 'home']), minSegments: 1 },
+  'twitter.com': { reserved: new Set(['i', 'search', 'hashtag', 'home']), minSegments: 1 },
+  'dev.to': { reserved: new Set(['t', 'search']), minSegments: 2 },
+};
+/** Hosts of independent works (papers, videos, posts, answers, articles): never one publisher. */
+const HOSTS_OF_OTHERS = new Set([
+  'arxiv.org',
+  'doi.org',
+  'openreview.net',
+  'aclanthology.org',
+  'semanticscholar.org',
+  'youtube.com',
+  'youtu.be',
+  'ycombinator.com',
+  'reddit.com',
+  'stackoverflow.com',
+  'stackexchange.com',
+  'lesswrong.com',
+  'alignmentforum.org',
+  'wikipedia.org',
+]);
+
+/**
+ * Who published a URL, for the evidence rule: its registrable domain — the last two labels of
+ * the host, or three under a two-label public suffix (co.uk, com.au, any co|com|org|net|ac|gov|
+ * edu.<cc>) or a hosting platform (github.io, substack.com, vercel.app, notion.site …) — so
+ * docs.strongdm.com and strongdm.com/blog are one publisher. On account hosts (github.com,
+ * huggingface.co, medium.com @users, x.com …) the account is part of it (github.com/anthropics);
+ * their sections (huggingface.co/papers, /blog …) are no one's. Null (each document stands
+ * alone) for hosts of independent works (arxiv.org, doi.org, youtube.com, stackoverflow.com,
+ * *.stackexchange.com, lesswrong.com, alignmentforum.org, wikipedia.org …), IP addresses and
+ * anything that does not parse.
+ */
+export function publisherOf(url: string | null | undefined): string | null {
+  if (!url) return null;
+  let u: URL;
+  try {
+    u = new URL(url);
+  } catch {
+    return null;
+  }
+  const host = u.hostname.toLowerCase().replace(/\.$/, '');
+  if (!host.includes('.') || /^[\d.]+$/.test(host) || host.includes(':')) return null;
+  const labels = host.split('.');
+  const two = labels.slice(-2).join('.');
+  const ccSecond =
+    labels.length > 2 &&
+    /^[a-z]{2}$/.test(labels.at(-1)!) &&
+    ['co', 'com', 'org', 'net', 'ac', 'gov', 'edu'].includes(labels.at(-2)!);
+  const domain =
+    (TWO_LABEL_SUFFIXES.has(two) && labels.length > 2) || ccSecond
+      ? labels.slice(-3).join('.')
+      : two;
+  if (HOSTS_OF_OTHERS.has(domain)) return null;
+  const byAccount = HOSTS_BY_ACCOUNT[domain];
+  if (byAccount) {
+    const segments = u.pathname.split('/').filter(Boolean);
+    const account = segments[0]?.toLowerCase();
+    if (
+      !account ||
+      segments.length < byAccount.minSegments ||
+      byAccount.reserved.has(account) ||
+      (byAccount.at && !account.startsWith('@'))
+    )
+      return null;
+    return `${domain}/${account}`;
+  }
+  return domain;
+}
+
+// ── Source pages ─────────────────────────────────────────────────────────
+
+/** The URL on a source page's `**Document:** [<title>](<url>)` metadata line, or null. */
+export function sourceDocumentUrl(bodyMd: string): string | null {
+  return /\*\*Document:\*\*\s*\[[^\]\n]*\]\(\s*<?([^)\s>]+)>?\s*\)/.exec(bodyMd)?.[1] ?? null;
+}
+
+/** A URL in a comparable form: no scheme, www., fragment or trailing slash; host lower-cased. */
+export function comparableUrl(url: string): string {
+  try {
+    const u = new URL(url);
+    return `${u.hostname.toLowerCase().replace(/^www\./, '')}${u.pathname.replace(/\/+$/, '')}${u.search}`;
+  } catch {
+    return url.trim().replace(/#.*$/, '').replace(/\/+$/, '');
+  }
+}
+
+/**
+ * The claims a source page's `## Contradicts` section contradicts: the [[Page#claim-N]] links of
+ * its list items only (links in prose there, such as "None found. … complements [[…]]", don't
+ * count), leaving out items marked "(qualifies)" or "(partial)": those narrow a claim without
+ * contradicting it.
+ */
+export function contradictedClaims(bodyMd: string): ClaimRef[] {
+  return listItems(sectionLines(bodyMd, 'Contradicts'))
+    .filter((item) => !/\((?:qualifies|partial)\)/i.test(item))
+    .flatMap((item) => claimRefs(item));
+}
+
+// ── Theme pages ──────────────────────────────────────────────────────────
+
+/** How many key claims a theme page lists, at least and at most. */
+export const THEME_KEY_CLAIMS = { min: 5, max: 12 } as const;
+
+/**
+ * A theme page's layout problem with its `## Key claims` list (fewer than 5 or more than 12
+ * items), or null (none, or no such section: layout reports the missing section).
+ */
+export function themeKeyClaimsIssue(bodyMd: string): string | null {
+  if (!/^##[ \t]+Key claims[ \t]*#*[ \t]*$/im.test(maskCode(bodyMd))) return null;
+  // Top-level items, bulleted or numbered (1. / 1)); indented lines continue an item.
+  const n = sectionLines(bodyMd, 'Key claims').filter((l) =>
+    /^\s{0,1}(?:[-*+]|\d{1,9}[.)])\s+/.test(l),
+  ).length;
+  if (n >= THEME_KEY_CLAIMS.min && n <= THEME_KEY_CLAIMS.max) return null;
+  return `"## Key claims" has ${n} item${n === 1 ? '' : 's'}: list ${THEME_KEY_CLAIMS.min}–${THEME_KEY_CLAIMS.max} (the most central claims; merge or drop the rest)`;
 }
 
 /** A `[[Page#claim-N]]` link: the page as written and the claim anchor. */
@@ -410,14 +752,30 @@ export interface CitedClaim {
   weak?: boolean;
 }
 
-/** The evidence rule of a claim, over the trust tiers of its cited documents (null: no evidence). */
+/**
+ * The evidence rule of a claim, over the trust tiers of its cited documents (null: no evidence):
+ * a primary or reputable document, or two community sources. `publishers` (same order as
+ * docTrust; publisherOf of each document's URL) makes community documents of one publisher
+ * count as one source; `samePublisher` names it when that is what leaves the claim weak.
+ */
 export function claimSupport(
   docTrust: (string | null | undefined)[],
   sourceCites: number,
-): { trusted: number; community: number; weak: boolean } {
+  publishers?: (string | null | undefined)[],
+): { trusted: number; community: number; weak: boolean; samePublisher: string | null } {
   const trusted = docTrust.filter((t) => t === 'primary' || t === 'reputable').length;
-  const community = docTrust.filter((t) => t === 'community').length + sourceCites;
-  return { trusted, community, weak: !trusted && community < 2 };
+  const communityDocs = docTrust.flatMap((t, i) => (t === 'community' ? [i] : []));
+  const seen = new Set<string>();
+  let community = sourceCites;
+  for (const i of communityDocs) {
+    const p = publishers?.[i];
+    if (p && seen.has(p)) continue;
+    if (p) seen.add(p);
+    community++;
+  }
+  const weak = !trusted && community < 2;
+  const samePublisher = weak && communityDocs.length > 1 && seen.size === 1 ? [...seen][0]! : null;
+  return { trusted, community, weak, samePublisher };
 }
 
 export interface SkillIssue {

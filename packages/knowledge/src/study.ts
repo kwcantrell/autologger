@@ -10,6 +10,8 @@ import { type KnowledgeExtensions, knowledgeExtensions, knowledgeHost } from './
 import {
   claimRefs,
   claimSupport,
+  comparableUrl,
+  contradictedClaims,
   docCitations,
   frontmatter,
   GATES,
@@ -19,11 +21,13 @@ import {
   normTitle,
   parseClaims,
   parseHeading,
+  publisherOf,
   quoteTooLong,
   type SkillIssue,
   type StudyLint,
   sectionLines,
   skillIssues,
+  sourceDocumentUrl,
   WIKI_LINK,
   wikiCitationSpans,
   withoutFragment,
@@ -220,16 +224,24 @@ async function claimsOf(db: DbOrTx, pageIds: string[]): Promise<Map<string, Clai
 const evidenceTrust = (d: DocAnchor | undefined) =>
   d && d.status !== 'withdrawn' ? d.trust : null;
 
-/** Whether a claim falls below the evidence rule, given what is known of its documents. */
-const claimIsWeak = (
+/**
+ * Whether a claim falls below the evidence rule, given what is known of its documents (community
+ * documents of one publisher count as one source), and the publisher when that is why.
+ */
+const claimWeakness = (
   c: { docIds: string[]; sourceCites: number },
   docs: Map<string, DocAnchor>,
-): boolean =>
-  (c.docIds.length > 0 || c.sourceCites > 0) &&
-  claimSupport(
+): { weak: boolean; samePublisher: string | null } => {
+  if (!c.docIds.length && !c.sourceCites) return { weak: false, samePublisher: null };
+  const s = claimSupport(
     c.docIds.map((d) => evidenceTrust(docs.get(d))),
     c.sourceCites,
-  ).weak;
+    c.docIds.map((d) => publisherOf(docs.get(d)?.url)),
+  );
+  return { weak: s.weak, samePublisher: s.samePublisher };
+};
+const claimIsWeak = (c: { docIds: string[]; sourceCites: number }, docs: Map<string, DocAnchor>) =>
+  claimWeakness(c, docs).weak;
 
 /** Trust and change time of documents, per id, from the newest snapshot (host.docAnchors). */
 async function docMeta(
@@ -463,7 +475,7 @@ export async function skillReport(
 /** What wiki.lint's description adds when extensions are on ('' otherwise: AutoLogger). */
 export function studyLintNote(): string {
   if (!knowledgeExtensions()) return '';
-  return ' study (this wiki\'s research extensions): docCitations — document citations ([label](@doc:<docId>#"exact quote"), optionally before="…" after="…") whose quote moved (another section), changed (only a fuzzy match: the wording changed — re-read it), is gone, sits on an older snapshot (stale_snapshot: save the page again), names an unknown document / one with no text yet, names a document that is not approved (withdrawn: a person withdrew it, or it was never approved — no evidence; cite another source), or is on a team page (team_page: document citations work only on the pages of a space — move the passage to a space page and link it); claims — ## Claims items with problems: written as `- <claim> — status: consensus|contested|superseded; applies: <versions>; checked: YYYY-MM-DD; tags: cost, latency; [cite](@doc:…)` with an optional {#claim-N} anchor ([[Page#claim-N]] links it), each needing a primary or reputable source or two community ones (at the trust its allowlist entry has now; withdrawn documents count for nothing), flagged when checked long ago or a cited document changed since, when it has more than 3 citations (keep the strongest), when it is superseded without a "superseded by [[Page#claim-M]]" link, or when it is consensus but a page lists it under ## Contradicts; skills — skill and agent pages with what stops them shipping: traceability (every exported line outside ## Evals, ## Security review, ## Versions and ## Notes — instructions, text before the first heading, other headings — must end in a [[Page#claim-N]] link to a live claim that is neither superseded nor weak, every contested claim cited must be named with its link under ## Notes, and a code block there needs one on the line right after it; no other ## sections), versions (no ## Versions; a cited claim cites a document no longer approved; or a cited claim or source changed since approval), privilege (no explicit allowed-tools / tools, comma- or space-separated; Write, Edit, unrestricted Bash, Bash(*) or a wildcard, or a frontmatter key beyond name, description, tools, model and the like — hooks, mcpServers, permissionMode… — not justified under ## Security review with a claim link), copyright (a quote over 50 words or 2 sentences), cost (a cited claim tagged cost or latency with no ## Notes about it), the agent-side gates (evals, trigger, security, validation: missing, failed, or stale — run again and record with wiki_recordGate) and approval (a person approves each revision in the web app); longQuotes — other pages\' quotes over the export limit; untranscribedCitations — citations of sources with no transcript to cite, each with a reason such as "no transcript (recording not approved)": a proposed or rejected recording is never transcribed until a person approves it, so cite another source or remove the citation.';
+  return ' study (this wiki\'s research extensions): docCitations — document citations ([label](@doc:<docId>#"exact quote"), optionally before="…" after="…") whose quote moved (another section), changed (only a fuzzy match: the wording changed — re-read it), is gone, sits on an older snapshot (stale_snapshot: save the page again), names an unknown document / one with no text yet, names a document that is not approved (withdrawn: a person withdrew it, or it was never approved — no evidence; cite another source), or is on a team page (team_page: document citations work only on the pages of a space — move the passage to a space page and link it); claims — ## Claims items with problems: written as `- <claim> — status: consensus|contested|superseded; applies: <versions>; checked: YYYY-MM-DD; tags: cost, latency; [cite](@doc:…)` with an optional {#claim-N} anchor ([[Page#claim-N]] links it), each needing a primary or reputable source or two community ones (at the trust its allowlist entry has now; withdrawn documents count for nothing; community documents from one publisher — the same registrable domain, e.g. docs.strongdm.com and strongdm.com, or the same account on github.com, medium.com or huggingface.co — count as one source, and the issue says "community citations all from one publisher (…): count as one source": cite an independent source), flagged when checked long ago or a cited document changed since, when it has more than 3 citations (keep the strongest), when it is superseded without a "superseded by [[Page#claim-M]]" link, when a figure in its text (a percentage, money, "N of M", a decimal or a number of two or more digits; formatting such as 1,200 or "40 percent" tolerated) is in none of its document quotes (`number "40.3%" is in none of its quotes`: quote the passage that states it, or drop the figure; a heuristic that may still flag a figure the quote says another way, e.g. "doubled" for 2x or a sum of quoted numbers — leave those and say so; ranges such as 40-60%, dates and versions are not checked), or when it is consensus but a list item under a page\'s ## Contradicts links it (only list items count, not links in prose there; an item marked "(qualifies)" or "(partial)" narrows the claim without contradicting it, so it is not counted); skills — skill and agent pages with what stops them shipping: traceability (every exported line outside ## Evals, ## Security review, ## Versions and ## Notes — instructions, text before the first heading, other headings — must end in a [[Page#claim-N]] link to a live claim that is neither superseded nor weak, every contested claim cited must be named with its link under ## Notes, and a code block there needs one on the line right after it; no other ## sections), versions (no ## Versions; a cited claim cites a document no longer approved; or a cited claim or source changed since approval), privilege (no explicit allowed-tools / tools, comma- or space-separated; Write, Edit, unrestricted Bash, Bash(*) or a wildcard, or a frontmatter key beyond name, description, tools, model and the like — hooks, mcpServers, permissionMode… — not justified under ## Security review with a claim link), copyright (a quote over 50 words or 2 sentences), cost (a cited claim tagged cost or latency with no ## Notes about it), the agent-side gates (evals, trigger, security, validation: missing, failed, or stale — run again and record with wiki_recordGate) and approval (a person approves each revision in the web app); longQuotes — other pages\' quotes over the export limit; untranscribedCitations — citations of sources with no transcript to cite, each with a reason such as "no transcript (recording not approved)": a proposed or rejected recording is never transcribed until a person approves it, so cite another source or remove the citation; docsWithoutSourcePage — approved documents with text cited (@doc) on some page that no source page describes (a source page describes the document its **Document:** [title](url) line links, or else the documents it cites), each { documentId, title, citedBy (titles of the pages citing it) }: read each into a source page (counts.docsWithoutSourcePage). Theme pages whose ## Key claims list has fewer than 5 or more than 12 items are reported under layout.';
 }
 
 const DAY_MS = 86_400_000;
@@ -584,10 +596,11 @@ export async function studyLint(
   const missingDocs = [...indexed.values()].flatMap((c) => c.docIds).filter((d) => !docInfo.has(d));
   if (spaceId && missingDocs.length)
     for (const [id, a] of await docMeta(db, spaceId, missingDocs)) docInfo.set(id, a);
-  // Claims some page (a source page) lists under `## Contradicts`, keyed `pageId#claim-N`.
+  // Claims some page (a source page) lists under `## Contradicts`, keyed `pageId#claim-N`: list
+  // items only, and not those marked "(qualifies)" or "(partial)".
   const contradicted = new Map<string, string[]>();
   for (const b of bodies)
-    for (const r of claimRefs(sectionLines(b.bodyMd, 'Contradicts').join('\n'))) {
+    for (const r of contradictedClaims(b.bodyMd)) {
       const id = byName.get(normTitle(r.target));
       if (!id) continue;
       const key = `${id}#${r.anchor}`;
@@ -613,12 +626,17 @@ export async function studyLint(
         out.counts.claims++;
         for (const p of c.problems) issues.push(`${c.anchor}: ${p}`);
         const docs = c.docIds.map((d) => docInfo.get(d));
-        if (claimIsWeak(c, docInfo)) {
+        const weakness = claimWeakness(c, docInfo);
+        if (weakness.weak) {
           const withdrawn = docs.filter((d) => d?.status === 'withdrawn').length;
           issues.push(
             `${c.anchor}: needs a primary or reputable source, or two community ones${
               withdrawn
                 ? ` (${withdrawn} cited document${withdrawn > 1 ? 's are' : ' is'} not approved: no evidence)`
+                : ''
+            }${
+              weakness.samePublisher
+                ? ` — community citations all from one publisher (${weakness.samePublisher}): count as one source`
                 : ''
             }`,
           );
@@ -690,7 +708,65 @@ export async function studyLint(
       }
     }
   }
+  if (ext.sourceKind && spaceId) {
+    out.docsWithoutSourcePage = docsWithoutSourcePage(ext.sourceKind, bodies, rows, docInfo);
+    out.counts.docsWithoutSourcePage = out.docsWithoutSourcePage.length;
+  }
   return out;
+}
+
+/**
+ * Approved documents with text that some page cites (@doc) and no source page of the space
+ * describes. A source
+ * page describes the document its `**Document:** [title](url)` line links (matched by URL,
+ * scheme, www. and trailing slash ignored); one whose line matches no cited document's URL (or
+ * that has none) describes the documents it cites itself.
+ */
+function docsWithoutSourcePage(
+  sourceKind: string,
+  bodies: { id: string; title: string; kind: string; bodyMd: string }[],
+  rows: { fromPageId: string; docId: string }[],
+  docInfo: Map<string, DocAnchor>,
+): NonNullable<StudyLint['docsWithoutSourcePage']> {
+  const byUrl = new Map<string, string[]>();
+  for (const [id, d] of docInfo)
+    if (d.url) {
+      const key = comparableUrl(d.url);
+      byUrl.set(key, [...(byUrl.get(key) ?? []), id]);
+    }
+  const described = new Set<string>();
+  for (const b of bodies) {
+    if (b.kind !== sourceKind) continue;
+    const url = sourceDocumentUrl(b.bodyMd);
+    const named = url ? (byUrl.get(comparableUrl(url)) ?? []) : [];
+    if (named.length) for (const d of named) described.add(d);
+    else for (const r of rows) if (r.fromPageId === b.id) described.add(r.docId);
+  }
+  const titles = new Map(bodies.map((b) => [b.id, b.title]));
+  const citedBy = new Map<string, string[]>();
+  for (const r of rows) {
+    const d = docInfo.get(r.docId);
+    // Only documents a reader can read into a source page: approved, with text. (`gone` is a
+    // quote's state, not the document's, so it does not exclude one.)
+    if (
+      described.has(r.docId) ||
+      !d ||
+      d.status === 'withdrawn' ||
+      d.status === 'unknown_document' ||
+      d.status === 'no_text'
+    )
+      continue;
+    const list = citedBy.get(r.docId) ?? [];
+    const title = titles.get(r.fromPageId);
+    if (title && !list.includes(title)) list.push(title);
+    citedBy.set(r.docId, list);
+  }
+  return [...citedBy]
+    .map(([documentId, pages]) => {
+      const d = docInfo.get(documentId)!;
+      return { documentId, title: d.title ?? d.url ?? documentId, citedBy: pages };
+    })
+    .sort((a, b) => a.title.localeCompare(b.title));
 }
 
 // ── Export ───────────────────────────────────────────────────────────────

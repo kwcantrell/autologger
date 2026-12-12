@@ -168,7 +168,18 @@ export const knowledgeOpInputs = {
   'wiki.revisions': z.object({ pageId: id }),
   'wiki.restore': z.object({ pageId: id, revision: z.number().int().min(1) }),
   'wiki.lint': z
-    .object({ showId: id.optional(), teamId: id.optional() })
+    .object({
+      showId: id.optional(),
+      teamId: id.optional(),
+      /** Return the counts only: every item list empty. */
+      countsOnly: z.boolean().optional(),
+      /** Keep only these item lists (output keys); the others come back empty. */
+      only: z.array(z.string().trim().min(1).max(64)).min(1).max(40).optional(),
+      /** Item lists only for these pages (counts stay the whole wiki's). */
+      pageIds: z.array(id).min(1).max(500).optional(),
+      /** Item lists only for pages updated at or after this ISO date / date-time. */
+      updatedSince: isoTime.optional(),
+    })
     .refine((v) => (v.showId === undefined) !== (v.teamId === undefined), {
       message: 'Pass exactly one of showId or teamId',
     }),
