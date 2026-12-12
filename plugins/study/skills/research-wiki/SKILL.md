@@ -132,7 +132,7 @@ create their pages.
 ## 4. Lint
 
 Run `wiki_lint {showId: spaceId}`, fix a batch with `wiki_patch`, and lint again: a fix round
-may narrow it with `only: [<keys>]` and `pageIds: [<pages it touched>]`; to compare counts
+may narrow it with `only: [<list keys, e.g. "claims">]` and `pageIds: [<pages it touched>]`; to compare counts
 between rounds use `countsOnly: true`. Also
 `wiki_list {showId: spaceId, sourcesChanged: true}`: pages citing a document withdrawn or
 changed, or a recording edited, since they were saved (`sourceChanges` on each): re-source
@@ -196,7 +196,8 @@ Subagents cannot start agents, so **you** run the `trigger` and `validation` gat
 builder's draft as it returns, with **at most 2 fix rounds per page** (skills.md → Orchestrator
 gates). Never weaken evals to turn a fail into a pass.
 
-Then `wiki_lint {showId, only: ["study.skills"]}`: each page should list only `approval`.
+Then `wiki_lint {showId, only: ["skills"]}` (bare list keys, no `study.`): each page should
+list only `approval`.
 
 ## 7. Verify and report
 
