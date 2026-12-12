@@ -40,7 +40,11 @@
   Weak counts the allowlist's tiers as they are now: a source a person downgraded or removed
   weakens its claims. Also: more than 3 citations → keep the 3 strongest; `superseded` without
   `superseded by [[Page#claim-M]]` → add the link; `consensus` but a source page lists it under
-  `## Contradicts` → mark it `contested` (or fix the source page if it was wrong).
+  `## Contradicts` → mark it `contested`, or, when the entry only narrows it, mark the entry
+  `(qualifies)` or move it to Supports (pages.md → Source page).
+- `number "…" is in none of its quotes`: quote the passage that states the number, or drop it
+  from the claim.
+- `study.docsWithoutSourcePage`: backfill with a source-page-only reader (SKILL.md → Read).
 - `study.longQuotes`: paraphrase.
 - `study.untranscribedCitations`: cite another source or remove the citation.
 - Recording citations out of range: re-check with `recordings_transcript` `ranges`.
