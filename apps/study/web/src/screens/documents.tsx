@@ -15,7 +15,7 @@ import {
   ProgressLabel,
   ProgressValue,
 } from '@nrvo/ui';
-import { useTextPrompt } from '@nrvo/ui/patterns';
+import { useConfirm, useTextPrompt } from '@nrvo/ui/patterns';
 import { useQueryClient } from '@tanstack/react-query';
 import { type FormEvent, type ReactNode, useState } from 'react';
 import { Link } from 'wouter';
@@ -49,6 +49,8 @@ const VERDICT_TONE: Record<Verdict, string> = {
   'off-topic': 'border-si-line text-si-muted',
 };
 const PAGE = 200;
+/** Bulk actions on more documents than this ask to confirm the count first. */
+const CONFIRM_OVER = 50;
 const notFetchedYet = (d: Doc) => !d.lastFetchedAt && !d.fetchError;
 
 /** Documents sent for another fetch → their lastFetchedAt then (null: never fetched). */
@@ -247,6 +249,7 @@ export function DocumentsScreen({ space }: { space: Space }) {
   const refetch = useWrite('documents.refetch', invalidate);
   const withdraw = useWrite('documents.withdraw', invalidate);
   const { requestText, promptElement } = useTextPrompt();
+  const { confirm, confirmElement } = useConfirm();
   const withdrawDoc = async (d: Doc) => {
     const note = await requestText({
       title: 'Withdraw document',
@@ -291,6 +294,16 @@ export function DocumentsScreen({ space }: { space: Space }) {
     const docs = [...sel.selected.values()];
     if (!docs.length || running) return;
     const { verb } = BULK[action];
+    if (
+      docs.length > CONFIRM_OVER &&
+      !(await confirm({
+        title: `${verb} ${count(docs.length)}?`,
+        message: `This ${action === 'approve' ? 'approves' : action === 'reject' ? 'rejects' : 'withdraws'} all ${count(docs.length)} selected, one at a time. Each can be undone on its own from the change log.`,
+        confirmLabel: `${verb} ${docs.length.toLocaleString()}`,
+        danger: action !== 'approve',
+      }))
+    )
+      return;
     const raw = await requestText({
       title: `${verb} ${count(docs.length)}`,
       label: action === 'withdraw' ? 'Why (shown with each)' : 'Note (optional, shown with each)',
@@ -618,6 +631,7 @@ export function DocumentsScreen({ space }: { space: Space }) {
         )}
       </Section>
       {promptElement}
+      {confirmElement}
     </div>
   );
 }

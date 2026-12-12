@@ -277,7 +277,8 @@ Each step is its own PR, reviewed like steps 1–3 of the platform plan.
   payload). When the latest snapshot has no text (its extraction failed), the fetch is
   unconditional and unchanged bytes are extracted again instead of answering "Unchanged".
   `sources.poll` (agents and web, `write`) likewise queues one `feed_poll` now and answers
-  `conflict` while one of that feed is queued or running (`DocumentsHost.hasActiveFeedPoll`); a
+  `conflict` while one of that feed is queued or running (`DocumentsHost.hasActiveFeedPoll`,
+  checked with the entry's row locked) or within 60 s of its last poll; a
   feed's `nextPollAt` follows `dueFeeds`' rule (added, or `lastPolledAt` + `pollIntervalMin`), and
   the worker queues a due feed on its next scheduler tick (`STUDY_FEED_TICK_SEC`).
 - **Ops.** `documents.approve`, `documents.reject`, `documents.withdraw` and `sources.save` are

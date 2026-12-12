@@ -57,6 +57,8 @@ import { hostOf, normalizeUrl } from '../urls.ts';
 const host = documentsHost;
 const WRITE_SURFACES = ['web', 'mcp'] as const;
 const HUMAN_ONLY = ['web'] as const;
+/** sources.poll refuses a feed polled less than this long ago. */
+const POLL_COOLDOWN_SEC = 60;
 
 async function loadDocument(
   ctx: Ctx,
@@ -786,22 +788,31 @@ defineOp({
 defineOp({
   name: 'sources.poll',
   description:
-    'Poll one feed of a space now instead of waiting for its nextPollAt (sourceId from sources.list; kinds rss, atom, arxiv_query and changelog — bad_request for domain and youtube_channel entries, which are never polled): queues the same background feed_poll the scheduler would. Its new items become documents as on a scheduled poll (proposed unless the feed has autoApprove), lastPolledAt, nextPollAt and pollError update when it finishes, and arXiv API requests stay at least 3 s apart. ' +
-    'Refused (conflict) while a poll of this feed is already queued or running — wait for it with jobs_list (kinds ["feed_poll"], status ["queued","running"], waitSec 30) instead. ' +
-    'Harmless like documents.refetch (it fetches only what the allowlist already allows), so agents may call it; same access as documents.propose. Not in the change log (nothing to undo: poll results are source data). Returns the source as it is before the poll.',
+    'Poll one feed of a space now instead of waiting for its nextPollAt (sourceId from sources.list; kinds rss, atom, arxiv_query and changelog — bad_request for domain and youtube_channel entries, which are never polled): queues the same background feed_poll the scheduler would. Its new items become documents as on a scheduled poll (proposed unless the feed has autoApprove); lastPolledAt, nextPollAt and pollError update when it finishes. ' +
+    `Agents may call it (it fetches only what the allowlist already allows, like documents.refetch), and it is bounded: at most one poll of a feed queued or running at a time, none within ${POLL_COOLDOWN_SEC} s of its last poll (conflict otherwise: wait with jobs_list kinds ["feed_poll"], status ["queued","running"], waitSec 30, or until the cooldown passes), and arXiv API requests stay at least 3 s apart. ` +
+    'Same access as documents.propose. Not in the change log (nothing to undo: poll results are source data). Returns the source as it is before the poll.',
   kind: 'write',
   surfaces: WRITE_SURFACES,
   async run(ctx, input) {
+    // Lock the entry for this transaction: two calls at once cannot both pass the checks below.
     const [source] = await ctx.db
       .select()
       .from(docSources)
-      .where(eq(docSources.id, input.sourceId));
+      .where(eq(docSources.id, input.sourceId))
+      .for('update');
     if (!source) throw notFound('Source');
     const { teamId } = await host().requireSpace(ctx, source.spaceId, 'write');
     if (!POLLED_KINDS.includes(source.kind))
       throw badRequest(`Only feeds are polled; this entry is a ${source.kind} entry.`);
     if (await host().hasActiveFeedPoll(ctx.db, source.id))
       throw conflict('A poll of this feed is already queued or running.');
+    if (
+      source.lastPolledAt &&
+      Date.now() - source.lastPolledAt.getTime() < POLL_COOLDOWN_SEC * 1000
+    )
+      throw conflict(
+        `This feed was polled less than ${POLL_COOLDOWN_SEC} s ago (at ${source.lastPolledAt.toISOString()}); try again after that.`,
+      );
     await host().enqueue(ctx.db, {
       kind: 'feed_poll',
       payload: { sourceId: source.id },
@@ -878,7 +889,12 @@ defineOp({
         label: s.label ?? null,
         notes: s.notes ?? null,
         ...(s.pollIntervalMin ? { pollIntervalMin: s.pollIntervalMin } : {}),
-        ...(s.autoApprove !== undefined ? { autoApprove: s.autoApprove } : {}),
+        // Only feeds approve their items; any other kind (also one changed from a feed) is off.
+        ...(!AUTO_APPROVE_KINDS.includes(s.kind)
+          ? { autoApprove: false }
+          : s.autoApprove !== undefined
+            ? { autoApprove: s.autoApprove }
+            : {}),
         updatedAt: now,
       };
       const old = s.id ? byId.get(s.id) : undefined;

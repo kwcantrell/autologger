@@ -1132,6 +1132,23 @@ describe('ops for the web app', () => {
     expect(await codeOf(note({ note: 'late' }))).toBe('bad_request');
   });
 
+  it("undoes a feed's auto-approve opt-in from the change log", async () => {
+    const owner = await signUp('autoapprove@example.test');
+    const space = await call(owner, 'spaces.create', { name: 'Auto', code: 'AUT' });
+    const feed = { kind: 'rss', value: 'https://docs.test/feed.xml', trust: 'primary' };
+    const [added] = (await call(owner, 'sources.save', { spaceId: space.id, add: [feed] })).sources;
+    expect(added.autoApprove).toBe(false);
+    await call(owner, 'sources.save', {
+      spaceId: space.id,
+      add: [{ ...feed, id: added.id, autoApprove: true }],
+    });
+    const [last] = await call(owner, 'changes.list', { spaceId: space.id });
+    expect(last).toMatchObject({ op: 'sources.save', entity: 'doc_source' });
+    await call(owner, 'changes.revert', { changeId: last.id });
+    const { sources } = await call(owner, 'sources.list', { spaceId: space.id });
+    expect(sources[0]).toMatchObject({ id: added.id, autoApprove: false });
+  });
+
   it("lists a document's jobs and long-polls them with waitSec", async () => {
     const owner = await signUp('jobwait@example.test');
     const agent = { ...owner, via: 'mcp' as const, clientName: 'Agent' };

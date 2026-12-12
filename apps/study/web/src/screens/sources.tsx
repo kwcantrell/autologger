@@ -4,7 +4,7 @@
 
 import type { Space } from '@nrvo/study-server/contract';
 import { Badge, Button, Checkbox, Input, NativeSelect, NativeSelectOption } from '@nrvo/ui';
-import { type FormEvent, useState } from 'react';
+import { type FormEvent, useEffect, useState } from 'react';
 import { type OpOutput, qk, useOp, useWrite } from '../api.ts';
 import {
   ErrorText,
@@ -24,6 +24,13 @@ const POLLED = ['rss', 'atom', 'arxiv_query', 'changelog'];
 const AUTO_APPROVE = ['rss', 'atom', 'arxiv_query'];
 
 type Source = OpOutput<'sources.list'>['sources'][number];
+/** A Poll now in flight: the feed's poll state when it was asked for, and when. */
+interface PollMark {
+  lastPolledAt: string | null;
+  pollError: string | null;
+  at: number;
+}
+const POLL_WAIT_MS = 2 * 60_000;
 
 /** When a feed polls next: a time, or "due now" once it is (the worker queues it within a minute). */
 const nextPoll = (s: Source) =>
@@ -34,9 +41,28 @@ const plainDomain = (s: { kind: string; value: string }) =>
   s.kind === 'domain' && !s.value.startsWith('*.') && !s.value.includes('/');
 
 export function SourcesScreen({ space }: { space: Space }) {
-  // Feeds sent to poll now → their lastPolledAt then: "polling…" until it moves.
-  const [polling, setPolling] = useState<ReadonlyMap<string, string | null>>(new Map());
-  const isPolling = (s: Source) => polling.has(s.id) && polling.get(s.id) === s.lastPolledAt;
+  // Feeds sent to poll now → their poll state then: "polling…" until it changes, or for at most
+  // POLL_WAIT_MS (a job that never runs must not leave it spinning, or keep refetching).
+  const [polling, setPolling] = useState<ReadonlyMap<string, PollMark>>(new Map());
+  const isPolling = (s: Source) => {
+    const m = polling.get(s.id);
+    return (
+      !!m &&
+      m.lastPolledAt === s.lastPolledAt &&
+      m.pollError === s.pollError &&
+      Date.now() - m.at < POLL_WAIT_MS
+    );
+  };
+  // Drop marks once they time out (re-renders, so the label and the refetch stop).
+  useEffect(() => {
+    if (!polling.size) return;
+    const first = Math.min(...[...polling.values()].map((m) => m.at));
+    const t = setTimeout(
+      () => setPolling((p) => new Map([...p].filter(([, m]) => Date.now() - m.at < POLL_WAIT_MS))),
+      Math.max(0, first + POLL_WAIT_MS - Date.now()) + 50,
+    );
+    return () => clearTimeout(t);
+  }, [polling]);
   const sources = useOp(
     qk.sources(space.id),
     'sources.list',
@@ -77,7 +103,16 @@ export function SourcesScreen({ space }: { space: Space }) {
   const pollNow = (s: Source) =>
     poll.mutate(
       { sourceId: s.id },
-      { onSuccess: () => setPolling((m) => new Map(m).set(s.id, s.lastPolledAt)) },
+      {
+        onSuccess: () =>
+          setPolling((m) =>
+            new Map(m).set(s.id, {
+              lastPolledAt: s.lastPolledAt,
+              pollError: s.pollError,
+              at: Date.now(),
+            }),
+          ),
+      },
     );
   const setAutoApprove = (s: Source, on: boolean) =>
     edit.mutate({
