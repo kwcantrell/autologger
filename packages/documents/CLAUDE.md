@@ -9,8 +9,19 @@ re-fetches. Designs: `apps/study/docs/study-variant.md` (why, and "Documents as 
 AutoLogger does not use this module; the Study app (`apps/study`) does (`apps/study/server/src/hosts.ts`,
 `worker.ts`).
 
-Step-by-step recipes (extractors, source kinds): the `nrvo-dev:documents-module` skill in
-`plugins/nrvo-dev`.
+## Recipes
+
+- Read [recipes/add-extractor.md](recipes/add-extractor.md) when bytes become wrong or missing text
+  or sections: a new content type, a site extractor, better PDF headings, licence detection.
+- Read [recipes/add-feed-kind.md](recipes/add-feed-kind.md) when a space must watch a new kind of
+  allowlist source (a feed format or search API that yields documents).
+- Host needs (spaces, access, realtime, jobs, storage keys, approval policy): add to
+  `DocumentsHost` (`src/host.ts`) and implement it in Study (`apps/study/server/src`).
+- Tables: edit `src/schema.ts`, then generate in `packages/documents` (`docs/developers/recipes/schema-change.md`).
+- Ops (`src/ops/documents.ts`): `docs/developers/recipes/add-op.md` for the shape. Approve, reject and
+  `sources.save` stay web-only with `manage`; agents may only propose.
+- Wiki pages and `@doc` citation syntax belong to `packages/knowledge`; running Study locally is
+  `nrvo-dev:stack`.
 
 ## Vocabulary
 

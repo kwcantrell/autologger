@@ -1,6 +1,6 @@
 ---
 name: research-wiki
-description: Runs the Study research-wiki pipeline on a space over the `study` MCP server — triages new sources, reads each new or changed document or talk into a source page and quote-cited claims, synthesizes practice, risk and decision pages per topic hub, lints, and builds gated skill and agent pages. Use for "update the research wiki", "process the new sources", "refresh the space", the research_update prompt, a scheduled Study run, or "turn these practices into skills". Not for answering a question about the whole space from the wiki (`study:survey`), an AutoLogger show wiki (`autologger:knowledge-graph`) or running Study locally (`nrvo-dev:dev-stack`).
+description: Runs the Study research-wiki pipeline on a space over the `study` MCP server — triages new sources, reads each new or changed document or talk into a source page and quote-cited claims, synthesizes practice, risk and decision pages per topic hub, lints, and builds gated skill and agent pages. Use for "update the research wiki", "process the new sources", "refresh the space", the research_update prompt, a scheduled Study run, or "turn these practices into skills". Not for answering a question about the whole space from the wiki (`study:survey`), an AutoLogger show wiki (`autologger:knowledge-graph`) or running Study locally (`nrvo-dev:stack`).
 argument-hint: "<space> [hubs: <titles>] [budget: <n sources>] [stages: intake,read,synthesize,lint,themes,skills]"
 ---
 
@@ -192,7 +192,7 @@ the notes folder, its work folder and the eval history folder (skills.md → Eva
 drafts the page, runs evals, does the security review, records `evals` and `security`, and
 leaves `<work>/plugin`.
 
-Subagents cannot start agents, so **you** run the `trigger` and `validation` gates on each
+**You** (the orchestrator) run the `trigger` and `validation` gates on each
 builder's draft as it returns, with **at most 2 fix rounds per page** (skills.md → Orchestrator
 gates). Never weaken evals to turn a fail into a pass.
 

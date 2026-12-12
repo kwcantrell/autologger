@@ -4,7 +4,7 @@ Status: phases 1 (runs, edits, read model, migration) and 2 (apps/stt batch) are
 built" sections below override the plan. Phases 3–5 are still planned (proposal 2026-12-09). Replaces the Deepgram-shaped `transcript_segments` model with
 immutable STT **runs**, a time-anchored **edit layer**, a derived **read model**, team-level
 **speakers** with voiceprints, and a transcription service of our own (`apps/stt`, Python,
-referred to as `~/stt` below; started as a separate repo and moved into this one). Written when
+referred to as `stt` below; started as a separate repo and moved into this one). Written when
 AutoLogger was the only app: transcripts are now the `packages/transcripts` module and `apps/stt`
 serves every Nrvo app, so read "AutoLogger" in the contract sections as "the app" (AutoLogger's
 show and session wording stays where it describes AutoLogger's data).
@@ -29,22 +29,22 @@ compilation ranges). v2 keeps session seconds as the only durable address.
 
 ## Decisions
 
-| Area            | Decision                                                                                                                                                        |
-| --------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Source of truth | Immutable STT runs + a time-anchored edit layer; the transcript agents read is derived                                                                          |
-| Corrections     | Time-anchored spans that re-apply to new runs when the words still match, otherwise flagged as conflicts                                                        |
-| Addressing      | Time + text only. Turns/paragraphs are derived views; no segment ids in tools                                                                                   |
-| Storage         | Run output as immutable compressed JSON in S3; Postgres holds the resolved read model and span tables                                                           |
-| Live            | Near-live: each recorder chunk is transcribed as it lands (provisional, visible to everyone, marked), then one final full-file pass                             |
-| Speakers        | Team-level speaker registry linked to wiki person pages; voiceprints opt-in per person, deletable                                                               |
-| Auto-ID         | Auto-apply matches above a high threshold, suggest in the middle band, leave unknown below                                                                      |
-| Audio inputs    | Default: mixed mono/stereo (YouTube, files) and browser recording. Opt-in: multitrack (per-mic channels) and video, as extra evidence, not separate pipelines   |
-| Transcriber     | `~/stt` is the only transcription API an app speaks. Any vendor fallback (Deepgram) is an adapter inside `~/stt`                                                |
-| Adaptation      | Per-team: the app owns vocabulary, voiceprints and corrections and syncs a profile to `~/stt`, which may cache/build adapters but deletes everything on request |
-| Search          | Text + audio embedding windows from `~/stt`; `moments.search` blends text meaning, audio meaning and keywords                                                   |
-| Migration       | Existing Deepgram transcripts become runs; their change-log history becomes edits                                                                               |
+| Area            | Decision                                                                                                                                                      |
+| --------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Source of truth | Immutable STT runs + a time-anchored edit layer; the transcript agents read is derived                                                                        |
+| Corrections     | Time-anchored spans that re-apply to new runs when the words still match, otherwise flagged as conflicts                                                      |
+| Addressing      | Time + text only. Turns/paragraphs are derived views; no segment ids in tools                                                                                 |
+| Storage         | Run output as immutable compressed JSON in S3; Postgres holds the resolved read model and span tables                                                         |
+| Live            | Near-live: each recorder chunk is transcribed as it lands (provisional, visible to everyone, marked), then one final full-file pass                           |
+| Speakers        | Team-level speaker registry linked to wiki person pages; voiceprints opt-in per person, deletable                                                             |
+| Auto-ID         | Auto-apply matches above a high threshold, suggest in the middle band, leave unknown below                                                                    |
+| Audio inputs    | Default: mixed mono/stereo (YouTube, files) and browser recording. Opt-in: multitrack (per-mic channels) and video, as extra evidence, not separate pipelines |
+| Transcriber     | `stt` is the only transcription API an app speaks. Any vendor fallback (Deepgram) is an adapter inside `stt`                                                  |
+| Adaptation      | Per-team: the app owns vocabulary, voiceprints and corrections and syncs a profile to `stt`, which may cache/build adapters but deletes everything on request |
+| Search          | Text + audio embedding windows from `stt`; `moments.search` blends text meaning, audio meaning and keywords                                                   |
+| Migration       | Existing Deepgram transcripts become runs; their change-log history becomes edits                                                                             |
 
-"The app never calls an LLM" still holds: `~/stt` is a speech model that returns words, tags and
+"The app never calls an LLM" still holds: `stt` is a speech model that returns words, tags and
 vectors, never generated prose.
 
 ## Data model
@@ -172,7 +172,7 @@ publishes `invalidate transcript`. It must be deterministic: same inputs, same r
 - `speaker_voiceprints` (`speaker_id`, `embedding`, `model`, `source_session_id`, `run_id`,
   `cluster`, `consented_by`, `consented_at`). Stored only when someone names a cluster with
   `transcript.edit { speakerLabel, speaker, enrollVoice: true }` (the web's Remember this voice).
-  `transcript.forgetVoice` deletes all prints and resends the `~/stt` profile.
+  `transcript.forgetVoice` deletes all prints and resends the `stt` profile.
 - `session_speakers` (`session_id`, `run_id`, `cluster`, `speaker_id` nullable, `source`:
   `auto` | `suggested` | `confirmed`, `score`). Auto-apply at `score ≥ 0.65`, suggest from 0.45
   (defaults, configurable; tuned in #549). Unmatched clusters show as "Speaker A/B".
@@ -182,10 +182,10 @@ publishes `invalidate transcript`. It must be deterministic: same inputs, same r
 Once speakers are linked to wiki person pages, the knowledge graph gets "everything Tom said"
 straight from the data, without agents inferring it.
 
-## `~/stt` API
+## `stt` API
 
 HTTP + JSON, bearer token, one tenant per app instance. The app always sends presigned S3 URLs;
-`~/stt` never holds the app's credentials.
+`stt` never holds the app's credentials.
 
 ### Profiles (team adaptation; the app is the system of record)
 
@@ -193,7 +193,7 @@ Types: `SttProfile` and friends in `packages/transcripts/src/contract/sttApi.ts`
 profile, measured: `apps/stt/docs/profiles.md`.
 
 ```
-PUT    /v1/profiles/{profileId}          → { version }        // assigned by ~/stt; an identical re-PUT keeps it
+PUT    /v1/profiles/{profileId}          → { version }        // assigned by stt; an identical re-PUT keeps it
 GET    /v1/profiles/{profileId}          → { version, adapterStatus: none|training|ready, counts }
 DELETE /v1/profiles/{profileId}          → 204   (must purge prints, corrections, adapters)
 ```
@@ -209,7 +209,7 @@ DELETE /v1/profiles/{profileId}          → 204   (must purge prints, correctio
     }
   ],
   "corrections": [{ "heard": "doctor ing", "meant": "Dr. Ng", "context": "…" }], // from promoted edits
-  // show rules: AutoLogger applies them itself; ~/stt only uses literal replacements as biasing phrases
+  // show rules: AutoLogger applies them itself; stt only uses literal replacements as biasing phrases
   "rules": [{ "find": "…", "replace": "…" }]
 }
 ```
@@ -217,7 +217,7 @@ DELETE /v1/profiles/{profileId}          → 204   (must purge prints, correctio
 AutoLogger builds the profile from show/session key terms, episode titles, wiki page titles
 (people, bits), proper nouns from corrected transcripts, confirmed voiceprints and promoted edits,
 and PUTs it when any of those change (debounced). Voiceprints from another embedding model than
-`~/stt`'s (`GET /healthz` → `speakerModel`) are skipped. `GET /healthz` also reports
+`stt`'s (`GET /healthz` → `speakerModel`) are skipped. `GET /healthz` also reports
 `matchThresholds` (`auto` 0.65, `suggest` 0.45; configurable): runs carry
 `match` from `suggest` up, and AutoLogger auto-applies from `auto`.
 
@@ -237,7 +237,7 @@ POST /v1/jobs/{jobId}/cancel
   "audio": { "url": "<presigned GET>", "mimeType": "audio/webm",
              "channels": [ { "index": 0, "speakerId": "spk_tom" } ] },      // optional multitrack hints
   "video": { "url": "<presigned GET>" },                                      // optional
-  "profile": { "id": "team_x", "version": 14 },     // version is a minimum (older on ~/stt → profile_stale)
+  "profile": { "id": "team_x", "version": 14 },     // version is a minimum (older on stt → profile_stale)
   "sessionTerms": ["Guest Name"],
   "chunk": { "index": 7, "offsetSec": 420.0, "prevState": "<opaque>" },      // chunk mode only
   "outputs": ["words", "alternatives", "speakers", "spans", "cutPoints",
@@ -282,13 +282,13 @@ search audio windows. This can also replace `EMBED_URL` for text later; until th
 `textEmbeddings` are optional and the existing embed job keeps working. (Not implemented yet:
 501 `embedding_space_unavailable`.)
 
-### Contract rules for `~/stt`
+### Contract rules for `stt`
 
 - Times are relative to the submitted audio; never resample time.
 - `speakers[].cluster` must be consistent across chunk jobs that chain `prevState`.
 - Every run records `model`/`modelVersion`/`profileVersion`.
 - Unknown `outputs` are ignored; missing optional outputs are omitted, not nulled.
-- A vendor fallback (Deepgram) lives inside `~/stt` and returns the same format (fields it
+- A vendor fallback (Deepgram) lives inside `stt` and returns the same format (fields it
   can't fill are omitted).
 - The zod contract (`transcriptRun.ts`, `sttApi.ts`) is the source of truth;
   `packages/transcripts/schema/transcript-run.v1.json` is generated from it and apps/stt's tests
@@ -355,16 +355,16 @@ seeds from `transcript.spans` (laughter, applause).
    session that doesn't match exactly keeps its current text as the run (edits baked in) and is
    reported.
 4. Existing speaker labels that match a wiki person page title → create `speakers` (no
-   voiceprints; those come from the first `~/stt` run + confirmation).
+   voiceprints; those come from the first `stt` run + confirmation).
 5. Drop `transcript_segments` and `transcript_windows` after one release.
 
 ## Phases
 
 1. **Run + edit + read model** with Deepgram data migrated as `imported` runs; new
-   `transcript.edit`/`review`; old ops removed and plugins updated in the same release. No `~/stt` needed. This is the riskiest part
+   `transcript.edit`/`review`; old ops removed and plugins updated in the same release. No `stt` needed. This is the riskiest part
    and is independent of the model.
-2. **`~/stt` batch** (`final` jobs, profiles with vocabulary/rules). Deepgram adapter in
-   `~/stt` until the model is good enough.
+2. **`stt` batch** (`final` jobs, profiles with vocabulary/rules). Deepgram adapter in
+   `stt` until the model is good enough.
 3. **Speakers registry + voiceprints + auto-ID.** (Built: see "Phase 3 as built".)
 4. **Near-live chunks.**
 5. **Spans, cut points, energy, audio embeddings** in search and skills; per-team adapters.

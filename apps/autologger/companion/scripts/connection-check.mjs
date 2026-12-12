@@ -1,10 +1,18 @@
 // Drives the built module's CompanionConnection against a running dev server (DEV_LOGIN=1):
 // connect, get state, roll, log, stop, then revoke → bad_token.
-//   npm run build && node scripts/connection-check.mjs http://localhost:18084
+//   npm run build && node scripts/connection-check.mjs <web-url>   (a worktree stack, never the main one)
 import { CompanionConnection } from '../dist/connection.js';
 import { liveState, socketUrl, toVariableValues } from '../dist/state.js';
 
-const base = process.argv[2] ?? 'http://localhost:18084';
+const base = process.argv[2];
+if (!base) {
+  // never default to the main stack (5173): this script dev-logs in and writes
+  console.error(
+    "usage: %s <web-url>\n  a worktree stack's web URL (stack status --json, urls.autologger.web); never the main stack",
+    process.argv[1],
+  );
+  process.exit(2);
+}
 let cookie = '';
 async function rpc(path, body) {
   const res = await fetch(base + path, {

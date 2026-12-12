@@ -7,7 +7,7 @@ It is its own deployment (own database, users and storage) and shares only code 
 ## Locally, beside the AutoLogger dev stack
 
 Contributors with the `nrvo-dev` plugin can let Claude do these steps: the
-`nrvo-dev:dev-stack` skill covers Study (its `study.md`).
+`nrvo-dev:stack` skill covers Study (its `study.md`).
 
 Create `.env.study` at the repo root (never commit it):
 

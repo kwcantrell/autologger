@@ -18,11 +18,11 @@ server/     @autologger/server — API, WebSockets, MCP, worker, migrations (Nod
   src/mcp/           configureMcp: server instructions and prompts
   src/worker/        job handlers, media sweep, orphans, embeddings, nightly re-runs
   drizzle/           AutoLogger's migrations (kernel + knowledge + transcripts + media + app)
-web/        @autologger/web — Vite + React on @nrvo/ui with AutoLogger's adapter; /docs
+web/        @autologger/web — Vite + React on @nrvo/ui with AutoLogger's adapter; /docs (own CLAUDE.md)
             is built from docs/ here plus the repo's docs/ (contributing, plugins)
 contract/   @autologger/contract — op inputs and outputs, entities, dashboard spec, WebSocket
             messages, timecode math; re-exports the module contracts (web, server, companion)
-companion/  companion-module-autologger — the Bitfocus Companion module (/ws/companion)
+companion/  companion-module-autologger — the Bitfocus Companion module (/ws/companion; own CLAUDE.md)
 importer/   @autologger/importer — autologger-import.mjs, the local import helper the server
             serves at /api/importer/autologger-import.mjs
 docs/       the docs site at /docs: index.md, guide/ (users), agents/ (MCP and plugins),
@@ -46,10 +46,15 @@ compose.yaml, Dockerfile, deploy/Caddyfile   production deploy on one host (READ
 - Schema: edit `server/src/db/schema.ts` (or the kernel's or a module's schema), then
   `npx drizzle-kit generate` in `apps/autologger/server`; a kernel or module schema change also needs
   `npm run db:generate -w @nrvo/study-server`. Never edit generated migrations.
+- Read [../../docs/developers/recipes/add-op.md](../../docs/developers/recipes/add-op.md) when you
+  add or change an op and [../../docs/developers/recipes/schema-change.md](../../docs/developers/recipes/schema-change.md)
+  for a table or column.
+- Read [server/recipes/mcp-smoke.md](server/recipes/mcp-smoke.md) when you change an MCP-exposed
+  op or agent sign-in and want to see it the way an agent does, on a running worktree stack.
 
 ## Testing
 
 `npm test -w @autologger/server`: ops tests against real Postgres (`TEST_DATABASE_URL`, default
-`autologger_test` on :54329; use your own database). Web: `npm test -w @autologger/web` and
+`autologger_test` on :54329; use your own database; in a worktree take `test_database_url` from the `stack up` JSON, and if it is null don't run the server tests). Web: `npm test -w @autologger/web` and
 `npm run build -w @autologger/web`. Companion and importer: `npm test -w companion-module-autologger`,
 `npm test -w @autologger/importer`.

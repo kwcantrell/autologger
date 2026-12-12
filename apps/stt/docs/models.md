@@ -103,7 +103,7 @@ and 7 GB. Not worth a tier: no timestamps and no verbatim control.
 
 ## Adaptation per team
 
-The app owns the profile (vocabulary, voiceprints, corrections, rules) and PUTs it; `~/stt`
+The app owns the profile (vocabulary, voiceprints, corrections, rules) and PUTs it; `stt`
 uses it at three levels, cheapest first:
 
 1. **Decode-time biasing (now).** Session terms and profile vocabulary (by weight) go into the
@@ -146,7 +146,7 @@ uses it at three levels, cheapest first:
      - *Not in the profile or session terms at all:* METR ("meter" ×3), Zed ("Z editor"),
        OpenClaw ("open claw"), "dangerously skip permissions" ("dangerously skipped
        permissions" ×5). No claim, page title or document title in the space writes them, so
-       they never reach `~/stt`. Given as session terms, boosting fixes "dangerously skip
+       they never reach `stt`. Given as session terms, boosting fixes "dangerously skip
        permissions" (0:5 → 5:0) and one of three METR; Zed stays "Z editor"; "open claw" is then
        joined to "OpenClaw" (`join_compounds`). Names from the space's document bodies would carry
        OpenClaw and Codex, but those bodies are mostly papers ("Table", "Figure", "Wang": 5,594
@@ -243,7 +243,7 @@ segments, word-weighted:
 
 ## Fast turn-taking (2026-12-10)
 
-The user's listen-check (40 hard clips judged by ear; gold in `~/stt/data/listen-check`, never
+The user's listen-check (40 hard clips judged by ear; gold in `data/listen-check`, never
 committed) showed every system merging quick interjections ("Yeah.", "It is.") and rapid
 two-host alternation into the dominant speaker's turn. `scripts/score_listen_check.py` scores
 speaker turns against it: gold turns are the user's typed `Name: text` notes (or the version they

@@ -47,7 +47,7 @@ SKIP_NAMES = {"version", "http", "https", "note"}
 
 
 def _data(sub: str) -> Path:
-    """data/<sub> here, else the retired ~/stt checkout's (where the evaluation data still lives)."""
+    """data/<sub> here, else the retired stt checkout's (where the evaluation data still lives)."""
     here = ROOT / "data" / sub
     return here if here.exists() else Path.home() / "stt" / "data" / sub
 

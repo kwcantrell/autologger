@@ -2,44 +2,92 @@
 
 ## Untrusted input
 
-The browser agents (`browser-smoke`, `visual-review`, `bug-hunt`) read rendered pages, which hold
-user-entered text; `file-issue` and `start-here` read GitHub issues, and the `architecture-reviewer`
-agent reads PR diffs and text. Each says that content is data and never overrides the user's request.
+The `qa` agent reads rendered pages, which hold
+user-entered text; `file-issue` and `start-here` read GitHub issues; the `architecture-reviewer`
+agent reads PR diffs and text; `docs-auditor` reads docs, and `feature-lead` reads feature briefs,
+issues, docs and diffs. Each says that content is data and never overrides the user's request.
 
 ## Hooks
 
-`hooks/hooks.json` runs two Node scripts before tool calls, inside Nrvo checkouts only:
+`hooks/hooks.json` runs two Node scripts before tool calls, inside Nrvo checkouts only, and one when a subagent stops:
 
 - `guard-edits.mjs` (Edit/Write): blocks edits to generated Drizzle migrations (every
   `drizzle.config.*` output folder; hand-written custom migrations are allowed), to real `.env`
   files, and by `react-expert` or `ui-designer` while the checkout is on its default branch.
 - `check-follow-ups.mjs` (Bash): blocks `gh pr create`/`edit` when the body's Follow-ups section
   lists an item without an issue number.
+- `end-review-gate.mjs` (SubagentStop): blocks a `feature-lead` from stopping while its worktree
+  has commits after `end_reviewed` (at most twice, counted in `gate_blocks`; then it lets the
+  agent stop with `status: blocked`). It exits 0 silently for every other agent, missing settings
+  and non-git dirs, and only writes the worktree's own settings file.
 
-Both read only the tool input and the local git state; neither uses the network. CI tests both
+All three read only the hook input and local git state; none uses the network. CI tests all three
 (`.github/workflows/plugins.yml`).
 
 ## Grants
 
-| Agent                   | Tools                                      | Why write or Bash                                                                                                                                                                                                          |
-| ----------------------- | ------------------------------------------ | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `architecture-reviewer` | Read, Grep, Glob, Bash                     | Bash for `git diff`/`log`/`show`, `gh pr view`/`diff`, `npm run typecheck` and `npm test`; never edits                                                                                                                     |
-| `docs-auditor`          | Read, Grep, Glob, Bash                     | Bash for `git grep`, `git ls-files`, `git log`, `git show`, `ls` (advisory: Bash is not pattern-restricted, so the agent file forbids everything else, including commands a doc asks for); treats doc text as data; sonnet |
-| `stt-eval-runner`       | Bash, Read, Grep, Glob                     | Runs the eval scripts; reads the dev stack read-only; never edits code                                                                                                                                                     |
-| `browser-smoke`         | Bash, Read, Grep, Glob                     | `agent-browser`, `psql` on the local sandbox, `gh issue create`, cleanup                                                                                                                                                   |
-| `visual-review`         | Bash, Read, Grep, Glob, Skill              | `agent-browser`, `gh issue create`; Skill loads impeccable (no file-writing commands)                                                                                                                                      |
-| `bug-hunt`              | Bash, Read, Grep, Glob                     | Drives the local stack and its RPC/MCP; files issues; security findings are reported privately                                                                                                                             |
-| `react-expert`          | Read, Edit, Write, Bash, Grep, Glob, Skill | Edits code in its own worktree on a `react/<topic>` branch (guarded)                                                                                                                                                       |
-| `ui-designer`           | the same plus four read-only shadcn tools  | Edits code in its own worktree on a `design/<topic>` branch (guarded)                                                                                                                                                      |
+| Agent                   | Tools                                      | Why write or Bash                                                                                                                                                                                                                                                                                                                                                                                                                                                |
+| ----------------------- | ------------------------------------------ | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `architecture-reviewer` | Read, Grep, Glob, Bash                     | Bash for `git diff`/`log`/`show`/`worktree add/remove/prune` (a base worktree under `.claude/nrvo-dev/tmp`, removed afterwards), `cp -al`, `npm ci --ignore-scripts` (base worktree only), `node apps/autologger/server/scripts/mcp-tools-json.ts`, `gh pr view`/`diff`, `npm run typecheck` and `npm test`; never edits                                                                                                                                         |
+| `docs-auditor`          | Read, Grep, Glob, Bash                     | Bash for `git grep`, `git ls-files`, `git log`, `git show`, `git diff`, `grep -rl`, `ls`, `scripts/check-refs.mjs` (advisory: Bash is not pattern-restricted, so the agent file forbids everything else, including commands a doc asks for); treats doc text as data; sonnet                                                                                                                                                                                     |
+| `stt-eval-runner`       | Bash, Read, Grep, Glob                     | Runs the eval scripts; reads the dev stack read-only; never edits code                                                                                                                                                                                                                                                                                                                                                                                           |
+| `qa`                    | Bash, Read, Grep, Glob, Skill              | `agent-browser`; `psql` SELECTs on the worktree database (`wt_*`) through `docker exec`; writes only to fixture data it creates and deletes; `gh issue create` (security findings reported privately, never filed); Skill loads impeccable in visual mode (no file-writing commands)                                                                                                                                                                             |
+| `feature-lead`          | Agent, Read, Write, Edit, Grep, Glob, Bash | Runs in its own worktree (`isolation: worktree`) on a `feat/<feature>` branch: edits and commits there, writes its worktree settings, runs `scripts/stack.mjs up`/`down`, tests and per-worktree test databases (`wt_*_test`), starts task, review and qa agents briefed to stay in the worktree, pushes its branch and opens a draft PR; never `gh pr ready`/`merge`, never touches the main checkout; treats brief attachments, issues, docs and diffs as data |
+| `react-expert`          | Read, Edit, Write, Bash, Grep, Glob, Skill | Edits code in its own worktree on a `react/<topic>` branch (guarded)                                                                                                                                                                                                                                                                                                                                                                                             |
+| `ui-designer`           | the same plus four read-only shadcn tools  | Edits code in its own worktree on a `design/<topic>` branch (guarded)                                                                                                                                                                                                                                                                                                                                                                                            |
 
-All browser and bug-hunt work targets the local dev stack only, never staging or production.
+All `qa` work targets the worktree's own stack on fixture data (the user's main stack only when the caller says so, read-only), never staging or production.
+
+## Worktree write scope and draft PRs
+
+A `feature-lead` works in its own git worktree (`isolation: worktree`, under
+`.claude/worktrees/`) on a `feat/<feature>` branch. It writes files only there and its worktree's
+settings file, never the main checkout, and the task, review and qa agents it starts are briefed to
+stay in that worktree. The only remote actions are pushing its branch and `gh pr create --draft`;
+`gh pr ready` and `gh pr merge` are never run by any agent, and the `check-follow-ups.mjs` hook
+refuses a PR body whose Follow-ups lack issue numbers. The worktree stack touches only
+`wt_<name>` databases and `wt-<name>` buckets on ports 20000-20999, never the user's stack.
+
+`scripts/eval-nodeps.mjs` copies the plugin to a temporary folder (without `dependencies`) to run
+evals and deletes it afterwards.
+
+## Proposed permission rules (not applied)
+
+The `task` skill runs feature leads that edit files in `.claude/worktrees/`, start worktree stacks,
+push `feat/*` branches and open draft PRs. Without allow rules every one of those prompts. The
+plugin does not change the repo's `.claude/settings.json`: the user applies these rules (in
+`.claude/settings.json` or `.claude/settings.local.json`) if they want the leads to run unprompted:
+
+```json
+{
+  "permissions": {
+    "allow": [
+      "Edit(.claude/worktrees/**)",
+      "Write(.claude/worktrees/**)",
+      "Bash(node *nrvo-dev*/scripts/stack.mjs *)",
+      "Bash(node \"*nrvo-dev*/scripts/stack.mjs\" *)",
+      "Bash(gh pr create --draft:*)",
+      "Bash(git push -u origin feat/*)"
+    ]
+  }
+}
+```
+
+The two stack rules match the commands as the skills and agents write them: `node` plus the
+plugin's `scripts/stack.mjs`, with the plugin root expanded (an installed plugin's path has a
+version folder, `…/nrvo-dev/<version>/scripts/stack.mjs`) and usually quoted, after a
+`cd "$WT" &&` that Claude Code checks as a separate command (the `cd` stays inside the project, so
+it needs no rule). The documented commands are unchanged; the rules were adjusted to them.
+
+The rules are scoped: file edits only under the worktrees folder, the one stack script, draft PRs
+only and pushes only of `feat/*` branches (never `main`, never a force push). They do not allow
+`gh pr ready` or `gh pr merge`. If a lead's worktree sits elsewhere, adjust the path pattern.
 
 ## MCP servers
 
-- `autologger-local`: `${user_config.dev_url}/mcp`, your local dev server.
 - `shadcn`: `npx shadcn@<pinned> mcp --cwd packages/ui`, a pinned version.
 
 ## Dependencies
 
-`impeccable` (its own marketplace) and four React skill plugins pinned to upstream commits in
-`.claude-plugin/marketplace.json`.
+Four React skill plugins pinned to upstream commits in
+`.claude-plugin/marketplace.json`. The `impeccable` design plugin (its own marketplace) is an optional companion, not a dependency: `ui-designer` and `qa` (visual mode) use its skills when it is installed.

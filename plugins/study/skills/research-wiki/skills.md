@@ -136,7 +136,7 @@ so in `details`.
 
 ## Orchestrator gates
 
-Subagents cannot start agents, so the orchestrator runs these as each builder returns:
+The orchestrator runs the trigger and validation gates as each builder returns:
 
 - **trigger:** the `plugin-dev:skill-reviewer` agent on `<work>/plugin/skills/<name>/SKILL.md`,
   with the builder's trigger-case results;

@@ -177,7 +177,7 @@ its own service later without a redesign.
    `registerWs`, and `serveWebApp` for the built web app.
 5. **Web:** a Vite app on `@nrvo/ui` with the app's `UiProvider` adapter.
 6. **Repo:** the app lives in one folder `apps/<name>/` with its `CLAUDE.md`, README, docs,
-   migrations and deploy files. The `nrvo-dev:new-app` skill lists every touchpoint.
+   migrations and deploy files. `docs/developers/new-app.md` lists every touchpoint.
 
 ## Deliberately not in the platform
 

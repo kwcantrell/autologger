@@ -23,12 +23,12 @@ server/   @nrvo/study-server — API, worker, migrations, seed (Node type stripp
   src/ops/         Study's own ops (me, teams, spaces, tokens, changes, jobs); index.ts registers all
   src/contract.ts  op inputs/outputs (web-safe; the web app imports it)
   drizzle/         Study's own migration set (kernel + knowledge + media + transcripts + study)
-web/      @nrvo/study-web — Vite + React on @nrvo/ui with Study's adapter
+web/      @nrvo/study-web — Vite + React on @nrvo/ui with Study's adapter (own CLAUDE.md)
 scripts/rpc.mjs   call one op over HTTP with a bearer token (headless agent runs)
 ```
 
 Agent workflows live in the repo's plugins: the research-wiki and survey skills and their agents in
-`plugins/study`, running Study locally in `nrvo-dev:dev-stack` (`study.md`).
+`plugins/study`, running Study locally in `nrvo-dev:stack` (`study.md`).
 
 ## Rules
 
@@ -56,6 +56,10 @@ Agent workflows live in the repo's plugins: the research-wiki and survey skills 
   (`npx drizzle-kit generate` in `apps/autologger/server`); the documents module has its own
   migrations (`packages/documents/drizzle`). Never edit generated migrations.
 - Erasable TypeScript only on the server; relative imports end in `.ts`.
+- Read [../../docs/developers/recipes/add-op.md](../../docs/developers/recipes/add-op.md) (section
+  "Study") when you add or change an op and
+  [../../docs/developers/recipes/schema-change.md](../../docs/developers/recipes/schema-change.md)
+  for a table or column.
 
 ## Testing
 

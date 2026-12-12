@@ -17,3 +17,10 @@ apps/study/server/data/
 
 # YouTube cookies and other deploy secrets mounted by compose (apps/autologger/secrets/)
 secrets/
+
+# superpowers subagent-driven-development scratch (ledgers, briefs, review packages)
+.superpowers/
+
+# nrvo-dev plugin: per-checkout stack settings and state
+.claude/nrvo-dev.local.md
+.claude/nrvo-dev/

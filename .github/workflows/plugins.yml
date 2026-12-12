@@ -43,6 +43,8 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: 24
+      - name: Test the plugin scripts
+        run: node --test "plugins/nrvo-dev/scripts/**/*.test.mjs"
       - name: Test the migration and env guard
         run: |
           guard=plugins/nrvo-dev/scripts/guard-edits.mjs

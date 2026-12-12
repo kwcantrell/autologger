@@ -1,4 +1,4 @@
-"""HTTP API (FastAPI). See AutoLogger docs/developers/transcripts-v2.md, "`~/stt` API"."""
+"""HTTP API (FastAPI). See AutoLogger docs/developers/transcripts-v2.md, "`stt` API"."""
 
 from __future__ import annotations
 

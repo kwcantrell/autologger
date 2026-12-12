@@ -79,5 +79,5 @@ updates the device's `last_seen_at` on connect and every few minutes.
 
 - Unit tests: `npm test -w companion-module-autologger` (state → variables, timecode ticking).
 - End-to-end against a dev server with `DEV_LOGIN=1`:
-  `node apps/autologger/companion/scripts/smoke.mjs http://localhost:5173` (raw protocol) and, after a build,
-  `node apps/autologger/companion/scripts/connection-check.mjs http://localhost:5173` (the module's client).
+  `node apps/autologger/companion/scripts/smoke.mjs <web-url>` (raw protocol) and, after a build,
+  `node apps/autologger/companion/scripts/connection-check.mjs <web-url>` (the module's client).

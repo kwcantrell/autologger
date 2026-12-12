@@ -1,0 +1,186 @@
+import assert from 'node:assert/strict';
+import { spawn } from 'node:child_process';
+import { mkdirSync, mkdtempSync } from 'node:fs';
+import { createServer } from 'node:net';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { test } from 'node:test';
+import {
+  allocateBlock,
+  assertOurs,
+  NotOursError,
+  portIsFree,
+  resourceNames,
+} from './resources.mjs';
+import { mainSettings, writeSettings } from './settings.mjs';
+
+const fakeRepo = () => mkdtempSync(join(tmpdir(), 'nrvo-res-'));
+const allFree = async () => true;
+const liveWorktree = (repo, name) =>
+  mkdirSync(join(repo, '.claude', 'worktrees', name), { recursive: true });
+
+test('names', () => {
+  assert.deepEqual(resourceNames('agent-AbC.9'), {
+    db: 'wt_agent_abc_9',
+    bucket: 'wt-agent-abc-9',
+  });
+  assert.ok(resourceNames('x'.repeat(100)).db.length <= 48);
+  assert.ok(resourceNames('x'.repeat(100)).bucket.length <= 48);
+});
+
+test('assertOurs accepts only the worktree test databases', () => {
+  assert.doesNotThrow(() => assertOurs('test_db', 'wt_agent_x_test', { name: 'agent-x' }));
+  assert.doesNotThrow(() => assertOurs('test_db', 'wt_agent_x_test_study', { name: 'agent-x' }));
+  for (const db of ['autologger_test', 'autologger_test_study', 'wt_agent_y_test', 'wt_agent_x'])
+    assert.throws(() => assertOurs('test_db', db, { name: 'agent-x' }), NotOursError);
+});
+
+test('assertOurs refuses the user databases and buckets', () => {
+  assert.throws(() => assertOurs('db', 'autologger', { name: 'agent-x' }), NotOursError);
+  assert.throws(() => assertOurs('db', 'study', { name: 'agent-x' }), NotOursError);
+  assert.throws(() => assertOurs('db', 'wt_agent_y', { name: 'agent-x' }), NotOursError);
+  assert.throws(() => assertOurs('bucket', 'autologger', { name: 'agent-x' }), NotOursError);
+  assert.throws(() => assertOurs('db', 'wt_', {}), NotOursError);
+  assert.doesNotThrow(() => assertOurs('db', 'wt_agent_x', { name: 'agent-x' }));
+  assert.doesNotThrow(() => assertOurs('bucket', 'wt-agent-x', { name: 'agent-x' }));
+  assert.equal(new NotOursError('x').exitCode, 3);
+  assert.equal(new NotOursError('x').name, 'NotOursError');
+});
+
+test('assertOurs refuses a PID not recorded or not running in the worktree', () => {
+  const wt = { name: 'agent-x', path: '/nonexistent/wt/agent-x', pids: [] };
+  assert.throws(() => assertOurs('pid', process.pid, wt), NotOursError);
+  assert.throws(() => assertOurs('pid', process.pid, { ...wt, pids: [process.pid] }), NotOursError);
+  assert.throws(() => assertOurs('pid', 1, { ...wt, pids: [1] }), NotOursError);
+  // recorded, and the command line contains the worktree path
+  const path = mkdtempSync(join(tmpdir(), 'nrvo-wt-'));
+  const child = spawn(process.execPath, ['-e', 'setTimeout(() => {}, 20000)', path], {
+    stdio: 'ignore',
+  });
+  try {
+    assert.doesNotThrow(() => assertOurs('pid', child.pid, { ...wt, path, pids: [child.pid] }));
+  } finally {
+    child.kill();
+  }
+});
+
+test('allocateBlock starts at the range start', async () => {
+  const repo = fakeRepo();
+  const b = await allocateBlock(repo, 'agent-a', allFree);
+  assert.deepEqual(b, {
+    autologger_api: 20000,
+    autologger_web: 20001,
+    study_api: 20002,
+    study_web: 20003,
+  });
+  assert.equal(mainSettings(repo).allocations['agent-a'], 20000);
+});
+
+test('skips a busy block', async () => {
+  const repo = fakeRepo();
+  const b = await allocateBlock(repo, 'agent-a', async (p) => p !== 20002);
+  assert.equal(b.autologger_api, 20010);
+});
+
+test('concurrent allocations differ and settings still parse', async () => {
+  const repo = fakeRepo();
+  liveWorktree(repo, 'agent-a');
+  liveWorktree(repo, 'agent-b');
+  const [a, b] = await Promise.all([
+    allocateBlock(repo, 'agent-a', allFree),
+    allocateBlock(repo, 'agent-b', allFree),
+  ]);
+  assert.notEqual(a.autologger_api, b.autologger_api);
+  const alloc = mainSettings(repo).allocations;
+  assert.deepEqual(Object.keys(alloc).sort(), ['agent-a', 'agent-b']);
+});
+
+test('skips blocks of live worktrees and frees dead ones', async () => {
+  const repo = fakeRepo();
+  writeSettings(join(repo, '.claude', 'nrvo-dev.local.md'), {
+    port_range: '20000-20999',
+    allocations: { 'agent-live': 20000, 'agent-dead': 20010 },
+  });
+  liveWorktree(repo, 'agent-live');
+  const b = await allocateBlock(repo, 'agent-new', allFree);
+  assert.equal(b.autologger_api, 20010);
+  assert.deepEqual(mainSettings(repo).allocations, { 'agent-live': 20000, 'agent-new': 20010 });
+});
+
+test('allocating again for the same worktree keeps its block', async () => {
+  const repo = fakeRepo();
+  await allocateBlock(repo, 'agent-a', allFree);
+  const again = await allocateBlock(repo, 'agent-a', allFree);
+  assert.equal(again.autologger_api, 20000);
+});
+
+test('fails when the range is exhausted', async () => {
+  const repo = fakeRepo();
+  await assert.rejects(
+    allocateBlock(repo, 'agent-a', async () => false),
+    /no free port block/,
+  );
+});
+
+test('portIsFree', async () => {
+  const srv = createServer();
+  await new Promise((r) => srv.listen(0, '127.0.0.1', r));
+  const { port } = srv.address();
+  assert.equal(await portIsFree(port), false);
+  await new Promise((r) => srv.close(r));
+  assert.equal(await portIsFree(port), true);
+});
+
+test('assertOurs pid: path boundary and sane worktree path', () => {
+  const base = mkdtempSync(join(tmpdir(), 'nrvo-bnd-'));
+  const sib = join(base, 'agent-10');
+  const mine = join(base, 'agent-1');
+  mkdirSync(sib);
+  mkdirSync(mine);
+  const child = spawn(process.execPath, ['-e', 'setTimeout(() => {}, 20000)', sib], {
+    stdio: 'ignore',
+  });
+  try {
+    const wt = { name: 'agent-1', path: mine, pids: [child.pid] };
+    assert.throws(() => assertOurs('pid', child.pid, wt), NotOursError);
+    assert.doesNotThrow(() => assertOurs('pid', child.pid, { ...wt, name: 'agent-10', path: sib }));
+    for (const path of ['/', 'relative/path/x', '/tmp', '']) {
+      assert.throws(() => assertOurs('pid', child.pid, { ...wt, path }), NotOursError);
+    }
+  } finally {
+    child.kill();
+  }
+});
+
+test('port_range is validated and reserved ports are skipped', async () => {
+  const cfg = (port_range) => {
+    const repo = fakeRepo();
+    writeSettings(join(repo, '.claude', 'nrvo-dev.local.md'), { port_range });
+    return repo;
+  };
+  for (const bad of ['20999-20000', 'abc', '80-2000', '20000-70000', '20000'])
+    await assert.rejects(allocateBlock(cfg(bad), 'agent-a', allFree), /port_range/, bad);
+  // blocks 5170, 5180, 8790 and 18080 hold reserved ports (5173, 5183, 8790, 18081)
+  const a = await allocateBlock(cfg('5170-5199'), 'agent-a', allFree);
+  assert.equal(a.autologger_api, 5190);
+  await assert.rejects(allocateBlock(cfg('8790-8799'), 'agent-a', allFree), /no free port block/);
+  const c = await allocateBlock(cfg('18080-18099'), 'agent-a', allFree);
+  assert.equal(c.autologger_api, 18090);
+});
+
+test('liveness comes from the worktree list, wherever the worktree is', async () => {
+  const repo = fakeRepo();
+  const elsewhere = mkdtempSync(join(tmpdir(), 'nrvo-elsewhere-'));
+  const live = join(elsewhere, 'agent-live');
+  mkdirSync(live);
+  writeSettings(join(repo, '.claude', 'nrvo-dev.local.md'), {
+    allocations: { 'agent-live': 20000, 'agent-gone': 20010, 'agent-unlisted': 20020 },
+  });
+  liveWorktree(repo, 'agent-unlisted'); // dir exists but git does not list it: dead
+  const b = await allocateBlock(repo, 'agent-new', allFree, () => [
+    live,
+    join(elsewhere, 'agent-gone'),
+  ]);
+  assert.equal(b.autologger_api, 20010);
+  assert.deepEqual(mainSettings(repo).allocations, { 'agent-live': 20000, 'agent-new': 20010 });
+});

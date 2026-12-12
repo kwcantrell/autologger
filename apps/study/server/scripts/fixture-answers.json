@@ -1,0 +1,41 @@
+{
+  "embeddings": "off",
+  "ownerEmail": "fixture-owner@example.com",
+  "spaceCode": "FIXTURE",
+  "spaceInPersonalTeam": true,
+  "topicHubs": ["Fixture Alpha", "Fixture Beta"],
+  "allowlistEntries": 1,
+  "primaryDomains": ["docs.fixture.example"],
+  "documentsApproved": 5,
+  "documentTitles": [
+    "Fixture guide to prompt caching",
+    "Fixture guide to retries",
+    "Fixture guide to secrets",
+    "Fixture guide to structured logging",
+    "Fixture guide to timeouts"
+  ],
+  "documentsWithSnapshot": 5,
+  "recordings": 1,
+  "recordingTitle": "Fixture talk",
+  "recordingTranscriptLines": 30,
+  "recordingTranscriptDurationSec": 300,
+  "lineAtRecording_120s": "Anchor compass window jungle garden meadow alpha orbit.",
+  "recordingAudioSec": 20,
+  "wikiPages": 11,
+  "wikiPagesByKind": {
+    "hub": 1,
+    "concept": 2,
+    "theme": 1,
+    "skill": 1,
+    "practice": 2,
+    "pattern": 2,
+    "risk": 2
+  },
+  "claimPages": 6,
+  "claimsInSpace": 9,
+  "claimsCitingDocumentRetries": 2,
+  "themePage": "Fixture theme: reliable calls",
+  "skillPage": "Fixture skill: reliable calls",
+  "recordingAudioObjectInStorage": true,
+  "requiresStorage": ["recordingAudioObjectInStorage"]
+}

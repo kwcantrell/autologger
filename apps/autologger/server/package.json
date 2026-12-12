@@ -10,6 +10,7 @@
     "dev:worker": "node --watch --env-file-if-exists=../../../.env src/worker/main.ts",
     "db:generate": "drizzle-kit generate",
     "db:migrate": "node --env-file-if-exists=../../../.env src/db/migrate.ts",
+    "fixture": "node scripts/fixture.ts",
     "typecheck": "tsc -p .",
     "test": "vitest run",
     "test:deepgram": "DEEPGRAM_LIVE_TEST=1 vitest run src/media/deepgram.live.test.ts"

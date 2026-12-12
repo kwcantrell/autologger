@@ -108,9 +108,9 @@ packages/<module>/
   test/                ops-level tests against real Postgres, with a fake host
 ```
 
-A module's workflows (add a page kind, add an extractor, …) live as one skill per module in the
-`nrvo-dev` plugin (`plugins/nrvo-dev/skills/<module>-module/`, e.g.
-`nrvo-dev:knowledge-module`), with a recipe file per task; agents live in
+A module's workflows (add a page kind, add an extractor, …) live next to its code: a "Read when …"
+list in the package's `CLAUDE.md` and a recipe file per task in `packages/<module>/recipes/`
+(e.g. `packages/knowledge/recipes/add-page-kind.md`); agents live in
 `plugins/nrvo-dev/agents/` only if one clearly earns its place. See
 [plugins.md](plugins.md).
 
@@ -326,7 +326,7 @@ AutoLogger as its host. What differs from the plan above, and why:
 - **Page kinds are still one fixed list** (`WikiKind`, the op schema enums, the column's
   TypeScript enum). What the config supplies is each kind's **layout** (`layout`, checked by
   `layoutIssues`) and the scope kinds. Variant-defined kinds need op schemas built from config
-  — a later step, when the Student variant exists to say what it needs (`nrvo-dev:knowledge-module`, recipe `add-page-kind.md`).
+  — a later step, when the Student variant exists to say what it needs (`packages/knowledge/recipes/add-page-kind.md`).
 - **Columns keep AutoLogger's names** (`show_id`, `session_id`, also in `SourceInfo.showId`):
   renaming them is a data migration and an MCP wire change. A variant adds its own name for an
   op input field instead with `configureKernel`'s `inputAliases` (Study: `spaceId` → `showId`);
@@ -549,4 +549,4 @@ built".
 
 - ~~Rename `apps/server` + `apps/web`?~~ Decided 2026-12-10: each app owns one folder. AutoLogger is
   `apps/autologger/{server,web,contract,companion,importer}`, like `apps/study`, and platform code
-  moved to `packages/` (the `nrvo-dev:new-app` skill).
+  moved to `packages/` (`docs/developers/new-app.md`).

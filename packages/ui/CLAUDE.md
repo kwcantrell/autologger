@@ -57,14 +57,33 @@ names, and development builds warn once.
   apps/autologger/web. `components.json` (and the `@/*` path in tsconfig) exist only for the shadcn CLI and
   MCP: make anything they generate relative before committing.
 
-## Commands
+## Recipes
+
+- Read [recipes/add-primitive.md](recipes/add-primitive.md) when you add or restyle a primitive
+  (a variant, a size, a slot, a shadcn component).
+- Read [recipes/expose-view.md](recipes/expose-view.md) when you move a view out of
+  `apps/autologger/web` so Study can reuse it, or add a `UiAdapter` member a shared view needs.
+- A theme token or type-scale change: edit `src/theme/tailwind.css` (tokens) or
+  `src/theme/shadcn-tailwind.css` (state variants), then run the checks below.
+- A screen, route or hook that lives in one app is not a package change: read
+  `apps/autologger/web/CLAUDE.md` or `apps/study/web/CLAUDE.md`. For a design pass use the
+  `nrvo-dev:ui-designer` agent.
+
+## Verify
+
+The package ships to both apps, so run its suite and both apps' web suites and builds:
 
 ```sh
 npm run typecheck -w @nrvo/ui
-npm test -w @nrvo/ui            # renderToStaticMarkup tests, no DOM
-npm run build -w @autologger/web      # the real checks that the package works in each app
+npm test -w @nrvo/ui                              # renderToStaticMarkup tests, no DOM
+npm test -w @autologger/web && npm test -w @nrvo/study-web
+npm run build -w @autologger/web                  # the real checks that the package works in each app
 npm run build -w @nrvo/study-web
 node_modules/.bin/biome check packages/ui
 ```
 
-Skills: `nrvo-dev:ui-package` (recipes for adding a primitive and exposing a view to variants), from the `nrvo-dev` plugin in `plugins/`.
+The server suites (`@autologger/server`, `@nrvo/study-server`) are not reached. For anything
+visual, have the `nrvo-dev:qa` agent (mode `visual`) look at the AutoLogger and Study screens
+that use the piece, on the worktree's stack (`nrvo-dev:stack`).
+
+Report what changed, which apps render it, the checks run and the screenshot paths.
