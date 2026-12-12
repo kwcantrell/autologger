@@ -414,6 +414,11 @@ export async function ensureFixture(repoRoot, app, opts = {}) {
       `${JSON.stringify({ key, app, builtAt: new Date().toISOString(), storage }, null, 2)}\n`,
     );
     writeFileSync(join(dir, 'done'), '');
+    // 7. the build worktree is not left registered in the user's repo; the next build recreates it
+    await run('git', ['-C', repoRoot, 'worktree', 'remove', '--force', work], { log }).catch(
+      () => {},
+    );
+    await run('git', ['-C', repoRoot, 'worktree', 'prune'], { log }).catch(() => {});
   }
 }
 

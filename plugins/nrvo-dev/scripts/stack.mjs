@@ -25,6 +25,7 @@ import {
   readdirSync,
   readFileSync,
   realpathSync,
+  statSync,
   writeFileSync,
 } from 'node:fs';
 import { basename, join, relative, resolve, sep } from 'node:path';
@@ -65,6 +66,7 @@ const APPS = {
       DEV_LOGIN: '1',
       EMBED_URL: '',
       STT_URL: stt,
+      STT_RERUN_MAX: '0', // never queue accurate (Nemotron) re-runs on the shared stt
     }),
   },
   study: {
@@ -732,6 +734,8 @@ async function dropResources(root, name, d, warn) {
   await dropTestDbs(root, name, d, warn);
 }
 
+const PRUNE_IDLE_MS = 10 * 60 * 1000;
+
 async function prune(o, here, d) {
   const { root } = here;
   const list = stacks(root, d);
@@ -743,9 +747,15 @@ async function prune(o, here, d) {
     const name = basename(w.path);
     if (!w.path.startsWith(prefix) || !name.startsWith('agent-')) continue;
     if (w.path === here.top || w.locked || !existsSync(w.path)) continue;
-    const data = readSettings(worktreeSettingsPath(w.path))?.data ?? {};
-    // a feature lead's worktree is only removable once the lead has finished (done or blocked)
-    if (data.status != null && !['done', 'blocked'].includes(data.status)) {
+    // only worktrees whose settings file says they are finished (lead done or blocked, or their
+    // stack stopped) and that have been idle for 10 minutes: a just-started lead or an isolated
+    // agent has no settings file or a live status, and is never removed
+    const file = worktreeSettingsPath(w.path);
+    const settings = existsSync(file) ? readSettings(file) : null;
+    const data = settings?.data ?? {};
+    const finished = ['done', 'blocked'].includes(data.status) || data.stack === 'down';
+    const idleMs = (d.now?.() ?? Date.now()) - statSync(file, { throwIfNoEntry: false })?.mtimeMs;
+    if (!settings || !finished || !(idleMs > PRUNE_IDLE_MS)) {
       kept.push(name);
       continue;
     }

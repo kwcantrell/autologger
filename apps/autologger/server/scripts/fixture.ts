@@ -107,7 +107,11 @@ const WORDS = (
 ).split(' ');
 export const SPEAKERS = ['Host', 'Guest'];
 
-/** Seeded counter (a 31-bit linear congruential generator): same seed, same numbers. */
+/**
+ * Seeded counter (LCG constants of glibc, modulo 2^31): same seed, same numbers. The product exceeds
+ * 2^53 and rounds as an IEEE double, which is deterministic on every engine; the answers files
+ * depend on these exact values, so do not "fix" it.
+ */
 function counter(seed: number): () => number {
   let s = seed;
   return () => {

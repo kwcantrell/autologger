@@ -1,8 +1,16 @@
 // End-to-end smoke test of /ws/companion against a running dev server (DEV_LOGIN=1).
-//   node apps/autologger/companion/scripts/smoke.mjs http://localhost:5173
+//   node apps/autologger/companion/scripts/smoke.mjs <web-url>   (a worktree stack, never the main one)
 import WebSocket from 'ws';
 
-const base = process.argv[2] ?? 'http://localhost:5173';
+const base = process.argv[2];
+if (!base) {
+  // never default to the main stack (5173): this script dev-logs in and writes
+  console.error(
+    "usage: %s <web-url>\n  a worktree stack's web URL (stack status --json, urls.autologger.web); never the main stack",
+    process.argv[1],
+  );
+  process.exit(2);
+}
 let cookie = '';
 async function http(path, body) {
   const res = await fetch(base + path, {

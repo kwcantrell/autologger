@@ -11,11 +11,11 @@
 
 import { execFileSync } from 'node:child_process';
 import { existsSync } from 'node:fs';
-import { readSettings, worktreeSettingsPath, writeSettings } from './lib/settings.mjs';
+import { readSettings, repoRootOf, worktreeSettingsPath, writeSettings } from './lib/settings.mjs';
 
 const MAX_BLOCKS = 2;
 const REASON =
-  'Commits after the end review: run the end review (feature-lead step 7) before finishing.';
+  'Commits after the end review: run the end review (feature-lead step 7), or, if you are genuinely blocked, set `status: blocked` and stop.';
 
 let raw = '';
 for await (const chunk of process.stdin) raw += chunk;
@@ -32,6 +32,8 @@ try {
       timeout: 5000,
     }).trim();
 
+  // only a linked worktree has its own settings file; never touch the main checkout's
+  if (!repoRootOf(input.cwd).isWorktree) process.exit(0);
   const worktree = git('rev-parse', '--show-toplevel');
   const file = worktreeSettingsPath(worktree);
   const settings = readSettings(file);

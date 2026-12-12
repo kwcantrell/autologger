@@ -45,8 +45,9 @@ Study has no Companion surface, so its suites are not reached.
 
 Two end-to-end scripts need a running dev stack with `DEV_LOGIN=1` (the worktree's, from
 `nrvo-dev:stack`; never run them against the user's stack with a throwaway device unless asked).
-Both sign in with the dev login and create their own device. Their default URL is
-`http://localhost:5173` (the main stack); pass the worktree stack's web URL instead:
+Both sign in with the dev login and create their own device, so the web URL is a required
+argument (they exit 2 without it; no default): the worktree stack's `urls.autologger.web` from
+`stack status --json` (the entry for your worktree), never `http://localhost:5173`:
 
 ```sh
 node scripts/smoke.mjs <web-url>             # raw /ws/companion protocol, end to end

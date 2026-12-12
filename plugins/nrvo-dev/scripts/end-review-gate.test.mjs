@@ -16,13 +16,14 @@ const git = (dir, ...args) =>
     { cwd: dir, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] },
   ).trim();
 
-// A plain repo stands in for the worktree: the gate only needs `git -C <dir>`.
+// A linked worktree of a throwaway repo (the gate only acts in linked worktrees).
 function repo({ settings, extraCommits = 0 } = {}) {
-  const dir = mkdtempSync(join(tmpdir(), 'gate-'));
-  git(dir, 'init', '-q', '-b', 'main');
-  git(dir, 'commit', '-q', '--allow-empty', '-m', 'base');
-  const base = git(dir, 'rev-parse', 'HEAD');
-  git(dir, 'switch', '-q', '-c', 'feat/x');
+  const main = mkdtempSync(join(tmpdir(), 'gate-'));
+  git(main, 'init', '-q', '-b', 'main');
+  git(main, 'commit', '-q', '--allow-empty', '-m', 'base');
+  const base = git(main, 'rev-parse', 'HEAD');
+  const dir = `${main}-wt`;
+  git(main, 'worktree', 'add', '-q', '-b', 'feat/x', dir);
   for (let i = 0; i < extraCommits; i++) git(dir, 'commit', '-q', '--allow-empty', '-m', `c${i}`);
   const head = git(dir, 'rev-parse', 'HEAD');
   if (settings) {
@@ -93,6 +94,7 @@ test('blocks unreviewed commits', () => {
   const out = JSON.parse(r.stdout);
   assert.equal(out.decision, 'block');
   assert.match(out.reason, /Commits after the end review/);
+  assert.match(out.reason, /status: blocked/);
   assert.equal(data(dir).gate_blocks, 1);
   rmSync(dir, { recursive: true, force: true });
 });
@@ -144,5 +146,18 @@ test('runs fast', () => {
   const { dir } = repo({ extraCommits: 1, settings: () => ({ end_reviewed: null }) });
   const r = run(lead(dir));
   assert.ok(r.ms < 1000, `took ${r.ms} ms`);
+  rmSync(dir, { recursive: true, force: true });
+});
+
+test('does nothing in the main checkout', () => {
+  const dir = mkdtempSync(join(tmpdir(), 'gate-main-'));
+  git(dir, 'init', '-q', '-b', 'main');
+  git(dir, 'commit', '-q', '--allow-empty', '-m', 'base');
+  git(dir, 'commit', '-q', '--allow-empty', '-m', 'more');
+  writeSettings(worktreeSettingsPath(dir), { status: 'reviewing', end_reviewed: null }, 'b\n');
+  const r = run(lead(dir));
+  assert.equal(r.status, 0);
+  assert.equal(r.stdout, '');
+  assert.equal(data(dir).gate_blocks, undefined);
   rmSync(dir, { recursive: true, force: true });
 });

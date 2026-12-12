@@ -7,7 +7,8 @@ it may write.
 
 Test the stack of the worktree you run in. Read `<worktree>/.claude/nrvo-dev.local.md` (the
 worktree top is `git rev-parse --show-toplevel`) or run
-`node "${CLAUDE_PLUGIN_ROOT}/scripts/stack.mjs" status --json`: `stack` must be `up`, and
+`node "${CLAUDE_PLUGIN_ROOT}/scripts/stack.mjs" status --json` (it returns `{stacks: […], main}`:
+read the entry in `stacks` whose worktree is yours): `stack` must be `up`, and
 `urls.<app>.web` / `urls.<app>.api` give the targets (`ports.autologger_web`, `ports.study_web`;
 `db` is the worktree database `wt_<name>`; `apps` lists what runs). If there is no settings file or
 the stack is not `up`, stop and tell the caller to run `stack up` (the `nrvo-dev:stack` skill); run

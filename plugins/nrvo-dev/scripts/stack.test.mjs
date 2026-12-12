@@ -6,6 +6,7 @@ import {
   mkdtempSync,
   readFileSync,
   realpathSync,
+  utimesSync,
   writeFileSync,
 } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -33,6 +34,13 @@ function tempRepo(name = 'agent-t1') {
   mkdirSync(join(root, '.claude', 'worktrees'), { recursive: true });
   git(root, 'worktree', 'add', '-q', '-b', `b-${name}`, wt);
   return { root, wt };
+}
+
+// Marks a worktree finished (status done) with a settings file older than the 10 minute idle limit.
+function finishedLongAgo(wt) {
+  writeSettings(worktreeSettingsPath(wt), { feature: 'f', status: 'done' });
+  const old = new Date(Date.now() - 30 * 60_000);
+  utimesSync(worktreeSettingsPath(wt), old, old);
 }
 
 // Records every external call; nothing touches Docker, S3 or the network.
@@ -236,6 +244,8 @@ test('up creates the database from the template and starts the apps with an expl
   assert.equal(env.EMBED_URL, '');
   assert.equal(env.S3_BUCKET, undefined);
   assert.equal(env.DEV_LOGIN, '1');
+  assert.equal(env.STT_RERUN_MAX, '0');
+  assert.equal(spawned[1].opts.env.STT_RERUN_MAX, '0');
   assert.equal(env.PUBLIC_URL, 'http://localhost:20001');
   assert.equal(spawned[2].opts.env.API_URL, 'http://localhost:20000');
   assert.deepEqual(spawned[2].args.slice(-3), ['--port', '20001', '--strictPort']);
@@ -301,6 +311,7 @@ test('up exits 5 and tails the logs when the health check fails', async () => {
 
 test('prune without --yes changes nothing', async () => {
   const { root, wt } = tempRepo();
+  finishedLongAgo(wt);
   const mainFile = join(root, '.claude', 'nrvo-dev.local.md');
   writeSettings(mainFile, {
     port_range: '20000-20999',
@@ -319,6 +330,7 @@ test('prune without --yes changes nothing', async () => {
 
 test('prune keeps worktrees with unpushed commits or changes', async () => {
   const { root, wt } = tempRepo();
+  finishedLongAgo(wt);
   git(wt, 'commit', '-q', '--allow-empty', '-m', 'local work');
   const { deps, calls, out } = stubs({ cwd: root });
   assert.equal(await main(['prune', '--yes', '--json'], deps), 0);
@@ -329,6 +341,7 @@ test('prune keeps worktrees with unpushed commits or changes', async () => {
 
 test('prune --yes drops orphan resources and removes clean worktrees', async () => {
   const { root, wt } = tempRepo();
+  finishedLongAgo(wt);
   const mainFile = join(root, '.claude', 'nrvo-dev.local.md');
   writeSettings(mainFile, { port_range: '20000-20999', allocations: { 'agent-gone': 20010 } });
   const { deps, calls } = stubs({ cwd: root });
@@ -432,18 +445,28 @@ test('down refuses a dead leader whose group has a foreign member', async () => 
   assert.equal(calls.length, 0);
 });
 
-test('prune --yes keeps a worktree whose feature lead is still working', async () => {
+test('prune --yes keeps worktrees without a settings file, still working, or finished minutes ago', async () => {
   const { root, wt } = tempRepo();
-  writeSettings(worktreeSettingsPath(wt), { feature: 'f', status: 'working' });
-  const { deps, out } = stubs({ cwd: root });
-  assert.equal(await main(['prune', '--yes', '--json'], deps), 0);
-  assert.deepEqual(JSON.parse(out.join('')).worktrees, []);
+  const prune = async () => {
+    const r = stubs({ cwd: root });
+    assert.equal(await main(['prune', '--yes', '--json'], r.deps), 0);
+    return JSON.parse(r.out.join('')).worktrees;
+  };
+  assert.deepEqual(await prune(), [], 'no settings file');
   assert.ok(existsSync(wt));
-  // once the lead is done, the same worktree goes
+  writeSettings(worktreeSettingsPath(wt), { feature: 'f', status: 'building' });
+  assert.deepEqual(await prune(), [], 'status building');
   writeSettings(worktreeSettingsPath(wt), { feature: 'f', status: 'done' });
-  const again = stubs({ cwd: root });
-  assert.equal(await main(['prune', '--yes', '--json'], again.deps), 0);
-  assert.deepEqual(JSON.parse(again.out.join('')).worktrees, ['agent-t1']);
+  utimesSync(
+    worktreeSettingsPath(wt),
+    new Date(Date.now() - 2 * 60_000),
+    new Date(Date.now() - 2 * 60_000),
+  );
+  assert.deepEqual(await prune(), [], 'done but 2 minutes old');
+  assert.ok(existsSync(wt));
+  finishedLongAgo(wt);
+  assert.deepEqual(await prune(), ['agent-t1'], 'done and old');
+  assert.equal(existsSync(wt), false);
 });
 
 test('up always lets ensureNodeModules check the stamp, even with node_modules present', async () => {

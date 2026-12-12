@@ -73,7 +73,7 @@ This repository is a plugin marketplace ([`plugins/`](plugins/)):
 claude plugin marketplace add nrvo-ai/nrvo
 claude plugin install autologger@nrvo   # use AutoLogger from Claude: imports, transcripts, topics, wiki, clips
 claude plugin install study@nrvo        # run a Study research wiki
-claude plugin install nrvo-dev@nrvo     # build Nrvo and its apps (needs pbakaus/impeccable added too)
+claude plugin install nrvo-dev@nrvo     # build Nrvo and its apps (optional: add pbakaus/impeccable too, for the UI agents)
 ```
 
 Details: [docs/developers/plugins.md](docs/developers/plugins.md).

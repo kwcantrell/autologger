@@ -100,7 +100,7 @@ The `nrvo-dev` plugin, in this repo's own marketplace, walks you through all of 
 ```bash
 claude plugin marketplace add nrvo-ai/nrvo
 claude plugin marketplace add pbakaus/impeccable         # optional: design plugin nrvo-dev's UI agents use
-claude plugin install nrvo-dev@nrvo                      # onboarding, workflow, a guide per code area, review/QA/design agents, guard hooks
+claude plugin install nrvo-dev@nrvo                      # four skills (start-here, task, stack, file-issue), review/QA/design agents, guard hooks; guidance for each code area lives in the CLAUDE.md files and recipes next to the code
 ```
 
 Then run `/nrvo-dev:start-here` for a guided first tour and a starter issue. The plugins

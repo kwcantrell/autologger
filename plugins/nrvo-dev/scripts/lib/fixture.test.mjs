@@ -140,6 +140,11 @@ test('build without reachable storage seeds without S3 and records storage: fals
   assert.equal(meta.key, out.key);
   assert.ok(existsSync(join(out.dir, 'done')));
   assert.ok(existsSync(join(out.dir, 'answers.json')));
+  // the build worktree is added, then removed and pruned once the build succeeded
+  const wtCalls = calls.filter((c) => c.cmd === 'git' && c.args.includes('worktree'));
+  const verbs = wtCalls.map((c) => c.args[c.args.indexOf('worktree') + 1]);
+  assert.deepEqual(verbs, ['prune', 'add', 'remove', 'prune']);
+  assert.ok(wtCalls[2].args.includes('--force'));
   // every database it creates or drops is a nrvo_fixture_ one
   for (const c of calls.filter((x) => x.args.some((a) => /^(createdb|dropdb)$/.test(a)))) {
     assert.ok(

@@ -64,13 +64,20 @@ plugin does not change the repo's `.claude/settings.json`: the user applies thes
     "allow": [
       "Edit(.claude/worktrees/**)",
       "Write(.claude/worktrees/**)",
-      "Bash(node */nrvo-dev/scripts/stack.mjs:*)",
+      "Bash(node *nrvo-dev*/scripts/stack.mjs *)",
+      "Bash(node \"*nrvo-dev*/scripts/stack.mjs\" *)",
       "Bash(gh pr create --draft:*)",
       "Bash(git push -u origin feat/*)"
     ]
   }
 }
 ```
+
+The two stack rules match the commands as the skills and agents write them: `node` plus the
+plugin's `scripts/stack.mjs`, with the plugin root expanded (an installed plugin's path has a
+version folder, `…/nrvo-dev/<version>/scripts/stack.mjs`) and usually quoted, after a
+`cd "$WT" &&` that Claude Code checks as a separate command (the `cd` stays inside the project, so
+it needs no rule). The documented commands are unchanged; the rules were adjusted to them.
 
 The rules are scoped: file edits only under the worktrees folder, the one stack script, draft PRs
 only and pushes only of `feat/*` branches (never `main`, never a force push). They do not allow

@@ -55,6 +55,12 @@ Rules:
   `fixture.<app>.repo_answers` (`apps/<app>/server/scripts/fixture-answers.json`): counts, titles,
   transcript lines at known seconds. If your change makes a fact differ, the answers file and the
   fixture change together.
+- `prune --yes` also runs `git worktree remove` on clean `agent-*` worktrees under
+  `.claude/worktrees/` (no uncommitted or unpushed work, no live processes) whose settings file
+  shows `status: done|blocked` or `stack: down` and was last written more than 10 minutes ago. A
+  worktree without a settings file, or with another status, is never removed.
+- Worktree AutoLogger processes run with `STT_RERUN_MAX=0`, so a show's `accurateRerun` never
+  queues accurate re-runs on the shared stt.
 - Do not stop `up`'s processes by hand: use `down`. Stop only what you started.
 
 Exit codes: 0 ok, 2 usage, 3 not ours (a resource it will not touch; nothing changed), 4 wrong
