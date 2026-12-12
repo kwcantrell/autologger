@@ -52,7 +52,7 @@ function commandLine(pid) {
 
 // True when `path` appears in `cmd` as a whole path: not followed by more name characters, so
 // .../agent-1 does not match a process of .../agent-10.
-function pathInCommand(cmd, path) {
+export function pathInCommand(cmd, path) {
   const p = path.replace(/\/+$/, '');
   for (let i = cmd.indexOf(p); i >= 0; i = cmd.indexOf(p, i + 1)) {
     const next = cmd[i + p.length];

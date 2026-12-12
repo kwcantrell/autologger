@@ -276,9 +276,12 @@ function lockSha(file) {
   return existsSync(file) ? createHash('sha256').update(readFileSync(file)).digest('hex') : null;
 }
 
+// `repoRoot` is the checkout whose git refs (HEAD included) pick the fixture's commit; it may be a
+// worktree. Settings (fixture_ref, containers, S3) and env files always come from the main
+// checkout, so every caller builds and restores in the same place.
 export async function ensureFixture(repoRoot, app, opts = {}) {
-  // env files live in the main checkout, even when called from a worktree
-  const cfg = appConfig(repoRoot, app, opts.envRoot ?? repoRootOf(repoRoot).root);
+  const main = repoRootOf(repoRoot).root;
+  const cfg = appConfig(main, app, opts.envRoot ?? main);
   const ref = assertRef(opts.ref ?? cfg.fixtureRef);
   const run = opts.run ?? defaultRun;
   const data = resolve(resolveDataDir(opts.dataDir));

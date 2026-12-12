@@ -14,6 +14,7 @@ import { join } from 'node:path';
 import { test } from 'node:test';
 import { defaultRun, ensureFixture, envFileS3, fixtureKey, withLock } from './fixture.mjs';
 import { signRequest } from './s3.mjs';
+import { writeSettings } from './settings.mjs';
 
 const git = (cwd, ...args) => execFileSync('git', args, { cwd, encoding: 'utf8' });
 
@@ -396,4 +397,26 @@ test('a takeover dir older than 10 s is cleared', async () => {
   await withLock(lock, async () => {}, { pollMs: 1, isAlive: (pid) => pid !== 999999 });
   assert.equal(existsSync(`${lock}.takeover`), false);
   assert.equal(existsSync(lock), false);
+});
+
+test('ensureFixture from a worktree uses the main settings and leaves the worktree settings alone', async () => {
+  const { root } = tempRepo();
+  const wt = join(root, '.claude', 'worktrees', 'agent-f1');
+  git(root, 'worktree', 'add', '-q', '--detach', wt, 'HEAD');
+  writeSettings(join(root, '.claude', 'nrvo-dev.local.md'), {
+    fixture_ref: 'HEAD', // the default origin/main does not exist here: only main's value works
+    apps: { autologger: { postgres: 'main-pg-override', pg_port: 1 } },
+  });
+  const dataDir = mkdtempSync(join(tmpdir(), 'nrvo-data-'));
+  const key = fixtureKey(root, 'autologger', 'HEAD');
+  const dir = join(dataDir, 'fixture', 'autologger', key);
+  mkdirSync(dir, { recursive: true });
+  writeFileSync(join(dir, 'done'), '');
+  const { run, calls } = stubRun({ templateExists: true });
+  const out = await ensureFixture(wt, 'autologger', { dataDir, run, s3: noS3 });
+  assert.equal(out.key, key);
+  assert.ok(calls.length > 0);
+  for (const c of calls.filter((x) => x.cmd === 'docker'))
+    assert.equal(c.args[1], 'main-pg-override', c.args.join(' '));
+  assert.equal(existsSync(join(wt, '.claude', 'nrvo-dev.local.md')), false);
 });

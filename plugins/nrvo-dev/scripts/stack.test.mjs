@@ -1,6 +1,13 @@
 import assert from 'node:assert/strict';
 import { execFileSync, spawn } from 'node:child_process';
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync } from 'node:fs';
+import {
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  realpathSync,
+  writeFileSync,
+} from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
@@ -17,7 +24,9 @@ function tempRepo(name = 'agent-t1') {
   git(root, 'init', '-q', '-b', 'main');
   git(root, 'config', 'user.email', 't@example.com');
   git(root, 'config', 'user.name', 't');
-  git(root, 'commit', '-q', '--allow-empty', '-m', 'one');
+  writeFileSync(join(root, '.gitignore'), '.claude/nrvo-dev.local.md\n.claude/nrvo-dev/\n'); // as the repo's
+  git(root, 'add', '.gitignore');
+  git(root, 'commit', '-q', '-m', 'one');
   // the worktree's branch is "on origin/main" when origin/main is this commit
   git(root, 'update-ref', 'refs/remotes/origin/main', 'HEAD');
   const wt = join(root, '.claude', 'worktrees', name);
@@ -316,4 +325,86 @@ test('unknown command is a usage error', async () => {
   const { deps } = stubs({ cwd: root });
   assert.equal(await main(['nope'], deps), 2);
   assert.equal(await main(['up', '--apps', 'other', '--data-dir', '/x'], deps), 2);
+});
+
+function deadLeaderStack(wt) {
+  writeSettings(worktreeSettingsPath(wt), {
+    stack: 'up',
+    apps: ['autologger'],
+    db: 'wt_agent_t1',
+    bucket: 'wt-agent-t1',
+    pids: { autologger_server: 4_200_000 },
+  });
+}
+
+test('down kills the group of a dead leader whose members all run in the worktree', async () => {
+  const { wt } = tempRepo();
+  deadLeaderStack(wt);
+  const killed = [];
+  const { deps, calls } = stubs({
+    cwd: wt,
+    isAlive: () => false,
+    groupMembers: (pgid) => (pgid === 4_200_000 ? [4_200_001, 4_200_002] : []),
+    cmdlineOf: (pid) => `node ${wt}/apps/autologger/server/src/main.ts ${pid}`,
+    killTree: async (pid) => killed.push(pid),
+  });
+  assert.equal(await main(['down'], deps), 0);
+  assert.deepEqual(killed, [4_200_000]);
+  assert.ok(calls.some((c) => c.args.includes('dropdb')));
+});
+
+test('down refuses a dead leader whose group has a foreign member', async () => {
+  const { wt } = tempRepo();
+  deadLeaderStack(wt);
+  const killed = [];
+  const { deps, calls } = stubs({
+    cwd: wt,
+    isAlive: () => false,
+    groupMembers: () => [4_200_001, 4_200_002],
+    cmdlineOf: (pid) => (pid === 4_200_001 ? `node ${wt}/x.ts` : `node ${wt}-other/x.ts`),
+    killTree: async (pid) => killed.push(pid),
+  });
+  assert.equal(await main(['down'], deps), 3);
+  assert.deepEqual(killed, []);
+  assert.equal(calls.length, 0);
+});
+
+test('prune --yes keeps a worktree whose feature lead is still working', async () => {
+  const { root, wt } = tempRepo();
+  writeSettings(worktreeSettingsPath(wt), { feature: 'f', status: 'working' });
+  const { deps, out } = stubs({ cwd: root });
+  assert.equal(await main(['prune', '--yes', '--json'], deps), 0);
+  assert.deepEqual(JSON.parse(out.join('')).worktrees, []);
+  assert.ok(existsSync(wt));
+  // once the lead is done, the same worktree goes
+  writeSettings(worktreeSettingsPath(wt), { feature: 'f', status: 'done' });
+  const again = stubs({ cwd: root });
+  assert.equal(await main(['prune', '--yes', '--json'], again.deps), 0);
+  assert.deepEqual(JSON.parse(again.out.join('')).worktrees, ['agent-t1']);
+});
+
+test('up always lets ensureNodeModules check the stamp, even with node_modules present', async () => {
+  const { root, wt } = tempRepo();
+  mkdirSync(join(wt, 'node_modules'));
+  const fixtureDir = join(root, 'fx');
+  mkdirSync(fixtureDir);
+  let ensured = 0;
+  let pid = 4_300_000;
+  const { deps } = stubs({
+    cwd: wt,
+    ensureNodeModules: async () => {
+      ensured++;
+    },
+    ensureFixture: async () => ({ key: 'k1', template: 'nrvo_fixture_k1', dir: fixtureDir }),
+    allocateBlock: async () => ({
+      autologger_api: 20000,
+      autologger_web: 20001,
+      study_api: 20002,
+      study_web: 20003,
+    }),
+    spawnDetached: () => ++pid,
+    isAlive: () => true,
+  });
+  assert.equal(await main(['up', '--apps', 'autologger', '--data-dir', join(root, 'd')], deps), 0);
+  assert.equal(ensured, 1);
 });

@@ -3,7 +3,7 @@
 // writes stdout and stderr to a log file.
 
 import { spawn } from 'node:child_process';
-import { closeSync, mkdirSync, openSync, readFileSync } from 'node:fs';
+import { closeSync, mkdirSync, openSync, readdirSync, readFileSync } from 'node:fs';
 import { dirname } from 'node:path';
 
 export function spawnDetached(cmd, args, { cwd, env, log }) {
@@ -42,6 +42,27 @@ export function cmdlineOf(pid) {
   } catch {
     return '';
   }
+}
+
+// Live (non-zombie) processes in process group `pgid`, from /proc (empty where there is none).
+export function groupMembers(pgid) {
+  if (!Number.isInteger(pgid) || pgid <= 1) return [];
+  let entries;
+  try {
+    entries = readdirSync('/proc');
+  } catch {
+    return [];
+  }
+  const out = [];
+  for (const e of entries) {
+    if (!/^\d+$/.test(e)) continue;
+    try {
+      const stat = readFileSync(`/proc/${e}/stat`, 'utf8');
+      const [state, , pgrp] = stat.slice(stat.lastIndexOf(')') + 2).split(' ');
+      if (Number(pgrp) === pgid && state !== 'Z') out.push(Number(e));
+    } catch {} // exited meanwhile
+  }
+  return out;
 }
 
 const groupAlive = (pgid) => {

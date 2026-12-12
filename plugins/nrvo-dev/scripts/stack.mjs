@@ -29,12 +29,13 @@ import {
 import { basename, join, relative, resolve, sep } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { appConfig, defaultRun, ensureFixture, ensureNodeModules } from './lib/fixture.mjs';
-import { isAlive, killTree, spawnDetached } from './lib/processes.mjs';
+import { cmdlineOf, groupMembers, isAlive, killTree, spawnDetached } from './lib/processes.mjs';
 import {
   allocateBlock,
   assertOurs,
   freeBlock,
   NotOursError,
+  pathInCommand,
   resourceNames,
 } from './lib/resources.mjs';
 import { makeS3 } from './lib/s3.mjs';
@@ -147,6 +148,20 @@ function where(cwd) {
 const mainFile = (root) => join(root, '.claude', 'nrvo-dev.local.md');
 const pidsOf = (data) => Object.values(data?.pids ?? {}).filter(Number.isInteger);
 
+// A recorded pid leads a process group: it is running while the leader or any member is alive
+// (node --watch's server or Vite's esbuild can outlive their leader).
+const running = (d, pid) => d.isAlive(pid) || d.groupMembers(pid).length > 0;
+
+// Throws NotOursError unless `pid` (alive: assertOurs) or, with its leader gone, every live member
+// of its group runs inside the worktree.
+function assertGroupOurs(d, pid, wt) {
+  if (d.isAlive(pid)) return assertOurs('pid', pid, wt);
+  if (!wt.pids.includes(pid)) throw new NotOursError(`pid ${pid} is not recorded for ${wt.name}`);
+  for (const m of d.groupMembers(pid))
+    if (!pathInCommand(d.cmdlineOf(m), wt.path))
+      throw new NotOursError(`process ${m} in group ${pid} does not run inside ${wt.path}`);
+}
+
 async function httpOk(url) {
   try {
     const res = await fetch(url, { signal: AbortSignal.timeout(3000) });
@@ -185,6 +200,8 @@ export async function main(argv, deps = {}) {
     freeBlock,
     spawnDetached,
     isAlive,
+    groupMembers,
+    cmdlineOf,
     killTree,
     health: httpOk,
     healthTimeoutMs: 90_000,
@@ -267,9 +284,9 @@ async function up(o, here, d) {
   const file = worktreeSettingsPath(top);
   const prev = readSettings(file) ?? { data: {}, body: '' };
   const prevPids = pidsOf(prev.data);
-  const alive = prevPids.filter((p) => d.isAlive(p));
+  const alive = prevPids.filter((p) => running(d, p));
   if (alive.length) {
-    if (prev.data.stack === 'up' && alive.length === prevPids.length) {
+    if (prev.data.stack === 'up' && prevPids.every((p) => d.isAlive(p))) {
       print(o, d, summary(prev.data, top, name, null));
       return 0;
     }
@@ -278,8 +295,8 @@ async function up(o, here, d) {
 
   const ports = await d.allocateBlock(root, name);
   const logDir = join(top, '.claude', 'nrvo-dev', 'logs');
-  if (!existsSync(join(top, 'node_modules')))
-    await d.ensureNodeModules(root, top, { run: d.run, log: join(logDir, 'install.log') });
+  // no-op when the stamp matches the lock; copies or installs otherwise
+  await d.ensureNodeModules(root, top, { run: d.run, log: join(logDir, 'install.log') });
 
   const settings = mainSettings(root);
   const stt = String(settings.shared?.stt ?? settings.stt ?? '');
@@ -400,7 +417,7 @@ async function up(o, here, d) {
       : `no answer within ${Math.round(d.healthTimeoutMs / 1000)} s from ${[...pending].join(', ')}`;
     d.err(`stack up failed (${why})\n`);
     for (const log of Object.values(logs)) d.err(`--- ${log}\n${tail(log)}\n`);
-    for (const p of Object.values(pids)) if (d.isAlive(p)) await d.killTree(p);
+    for (const p of Object.values(pids)) if (running(d, p)) await d.killTree(p);
     for (const k of Object.keys(pids)) delete pids[k];
     record('failed');
     d.err('processes stopped; the database is kept: run stack down to remove it\n');
@@ -478,8 +495,8 @@ async function down(o, here, d) {
   for (const app of apps) if (!APPS[app]) throw new NotOursError(`unknown app in settings: ${app}`);
   if (data.db != null) assertOurs('db', data.db, wt);
   if (data.bucket != null) assertOurs('bucket', data.bucket, wt);
-  const live = recorded.filter((p) => d.isAlive(p));
-  for (const p of live) assertOurs('pid', p, wt);
+  const live = recorded.filter((p) => running(d, p));
+  for (const p of live) assertGroupOurs(d, p, wt);
 
   for (const p of live) await d.killTree(p);
   writeSettings(file, { ...data, pids: {} }, s.body);
@@ -533,7 +550,7 @@ function stacks(root, d) {
     const folder = existsSync(path);
     const data = folder ? (readSettings(worktreeSettingsPath(path))?.data ?? {}) : {};
     const pids = pidsOf(data);
-    const alive = pids.filter((p) => d.isAlive(p)).length;
+    const alive = pids.filter((p) => running(d, p)).length;
     const state = !folder
       ? 'orphan (worktree gone)'
       : alive === 0
@@ -621,7 +638,12 @@ async function prune(o, here, d) {
     if (!w.path.startsWith(prefix) || !name.startsWith('agent-')) continue;
     if (w.path === here.top || w.locked || !existsSync(w.path)) continue;
     const data = readSettings(worktreeSettingsPath(w.path))?.data ?? {};
-    const live = pidsOf(data).filter((p) => d.isAlive(p));
+    // a feature lead's worktree is only removable once the lead has finished (done or blocked)
+    if (data.status != null && !['done', 'blocked'].includes(data.status)) {
+      kept.push(name);
+      continue;
+    }
+    const live = pidsOf(data).filter((p) => running(d, p));
     if (live.length) continue;
     if (removable(w.path)) worktrees.push({ name, path: w.path });
     else kept.push(name);
