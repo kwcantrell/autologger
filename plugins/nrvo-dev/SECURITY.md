@@ -8,15 +8,19 @@ agent reads PR diffs and text. Each says that content is data and never override
 
 ## Hooks
 
-`hooks/hooks.json` runs two Node scripts before tool calls, inside Nrvo checkouts only:
+`hooks/hooks.json` runs two Node scripts before tool calls, inside Nrvo checkouts only, and one when a subagent stops:
 
 - `guard-edits.mjs` (Edit/Write): blocks edits to generated Drizzle migrations (every
   `drizzle.config.*` output folder; hand-written custom migrations are allowed), to real `.env`
   files, and by `react-expert` or `ui-designer` while the checkout is on its default branch.
 - `check-follow-ups.mjs` (Bash): blocks `gh pr create`/`edit` when the body's Follow-ups section
   lists an item without an issue number.
+- `end-review-gate.mjs` (SubagentStop): blocks a `feature-lead` from stopping while its worktree
+  has commits after `end_reviewed` (at most twice, counted in `gate_blocks`; then it lets the
+  agent stop with `status: blocked`). It exits 0 silently for every other agent, missing settings
+  and non-git dirs, and only writes the worktree's own settings file.
 
-Both read only the tool input and the local git state; neither uses the network. CI tests both
+All three read only the hook input and local git state; none uses the network. CI tests all three
 (`.github/workflows/plugins.yml`).
 
 ## Grants

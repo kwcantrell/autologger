@@ -21,6 +21,17 @@
           }
         ]
       }
+    ],
+    "SubagentStop": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "node \"${CLAUDE_PLUGIN_ROOT}/scripts/end-review-gate.mjs\"",
+            "timeout": 10
+          }
+        ]
+      }
     ]
   }
 }

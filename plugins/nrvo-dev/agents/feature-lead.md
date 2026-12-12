@@ -88,10 +88,14 @@ worktree: <WT, absolute>
 <the feature brief>
 ```
 
-<!-- Stop gate (Task 9): the SubagentStop hook finds this worktree through `worktree` above and
-compares `end_reviewed` with HEAD. Record anything else the hook needs here. -->
+<!-- Stop gate: the SubagentStop hook (scripts/end-review-gate.mjs) takes the worktree from the
+hook payload's `cwd` (the agent's own worktree), reads `end_reviewed` (else the merge-base with
+origin/main) and blocks the stop while HEAD has later commits. It counts blocks in `gate_blocks`
+(at 2 it lets the agent stop and sets `status: blocked`), so never write that field. -->
 
-The `worktree` field is how the stop hook finds this worktree; keep it.
+Keep `worktree`: the stack and the report use it. The stop hook blocks finishing while commits
+come after `end_reviewed` (step 7 sets it), so commit nothing after the end review without
+reviewing again.
 
 Then start the stack for the apps the brief touches (`--apps autologger`, `--apps study`, or both
 by leaving `--apps` out; both when `packages/*` changes):
