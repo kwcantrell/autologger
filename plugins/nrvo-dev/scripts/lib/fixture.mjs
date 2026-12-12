@@ -19,7 +19,6 @@ import {
   mkdirSync,
   openSync,
   readFileSync,
-  renameSync,
   rmSync,
   statSync,
   writeFileSync,
@@ -71,7 +70,7 @@ export function envFileS3(file) {
 }
 
 // S3 credentials: main settings, then the main checkout's env file, then the compose defaults.
-function appConfig(repoRoot, app, envRoot = repoRoot) {
+export function appConfig(repoRoot, app, envRoot = repoRoot) {
   const base = APPS[app];
   if (!base) throw new Error(`unknown app: ${app}`);
   const settings = mainSettings(repoRoot);
@@ -309,6 +308,10 @@ export async function ensureFixture(repoRoot, app, opts = {}) {
     ).stdout.trim() !== '';
 
   await withLock(join(data, 'fixture', app, '.lock'), async () => {
+    if (opts.rebuild) {
+      rmSync(join(dir, 'done'), { force: true });
+      await run('docker', pgArgs('dropdb', '--if-exists', template), { log });
+    }
     if (!existsSync(join(dir, 'done'))) await build();
     if (await exists(template)) return;
     // restore under a temporary name and rename once complete: the final name means "complete"
@@ -351,31 +354,7 @@ export async function ensureFixture(repoRoot, app, opts = {}) {
       await run('git', ['-C', work, 'checkout', '--detach', ref, '--'], { log });
     }
     // 2. dependencies
-    const sha = lockSha(join(work, 'package-lock.json'));
-    const stamp = join(work, 'node_modules', '.nrvo-fixture-lock');
-    if (!existsSync(stamp) || readFileSync(stamp, 'utf8') !== sha) {
-      if (
-        sha &&
-        sha === lockSha(join(repoRoot, 'package-lock.json')) &&
-        existsSync(join(repoRoot, 'node_modules'))
-      ) {
-        const copy = async (rel) => {
-          rmSync(join(work, rel), { recursive: true, force: true });
-          // hard links when both folders share a filesystem, a plain copy otherwise
-          await run('cp', ['-al', join(repoRoot, rel), join(work, rel)], { log }).catch(
-            async () => {
-              rmSync(join(work, rel), { recursive: true, force: true });
-              await run('cp', ['-a', join(repoRoot, rel), join(work, rel)], { log });
-            },
-          );
-        };
-        await copy('node_modules');
-        for (const rel of workspaceModules(repoRoot)) await copy(rel);
-      } else {
-        await run('npm', ['ci'], { cwd: work, log });
-      }
-      if (existsSync(join(work, 'node_modules'))) writeFileSync(stamp, sha ?? '');
-    }
+    await ensureNodeModules(repoRoot, work, { run, log });
     // 3. scratch database and (when reachable) bucket
     const storage = await s3.reachable();
     await run('docker', pgArgs('dropdb', '--if-exists', scratchDb), { log });
@@ -433,6 +412,35 @@ export async function ensureFixture(repoRoot, app, opts = {}) {
     );
     writeFileSync(join(dir, 'done'), '');
   }
+}
+
+// Gives `work` the node_modules of `from` when their package-lock.json match (hard links when
+// both share a filesystem, else a copy), otherwise runs `npm ci` there. A stamp file records the
+// lock it was made for, so a later call with the same lock does nothing.
+export async function ensureNodeModules(from, work, { run = defaultRun, log } = {}) {
+  const sha = lockSha(join(work, 'package-lock.json'));
+  const stamp = join(work, 'node_modules', '.nrvo-fixture-lock');
+  if (existsSync(stamp) && readFileSync(stamp, 'utf8') === (sha ?? '')) return;
+  if (
+    sha &&
+    sha === lockSha(join(from, 'package-lock.json')) &&
+    existsSync(join(from, 'node_modules'))
+  ) {
+    const copy = async (rel) => {
+      rmSync(join(work, rel), { recursive: true, force: true });
+      await run('cp', ['-al', join(from, rel), join(work, rel)], { log }).catch(async () => {
+        rmSync(join(work, rel), { recursive: true, force: true });
+        await run('cp', ['-a', join(from, rel), join(work, rel)], { log });
+      });
+    };
+    await copy('node_modules');
+    // a workspace `from` has and `work` doesn't (another branch) has nothing to copy into
+    for (const rel of workspaceModules(from))
+      if (existsSync(join(work, rel, '..'))) await copy(rel);
+  } else {
+    await run('npm', ['ci'], { cwd: work, log });
+  }
+  if (existsSync(join(work, 'node_modules'))) writeFileSync(stamp, sha ?? '');
 }
 
 function workspaceModules(repoRoot) {

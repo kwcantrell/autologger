@@ -190,3 +190,15 @@ export async function allocateBlock(
     return portsOf(base);
   });
 }
+
+// Forgets the block recorded for `worktreeName` (its ports become free for other worktrees).
+export async function freeBlock(repoRoot, worktreeName) {
+  return withLock(repoRoot, async () => {
+    const file = join(repoRoot, '.claude', 'nrvo-dev.local.md');
+    const existing = readSettings(file);
+    if (!existing?.data.allocations || !(worktreeName in existing.data.allocations)) return;
+    const allocations = { ...existing.data.allocations };
+    delete allocations[worktreeName];
+    writeSettings(file, { ...existing.data, allocations }, existing.body);
+  });
+}
