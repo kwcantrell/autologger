@@ -33,6 +33,11 @@ export interface KnowledgeConfig {
    * wiki.lint's research note (the `study` part) is still appended after its override.
    */
   descriptions?: Readonly<Record<string, string>>;
+  /**
+   * wiki.lint's toolWords check (words like "transcript" in prose), on unless false. Study turns
+   * it off: its source pages describe recordings and their transcripts on purpose.
+   */
+  toolWords?: boolean;
 }
 
 /** Features a research variant turns on (apps/study/docs/study-variant.md). */
@@ -51,6 +56,11 @@ export interface KnowledgeExtensions {
    * each community to its theme and says what changed since the theme was written.
    */
   themeKind?: string;
+  /**
+   * The page kind that describes one document or recording read (Study: "source"): wiki.lint's
+   * study.docsWithoutSourcePage lists cited documents no such page describes.
+   */
+  sourceKind?: string;
 }
 
 export const DEFAULT_KNOWLEDGE_CONFIG: KnowledgeConfig = {

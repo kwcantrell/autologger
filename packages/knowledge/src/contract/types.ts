@@ -217,6 +217,12 @@ export interface StudyLint {
       reason: string;
     }[];
   }[];
+  /**
+   * Approved documents cited (@doc) on some page that no source page describes (its
+   * `**Document:**` line, or its own citations): read them into a source page. Only when the
+   * variant names its source page kind (extensions.sourceKind) and the wiki is a space's.
+   */
+  docsWithoutSourcePage?: { documentId: string; title: string; citedBy: string[] }[];
   counts: {
     docCitations: number;
     docCitationIssues: number;
@@ -225,6 +231,7 @@ export interface StudyLint {
     skillIssues: number;
     longQuotes: number;
     untranscribedCitations: number;
+    docsWithoutSourcePage?: number;
   };
 }
 

@@ -378,11 +378,42 @@ real shows, main vs branch).
   drop the `#fragment` when resolving; AutoLogger still treats `Page#claim-N` as a title). Lint:
   malformed items, a citation from a primary or reputable source or two community ones
   (recording citations count as community; tiers as the allowlist has them now; withdrawn
-  documents count for nothing), `checked` older than `claimStaleDays`, a cited
-  document changed after `checked`, more than 3 citations (reported only), `superseded` without a
-  `superseded by [[Page#claim-M]]` link, and `consensus` while a page lists the claim under its
-  `## Contradicts` section. `wiki.list` `citesDocument` lists the pages citing a document with
+  documents count for nothing; community documents of one publisher count as one source — the
+  registrable domain of the document URL, i.e. its last two host labels, or three under a
+  two-label public suffix such as `co.uk` or `github.io`; on account hosts such as `github.com`,
+  `medium.com` (@users only) and `huggingface.co` the first path segment too, but not their
+  sections such as `huggingface.co/papers`; any `co|com|org|net|ac|gov|edu.<cc>` and platforms
+  such as `notion.site` or `vercel.app` take three labels; hosts of independent works such as
+  `arxiv.org`, `doi.org`, `youtube.com`, `stackoverflow.com`, `*.stackexchange.com`,
+  `lesswrong.com`, `alignmentforum.org` and `wikipedia.org` never merge (`publisherOf`) — and the issue says
+  "community citations all from one publisher (…): count as one source"), `checked` older than
+  `claimStaleDays`, a cited document changed after `checked`, more than 3 citations (reported
+  only), `superseded` without a `superseded by [[Page#claim-M]]` link, a figure in the claim's
+  text (percentages, money, "N of M", decimals, numbers of two or more digits; formatting
+  tolerated, number words, scales such as "1.2 million" and fractions in quotes read; model names,
+  versions, dates, non-ratio N/M such as 24/7 and ranges such as 40-60% skipped; it can still
+  flag a figure a quote says another way, e.g. "doubled") in none of its document quotes
+  (`number "40.3%" is in none of its quotes`; `claimNumbersNotQuoted`, not run on claims citing
+  recordings), and `consensus` while a list item under a page's `## Contradicts` section links
+  the claim (links in prose there don't count, nor items marked "(qualifies)" or "(partial)":
+  `contradictedClaims`). `wiki.list` `citesDocument` lists the pages citing a document with
   `docCitationCount` and `docClaims` (the claim anchors citing it).
+- **Documents without a source page** (`study.docsWithoutSourcePage`, with `extensions.sourceKind`
+  set): approved documents with text (not `no_text`) cited on some page that no `source` page describes, each
+  `{ documentId, title, citedBy }` (citing page titles), and `counts.docsWithoutSourcePage`. A
+  source page describes the document its `**Document:**` line links (URL compared
+  without scheme, `www.`, fragment or trailing slash); one whose line matches no cited document
+  describes the documents it cites itself.
+- **Theme pages**: a `## Key claims` list with fewer than 5 or more than 12 items is a `layout`
+  issue (lint, and the save's review items; never a refusal).
+- **Narrowing** (`wiki.lint` inputs, module-wide and optional, so AutoLogger has them too):
+  `countsOnly` returns every item list empty (`[]`) with the counts; `only` keeps the named item
+  lists (core or `study` keys), the others empty, an unknown key being `bad_request`; `pageIds`
+  and `updatedSince` keep the items of those pages (an item with several pages — `nameClashes`,
+  `docsWithoutSourcePage` — when any of them is kept). Counts, core and `study.counts`, are always
+  the whole wiki's: lint still runs over everything, only the reply is smaller.
+- **toolWords off**: Study's knowledge config sets `toolWords: false`, so the core `toolWords`
+  review list stays empty (source pages describe recordings and transcripts on purpose).
 - **Skill and agent pages** (`contract/study.ts` `skillIssues`, `study.ts` `skillReport`): the
   app-side gates — traceability (every line traced to a live claim that is neither superseded nor
   weak by lint's rule; every contested claim cited is named with its link — page title or alias —
