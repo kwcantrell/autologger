@@ -8,6 +8,7 @@ reviewed without being asked, and opens a draft PR. Contributor guidance moves i
 `CLAUDE.md` and recipe files next to the code.
 
 **Architecture:**
+
 - **Plugin scripts** (plain `.mjs`, Node built-ins only) manage stacks, fixtures and settings.
   - They call fixture seed scripts that live **in each app**, because an installed plugin runs
     from Claude's plugin cache and can't import app code.
@@ -23,6 +24,7 @@ CLI or signed S3 HTTP calls; the builder chooses, with no new npm dependency), C
 **Spec:** `docs/superpowers/specs/2026-12-12-nrvo-dev-redesign-design.md`
 
 **Plan-level change from the spec:**
+
 - The spec puts the fixture source in `plugins/nrvo-dev/fixture/`.
 - The plan puts each app's seed script in `apps/<app>/server/scripts/fixture.ts`, with its answers
   in `apps/<app>/server/scripts/fixture-answers.json`. Plugin scripts can't import app modules, and
@@ -83,12 +85,14 @@ CLI or signed S3 HTTP calls; the builder chooses, with no new npm dependency), C
 ### Task 1: Settings files
 
 **Files:**
+
 - Create: `plugins/nrvo-dev/scripts/lib/settings.mjs`
 - Test: `plugins/nrvo-dev/scripts/lib/settings.test.mjs`
 - Modify: `.gitignore` (add `.claude/nrvo-dev.local.md` and `.claude/nrvo-dev/`)
 - Modify: `.github/workflows/plugins.yml` (add a step: `node --test plugins/nrvo-dev/scripts/`)
 
 **Interfaces:**
+
 - Produces:
   - `readSettings(file: string): { data: object, body: string } | null`
   - `writeSettings(file: string, data: object, body?: string): void`. Writes atomically: a temp
@@ -131,10 +135,12 @@ CLI or signed S3 HTTP calls; the builder chooses, with no new npm dependency), C
 ### Task 2: Names, ports and safety guards
 
 **Files:**
+
 - Create: `plugins/nrvo-dev/scripts/lib/resources.mjs`
 - Test: `plugins/nrvo-dev/scripts/lib/resources.test.mjs`
 
 **Interfaces:**
+
 - Consumes: Task 1 `mainSettings` and `writeSettings`.
 - Produces:
   - `resourceNames(worktreeName: string): { db: string, bucket: string }`. Gives
@@ -172,6 +178,7 @@ CLI or signed S3 HTTP calls; the builder chooses, with no new npm dependency), C
 ### Task 3: App fixture seeds and their known answers
 
 **Files:**
+
 - Create: `apps/autologger/server/scripts/fixture.ts` and
   `apps/autologger/server/scripts/fixture-answers.json`
 - Create: `apps/study/server/scripts/fixture.ts` and
@@ -181,6 +188,7 @@ CLI or signed S3 HTTP calls; the builder chooses, with no new npm dependency), C
 - Test: `apps/autologger/server/src/test/fixture.test.ts` and `apps/study/server/src/fixture.test.ts`
 
 **Interfaces:**
+
 - Produces:
   - `npm run fixture -w <workspace> -- --audio-dir <dir>`. It runs against the `DATABASE_URL`,
     `S3_*` (and Study's) environment. It migrates, seeds in-process through `executeOp` (as
@@ -227,12 +235,14 @@ CLI or signed S3 HTTP calls; the builder chooses, with no new npm dependency), C
 ### Task 4: Fixture build into CLAUDE_PLUGIN_DATA and templates
 
 **Files:**
+
 - Create: `plugins/nrvo-dev/scripts/lib/fixture.mjs`
 - Test: `plugins/nrvo-dev/scripts/lib/fixture.test.mjs` (unit tests), and
   `plugins/nrvo-dev/scripts/lib/fixture.it.test.mjs` (needs Docker; runs only when
   `NRVO_STACK_IT=1`)
 
 **Interfaces:**
+
 - Consumes: Task 1 `dataDir` and `mainSettings`. Task 3 `npm run fixture`.
 - Produces:
   - `fixtureKey(repoRoot: string, app: 'autologger'|'study', ref = 'origin/main'): string`. It's
@@ -279,12 +289,14 @@ CLI or signed S3 HTTP calls; the builder chooses, with no new npm dependency), C
 ### Task 5: The `stack` CLI
 
 **Files:**
+
 - Create: `plugins/nrvo-dev/scripts/stack.mjs` (CLI)
 - Create: `plugins/nrvo-dev/scripts/lib/processes.mjs`
 - Test: `plugins/nrvo-dev/scripts/stack.test.mjs` (unit tests), and
   `plugins/nrvo-dev/scripts/stack.it.test.mjs` (`NRVO_STACK_IT=1`)
 
 **Interfaces:**
+
 - Consumes: Tasks 1, 2 and 4.
 - Produces, for the CLI `node stack.mjs <cmd> [--apps autologger,study] [--json]`:
   - **`up`:** run inside a worktree; it refuses, with exit code 4, in the main checkout. It:
@@ -348,6 +360,7 @@ CLI or signed S3 HTTP calls; the builder chooses, with no new npm dependency), C
 ### Task 6: The `stack` skill replaces `dev-stack`
 
 **Files:**
+
 - Create: `plugins/nrvo-dev/skills/stack/SKILL.md`, with its main-stack material moved from
   `skills/dev-stack/{SKILL.md,study.md}`
 - Delete: `plugins/nrvo-dev/skills/dev-stack/`
@@ -359,6 +372,7 @@ CLI or signed S3 HTTP calls; the builder chooses, with no new npm dependency), C
   `plugins/nrvo-dev/.claude-plugin/plugin.json` (remove the `dev_url` userConfig)
 
 **Interfaces:**
+
 - Consumes: the Task 5 CLI, called as
   `node "${CLAUDE_PLUGIN_ROOT}/scripts/stack.mjs" <cmd>`.
 - Produces: the skill `nrvo-dev:stack`, with argument hint
@@ -386,6 +400,7 @@ CLI or signed S3 HTTP calls; the builder chooses, with no new npm dependency), C
 ### Task 7: Reviewer agents gain plan mode, severity tags and absorbed checks
 
 **Files:**
+
 - Modify: `plugins/nrvo-dev/agents/architecture-reviewer.md`
 - Modify: `plugins/nrvo-dev/agents/docs-auditor.md`
 - Move: `plugins/nrvo-dev/skills/audit-docs/check-refs.mjs` → `plugins/nrvo-dev/scripts/check-refs.mjs`
@@ -394,6 +409,7 @@ CLI or signed S3 HTTP calls; the builder chooses, with no new npm dependency), C
   (scaffold cases: a small repo with a bespoke REST route in the diff)
 
 **Interfaces:**
+
 - Produces: the reviewer output contract that Task 8 parses. Each finding is one line:
   `- [must-fix|judgment] <file>:<line> — <rule or concern> — <fix>`. The report ends with
   `verdict: clean | must-fix <n>`.
@@ -413,7 +429,7 @@ CLI or signed S3 HTTP calls; the builder chooses, with no new npm dependency), C
     - Uses the same line format and verdict.
 
 - [ ] **Step 1: Write the two behaviour eval cases** (scaffold: `case.yaml` plus `--scaffold`, as in
-  the plugin's existing scaffold cases)
+      the plugin's existing scaffold cases)
   - `-plan`: given a plan that adds `app.post('/api/merge')`, the report has a `must-fix` line
     naming "one op per capability".
   - `-tags`: given a diff that renames a variable, the report has `verdict: clean` or `judgment`
@@ -432,12 +448,14 @@ CLI or signed S3 HTTP calls; the builder chooses, with no new npm dependency), C
 ### Task 8: The `feature-lead` agent
 
 **Files:**
+
 - Create: `plugins/nrvo-dev/agents/feature-lead.md`
 - Create: `plugins/nrvo-dev/references/feature-report.md` (the report format, shared with `task`)
 - Test: eval `feature-lead-behaviour-report` (scaffold: a tiny repo with one feature brief and a
   stubbed `stack.mjs` that prints a fixed JSON)
 
 **Interfaces:**
+
 - Consumes:
   - Task 5 `stack.mjs up|down --json`;
   - Task 7's reviewer contract;
@@ -447,6 +465,7 @@ CLI or signed S3 HTTP calls; the builder chooses, with no new npm dependency), C
   - **Frontmatter:** `name: feature-lead`, `isolation: worktree`,
     `tools: Agent, Read, Write, Edit, Grep, Glob, Bash`, `model: inherit`.
   - **Report format** (`feature-report.md`):
+
     ```
     feature: <name>  branch: feat/<name>  pr: <url | none (why)>
     stack: <apps> on fixture <key>   tests: <commands> → <pass|fail>
@@ -492,6 +511,7 @@ CLI or signed S3 HTTP calls; the builder chooses, with no new npm dependency), C
 ### Task 9: SubagentStop end-review gate
 
 **Files:**
+
 - Create: `plugins/nrvo-dev/scripts/end-review-gate.mjs`
 - Test: `plugins/nrvo-dev/scripts/end-review-gate.test.mjs`
 - Modify: `plugins/nrvo-dev/hooks/hooks.json` (add a `SubagentStop` entry with no matcher, running
@@ -500,6 +520,7 @@ CLI or signed S3 HTTP calls; the builder chooses, with no new npm dependency), C
   from Task 1)
 
 **Interfaces:**
+
 - Consumes: the worktree settings (`end_reviewed`, `status`, `gate_blocks`).
 - Produces the hook's behaviour:
   - If `agent_type` isn't `nrvo-dev:feature-lead` or `feature-lead`: exit 0.
@@ -537,12 +558,14 @@ CLI or signed S3 HTTP calls; the builder chooses, with no new npm dependency), C
 ### Task 10: The `qa` agent
 
 **Files:**
+
 - Create: `plugins/nrvo-dev/agents/qa.md`
 - Delete: `plugins/nrvo-dev/agents/{browser-smoke,visual-review,bug-hunt}.md`
 - Modify: `plugins/nrvo-dev/references/qa-sandbox.md`
 - Modify: `plugins/nrvo-dev/SECURITY.md` (the grants table)
 
 **Interfaces:**
+
 - Consumes: the worktree settings (ports) and `fixture-answers.json`.
 - Produces: `qa` with modes `smoke | visual | break`, taken from the brief; default `smoke`.
   - `tools: Bash, Read, Grep, Glob, Skill`.
@@ -566,6 +589,7 @@ CLI or signed S3 HTTP calls; the builder chooses, with no new npm dependency), C
 ### Task 11: The `task` skill
 
 **Files:**
+
 - Create: `plugins/nrvo-dev/skills/task/SKILL.md`
 - Delete: `plugins/nrvo-dev/skills/contribute/` and `plugins/nrvo-dev/skills/pr-ready/` (keep
   their branch, commit and PR conventions, moved into `SKILL.md` and `references/feature-report.md`,
@@ -577,6 +601,7 @@ CLI or signed S3 HTTP calls; the builder chooses, with no new npm dependency), C
 - Evals: `task-should-two-features`, `task-should-plan-and-build` and `task-shouldnt-one-line-fix`.
 
 **Interfaces:**
+
 - Consumes: Task 8 `feature-lead` and `feature-report.md`; Task 1 `mainSettings`
   (`max_parallel_features`).
 - Produces: `nrvo-dev:task`, with argument hint `"<what to build> [--features a;b;c]"`. Its steps:
@@ -602,6 +627,7 @@ CLI or signed S3 HTTP calls; the builder chooses, with no new npm dependency), C
 ## Phase 3: guidance next to the code (PR 3)
 
 The four tasks in this phase follow the same pattern:
+
 1. Move each skill's steps into the named `CLAUDE.md` or `recipes/*.md` file.
 2. Rewrite each recipe's **Verify** section so it lists the tests of every app the change
    reaches: `npm test -w @autologger/server` and/or `npm test -w @nrvo/study-server`, plus the
@@ -614,6 +640,7 @@ The four tasks in this phase follow the same pattern:
 ### Task 12: Kernel and module guides
 
 **Files:**
+
 - `packages/kernel/CLAUDE.md` plus `packages/kernel/recipes/{scope-kind,change-entity,job-kind,hook}.md`.
   These come from `skills/kernel`, with Study's job wiring added (`apps/study/server/src/worker.ts`,
   `hosts.ts` `enqueueJob`) and Study's change entities in `apps/study/server/src/ops/index.ts`.
@@ -633,6 +660,7 @@ The four tasks in this phase follow the same pattern:
 ### Task 13: Transcripts, media and stt guides, and the private-data clean-up
 
 **Files:**
+
 - `packages/transcripts/CLAUDE.md` plus `recipes/*`, from `skills/transcripts-module/*`. Add Study's
   `recordingJobs.ts` and `sttProfile.ts` to the run-contract recipe.
 - `packages/media/CLAUDE.md` plus `recipes/add-import-path.md`. Give the full path
@@ -658,6 +686,7 @@ The four tasks in this phase follow the same pattern:
 ### Task 14: UI, web apps and Companion guides
 
 **Files:**
+
 - `packages/ui/CLAUDE.md` plus `recipes/{add-primitive,expose-view}.md`. Its verify section adds
   `npm test -w @autologger/web` and `npm test -w @nrvo/study-web`. The views that already exist
   are named.
@@ -678,6 +707,7 @@ The four tasks in this phase follow the same pattern:
 ### Task 15: Cross-cutting recipes, plugin guide, removals and release
 
 **Files:**
+
 - `docs/developers/recipes/{add-op,schema-change}.md`, from those skills.
   - `schema-change` adds the step "add the table to the re-export list in
     `apps/autologger/server/src/db/schema.ts`" and calls the `search` column by that name.

@@ -41,4 +41,3 @@ fixtures are served by `test/server.ts`):
 - `npm run typecheck` and `npm run lint`
 - Optional, never in CI: `npm run smoke -w @nrvo/documents -- <scratch db url>` for a live fetch
   of a few public pages.
-

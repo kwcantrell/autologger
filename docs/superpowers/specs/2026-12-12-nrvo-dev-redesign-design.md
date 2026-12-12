@@ -62,17 +62,17 @@ The work has failed, even if every piece runs, if any of these is true:
 
 ## Decisions (made with the user)
 
-| Topic | Decision |
-|---|---|
-| Orchestration | **Nested agents** in one Claude session: orchestrator (level 0) → feature lead (level 1) → task, review and QA agents (level 2). Subagents can start subagents up to `CLAUDE_CODE_MAX_SUBAGENT_SPAWN_DEPTH` levels (default 3). |
-| Isolation | One worktree, one branch and one stack per feature. A feature's task agents share its worktree. |
-| Test data | Fixed fixture data with a list of known answers agents can check against. Not a copy of the dev database. |
-| Where it's built | Once, into `${CLAUDE_PLUGIN_DATA}`. Copied into each worktree's database. |
-| Settings | `.claude/nrvo-dev.local.md` files (YAML frontmatter, the plugin-settings pattern): one in the main checkout, one per worktree. |
-| Architecture review | Two points: on the **plan** before code is written, and on the **full diff at the end** together with the docs check. |
-| End-review policy | Clear rule breaks and docs made untrue must be fixed, with at most 2 fix rounds. Judgment calls are reported, not fixed. A finding the agent disagrees with is reported as **disputed** with its reasoning. The final report has three sections: fixed / needs your call / disputed. |
-| Skills | 20 skills become 4 (`task`, `stack`, `start-here`, `file-issue`). Area guidance moves into `CLAUDE.md` plus `recipes/`. |
-| Pushing | Once its end review passes, a feature lead pushes its branch and opens a **draft** PR without asking. This is a standing yes for feature leads only. Nothing is ever merged or marked ready by an agent. |
+| Topic               | Decision                                                                                                                                                                                                                                                                             |
+| ------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| Orchestration       | **Nested agents** in one Claude session: orchestrator (level 0) → feature lead (level 1) → task, review and QA agents (level 2). Subagents can start subagents up to `CLAUDE_CODE_MAX_SUBAGENT_SPAWN_DEPTH` levels (default 3).                                                      |
+| Isolation           | One worktree, one branch and one stack per feature. A feature's task agents share its worktree.                                                                                                                                                                                      |
+| Test data           | Fixed fixture data with a list of known answers agents can check against. Not a copy of the dev database.                                                                                                                                                                            |
+| Where it's built    | Once, into `${CLAUDE_PLUGIN_DATA}`. Copied into each worktree's database.                                                                                                                                                                                                            |
+| Settings            | `.claude/nrvo-dev.local.md` files (YAML frontmatter, the plugin-settings pattern): one in the main checkout, one per worktree.                                                                                                                                                       |
+| Architecture review | Two points: on the **plan** before code is written, and on the **full diff at the end** together with the docs check.                                                                                                                                                                |
+| End-review policy   | Clear rule breaks and docs made untrue must be fixed, with at most 2 fix rounds. Judgment calls are reported, not fixed. A finding the agent disagrees with is reported as **disputed** with its reasoning. The final report has three sections: fixed / needs your call / disputed. |
+| Skills              | 20 skills become 4 (`task`, `stack`, `start-here`, `file-issue`). Area guidance moves into `CLAUDE.md` plus `recipes/`.                                                                                                                                                              |
+| Pushing             | Once its end review passes, a feature lead pushes its branch and opens a **draft** PR without asking. This is a standing yes for feature leads only. Nothing is ever merged or marked ready by an agent.                                                                             |
 
 ## Approaches considered
 
@@ -95,14 +95,16 @@ The work has failed, even if every piece runs, if any of these is true:
 **What a worktree stack is.** It's built **per app**, because the two apps run separate dev
 compose projects: AutoLogger uses Postgres :54329 and SeaweedFS :9000; Study uses Postgres :54339
 and SeaweedFS :9010. Each app has its own `kernel` schema and migrations.
-- **Its own, for each app it runs:** a database in *that app's* Postgres container, a bucket in
-  *that app's* SeaweedFS, and the app's server, worker and web, on ports from a range.
+
+- **Its own, for each app it runs:** a database in _that app's_ Postgres container, a bucket in
+  _that app's_ SeaweedFS, and the app's server, worker and web, on ports from a range.
 - **Shared, read-only from its point of view:** the two compose projects' containers, stt (:8090)
   and Ollama.
 - **Never touched:** the user's databases (`autologger`, `study`), their bucket, and ports
   5173 / 18081 / 5183 / 8790.
 
 **Commands.** These are scripts in the plugin, run by the `stack` skill and by feature leads.
+
 - `stack up [autologger|study|all]`, from inside a worktree:
   1. Allocates a port block. It takes the first free block from the range in the main settings and
      records it in the worktree's local.md.
@@ -126,6 +128,7 @@ fallbacks stay the current values, so the user's stack is unchanged.
 ### 2. Fixture data
 
 **What's in it** (fixture version 1):
+
 - **AutoLogger:** one team ("Fixture Team") and its owner, one show with categories and transcript
   rules, and three sessions.
   - Each session has stored audio and a stored transcript (no stt needed), events, topics, a
@@ -143,6 +146,7 @@ fallbacks stay the current values, so the user's stack is unchanged.
 answers and the small media files. Fixture changes are reviewed like code.
 
 **How it's built.** Each app gets its own fixture: its own template, key and answers section.
+
 1. `stack fixture build [app]` (run automatically by `stack up` when needed) works in a dedicated
    build worktree at `origin/main`, never in the user's checkout, which may be dirty or on another
    branch. It starts from an empty database at main's migrations.
@@ -164,24 +168,26 @@ A worktree branch that adds migrations gets the template copy migrated forward b
 
 **Main checkout:** `<repo>/.claude/nrvo-dev.local.md`. It's created with defaults the first time
 `stack` runs. Its frontmatter:
+
 ```yaml
 apps:
   autologger: { postgres: autologger-postgres-1, s3: http://localhost:9000 }
-  study:      { postgres: study-postgres-1,      s3: http://localhost:9010 }
+  study: { postgres: study-postgres-1, s3: http://localhost:9010 }
 shared: { stt: http://localhost:8090, embed: http://localhost:11434/v1 }
-port_range: 20000-20999        # blocks of 10 per worktree
-max_parallel_features: 3       # each full stack is about 6 Node processes
+port_range: 20000-20999 # blocks of 10 per worktree
+max_parallel_features: 3 # each full stack is about 6 Node processes
 review: { plan: true, end: true, max_fix_rounds: 2 }
 ```
 
 **Each worktree:** `<worktree>/.claude/nrvo-dev.local.md`. It's written by `stack up` and by the
 feature lead:
+
 ```yaml
 feature: <short name>
 branch: <branch>
-apps: [autologger, study]      # the apps this stack runs
-db: wt_<name>                  # the same name in each app's container
-bucket: wt-<name>              # the same name in each app's SeaweedFS
+apps: [autologger, study] # the apps this stack runs
+db: wt_<name> # the same name in each app's container
+bucket: wt-<name> # the same name in each app's SeaweedFS
 ports: { autologger_api: 20000, autologger_web: 20001, study_api: 20002, study_web: 20003 }
 pids: { ... }
 fixture_key: <key>
@@ -197,6 +203,7 @@ their target URL from it, never from a hard-coded :5173. Both files are gitignor
 ### 4. Agents and the feature workflow
 
 **The `task` skill** is run by the orchestrator. It:
+
 1. Splits the request into independent features.
 2. Starts one `feature-lead` agent per feature, at most `max_parallel_features` at a time. Each
    agent's prompt carries the feature brief.
@@ -210,6 +217,7 @@ their target URL from it, never from a hard-coded :5173. Both files are gitignor
    disputed sections.
 
 **The `feature-lead` agent** (new) has `isolation: worktree` and `Agent` among its tools. It:
+
 1. Runs `stack up`.
 2. Writes a plan into its local.md and has `architecture-reviewer` review it (plan mode). It
    revises the plan once for any must-fix finding.
@@ -228,6 +236,7 @@ with a message telling the lead to run the end review. A second stop after 2 blo
 through, and `status` is set to `blocked`, so the hook can't loop.
 
 **Agents kept and changed:**
+
 - `architecture-reviewer` gains a plan mode. Its findings are tagged `must-fix` (a CLAUDE.md rule
   break, a rule from a module's CLAUDE.md, or docs made untrue) or `judgment`. It absorbs
   `mcp-check`: when op descriptions change, it diffs the MCP tool list (`mcp-tools-json.ts`).
@@ -244,22 +253,23 @@ below).
 
 ### 5. Guidance moves next to the code
 
-| Skill now | Goes to |
-|---|---|
-| kernel | `packages/kernel/CLAUDE.md` plus `packages/kernel/recipes/*.md` |
-| knowledge-module, documents-module, media-module, transcripts-module, ui-package | each package's `CLAUDE.md` plus `recipes/` |
-| stt (contract and eval) | `apps/stt/CLAUDE.md` plus `recipes/`, and the `stt-eval-runner` agent |
-| companion-module | `apps/autologger/companion/CLAUDE.md` (new) |
-| add-op, schema-change | `docs/developers/recipes/` (they span packages), linked from the root `CLAUDE.md` |
-| web-feature | each web app's `CLAUDE.md` plus a shared recipe |
-| change-plugins | `plugins/CLAUDE.md` (new) |
-| new-app | `docs/developers/new-app.md`; `move.md` is deleted |
-| contribute, pr-ready | the `task` skill and the `feature-lead` agent |
-| dev-stack | the `stack` skill |
-| audit-docs, mcp-check | the agents above |
-| start-here, file-issue | kept as skills |
+| Skill now                                                                        | Goes to                                                                           |
+| -------------------------------------------------------------------------------- | --------------------------------------------------------------------------------- |
+| kernel                                                                           | `packages/kernel/CLAUDE.md` plus `packages/kernel/recipes/*.md`                   |
+| knowledge-module, documents-module, media-module, transcripts-module, ui-package | each package's `CLAUDE.md` plus `recipes/`                                        |
+| stt (contract and eval)                                                          | `apps/stt/CLAUDE.md` plus `recipes/`, and the `stt-eval-runner` agent             |
+| companion-module                                                                 | `apps/autologger/companion/CLAUDE.md` (new)                                       |
+| add-op, schema-change                                                            | `docs/developers/recipes/` (they span packages), linked from the root `CLAUDE.md` |
+| web-feature                                                                      | each web app's `CLAUDE.md` plus a shared recipe                                   |
+| change-plugins                                                                   | `plugins/CLAUDE.md` (new)                                                         |
+| new-app                                                                          | `docs/developers/new-app.md`; `move.md` is deleted                                |
+| contribute, pr-ready                                                             | the `task` skill and the `feature-lead` agent                                     |
+| dev-stack                                                                        | the `stack` skill                                                                 |
+| audit-docs, mcp-check                                                            | the agents above                                                                  |
+| start-here, file-issue                                                           | kept as skills                                                                    |
 
 Rules for the moved content:
+
 - Each recipe keeps its steps.
 - Each recipe's verify section lists the tests for **every app the change reaches**, so Study is
   never left out.
