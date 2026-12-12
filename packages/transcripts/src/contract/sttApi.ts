@@ -1,7 +1,7 @@
 // The HTTP API of the transcription service (apps/stt), as AutoLogger will call it in transcripts
 // v2 phase 2: team profiles, jobs, callbacks and query embeddings. Contract types only (zod, web-safe);
 // apps/stt's pydantic models (apps/stt/src/stt/schemas.py) mirror them. Decisions behind these
-// shapes: apps/stt/CONTRACT-NOTES.md; the design: docs/developers/transcripts-v2.md, "`~/stt` API".
+// shapes: apps/stt/CONTRACT-NOTES.md; the design: docs/developers/transcripts-v2.md, "`stt` API".
 
 import { z } from 'zod';
 import { TranscriptRuleInput } from './transcriptRules.ts';

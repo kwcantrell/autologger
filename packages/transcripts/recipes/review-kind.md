@@ -28,3 +28,16 @@ Paths are in `packages/transcripts` unless named otherwise.
    `resolveTranscript`, `publishTranscript`) and makes one change-log group per call.
 6. Tests: ops-level in `apps/autologger/server/src/test/transcriptV2.test.ts` (edit, re-transcribe keeps
    it) and `transcriptV2Undo.test.ts` (undo, redo).
+
+## Verify
+
+Your own `TEST_DATABASE_URL` (a feature lead's stack provides `test_database_url`):
+
+- `npm test -w @nrvo/transcripts` (no database)
+- `npm test -w @autologger/server` (at least `transcriptV2`, `transcriptV2Undo`)
+- `npm test -w @nrvo/study-server` (Study's `recordings.*` ops wrap the same `transcript.*` ops)
+- `npm test -w @autologger/web` and `npm test -w @nrvo/study-web` when the contract's output type
+  changed, since both import it
+- `npm run typecheck` and `npm run lint`
+
+Report: the kind added, the files changed, which tests ran.

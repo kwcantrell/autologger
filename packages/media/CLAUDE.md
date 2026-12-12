@@ -6,8 +6,12 @@ their waveform peaks), YouTube download and the team's YouTube sign-in (yt-dlp),
 design is `docs/developers/platform-modules.md` (step 4 and "Step 4 as built"); same shape as
 `packages/transcripts` and `packages/knowledge`.
 
-Step-by-step recipes (adding an import path for recordings): the `nrvo-dev:media-module`
-skill in `plugins/nrvo-dev`.
+## Recipes
+
+- Read [recipes/add-import-path.md](recipes/add-import-path.md) when recordings should arrive a new
+  way (a podcast feed, a Zoom or Drive link, a new local-helper flow), or when media's host
+  functions or key layout change.
+- A table change on its own: `nrvo-dev:schema-change`; transcription: `packages/transcripts`.
 
 ## Vocabulary
 
@@ -64,7 +68,10 @@ also creates sessions, events or jobs, or ranks across sessions and shows. See "
   No database, no yt-dlp, no ffmpeg.
 - Against real Postgres: `apps/autologger/server/src/test` (mediaCleanup, mediaSweep, sessionMedia,
   completeUpload, importFiles, playlist, compilations, waveform, youtubeAccess) with your own
-  `TEST_DATABASE_URL`. Tests mock storage with `vi.mock('@nrvo/kernel/storage')` and yt-dlp
+  `TEST_DATABASE_URL` (a feature lead's stack provides `test_database_url`):
+  `npm test -w @autologger/server`. Study mounts the module too (`recordings.test.ts`):
+  `npm test -w @nrvo/study-server`; both web apps import its contract types
+  (`npm test -w @autologger/web`, `npm test -w @nrvo/study-web`). Tests mock storage with `vi.mock('@nrvo/kernel/storage')` and yt-dlp
   with `vi.mock('../../../../../packages/media/src/youtube.ts')` (from
   `apps/autologger/server/src/test`). Never download from YouTube in
   tests.

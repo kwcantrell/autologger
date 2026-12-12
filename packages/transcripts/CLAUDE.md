@@ -6,8 +6,28 @@ transcript rules and imports, and the `transcript.*` ops. Designs:
 `docs/developers/transcripts-v2.md` (the model) and `docs/developers/platform-modules.md` (step 3,
 the module boundary). Same shape as `packages/knowledge`.
 
-Step-by-step recipes (edit and review kinds, the TranscriptRun / stt contract): the
-`nrvo-dev:transcripts-module` skill in `plugins/nrvo-dev`.
+## Recipes
+
+- Read [recipes/review-kind.md](recipes/review-kind.md) when `transcript.edit` needs a new kind of
+  correction or `transcript.review` a new worklist.
+- Read [recipes/run-contract.md](recipes/run-contract.md) when a field of the TranscriptRun format
+  or the stt API (profiles, jobs, error codes, statuses) changes. Its other half is
+  `apps/stt/recipes/contract-change.md`; one PR.
+- A new table or column: `nrvo-dev:schema-change`; an ordinary op: `nrvo-dev:add-op`; fixing one
+  transcript through MCP: `autologger:transcript-cleanup`.
+
+Anything else in the module:
+
+1. **An op**: `transcript.*` definitions live in `src/transcriptOps.ts` (unregistered, so a
+   variant can wrap them: Study's `recordings.*`), registered under their own names by
+   `src/ops/transcript.ts`. Follow `nrvo-dev:add-op`; MCP tool names are public, never rename one.
+2. **Data outside the nine tables**: add a host function to `src/host.ts`, implement it in
+   `apps/autologger/server/src/transcripts.ts` and Study's `studyTranscriptsHost`
+   (`apps/study/server/src/recordings.ts`), and add it to the fake host in `src/host.test.ts`.
+3. **Pure word logic** (`src/core.ts`: apply, re-anchor, diffs, turns): unit-test in
+   `src/core.test.ts`, including repeated phrases and timing drift.
+4. If an op's description changed, read it as an agent will (`nrvo-dev:architecture-reviewer` diffs
+   the tool list) and update the `plugins/autologger` skills that rely on it (`transcript-cleanup`).
 
 ## Vocabulary
 
@@ -81,6 +101,10 @@ order).
 
 - `npm test -w @nrvo/transcripts`: core, words, rules, the TranscriptRun schema and the
   module against a fake host. No database.
-- Ops against real Postgres: `apps/autologger/server/src/test` (transcriptV2, transcriptRules,
-  transcriptImport, migrateTranscriptsV2, transcriptCleanup, …) with your own
-  `TEST_DATABASE_URL`.
+- Ops against real Postgres: `apps/autologger/server/src/test` (transcriptV2, transcriptV2Undo,
+  transcriptRules, transcriptImport, migrateTranscriptsV2, transcriptCleanup, retranscribe,
+  sttIntegration, …) with your own `TEST_DATABASE_URL` (a feature lead's stack provides
+  `test_database_url`): `npm test -w @autologger/server`.
+- Study uses the module for its recordings: `npm test -w @nrvo/study-server`
+  (`recordings.test.ts`, `sttProfile.test.ts`). A change to a wire type also runs
+  `npm test -w @autologger/web` and `npm test -w @nrvo/study-web`.

@@ -1,5 +1,5 @@
 """Request and response bodies of the HTTP API (see AutoLogger docs/developers/transcripts-v2.md,
-"`~/stt` API")."""
+"`stt` API")."""
 
 from __future__ import annotations
 

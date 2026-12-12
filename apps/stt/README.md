@@ -6,7 +6,7 @@ speaker clusters with embeddings and voiceprint matches, non-speech spans), PUTs
 JSON to a presigned URL and sends an HMAC-signed callback. A Deepgram adapter returns the same
 format as a fallback.
 
-- Contract: `docs/developers/transcripts-v2.md` at the repo root ("Run format", "`~/stt` API").
+- Contract: `docs/developers/transcripts-v2.md` at the repo root ("Run format", "`stt` API").
   Schema: `packages/transcripts/schema/transcript-run.v1.json` (generated from the zod contract in
   `packages/transcripts/src/contract/transcriptRun.ts`; the API types are in `sttApi.ts` there). Decisions beyond the doc (callback signing, error
   codes, profile versions, voiceprint models and thresholds, `spk: -1`, rules staying in
@@ -117,5 +117,5 @@ The accurate model's 67 GB weights download slowly through `hf_xet` on this mach
 
 `scripts/fetch_eval.py` copies audio and transcripts out of a local AutoLogger dev stack
 (read-only) into `data/eval/<name>/`; `scripts/evaluate.py` scores a run against the raw Deepgram
-transcript or the agent-corrected copy of the same episode. See the `nrvo-dev:stt` skill
-(`plugins/nrvo-dev/skills/stt/eval.md`) for the full procedure. Never commit `data/`.
+transcript or the agent-corrected copy of the same episode. See the stt eval recipe
+(`recipes/eval.md`) for the full procedure. Never commit `data/`.

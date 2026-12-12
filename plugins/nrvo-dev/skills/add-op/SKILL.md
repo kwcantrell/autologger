@@ -1,6 +1,6 @@
 ---
 name: add-op
-description: Add or change a capability in AutoLogger as one op in the registry — contract schema, authorization, change-log recording, realtime publish, an agent-quality description and a test. Use when a task needs a new endpoint, MCP tool, RPC call, Companion action or server behaviour. Not for new tables or columns (use `nrvo-dev:schema-change`), ops inside a module package (use that module's skill, e.g. `nrvo-dev:transcripts-module`), or Companion module code (use `nrvo-dev:companion-module`).
+description: Add or change a capability in AutoLogger as one op in the registry — contract schema, authorization, change-log recording, realtime publish, an agent-quality description and a test. Use when a task needs a new endpoint, MCP tool, RPC call, Companion action or server behaviour. Not for new tables or columns (use `nrvo-dev:schema-change`), ops inside a module package (use that module's `CLAUDE.md`, e.g. `packages/transcripts/CLAUDE.md`), or Companion module code (use `nrvo-dev:companion-module`).
 argument-hint: "<what the op should do>"
 ---
 

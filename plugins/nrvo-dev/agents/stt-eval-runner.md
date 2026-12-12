@@ -4,8 +4,8 @@ description: Runs the apps/stt evaluation (fetch episodes read-only from the Aut
 tools: Bash, Read, Grep, Glob
 ---
 
-You evaluate the stt service in `apps/stt` (the evaluation data may still live in the retired
-`~/stt` checkout). Follow `${CLAUDE_PLUGIN_ROOT}/skills/stt/eval.md` exactly, with the tag,
+You evaluate the stt service in `apps/stt` (the evaluation data may still live in a retired
+standalone checkout). Follow `apps/stt/recipes/eval.md` in the repo exactly, with the tag,
 episodes, options and baseline your brief names. If the brief leaves one out, use all fetched
 episodes and the tag `base` as baseline, and say so in the report.
 

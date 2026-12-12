@@ -33,7 +33,7 @@ THRESHOLDS = [round(t, 2) for t in np.arange(0.30, 0.91, 0.05)]
 
 
 def _data(sub: str) -> Path:
-    """data/<sub> here, else the retired ~/stt checkout's (as score_listen_check.py)."""
+    """data/<sub> here, else the retired stt checkout's (as score_listen_check.py)."""
     here = ROOT / "data" / sub
     return here if here.exists() else Path.home() / "stt" / "data" / sub
 

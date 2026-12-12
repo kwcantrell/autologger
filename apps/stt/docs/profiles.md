@@ -39,7 +39,7 @@ already boosted and snapped to a capital keeps itself in; corrected transcripts 
 `{heard, meant}` from the team's repeated transcript edits: the same short fix (≤ 3 words each
 side, `meant` a name, number or address) made at least twice; at most 500. Leave out a `heard`
 that is an ordinary word or phrase for the team (said in ≥ 30 turns) or another vocabulary term
-(it would rewrite correct text: "skull" in "Laughing Skull", "rogan" → "Rogaine"). `~/stt`
+(it would rewrite correct text: "skull" in "Laughing Skull", "rogan" → "Rogaine"). `stt`
 applies corrections word by word after decoding.
 
 `soundsLike` is the same mechanism attached to a term; use it for spellings known in advance.
@@ -47,18 +47,18 @@ applies corrections word by word after decoding.
 ## Speakers (`speakers[]`)
 
 Enrolled voiceprints (named with consent, newest 20 per team speaker), each `{v, model}` with
-the model `~/stt` reports in `/healthz` (`speakerModel`); a bare string takes the service's own
+the model `stt` reports in `/healthz` (`speakerModel`); a bare string takes the service's own
 model. `id` is the team speaker id, which a run's `match` returns. Match thresholds:
 `matchThresholds` in `/healthz`.
 
 ## Rules (`rules[]`)
 
-AutoLogger applies show rules itself; `~/stt` only uses the `replace` side of literal rules as
+AutoLogger applies show rules itself; `stt` only uses the `replace` side of literal rules as
 biasing phrases. Sending them is optional.
 
 ## Name snapping
 
-Independently of the profile contents, `~/stt` respells words the ASR capitalized that look and
+Independently of the profile contents, `stt` respells words the ASR capitalized that look and
 sound like a vocabulary name but are spelled differently ("Leanne" → "LeeAnn", "Burt" →
 "Bert", "Lee Ann" → "LeeAnn"); see `snap_names` in `src/stt/text.py`. Multi-word terms also
 fix a sound-alike name next to an exact word, in any case ("cloud code" → "Claude Code";
@@ -74,14 +74,14 @@ Snapping never turns a common word or a letter into a name: "meter" (METR), "cod
 word is often meant. A name the ASR turns into a common word needs the term in the profile or
 the job's `sessionTerms` (boosting fixes some: "dangerously skipped permissions" → "dangerously
 skip permissions") or a `soundsLike` the app chooses on purpose. A term that no source of the
-team or space writes never reaches `~/stt` at all (#526: METR, Zed and OpenClaw appear in none
+team or space writes never reaches `stt` at all (#526: METR, Zed and OpenClaw appear in none
 of the Study pilot's claims, page titles or document titles).
 
 ## Names, not sentence starts
 
 Take capitalized words that are not at a sentence start and that the source text does not
 write in lower case at least as often. A profile that lists "Because", "Build" or "Data" (sentence starts of
-claims or chapter titles) used to title-case those words everywhere; `~/stt` now leaves a
+claims or chapter titles) used to title-case those words everywhere; `stt` now leaves a
 one-word plain-capitalized term alone where the transcript treats the word as ordinary, but the
 term still takes a boosting slot. Study's builder (`apps/study/server/src/sttProfile.ts`) follows
 this: names from claims, page titles and document titles, weighted by how often the space
