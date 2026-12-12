@@ -1,6 +1,6 @@
 ---
 name: start-here
-description: Guided first tour of the Nrvo repo for a new contributor — the platform (kernel, host, modules), the apps (AutoLogger, Study, stt), the ops registry traced end to end through AutoLogger, the dev stack, and a test run — plus picking a starter task. Use when someone is new to Nrvo or AutoLogger, asks "where do I start", "how is this laid out", or "what can I work on". Not for the steps of making a change (use nrvo-dev:contribute) or just starting the servers (use nrvo-dev:stack).
+description: Guided first tour of the Nrvo repo for a new contributor — the platform (kernel, host, modules), the apps (AutoLogger, Study, stt), the ops registry traced end to end through AutoLogger, the dev stack, and a test run — plus picking a starter task. Use when someone is new to Nrvo or AutoLogger, asks "where do I start", "how is this laid out", or "what can I work on". Not for the steps of making a change (use nrvo-dev:task) or just starting the servers (use nrvo-dev:stack).
 argument-hint: "[tour|tasks]"
 ---
 
@@ -82,5 +82,5 @@ Done when both pass. If one fails on a clean `main`, file it with `nrvo-dev:file
 
 ## 7. Next
 
-Offer a starter task (`first-tasks.md`), and point at `nrvo-dev:contribute` for the
+Offer a starter task (`first-tasks.md`), and point at `nrvo-dev:task` for the
 workflow from idea to PR.

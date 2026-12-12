@@ -1,6 +1,6 @@
 ---
 name: file-issue
-description: File follow-ups and problems found while changing this repo (AutoLogger, Study, the kernel, modules, plugins) as GitHub issues in nrvo-ai/nrvo — work deferred, simplified or left out of a change, review findings not fixed in the PR, bugs noticed outside the current scope, and problems with these Claude Code plugins. Searches for duplicates first. Use before opening or updating a PR with follow-ups, after a review, or when asked to "track this", "file an issue" or "note it for later". Not for problems met while using AutoLogger through its MCP tools (use autologger:report-issue) or the full pre-PR check (use nrvo-dev:pr-ready).
+description: File follow-ups and problems found while changing this repo (AutoLogger, Study, the kernel, modules, plugins) as GitHub issues in nrvo-ai/nrvo — work deferred, simplified or left out of a change, review findings not fixed in the PR, bugs noticed outside the current scope, and problems with these Claude Code plugins. Searches for duplicates first. Use before opening or updating a PR with follow-ups, after a review, or when asked to "track this", "file an issue" or "note it for later". Not for problems met while using AutoLogger through its MCP tools (use autologger:report-issue) or building the change itself (use nrvo-dev:task).
 argument-hint: "[what to track]"
 ---
 

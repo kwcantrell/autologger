@@ -37,6 +37,31 @@ All three read only the hook input and local git state; none uses the network. C
 
 All `qa` work targets the worktree's own stack on fixture data (the user's main stack only when the caller says so, read-only), never staging or production, never staging or production.
 
+## Proposed permission rules (not applied)
+
+The `task` skill runs feature leads that edit files in `.claude/worktrees/`, start worktree stacks,
+push `feat/*` branches and open draft PRs. Without allow rules every one of those prompts. The
+plugin does not change the repo's `.claude/settings.json`: the user applies these rules (in
+`.claude/settings.json` or `.claude/settings.local.json`) if they want the leads to run unprompted:
+
+```json
+{
+  "permissions": {
+    "allow": [
+      "Edit(.claude/worktrees/**)",
+      "Write(.claude/worktrees/**)",
+      "Bash(node */nrvo-dev/scripts/stack.mjs:*)",
+      "Bash(gh pr create --draft:*)",
+      "Bash(git push -u origin feat/*)"
+    ]
+  }
+}
+```
+
+The rules are scoped: file edits only under the worktrees folder, the one stack script, draft PRs
+only and pushes only of `feat/*` branches (never `main`, never a force push). They do not allow
+`gh pr ready` or `gh pr merge`. If a lead's worktree sits elsewhere, adjust the path pattern.
+
 ## MCP servers
 
 - `shadcn`: `npx shadcn@<pinned> mcp --cwd packages/ui`, a pinned version.

@@ -1,6 +1,6 @@
 ---
 name: change-plugins
-description: Change this repo's own Claude Code plugins (plugins/autologger, plugins/study, plugins/nrvo-dev, .claude-plugin/marketplace.json) — add or edit a skill, agent, hook or MCP config, write trigger evals, validate, bump versions, test locally, bump a pinned external skill. Use when someone wants to change what these plugins do, fix a skill that gave wrong guidance, or asks how plugins are laid out here. Not for using AutoLogger's MCP tools (use the autologger plugin's skills) or reviewing app code (use nrvo-dev:pr-ready).
+description: Change this repo's own Claude Code plugins (plugins/autologger, plugins/study, plugins/nrvo-dev, .claude-plugin/marketplace.json) — add or edit a skill, agent, hook or MCP config, write trigger evals, validate, bump versions, test locally, bump a pinned external skill. Use when someone wants to change what these plugins do, fix a skill that gave wrong guidance, or asks how plugins are laid out here. Not for using AutoLogger's MCP tools (use the autologger plugin's skills) or reviewing a diff (use the `nrvo-dev:architecture-reviewer` agent).
 argument-hint: "<what to add or change>"
 ---
 
@@ -145,7 +145,7 @@ same PR (patch: wording; minor: new skill or agent; major: removal or rename), a
 `description` and `dependencies` the same in both. Update `docs/developers/plugins.md` when
 layout or names change and `apps/autologger/docs/agents/plugins.md` when a user-facing skill changes. CI
 (`.github/workflows/plugins.yml`) validates and runs the hook tests. Then follow
-`nrvo-dev:contribute` for the commit (`Plugins: …`) and PR. Users get it with
+`nrvo-dev:task` (a `feature-lead` commits as `Plugins: …` and opens the draft PR). Users get it with
 `claude plugin update <name>@nrvo`.
 
 **Pinned external skills** (`react-best-practices`, `composition-patterns`,

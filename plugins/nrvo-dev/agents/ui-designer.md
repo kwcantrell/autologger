@@ -95,4 +95,4 @@ in the critique remains that DESIGN.md would agree with, or after three rounds; 
 Report: the branch and worktree path, what changed and why (one line per decision), before/after
 screenshot paths at each width, the critique and audit findings you fixed and the ones you
 rejected (with the DESIGN.md reason), and anything left for a follow-up issue. Don't commit or open
-a PR unless the caller asked; if they did, follow `nrvo-dev:contribute`.
+a PR unless the caller asked; if they did, follow the commit conventions in `nrvo-dev:task`.

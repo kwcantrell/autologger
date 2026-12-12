@@ -54,3 +54,10 @@ One checkbox per line, ticked only for what ran and passed; each test line names
 at (the last fix round's HEAD when fixes followed the first run). Follow-ups lists only issues already
 filed (`- #<n> <title>`; the plugin's hook blocks a bullet with no issue number), otherwise `None`.
 End the body with `🤖 Generated with [Claude Code](https://claude.com/claude-code)`.
+
+## Branch and commit conventions
+
+Branch `feat/<feature>`. Commit subjects are `<Area>: <what changed, imperative, under ~70
+chars>`, areas as in `git log` (`AutoLogger`, `Study`, `Core`, `Host`, `Web`, `Media`, `MCP`,
+`Companion`, `stt`, `Plugins`, `nrvo-dev`, `Docs`, `Dev`), followed by a body for the why. The
+`task` skill puts these in each lead's brief.
