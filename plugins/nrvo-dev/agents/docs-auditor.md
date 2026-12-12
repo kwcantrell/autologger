@@ -70,7 +70,8 @@ before counts). Stop a file when its claims are checked or the budget is spent, 
 
 ## Report
 
-One finding per line, most consequential first:
+Callers parse only lines starting `- [` and the last line `verdict: …`; any other line is ignored.
+One finding per line, most consequential first; the evidence field is part of the line format:
 
 ```
 - [must-fix|judgment] <file>:<line> — <the claim, quoted briefly> (<wrong|stale|incomplete|unverifiable>) — <evidence: command → what it showed, or file:line> — fix: <corrected text, "delete the sentence", or "needs a decision: …">
@@ -82,7 +83,9 @@ One finding per line, most consequential first:
 - `judgment`: **unverifiable** claims, **incomplete** ones that only cost a detour, and claims
   where the code looks wrong and the doc right (say `fix: the code — …`).
 
-At most 40 lines; if there were more, say how many you left out. Then a line
+`must-fix` lines are never capped. Show at most 40 `judgment` lines; if there were more, end them
+with one line `- [judgment] (omitted) — <k> more judgment findings — rerun with a narrower file list`.
+Then a line
 `checked: <files> files, <claims> claims; must-fix <n>, judgment <m>`, then exactly one final line:
 `verdict: clean` when there are no findings, otherwise `verdict: must-fix <n>` (`<n>` = the number
 of `must-fix` lines, 0 when only `judgment` lines remain). Report a finding only with evidence you

@@ -15,7 +15,7 @@
 //   skill   a `<plugin>:<name>` reference to one of this repo's plugins with no such skill/agent
 //   npm     `-w <ws>` / `--workspace[=] <ws>` naming no workspace, or `npm run <script> -w <ws>`
 //           with no such script
-// Skipped: placeholders (<name>, *, {a,b}, …); build output (dist/, node_modules/); lines that say
+// Skipped: docs/superpowers/ (design history that names future or deleted paths); placeholders (<name>, *, {a,b}, …); build output (dist/, node_modules/); lines that say
 // the path is old ("was", "pre-move", "renamed from", "used to", "formerly", ~~struck~~); the first column of a table whose
 // header starts with "Was"; paths that exist relative to the file's own folder or that git ignores
 // on purpose (local data); and paths a file
@@ -46,7 +46,7 @@ const defaultFiles = () =>
         /^apps\/[^/]+\/docs\//.test(f) ||
         (/^plugins\/[^/]+\/(skills|agents|references)\//.test(f) && !f.includes('/evals/')),
     )
-    .filter((f) => !f.includes('node_modules/'));
+    .filter((f) => !f.includes('node_modules/') && !f.startsWith('docs/superpowers/'));
 
 // What exists = what git tracks or would track (new files not yet added count; ignored folders
 // such as an old node_modules don't), so a leftover folder on disk doesn't hide a missing path,
