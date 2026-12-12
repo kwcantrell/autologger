@@ -111,10 +111,11 @@ When the diff touches an op description or an op input schema (an op's `descript
    list to narrow it).
 2. Make the base checkout under `<main repo root>/.claude/nrvo-dev/tmp/mcp-base-<random>` (the
    gitignored folder, same filesystem; never elsewhere in the repo, never `/tmp`):
-   `git worktree add --detach <base dir> <base>`. Then `cp -al <checkout>/node_modules
-   <base dir>/node_modules` (hard-link copy: the workspace links are relative, so they resolve to
-   the base's packages, not the head's; do not symlink). If the base's `package-lock.json` differs
-   from the checkout's, run `npm ci --ignore-scripts` in the base dir instead. Run the same script
+   `git worktree add --detach <base dir> <base>`. Then, if the base's `package-lock.json` is the
+   same as the checkout's, `cp -al <checkout>/node_modules <base dir>/node_modules` (hard-link copy:
+   the workspace links are relative, so they resolve to the base's packages, not the head's; do not
+   symlink). If the lockfiles differ, skip `cp -al` and run `npm ci --ignore-scripts` in the base
+   dir instead. Run the same script
    there. Remove the worktree even when the script fails: `git worktree remove --force <base dir>`
    then `git worktree prune`. Never `git stash`. If the base run fails, emit
    `- [judgment] <changed file>:<line> — MCP tool-list diff could not be run — <why>`.
