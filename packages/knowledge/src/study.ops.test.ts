@@ -1629,3 +1629,186 @@ describe('wiki.communities', () => {
     expect(kinds.hits).toHaveLength(3);
   });
 });
+
+describe('lint for the research pipeline', () => {
+  const claimLine = (text: string, cites: string) =>
+    `- ${text} — status: consensus; applies: any; checked: ${today}; ${cites}`;
+
+  it('counts one publisher once, checks figures, reads Contradicts items only (#577 #582 #588)', async () => {
+    const { owner, agent } = await setup();
+    for (const [id, url, text] of [
+      [
+        'doc_sdm1',
+        'https://www.strongdm.com/blog/factory',
+        'Agents write the code. Humans review.',
+      ],
+      ['doc_sdm2', 'https://docs.strongdm.com/factory', 'Agents write the code. Tests decide.'],
+      ['doc_other', 'https://example.org/post', 'Agents write the code in our shop too.'],
+    ] as const)
+      docs.set(id, {
+        course: COURSE,
+        title: id,
+        url,
+        trust: 'community',
+        snapshots: [{ id: `snap_${id}`, text, at: day('2026-10-01') }],
+      });
+    const q = (doc: string) => `[s](@doc:${doc}#"Agents write the code")`;
+    await call(
+      agent,
+      'wiki.upsert',
+      {
+        showId: COURSE,
+        kind: 'practice',
+        title: 'Factories',
+        bodyMd: [
+          '## Summary',
+          'x',
+          '## Claims',
+          claimLine('Agents write the code', `${q('doc_sdm1')} ${q('doc_sdm2')}`),
+          claimLine('Agents write the code elsewhere', `${q('doc_sdm1')} ${q('doc_other')}`),
+          claimLine(
+            'Agents wrote 40.3% of the code',
+            '[e](@doc:doc_retry#"retry with exponential backoff")',
+          ),
+        ].join('\n'),
+      },
+      'mcp',
+    );
+    await call(
+      agent,
+      'wiki.upsert',
+      {
+        showId: COURSE,
+        kind: 'source',
+        title: 'Factory notes',
+        bodyMd: [
+          '## Supports',
+          '- [[Factories#claim-3]]',
+          '## Contradicts',
+          'None found. It complements [[Factories#claim-1]].',
+          '- [[Factories#claim-2]] (qualifies) — only for greenfield code',
+          '- [[Factories#claim-3]] — says 20%',
+        ].join('\n'),
+      },
+      'mcp',
+    );
+    const issues = (await lint(owner)).claims.find((c) => c.title === 'Factories')!.issues;
+    expect(issues).toEqual([
+      'claim-1: needs a primary or reputable source, or two community ones — community citations all from one publisher (strongdm.com): count as one source',
+      'claim-3: number "40.3%" is in none of its quotes',
+      'claim-3: status consensus, but [[Factory notes]] lists it under ## Contradicts: mark it contested (or fix the source page)',
+    ]);
+  });
+
+  it('lists cited documents with no source page (#579)', async () => {
+    const { owner, agent } = await setup();
+    docs.set('doc_far', {
+      course: COURSE,
+      title: 'Far away',
+      url: 'https://far.example.test/x',
+      trust: 'primary',
+      snapshots: [{ id: 'snap_far', text: 'Far text here.', at: day('2026-10-01') }],
+    });
+    await call(
+      agent,
+      'wiki.upsert',
+      {
+        showId: COURSE,
+        kind: 'risk',
+        title: 'Far risk',
+        bodyMd: `## Summary\nx\n## Claims\n${claimLine('Far', '[f](@doc:doc_far#"Far text here")')}`,
+      },
+      'mcp',
+    );
+    // doc_retry has a source page by its **Document:** line, doc_blog by its own citation.
+    await call(agent, 'wiki.upsert', {
+      showId: COURSE,
+      kind: 'source',
+      title: 'Handling API errors',
+      bodyMd:
+        '**Hub:** [[Retries]] · **Document:** [Handling API errors](https://docs.example.test/errors/) · **Trust:** primary\n## Summary\nx',
+    });
+    await call(agent, 'wiki.upsert', {
+      showId: COURSE,
+      kind: 'source',
+      title: 'A community post',
+      bodyMd: '## Summary\n[p](@doc:doc_blog#"We cap retries at five")',
+    });
+    const s = await lint(owner);
+    expect(s.docsWithoutSourcePage).toEqual([
+      { documentId: 'doc_far', title: 'Far away', citedBy: ['Far risk'] },
+    ]);
+    expect(s.counts.docsWithoutSourcePage).toBe(1);
+  });
+
+  it('reports a theme outside 5–12 key claims as layout, on save and in lint (#587)', async () => {
+    const { owner, agent } = await setup();
+    const body = [
+      '## Summary',
+      'x',
+      '## Key claims',
+      ...Array.from({ length: 13 }, (_, i) => `- point ${i} [[Retries#claim-1]]`),
+      '## Disagreements',
+      'None found.',
+      '## Gaps',
+      'None noted.',
+      '## Pages',
+      '- [[Retries]]',
+    ].join('\n');
+    const saved = await call(agent, 'wiki.upsert', {
+      showId: COURSE,
+      kind: 'theme',
+      title: 'Theme: Retries',
+      bodyMd: body,
+      compact: false,
+    });
+    expect(saved.layout).toEqual([expect.stringContaining('"## Key claims" has 13 items')]);
+    const r = await call(owner, 'wiki.lint', { showId: COURSE });
+    expect(r.layout).toEqual([
+      expect.objectContaining({
+        title: 'Theme: Retries',
+        issues: [expect.stringContaining('has 13 items')],
+      }),
+    ]);
+  });
+
+  it('narrows its lists with countsOnly, only, pageIds and updatedSince; no toolWords (#584)', async () => {
+    const { owner, agent, page } = await setup();
+    const other = await call(agent, 'wiki.upsert', {
+      showId: COURSE,
+      kind: 'risk',
+      title: 'Weak risk',
+      bodyMd: `## Summary\nFrom the transcript.\n## Claims\n${claimLine('Weak', '[p](@doc:doc_blog#"We cap retries at five")')}`,
+    });
+    const full = await call(owner, 'wiki.lint', { showId: COURSE });
+    expect(full.toolWords).toEqual([]);
+    expect(full.counts.toolWords).toBe(0);
+    expect(full.study.claims.map((c: { title: string }) => c.title).sort()).toEqual([
+      'Retries',
+      'Weak risk',
+    ]);
+    const counts = await call(owner, 'wiki.lint', { showId: COURSE, countsOnly: true });
+    expect(counts.counts).toEqual(full.counts);
+    expect(counts.study.counts).toEqual(full.study.counts);
+    expect(counts.study.claims).toEqual([]);
+    expect(counts.orphans).toEqual([]);
+    const only = await call(owner, 'wiki.lint', { showId: COURSE, only: ['claims'] });
+    expect(only.study.claims).toHaveLength(2);
+    expect(only.orphans).toEqual([]);
+    expect(only.study.skills).toEqual([]);
+    const one = await call(owner, 'wiki.lint', { showId: COURSE, pageIds: [other.id] });
+    expect(one.study.claims.map((c: { pageId: string }) => c.pageId)).toEqual([other.id]);
+    expect(one.study.counts).toEqual(full.study.counts);
+    const since = new Date(Date.now() + 60_000).toISOString();
+    const none = await call(owner, 'wiki.lint', { showId: COURSE, updatedSince: since });
+    expect(none.study.claims).toEqual([]);
+    await db.execute(
+      sql`update knowledge.wiki_pages set updated_at = '2020-01-01' where id = ${page.id}`,
+    );
+    const recent = await call(owner, 'wiki.lint', { showId: COURSE, updatedSince: '2025-01-01' });
+    expect(recent.study.claims.map((c: { pageId: string }) => c.pageId)).toEqual([other.id]);
+    expect(await codeOf(call(owner, 'wiki.lint', { showId: COURSE, only: ['nope'] }))).toBe(
+      'bad_request',
+    );
+  });
+});

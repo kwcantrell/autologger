@@ -36,6 +36,7 @@ import {
   strayLinkBrackets,
   taggableName,
   tagWarnings,
+  themeKeyClaimsIssue,
   toolWords,
   type WikiCitation,
   type WikiCitationProblem,
@@ -685,6 +686,21 @@ async function unheardLinks(
   return { list: [...out.values()], total };
 }
 
+/** wiki.lint's toolWords check, unless the variant turns it off (Study: config toolWords false). */
+const lintToolWords = (bodyMd: string): string[] =>
+  knowledgeConfig().toolWords === false ? [] : toolWords(bodyMd);
+
+/**
+ * A page's layout issues: its kind's fixed sections (layoutIssues), and on a theme page (Study's
+ * themeKind) a key-claims list outside 5–12 items.
+ */
+function pageLayoutIssues(bodyMd: string, kind: string, sessionId: string | null): string[] {
+  const issues = layoutIssues(bodyMd, kind, sessionId, knowledgeConfig().layout);
+  const themeKind = knowledgeExtensions()?.themeKind;
+  const keyClaims = themeKind && kind === themeKind ? themeKeyClaimsIssue(bodyMd) : null;
+  return keyClaims ? [...issues, keyClaims] : issues;
+}
+
 /** Review items a save lists per kind at most (the counts are complete). */
 const SAVED_REVIEW_MAX = 5;
 
@@ -697,8 +713,8 @@ async function pageReview(ctx: Ctx, layer: Layer, row: PageRow): Promise<WikiSav
   const warnings = tagWarnings(row.bodyMd, row.sessionId);
   const seconds = proseSeconds(row.bodyMd);
   const wide = wideCitations(row.bodyMd, row.sessionId);
-  const tool = toolWords(row.bodyMd);
-  const layout = layoutIssues(row.bodyMd, row.kind, row.sessionId, knowledgeConfig().layout);
+  const tool = lintToolWords(row.bodyMd);
+  const layout = pageLayoutIssues(row.bodyMd, row.kind, row.sessionId);
   const unheard = await unheardLinks(
     ctx,
     layer,
@@ -732,9 +748,79 @@ async function pageReview(ctx: Ctx, layer: Layer, row: PageRow): Promise<WikiSav
   };
 }
 
+/** The item lists of wiki.lint's result (core, then the study part's when extensions are on). */
+function lintListKeys(): string[] {
+  const core = [
+    'goneSessions',
+    'unresolved',
+    'orphans',
+    'badCitations',
+    'strayBrackets',
+    'proseSeconds',
+    'wideCitations',
+    'toolWords',
+    'tagWarnings',
+    'untaggableNames',
+    'nameClashes',
+    'layout',
+    'unheardLinks',
+  ];
+  const ext = knowledgeExtensions();
+  if (!ext) return core;
+  return [
+    ...core,
+    'docCitations',
+    'claims',
+    'skills',
+    'longQuotes',
+    'untranscribedCitations',
+    ...(ext.sourceKind ? ['docsWithoutSourcePage'] : []),
+  ];
+}
+
+/**
+ * Narrow a wiki.lint result in place: countsOnly empties every item list ([]), `only` empties the
+ * lists it does not name, keepPage keeps the items of those pages (an item with several pages —
+ * nameClashes, docsWithoutSourcePage's citing pages — stays when any of them is kept). Counts
+ * are left as they are: always the whole wiki's.
+ */
+function narrowLint(
+  result: WikiLint,
+  o: {
+    countsOnly: boolean;
+    only: Set<string> | null;
+    keepPage: ((id: string) => boolean) | null;
+    titles: Map<string, string>;
+  },
+): void {
+  const keepItem = (item: Record<string, unknown>): boolean => {
+    if (!o.keepPage) return true;
+    if (typeof item.pageId === 'string') return o.keepPage(item.pageId);
+    if (Array.isArray(item.pages))
+      return (item.pages as { pageId: string }[]).some((p) => o.keepPage!(p.pageId));
+    if (Array.isArray(item.citedBy))
+      return (item.citedBy as string[]).some((t) => {
+        const id = o.titles.get(t);
+        return id !== undefined && o.keepPage!(id);
+      });
+    return true;
+  };
+  const narrow = (part: Record<string, unknown>) => {
+    for (const [key, value] of Object.entries(part)) {
+      if (!Array.isArray(value)) continue;
+      part[key] =
+        o.countsOnly || (o.only && !o.only.has(key))
+          ? []
+          : value.filter((item) => keepItem(item as Record<string, unknown>));
+    }
+  };
+  narrow(result as unknown as Record<string, unknown>);
+  if (result.study) narrow(result.study as unknown as Record<string, unknown>);
+}
+
 /** wiki.lint's description for agents (AutoLogger's, byte for byte); the Study note follows. */
 const WIKI_LINT_DESCRIPTION =
-  'Check the links of a whole show wiki (showId) or of the team\'s shared wiki (teamId) in one call, as the wiki renders them. Read-only. unresolved: pages with [[Target]] / [[Target|label]] links (also [[Target\\|label]] in table cells; links inside code are ignored) matching no page title or alias (case-insensitive, spaces collapsed) — in a show, of the show\'s pages or the team wiki\'s; on a team page, of team pages, then of pages in the team\'s shows for names exactly one show uses (a name two shows use stays unresolved: link a more specific title or alias) — with the missing targets as written — create those pages with wiki_upsert or fix the links. orphans: person, topic and bit pages no other page links to (recaps and question pages are left out; a team page linked only from show pages, or a show page linked only from team pages, is not an orphan). badCitations: pages whose citations (any form, see wiki_upsert) are wrong, each with problem "unknown_session" (no such session in any show of the team that you can read), "bad_range" (to is not greater than t), "past_end" (the range ends after the session\'s audio, audioSeconds in sessions_get; sessions without audio are not checked; saves clamp a `to` at most 5 s past the end, so these overshoot by more or are older) or "label_mismatch" (the label starts with a timecode, e.g. 01:01:01 or 1:01:01–1:02:00, also after an episode as in "Ep 28, 1:12:27" or "YBT 28 · 1:12:27", HH:MM:SS from the session start, more than a second off t / to) — fix them with wiki_patch (saves now rewrite mismatched timecode labels themselves, so label_mismatch only shows on pages saved before that). strayBrackets: pages with `[[` or `]]` that form no link (e.g. a nested link `[[Tom and [[Christina]]\'s Divorce]]`, which shows as plain brackets), or a citation written in double brackets (`[[00:00:11]](@…)`, which saves no citation), with excerpts — fix them. tagWarnings (review, not errors): blocks whose links likely tag citations they are not about, so moments_search / graph_entity file those moments under the wrong pages — reason "story_spread" (a list item with 2–3 citations reads as one story and each of its links tags every citation, but these are in different sessions or over 5 minutes apart: split it into one item per story) or "row_columns" (a table row has link-only cells before its citation, which tag it: move the citation before them or into the cell it supports); an item citing one fact several times with no words between its citations (e.g. "Produced by the [[YMH Network]] [ep 1](…) [ep 2](…) [ep 3](…)") is not flagged, and a flagged item that states one recurring fact with a quote from each episode (its links are about every citation) can be left as it is. proseSeconds (review, not errors): raw session seconds written in prose ("comes back to it at 5577 and 6182"), with excerpts — a reader can\'t use them: cite the moment instead (its label shows the clock); a heuristic, so a number that is not a time can be left. wideCitations (review, not errors): citations spanning more than 180 s outside tables, headings included, each as "<span> s: <excerpt>" (at most 5 per page) — a stretch of the show rather than a moment: split it into one citation per item said, or cut a story heading\'s citation to the story\'s first beat. toolWords (review, not errors): words about how the page was made — "transcript", "transcribed", "diarization", "speaker label", "labelled as", "heard as" — in prose, with excerpts: a reader sees no transcript or labels, so say the uncertainty in a reader\'s words ("one of the hosts", "the name as said on air"). untaggableNames: pages with a title or alias too short to tag topics, events or transcript lines in moments_search (under 3 characters, unless it is 2 capitals or a capital and a digit like "AI" or "F1", which tag as that exact word) — links and citations still work; add a longer alias if the free text should match. nameClashes: names (a title or alias, lowercased) that several pages of this wiki carry, each with the pages and whether the name is their title or an alias, and resolvesTo (the page a [[link]] reaches: titles win, then the first alias; the other page never gets those links) — same kind: probably one person or thing twice, merge them with wiki_merge; different kinds: different things sharing a name, so give one a more specific alias (saves refuse new aliases that clash, but older ones stay until fixed). unheardLinks (review, not errors): citations whose block links a PERSON page that is neither named (title or alias words) nor a speaker label in the cited transcript range ±20 s — usually a link that belongs to another citation, or a summary sentence citing the opening, so the moment is filed under the wrong person: move the link or the citation. goneSessions: pages whose sessionId names a session that no longer exists (a save raced the session\'s delete; the worker\'s sweep unlinks them): relink with wiki_upsert sessionId or leave it to the sweep. Each item gives the page, an excerpt, the block\'s raw `markdown` (for a wiki_patch find), sessionId, startSec, endSec and the links; at most 40 items are listed (counts.unheardLinks has the total: lint again after fixing). A flagged item that is right as it is (e.g. the person is meant but referred to as "he") can be left; say so in your report. layout (review, not errors): pages that depart from their kind\'s fixed sections, the layout a site extracts by heading (graph_export chunks) — recap (session): ## Summary, ## Main stories (a ### per story), ## Iconic moments, ## Also in this episode; person, topic and bit: ## Summary, ## Iconic moments, ## Appearances; hub: ## Summary, ## Iconic moments, ## Episode guide (each table row linking a recap also cites it); other ## sections may sit between them; question pages have none — each issue a sentence: a missing or misplaced section, text above Summary other than **Label:** metadata lines, a Summary citing more than one moment, or an Iconic moments item that is not one line `- **Title** — Speaker: "the line as said" [cite]` (the quote last, at most 400 characters, citing at most 90 s). A hand-written wiki that does not use this layout can ignore them. counts: pages, distinct links, unresolved links, orphans, citations, bad citations, stray brackets, prose seconds, wide citations, tool words, tag warnings, untaggable names, name clashes, unheard links, layout issues.';
+  'Check the links of a whole show wiki (showId) or of the team\'s shared wiki (teamId) in one call, as the wiki renders them. Read-only. unresolved: pages with [[Target]] / [[Target|label]] links (also [[Target\\|label]] in table cells; links inside code are ignored) matching no page title or alias (case-insensitive, spaces collapsed) — in a show, of the show\'s pages or the team wiki\'s; on a team page, of team pages, then of pages in the team\'s shows for names exactly one show uses (a name two shows use stays unresolved: link a more specific title or alias) — with the missing targets as written — create those pages with wiki_upsert or fix the links. orphans: person, topic and bit pages no other page links to (recaps and question pages are left out; a team page linked only from show pages, or a show page linked only from team pages, is not an orphan). badCitations: pages whose citations (any form, see wiki_upsert) are wrong, each with problem "unknown_session" (no such session in any show of the team that you can read), "bad_range" (to is not greater than t), "past_end" (the range ends after the session\'s audio, audioSeconds in sessions_get; sessions without audio are not checked; saves clamp a `to` at most 5 s past the end, so these overshoot by more or are older) or "label_mismatch" (the label starts with a timecode, e.g. 01:01:01 or 1:01:01–1:02:00, also after an episode as in "Ep 28, 1:12:27" or "YBT 28 · 1:12:27", HH:MM:SS from the session start, more than a second off t / to) — fix them with wiki_patch (saves now rewrite mismatched timecode labels themselves, so label_mismatch only shows on pages saved before that). strayBrackets: pages with `[[` or `]]` that form no link (e.g. a nested link `[[Tom and [[Christina]]\'s Divorce]]`, which shows as plain brackets), or a citation written in double brackets (`[[00:00:11]](@…)`, which saves no citation), with excerpts — fix them. tagWarnings (review, not errors): blocks whose links likely tag citations they are not about, so moments_search / graph_entity file those moments under the wrong pages — reason "story_spread" (a list item with 2–3 citations reads as one story and each of its links tags every citation, but these are in different sessions or over 5 minutes apart: split it into one item per story) or "row_columns" (a table row has link-only cells before its citation, which tag it: move the citation before them or into the cell it supports); an item citing one fact several times with no words between its citations (e.g. "Produced by the [[YMH Network]] [ep 1](…) [ep 2](…) [ep 3](…)") is not flagged, and a flagged item that states one recurring fact with a quote from each episode (its links are about every citation) can be left as it is. proseSeconds (review, not errors): raw session seconds written in prose ("comes back to it at 5577 and 6182"), with excerpts — a reader can\'t use them: cite the moment instead (its label shows the clock); a heuristic, so a number that is not a time can be left. wideCitations (review, not errors): citations spanning more than 180 s outside tables, headings included, each as "<span> s: <excerpt>" (at most 5 per page) — a stretch of the show rather than a moment: split it into one citation per item said, or cut a story heading\'s citation to the story\'s first beat. toolWords (review, not errors): words about how the page was made — "transcript", "transcribed", "diarization", "speaker label", "labelled as", "heard as" — in prose, with excerpts: a reader sees no transcript or labels, so say the uncertainty in a reader\'s words ("one of the hosts", "the name as said on air"). untaggableNames: pages with a title or alias too short to tag topics, events or transcript lines in moments_search (under 3 characters, unless it is 2 capitals or a capital and a digit like "AI" or "F1", which tag as that exact word) — links and citations still work; add a longer alias if the free text should match. nameClashes: names (a title or alias, lowercased) that several pages of this wiki carry, each with the pages and whether the name is their title or an alias, and resolvesTo (the page a [[link]] reaches: titles win, then the first alias; the other page never gets those links) — same kind: probably one person or thing twice, merge them with wiki_merge; different kinds: different things sharing a name, so give one a more specific alias (saves refuse new aliases that clash, but older ones stay until fixed). unheardLinks (review, not errors): citations whose block links a PERSON page that is neither named (title or alias words) nor a speaker label in the cited transcript range ±20 s — usually a link that belongs to another citation, or a summary sentence citing the opening, so the moment is filed under the wrong person: move the link or the citation. goneSessions: pages whose sessionId names a session that no longer exists (a save raced the session\'s delete; the worker\'s sweep unlinks them): relink with wiki_upsert sessionId or leave it to the sweep. Each item gives the page, an excerpt, the block\'s raw `markdown` (for a wiki_patch find), sessionId, startSec, endSec and the links; at most 40 items are listed (counts.unheardLinks has the total: lint again after fixing). A flagged item that is right as it is (e.g. the person is meant but referred to as "he") can be left; say so in your report. layout (review, not errors): pages that depart from their kind\'s fixed sections, the layout a site extracts by heading (graph_export chunks) — recap (session): ## Summary, ## Main stories (a ### per story), ## Iconic moments, ## Also in this episode; person, topic and bit: ## Summary, ## Iconic moments, ## Appearances; hub: ## Summary, ## Iconic moments, ## Episode guide (each table row linking a recap also cites it); other ## sections may sit between them; question pages have none — each issue a sentence: a missing or misplaced section, text above Summary other than **Label:** metadata lines, a Summary citing more than one moment, or an Iconic moments item that is not one line `- **Title** — Speaker: "the line as said" [cite]` (the quote last, at most 400 characters, citing at most 90 s). A hand-written wiki that does not use this layout can ignore them. counts: pages, distinct links, unresolved links, orphans, citations, bad citations, stray brackets, prose seconds, wide citations, tool words, tag warnings, untaggable names, name clashes, unheard links, layout issues. Narrowing (optional; counts always stay the whole wiki\'s, so compare them between runs): countsOnly: true returns every item list empty ([]) with the full counts; only (list keys, e.g. ["unresolved", "layout"]) keeps just those lists, the others empty (an unknown key is bad_request naming the lists); pageIds keeps the items of those pages only (a nameClashes item when any of its pages is one); updatedSince (an ISO date or date-time, e.g. 2026-12-01) keeps the items of pages changed at or after it (updatedAt) — e.g. lint only the pages you just wrote. They combine.';
 
 defineOp({
   name: 'wiki.lint',
@@ -745,8 +831,16 @@ defineOp({
   },
   kind: 'read',
   surfaces: ['web', 'mcp'],
-  async run(ctx, { showId, teamId }): Promise<WikiLint> {
+  async run(ctx, { showId, teamId, countsOnly, only, pageIds, updatedSince }): Promise<WikiLint> {
     const layer = await requireLayer(ctx, { showId, teamId }, 'read');
+    if (only) {
+      const known = lintListKeys();
+      const unknown = only.filter((k) => !known.includes(k));
+      if (unknown.length)
+        throw badRequest(
+          `only: unknown key${unknown.length > 1 ? 's' : ''} ${unknown.map((k) => `"${k}"`).join(', ')}; the lists are ${known.join(', ')}`,
+        );
+    }
     const rows = await ctx.db
       .select({ id: pages.id, title: pages.title, kind: pages.kind })
       .from(pages)
@@ -876,11 +970,11 @@ defineOp({
         rawSeconds.push({ pageId: p.id, title: p.title, kind: p.kind, excerpts: seconds });
       const spans = wideCitations(p.bodyMd, p.sessionId);
       if (spans.length) wide.push({ pageId: p.id, title: p.title, kind: p.kind, excerpts: spans });
-      const words = toolWords(p.bodyMd);
+      const words = lintToolWords(p.bodyMd);
       if (words.length) tool.push({ pageId: p.id, title: p.title, kind: p.kind, excerpts: words });
       const blocks = tagWarnings(p.bodyMd, p.sessionId);
       if (blocks.length) tagged.push({ pageId: p.id, title: p.title, kind: p.kind, blocks });
-      const issues = layoutIssues(p.bodyMd, p.kind, p.sessionId, knowledgeConfig().layout);
+      const issues = pageLayoutIssues(p.bodyMd, p.kind, p.sessionId);
       if (issues.length) layouts.push({ pageId: p.id, title: p.title, kind: p.kind, issues });
       for (const [n, as] of [
         [p.title, 'title'] as const,
@@ -949,6 +1043,29 @@ defineOp({
     };
     // Study extensions (off for AutoLogger: the result keeps its exact shape).
     if (knowledgeExtensions()) result.study = await studyLint(ctx.db, layer.showId, bodies, byName);
+    // Narrowing: item lists only (counts stay those of the whole wiki).
+    let keepPage: ((id: string) => boolean) | null = null;
+    if (pageIds || updatedSince) {
+      const wanted = new Set(pageIds ?? []);
+      const fresh = updatedSince
+        ? new Set(
+            (
+              await ctx.db
+                .select({ id: pages.id })
+                .from(pages)
+                .where(and(live, inLayer(layer), gte(pages.updatedAt, new Date(updatedSince))))
+            ).map((r) => r.id),
+          )
+        : null;
+      keepPage = (id) => (!pageIds || wanted.has(id)) && (!fresh || fresh.has(id));
+    }
+    if (countsOnly || only || keepPage)
+      narrowLint(result, {
+        countsOnly: countsOnly === true,
+        only: only ? new Set(only) : null,
+        keepPage,
+        titles: new Map(bodies.map((b) => [b.title, b.id])),
+      });
     return result;
   },
 });

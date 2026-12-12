@@ -67,6 +67,7 @@ export const STUDY_CONFIG: Partial<KnowledgeConfig> = {
     practice: ['Summary', 'Claims'],
     pattern: ['Summary', 'Claims'],
     risk: ['Summary', 'Claims'],
+    theme: ['Summary', 'Key claims', 'Disagreements', 'Gaps', 'Pages'],
     skill: SKILL_SECTIONS,
     agent: SKILL_SECTIONS,
   },
@@ -75,7 +76,9 @@ export const STUDY_CONFIG: Partial<KnowledgeConfig> = {
     claimKinds: ['practice', 'pattern', 'risk'],
     skillKinds: { skill: 'skill', agent: 'agent' },
     themeKind: 'theme',
+    sourceKind: 'source',
   },
+  toolWords: false,
 };
 
 type Level = 'read' | 'write' | 'manage';
